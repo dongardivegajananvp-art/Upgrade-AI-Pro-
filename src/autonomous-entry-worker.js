@@ -24,6 +24,7 @@ export function createAutonomousEntryWorker({
   const finishedKeys = new Map();
   let timer = null;
   let busy = false;
+  let discoveryBusy = false;
   let busySinceAt = 0;
   let stopped = true;
   let lastHeartbeatAt = null;
@@ -33,6 +34,7 @@ export function createAutonomousEntryWorker({
   let lastResult = 'NOT_STARTED';
   let lastReason = null;
   let cycles = 0;
+  let discoveryCycles = 0;
   let discovered = 0;
   let processed = 0;
   let confirmed = 0;
@@ -63,72 +65,100 @@ export function createAutonomousEntryWorker({
   const nextReadyIndex = timestamp => queue.findIndex(item => item.nextAttemptAt <= timestamp);
   const retryDelay = attempts => Math.min(maxRetryDelayMs, 5_000 * (2 ** Math.min(5, Math.max(0, attempts - 1))));
 
-  async function runCycle() {
+  // Discovery has its own single-flight guard and is deliberately independent
+  // of the potentially slow option-chain / option-feed verification path.
+  // It only reads the supplied candidate source; actionable checks remain in
+  // processCandidate and are never weakened by this scheduler.
+  async function discoverCandidates(timestamp = now()) {
+    if (stopped || discoveryBusy) return;
+    discoveryBusy = true;
+    discoveryCycles++;
+    try {
+      if (!isSessionOpen(timestamp)) return;
+      const candidates = await getCandidates(timestamp);
+      for (const candidate of Array.isArray(candidates) ? candidates : []) enqueue(candidate);
+    } catch (error) {
+      const reason = String(error?.message || error).slice(0, 180);
+      lastReason = reason;
+      emit('DISCOVERY_ERROR', { reason, queueDepth: queue.length });
+    } finally {
+      discoveryBusy = false;
+      lastHeartbeatAt = now();
+    }
+  }
+
+  async function processNextCandidate() {
     if (stopped || busy) return;
+    const timestamp = now();
+    if (!isSessionOpen(timestamp)) {
+      lastResult = 'OUTSIDE_NSE_SESSION';
+      return;
+    }
+    const index = nextReadyIndex(timestamp);
+    if (index < 0) {
+      if (!queue.length) lastResult = 'SCANNING_NO_CANDIDATE';
+      else if (!busy) lastResult = 'WAITING_FOR_RETRY_BACKOFF';
+      return;
+    }
+    const [item] = queue.splice(index, 1);
+    queuedKeys.delete(item.key);
+    processingKeys.add(item.key);
     busy = true;
     busySinceAt = now();
-    lastHeartbeatAt = now();
-    lastCycleAt = lastHeartbeatAt;
+    lastCycleAt = busySinceAt;
     cycles++;
+    item.attempts++;
+    lastCandidateAt = now();
+    lastCandidateKey = item.key;
+    emit('CANDIDATE_PROCESSING', { key: item.key, attempt: item.attempts, queueDepth: queue.length });
+    let result;
     try {
-      if (!isSessionOpen(lastHeartbeatAt)) {
-        lastResult = 'OUTSIDE_NSE_SESSION';
-        return;
-      }
-      const candidates = await getCandidates(lastHeartbeatAt);
-      for (const candidate of Array.isArray(candidates) ? candidates : []) enqueue(candidate);
-      const index = nextReadyIndex(now());
-      if (index < 0) {
-        lastResult = queue.length ? 'WAITING_FOR_RETRY_BACKOFF' : 'SCANNING_NO_CANDIDATE';
-        return;
-      }
-      const [item] = queue.splice(index, 1);
-      queuedKeys.delete(item.key);
-      processingKeys.add(item.key);
-      item.attempts++;
-      lastCandidateAt = now();
-      lastCandidateKey = item.key;
-      emit('CANDIDATE_PROCESSING', { key: item.key, attempt: item.attempts, queueDepth: queue.length });
-      let result;
-      try {
-        result = await processCandidate(item.candidate, {
-          key: item.key, attempt: item.attempts, enqueuedAt: item.enqueuedAt
-        });
-      } catch (error) {
-        result = { status: 'WORKER_ERROR', retryable: true, reason: String(error?.message || error).slice(0, 180) };
-      }
-      processed++;
-      processingKeys.delete(item.key);
-      lastResult = String(result?.status || 'UNKNOWN');
-      lastReason = result?.reason || null;
-      if (result?.retryable) {
-        const requested = Number(result.retryAfterMs);
-        const delay = Number.isFinite(requested) && requested >= 0
-          ? Math.min(maxRetryDelayMs, requested)
-          : retryDelay(item.attempts);
-        item.nextAttemptAt = now() + delay;
+      result = await processCandidate(item.candidate, {
+        key: item.key, attempt: item.attempts, enqueuedAt: item.enqueuedAt
+      });
+    } catch (error) {
+      result = { status: 'WORKER_ERROR', retryable: true, reason: String(error?.message || error).slice(0, 180) };
+    }
+    processed++;
+    lastResult = String(result?.status || 'UNKNOWN');
+    lastReason = result?.reason || null;
+    if (result?.retryable) {
+      const requested = Number(result.retryAfterMs);
+      const delay = Number.isFinite(requested) && requested >= 0
+        ? Math.min(maxRetryDelayMs, requested)
+        : retryDelay(item.attempts);
+      item.nextAttemptAt = now() + delay;
+      if (queue.length < maxQueueSize) {
         queue.push(item);
         queuedKeys.add(item.key);
         retries++;
         emit('CANDIDATE_RETRY_QUEUED', { key: item.key, attempt: item.attempts, retryAfterMs: delay, reason: lastReason, queueDepth: queue.length });
       } else {
-        rememberFinished(item.key, lastResult);
-        if (lastResult === 'SETUP_CONFIRMED') confirmed++;
-        else rejected++;
-        emit(lastResult === 'SETUP_CONFIRMED' ? 'SETUP_RETAINED' : 'CANDIDATE_FINISHED', {
-          key: item.key, status: lastResult, reason: lastReason, queueDepth: queue.length
-        });
+        rememberFinished(item.key, 'QUEUE_CAPACITY_REJECTED');
+        rejected++;
+        emit('CANDIDATE_FINISHED', { key: item.key, status: 'QUEUE_CAPACITY_REJECTED', reason: 'Retry could not be requeued because the bounded queue is full', queueDepth: queue.length });
       }
-    } catch (error) {
-      lastResult = 'CYCLE_ERROR';
-      lastReason = String(error?.message || error).slice(0, 180);
-      emit('CYCLE_ERROR', { reason: lastReason });
-    } finally {
-      processingKeys.clear();
-      lastHeartbeatAt = now();
-      busy = false;
-      busySinceAt = 0;
+    } else {
+      rememberFinished(item.key, lastResult);
+      if (lastResult === 'SETUP_CONFIRMED') confirmed++;
+      else rejected++;
+      emit(lastResult === 'SETUP_CONFIRMED' ? 'SETUP_RETAINED' : 'CANDIDATE_FINISHED', {
+        key: item.key, status: lastResult, reason: lastReason, queueDepth: queue.length
+      });
     }
+    processingKeys.delete(item.key);
+    busy = false;
+    busySinceAt = 0;
+    lastHeartbeatAt = now();
+  }
+
+  // Each scheduler tick refreshes discovery even when a previous candidate
+  // is still being verified. Processing remains serial to preserve the shared
+  // FYERS REST budget and option-subscription safety.
+  async function runCycle() {
+    if (stopped) return;
+    await discoverCandidates(now());
+    await processNextCandidate();
   }
 
   function start() {
@@ -137,7 +167,7 @@ export function createAutonomousEntryWorker({
     timer = setIntervalFn(() => { void runCycle(); }, Math.max(250, intervalMs));
     timer?.unref?.();
     void runCycle();
-    emit('WORKER_STARTED', { intervalMs });
+    emit('WORKER_STARTED', { intervalMs, discoveryIndependent:true, processingConcurrency:1 });
     return snapshot();
   }
   function stop() {
@@ -150,13 +180,14 @@ export function createAutonomousEntryWorker({
   function snapshot() {
     return {
       status: stopped ? 'STOPPED' : busy ? 'PROCESSING' : 'RUNNING',
-      busy, busySinceAt:busySinceAt ? new Date(busySinceAt).toISOString() : null,
+      busy, discoveryBusy, busySinceAt:busySinceAt ? new Date(busySinceAt).toISOString() : null,
       sessionOpen: !stopped && Boolean(isSessionOpen(now())),
       heartbeatAt: lastHeartbeatAt ? new Date(lastHeartbeatAt).toISOString() : null,
       lastCycleAt: lastCycleAt ? new Date(lastCycleAt).toISOString() : null,
       lastCandidateAt: lastCandidateAt ? new Date(lastCandidateAt).toISOString() : null,
       lastCandidateKey, lastResult, lastReason,
       queueDepth: queue.length, discovered, processed, confirmed, retries, rejected,
+      discoveryCycles, processingConcurrency:1,
       queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS',
       queued: queue.slice(0, 20).map(item => ({
         key: item.key, attempts: item.attempts,

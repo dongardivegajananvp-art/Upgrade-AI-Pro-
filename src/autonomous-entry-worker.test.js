@@ -153,3 +153,43 @@ test('finished candidate deduplication survives a full 2,180-candidate F&O strat
     'a completed candidate must not be rediscovered as actionable during the same candle');
   worker.stop();
 });
+
+
+test('candidate discovery continues and fills vacant queue slots while one Entry candidate is processing', async () => {
+  let release;
+  let reads = 0;
+  let processCalls = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => {
+      reads++;
+      return [
+        { key: 'ABC|SLOW_OPTION_FEED|LONG|1500' },
+        { key: 'XYZ|MOMENTUM|LONG|1500' }
+      ];
+    },
+    processCandidate: async candidate => {
+      processCalls++;
+      if (candidate.key.startsWith('ABC|')) await gate;
+      return { status: 'NO_TRADE' };
+    },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  assert.equal(processCalls, 1, 'only the first candidate should be in serial verification');
+  assert.equal(worker.snapshot().busy, true);
+  await worker.runCycle();
+  const state = worker.snapshot();
+  assert.ok(reads >= 2, 'candidate discovery must run again while verification is blocked');
+  assert.equal(state.queueDepth, 1, 'the second candidate should occupy the vacant queue slot');
+  assert.equal(processCalls, 1, 'discovery must not start a concurrent FYERS verification');
+  assert.equal(state.processingConcurrency, 1);
+  release();
+  await flush();
+  await worker.runCycle();
+  assert.equal(processCalls, 2, 'the queued candidate should be processed after the first finishes');
+  worker.stop();
+});

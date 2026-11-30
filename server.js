@@ -814,8 +814,10 @@ function ensureFyersMarketStarted() {
   const socketCooldown = getSocketRateLimitState();
   const restHoldUntil = Number(restCooldown.cooldownUntil) || 0;
   const socketHoldUntil = Number(socketCooldown.socketCooldownUntil) || 0;
-  const providerHoldUntil = Math.max(restHoldUntil, socketHoldUntil,
-    restCooldown.cooldownActive && restHoldUntil <= Date.now() ? Date.now() + 15 * 60_000 : 0);
+  const fallbackRestHoldUntil = restCooldown.cooldownActive && restHoldUntil <= Date.now()
+    ? (fnoUniverseLoadRetryAt > Date.now() ? fnoUniverseLoadRetryAt : Date.now() + 15 * 60_000)
+    : 0;
+  const providerHoldUntil = Math.max(restHoldUntil, socketHoldUntil, fallbackRestHoldUntil);
   if (providerHoldUntil > Date.now()) fnoUniverseLoadRetryAt = Math.max(fnoUniverseLoadRetryAt, providerHoldUntil);
   if (fnoUniverseLoadedDate !== sessionDate && !fnoUniverseLoadPromise &&
       Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {

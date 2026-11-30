@@ -2,10 +2,9 @@ export function planActiveSetupRestore({
   currentSetups = [],
   incomingSetups = [],
   normalizeSetup,
-  maxActiveSetups = 2
 } = {}) {
-  if (!Array.isArray(incomingSetups) || incomingSetups.length > maxActiveSetups) {
-    return { ok:false, reason:'At most two verified active setups may be restored' };
+  if (!Array.isArray(incomingSetups)) {
+    return { ok:false, reason:'Active setup restore payload must be an array' };
   }
   if (typeof normalizeSetup !== 'function') {
     return { ok:false, reason:'Active setup validator is unavailable' };
@@ -30,9 +29,6 @@ export function planActiveSetupRestore({
     }
 
     const activeRows = [...next.values()].filter(row => row.status === 'ACTIVE');
-    if (activeRows.length >= maxActiveSetups) {
-      return { ok:false, reason:'Maximum two active setups already retained' };
-    }
     if (activeRows.some(row => row.underlying === normalized.underlying || row.contract === normalized.contract)) {
       return { ok:false, reason:'Duplicate active underlying or option contract is not allowed' };
     }

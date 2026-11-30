@@ -367,7 +367,8 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   assert.match(app,/const nextCandidate=data\.top3\.find/);
   assert.match(app,/qualityScore!==null/);
   assert.match(server,/excludeSymbols:excludedUnderlyings/);
-  assert.match(server,/ACTIVE_SETUP_LIMIT_NO_TRADE/);
+  assert.doesNotMatch(server,/ACTIVE_SETUP_LIMIT_NO_TRADE|MAX_ACTIVE_SETUP_LEDGER/);
+  assert.match(server,/availableSetupSlots:null/);
   assert.match(server,/recentlyClosedSetupByUnderlying/);
   assert.match(server,/closedCandleTime/);
   assert.match(app,/userSelectedSymbol=false;lastAutoTop3CandidateKey=null/);

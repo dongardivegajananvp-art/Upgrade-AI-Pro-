@@ -2,7 +2,6 @@ export function getOpportunityCycleState({
   setups = [],
   recentlyClosed = new Map(),
   latestCandleTimes = new Map(),
-  maxActiveSetups = 2
 } = {}) {
   const activeRows = setups.filter(row => row?.status === 'ACTIVE');
   const activeUnderlyings = [...new Set(activeRows.map(row => row.underlying).filter(Boolean))];
@@ -17,13 +16,12 @@ export function getOpportunityCycleState({
   const excludedUnderlyings = [...new Set([...activeUnderlyings, ...coolingUnderlyings])];
   return {
     activeCount: activeRows.length,
-    availableSlots: Math.max(0, Number(maxActiveSetups) - activeRows.length),
+    // null means deliberately uncapped; provider limits are enforced by socket admission.
+    availableSlots: null,
     activeUnderlyings,
     coolingUnderlyings,
     expiredClosedUnderlyings,
     excludedUnderlyings,
-    status: activeRows.length >= Number(maxActiveSetups)
-      ? 'WAITING_FOR_ACTIVE_SLOT'
-      : 'SCANNING_FOR_NEXT_CANDIDATE'
+    status: 'SCANNING_FOR_NEXT_CANDIDATE'
   };
 }

@@ -2,24 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getOpportunityCycleState } from './opportunity-cycle.js';
 
-test('one active setup leaves one slot and excludes its underlying from the next candidate queue',()=>{
-  const state=getOpportunityCycleState({
-    setups:[{status:'ACTIVE',underlying:'NSE:AAA-EQ'}],
-    maxActiveSetups:2
-  });
-  assert.equal(state.activeCount,1);
-  assert.equal(state.availableSlots,1);
-  assert.deepEqual(state.excludedUnderlyings,['NSE:AAA-EQ']);
-});
-
-test('two active setups hold option handoff while scanner capacity remains bounded at zero',()=>{
-  const state=getOpportunityCycleState({
-    setups:[{status:'ACTIVE',underlying:'NSE:AAA-EQ'},{status:'ACTIVE',underlying:'NSE:BBB-EQ'}],
-    maxActiveSetups:2
-  });
-  assert.equal(state.availableSlots,0);
-  assert.equal(state.status,'WAITING_FOR_ACTIVE_SLOT');
-  assert.deepEqual(state.excludedUnderlyings,['NSE:AAA-EQ','NSE:BBB-EQ']);
+test('multiple active setups do not create an artificial count cap and their underlyings remain excluded',()=>{
+  const setups=Array.from({length:25},(_,i)=>({status:'ACTIVE',underlying:'NSE:STOCK'+i+'-EQ'}));
+  const state=getOpportunityCycleState({setups});
+  assert.equal(state.activeCount,25);
+  assert.equal(state.availableSlots,null);
+  assert.equal(state.status,'SCANNING_FOR_NEXT_CANDIDATE');
+  assert.equal(state.excludedUnderlyings.length,25);
 });
 
 test('an exited underlying stays excluded until a newer completed five-minute candle arrives',()=>{

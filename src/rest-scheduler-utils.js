@@ -10,11 +10,11 @@ export function isRestBackgroundPriority(priority = 0) {
   return value < REST_PRIORITY.CHART && value !== REST_PRIORITY.ACCOUNT;
 }
 
-// Allow a read-only Account Feed request to act as the one recovery probe after startup/cooldown.
-// Scanner, research, context and warmup remain blocked until a higher-trust request succeeds.
+// Only interactive Chart/Entry work may perform the single recovery probe after startup/cooldown.
+// Automatic Account Feed polling and all background scans remain blocked until recovery succeeds.
 export function canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted = false, priority } = {}) {
   const level=Number(priority);
-  const trustedProbe=level===REST_PRIORITY.ACCOUNT || level>=REST_PRIORITY.CHART;
+  const trustedProbe=level>=REST_PRIORITY.CHART;
   return !Boolean(recoveryProbeRequired) || (!Boolean(recoveryProbeAttempted) && trustedProbe);
 }
 
@@ -74,9 +74,10 @@ export function getRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs =
   return boundedBackoffUntil(current, retryAfter, n, baseMs, maxMs);
 }
 
-// Cloudflare documents a 30-second default Retry-After for 1015.
+// Cloudflare 1015 persisted across process restarts and repeated socket probes in production.
+// Hold at least 15 minutes after the first 1015, then exponentially back off to one hour.
 // Repeated 1015 responses back off further, but never trigger FYERS' daily quota lock.
-export function getCloudflareRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs = 30_000, maxMs = 15 * 60_000) {
+export function getCloudflareRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs = 15 * 60_000, maxMs = 60 * 60_000) {
   return boundedBackoffUntil(now, retryAfter, attempt, baseMs, maxMs);
 }
 
@@ -93,7 +94,7 @@ export function getRecoveryProbeRetryDelayMs(attempt, baseMs = 60_000, maxMs = 5
   return Math.min(cap, base * (2 ** Math.min(n - 1, 20)));
 }
 
-export function getSocketRateLimitBackoffMs(attempt, baseMs = 60_000, maxMs = 15 * 60_000) {
+export function getSocketRateLimitBackoffMs(attempt, baseMs = 15 * 60_000, maxMs = 60 * 60_000) {
   const n = Math.max(1, Math.floor(Number(attempt) || 1));
   const base = Math.max(1, Number(baseMs) || 60_000);
   const cap = Math.max(base, Number(maxMs) || 15 * 60_000);
@@ -156,10 +157,10 @@ export function buildRestRateLimitContext({ requestRecord, requestSources = [], 
 // Cloudflare 1015 was observed on mixed REST traffic at only eight requests/minute.
 // Apply a conservative process-local rolling budget to every FYERS REST endpoint,
 // not only /history. This is an application safety guard, not a published FYERS quota.
-export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 6, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
+export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
-  const limit = Math.max(1, Math.floor(Number(maxRequests) || 6));
+  const limit = Math.max(1, Math.floor(Number(maxRequests) || 2));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
     .filter(item => !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
@@ -173,10 +174,10 @@ export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxR
 // Cloudflare 1015 was observed on /data/history at 11 requests in one minute.
 // Keep this endpoint below that observed edge threshold with a conservative
 // rolling-window ceiling; this is an application guard, not FYERS' published plan limit.
-export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 8, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
+export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
-  const limit = Math.max(1, Math.floor(Number(maxRequests) || 8));
+  const limit = Math.max(1, Math.floor(Number(maxRequests) || 1));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
     .filter(item => item?.path === '/history' && !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
@@ -237,15 +238,15 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
 // Queue age limits prevent requests whose UI/market context has expired from
 // being submitted upstream after a long rate-governor wait.
 export function getRestTotalWindowLimit(priority = 0) {
-  // Cloudflare 1015 hit the shared origin on mixed REST traffic. Cap ordinary
-  // non-Entry work at three requests/minute; Account Feed and Entry may use the
-  // full five-request origin budget, with their own reserved windows below.
-  return Number(priority) >= REST_PRIORITY.ENTRY ? 5 : 3;
+  // Cloudflare 1015 occurred below the previous application ceiling. Use a strict
+  // two-request shared rolling-minute budget for every REST priority; priority
+  // only determines queue order, never a rate-limit bypass.
+  return 2;
 }
 
-// Positions and orderbook are separate read-only endpoints. Keep two slots per
-// rolling minute available to Account Feed so scanner/research cannot starve it.
-export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000) {
+// Positions and orderbook share one Account Feed slot per rolling minute; they
+// alternate fairly rather than burst together into the Cloudflare edge.
+export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
   return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
     REST_PRIORITY.ACCOUNT, REST_PRIORITY.ACCOUNT);
 }
@@ -263,7 +264,7 @@ export function getRestQueueMaxAgeMs(priority = 0) {
   // Scanner history runs under the two-requests/minute background cap.
   // Allow one full 30s budget interval plus pacing/jitter; callers revalidate
   // exchange-time freshness and completed-candle continuity after the wait.
-  if (value === REST_PRIORITY.SCANNER) return 40_000;
+  if (value === REST_PRIORITY.SCANNER) return 75_000;
   return 120_000;
 }
 

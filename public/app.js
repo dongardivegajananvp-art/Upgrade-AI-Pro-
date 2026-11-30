@@ -72,13 +72,20 @@ function tickStatusText(md, freshCount) {
   if (freshCount > 0) return 'FYERS PARTIAL / STALE · ' + freshCount + '/3 INDEX TICKS FRESH';
   return 'FYERS STALE · WAITING FOR FRESH EXCHANGE TICKS';
 }
-function saveActiveSetups() { try { localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups.slice(-10))); } catch {} }
+function retainSetupHistory(rows=[]) {
+  // There is no active-setup cap. Keep every ACTIVE setup and only bound closed
+  // display history so localStorage cannot silently discard live risk monitors.
+  const active=rows.filter(row=>row?.status==='ACTIVE');
+  const closed=rows.filter(row=>row?.status!=='ACTIVE').slice(-20);
+  return [...closed,...active];
+}
+function saveActiveSetups() { try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
 function mergeActiveSetups(rows=[]) {
   if(!Array.isArray(rows)||!rows.length)return;
   const activeBefore=activeSetups.filter(row=>row.status==='ACTIVE').length;
   const byId=new Map(activeSetups.map(row=>[row.id,row]));
   for(const row of rows) { if(!row?.id)continue; const prior=byId.get(row.id); byId.set(row.id,prior?.status&&prior.status!=='ACTIVE'?prior:{...prior,...row}); }
-  activeSetups=[...byId.values()].slice(-10);
+  activeSetups=retainSetupHistory([...byId.values()]);
   const activeAfter=activeSetups.filter(row=>row.status==='ACTIVE').length;
   if(activeAfter<activeBefore) {
     // A closed setup releases a slot. Re-arm automatic candidate handoff;

@@ -445,7 +445,7 @@ export function needsDailyTrendPullbackHistory(candles=[],exchangeTime) {
  return Boolean(touch&&((number(last.close)>number(p.high)&&number(last.close)>e20)||(number(last.close)<number(p.low)&&number(last.close)<e20)));
 }
 
-export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null }) {
+export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null, requiredStrategy=null }) {
   const fail=(reason)=>({status:'DATA_UNAVAILABLE_NO_TRADE',reason,strategyLedger:STRATEGIES.map(strategy=>({strategy,status:'BLOCKED',reason}))});
   const tickFresh=t=>{if(!t||!finite(t.price)||number(t.price)<=0||!finite(t.exchangeTime)||!finite(t.receivedAt))return false;const receiptAge=now-number(t.receivedAt),exchangeAge=now/1000-number(t.exchangeTime),exchangeReceiptDelay=number(t.receivedAt)-number(t.exchangeTime)*1000;return receiptAge>=0&&receiptAge<=10000&&exchangeAge>=-3&&exchangeReceiptDelay>=0&&exchangeReceiptDelay<=5000;};
   const historicalRows=Array.isArray(underlyingCandles)?underlyingCandles:[];
@@ -507,6 +507,8 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   consider('OPENING_RANGE_BREAKOUT',sessionRows.length>=1&&sessionContiguous,()=>detectOpeningRange(rows,sessionStartMinute),sessionRows.length<1?'No completed current-session opening-range candle is available':'Current-session candles are not contiguous','No completed 5-minute candle broke and retested the first-candle/15-minute opening range');
   consider('EMA20_EMA50_TREND',w50,()=>detectEmaTrend(rows),'Requires 50 contiguous completed 5-minute candles; EMA20/EMA50 window unavailable or discontinuous','Close is not above EMA20 > EMA50 for LONG or below EMA20 < EMA50 for SHORT');
   strategyLedger.sort((a,b)=>STRATEGIES.indexOf(a.strategy)-STRATEGIES.indexOf(b.strategy));
+  const strategyCandidates = candidates.slice();
+  if (requiredStrategy) candidates.splice(0,candidates.length,...strategyCandidates.filter(item=>item.strategy===requiredStrategy));
   if(!candidates.length){
     if(triggerRejected.length)return{status:'NO_TRADE',reason:'Strategy price-level confirmation could not be verified',rejectedStrategies:triggerRejected,evaluatedStrategies:evaluated,blockedStrategies:blocked,strategyLedger};
     if(!evaluated.length)return {...fail('No strategy had its required fresh, contiguous candle window; blocked: '+blocked.join(', ')),strategyLedger};
@@ -533,7 +535,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
     evidence:item.research.evidence,timeframes:item.research.timeframes,
     invalidation:item.research.invalidation
   })):[];
-  return{status:'UNDERLYING_SETUP_CONFIRMED',...candidates[0],researchRanking,strategyLedger,underlyingPrice:number(underlyingTick?.price??last.close),underlyingCandleTime:last.time, ...(historicalMode?{dataMode:'HISTORICAL_CANDLES_ONLY'}:{})};
+  return{status:'UNDERLYING_SETUP_CONFIRMED',...candidates[0],strategyCandidates:strategyCandidates.map(item=>({...item})),researchRanking,strategyLedger,underlyingPrice:number(underlyingTick?.price??last.close),underlyingCandleTime:last.time, ...(historicalMode?{dataMode:'HISTORICAL_CANDLES_ONLY'}:{})};
 }
 
 export function validateStrategyOptionContract({strategy,underlyingSide,underlyingSymbol,contract,now=Date.now()}={}) {
@@ -558,7 +560,7 @@ export function validateStrategyOptionContract({strategy,underlyingSide,underlyi
   return {ok:true,expectedSide,underlying:expectedUnderlying};
 }
 
-export function evaluateNineStrategies({ underlyingCandles, underlyingTick, optionCandles, optionTick, contract, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600 }) {
+export function evaluateNineStrategies({ underlyingCandles, underlyingTick, optionCandles, optionTick, contract, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, requiredStrategy=null }) {
   let setup=null;
   const blockDetected=(reason)=>({
     status:'DATA_UNAVAILABLE_NO_TRADE',reason,
@@ -566,7 +568,7 @@ export function evaluateNineStrategies({ underlyingCandles, underlyingTick, opti
   });
   const fail=(reason)=>({status:'DATA_UNAVAILABLE_NO_TRADE',reason});
   const tickFresh=t=>Boolean(t&&finite(t.price)&&number(t.price)>0&&finite(t.exchangeTime)&&finite(t.receivedAt)&&now-number(t.receivedAt)>=0&&now-number(t.receivedAt)<=10000&&now/1000-number(t.exchangeTime)>=-3&&number(t.receivedAt)-number(t.exchangeTime)*1000>=0&&number(t.receivedAt)-number(t.exchangeTime)*1000<=5000);
-  setup=detectNineStrategySetup({underlyingCandles,underlyingTick,dailyCandles,fifteenMinuteCandles,isTopGainer,now,sessionStartMinute,sessionCloseMinute,researchEnabled,marketRegime,maxCandleAgeSeconds});
+  setup=detectNineStrategySetup({underlyingCandles,underlyingTick,dailyCandles,fifteenMinuteCandles,isTopGainer,now,sessionStartMinute,sessionCloseMinute,researchEnabled,marketRegime,maxCandleAgeSeconds,requiredStrategy});
   if(setup.status!=='UNDERLYING_SETUP_CONFIRMED')return setup;
   if(!tickFresh(optionTick))return blockDetected('Fresh FYERS option premium tick is required');
   const chosen=setup;

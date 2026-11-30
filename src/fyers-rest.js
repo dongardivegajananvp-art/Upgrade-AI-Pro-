@@ -4,7 +4,7 @@ import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getClou
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const API_BASE = 'https://api-t1.fyers.in/api/v3';
-const MIN_REST_GAP_MS = 4000;
+const MIN_REST_GAP_MS = 12_000;
 const MAX_REST_QUEUE_SIZE = 100;
 let nextRequestAt = 0;
 let cooldownUntil = 0;
@@ -184,7 +184,7 @@ async function drainRestQueue() {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
         const totalWindowWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
         const backgroundWindowWait = isRestBackgroundPriority(job.priority)
-          ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+          ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
           : 0;
         const accountWindowWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
           ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
@@ -193,9 +193,9 @@ async function drainRestQueue() {
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (job.url.pathname === '/history') {
-          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 8);
+          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1);
           const historyBackgroundWait = isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           return historyWindowWait === 0 && historyBackgroundWait === 0;
         }
@@ -205,7 +205,7 @@ async function drainRestQueue() {
         const waits = restQueue.map(job => {
           const totalWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
           const backgroundWait = isRestBackgroundPriority(job.priority)
-            ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           const historyWait = job.url.pathname === '/history'
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 8)
@@ -616,8 +616,8 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
       : 0,
     historyWindowWaitMs: path === '/history'
       ? Math.max(
-          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 8),
-          background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
+          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1),
+          background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
         )
       : 0
   });
@@ -676,11 +676,11 @@ export function getRestDiagnostics(now = Date.now()) {
     endpointHealth: buildRestEndpointHealth(recentUpstreamRequests, now),
     lastRateLimitAt,
     minGapMs: MIN_REST_GAP_MS,
-    rollingWindowLimitPerMinute: 5,
-    nonEntryRollingWindowLimitPerMinute: 3,
-    entryReservedSlotsPerMinute: 2,
-    backgroundRollingWindowLimitPerMinute: 2,
-    accountRollingWindowLimitPerMinute: 2,
+    rollingWindowLimitPerMinute: 2,
+    nonEntryRollingWindowLimitPerMinute: 2,
+    entryReservedSlotsPerMinute: 0,
+    backgroundRollingWindowLimitPerMinute: 1,
+    accountRollingWindowLimitPerMinute: 1,
     accountTrafficUsesNonEntryGlobalBudget: true,
     rollingWindowScope: 'ALL_FYERS_REST_ENDPOINTS_PROCESS_LOCAL',
     queueDepth: restQueue.length,
@@ -712,7 +712,7 @@ export function getRestDiagnostics(now = Date.now()) {
 }
 
 // Scanner cache accessors expose only FYERS history already fetched through the
-// shared 4-second REST scheduler; they never trigger extra upstream requests.
+// shared 12-second REST scheduler; they never trigger extra upstream requests.
 export function getCachedResearchHistories() {
   return {
     fiveMinute: new Map([...fiveMinuteCache].map(([symbol, entry]) => [symbol, entry.value])),

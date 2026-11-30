@@ -350,6 +350,16 @@ test('Top Gainer keeps its own breakout rule and is not subjected to Opening Ran
   assert.ok(result.strategyLedger.every(row=>row.status!=='SKIPPED_AFTER_FIRST_PASS'));
   assert.equal(result.strategy,'TOP_GAINER_MOMENTUM_BREAKOUT');
   assert.equal(result.triggerConfirmation,undefined,'Top Gainer must not receive the Opening Range-only candle-quality gate');
+  assert.ok(Array.isArray(result.strategyCandidates));
+  assert.ok(result.strategyCandidates.some(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'));
+  const scoped = detectNineStrategySetup({
+    underlyingCandles, underlyingTick:{symbol:'NSE:ABC-EQ',price:102.1,exchangeTime:now/1000,receivedAt:now},
+    isTopGainer:true,researchEnabled:false,requiredStrategy:'TOP_GAINER_MOMENTUM_BREAKOUT',now
+  });
+  assert.equal(scoped.status,'UNDERLYING_SETUP_CONFIRMED');
+  assert.equal(scoped.strategy,'TOP_GAINER_MOMENTUM_BREAKOUT');
+  assert.ok(scoped.strategyCandidates.every(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'));
+
 });
 
 

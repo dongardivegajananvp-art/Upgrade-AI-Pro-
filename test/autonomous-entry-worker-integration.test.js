@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = path => readFile(new URL(path, import.meta.url), 'utf8');
+
+test('autonomous Entry worker waits until authenticated browser active-setup restore completes', async () => {
+  const server = await read('../server.js');
+  assert.ok(server.includes("import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js'"));
+  assert.ok(server.includes('function startAutonomousEntryWorker()'));
+  const bootstrapStart = server.indexOf('function ensureFyersMarketStarted()');
+  const bootstrapEnd = server.indexOf('const server = http.createServer', bootstrapStart);
+  const bootstrap = server.slice(bootstrapStart, bootstrapEnd);
+  assert.ok(!bootstrap.includes('startAutonomousEntryWorker()'));
+  const restoreStart = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/active-setups')");
+  const restoreEnd = server.indexOf("if (req.method === 'GET' && url.pathname.startsWith('/api/'))", restoreStart);
+  const restoreRoute = server.slice(restoreStart, restoreEnd);
+  assert.ok(restoreRoute.includes("subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED'"));
+  assert.ok(restoreRoute.includes('const worker = startAutonomousEntryWorker()'));
+  assert.ok(server.includes('async function readJson(req, maxBytes = 4096)'));
+  assert.ok(restoreRoute.includes('readJson(req,256*1024)'),'active setup restore must support bounded multi-setup payloads');
+  assert.ok(server.includes('getCandidates:getAutonomousEntryCandidates'));
+  assert.ok(server.includes('processCandidate:processAutonomousEntryCandidate'));
+  assert.ok(server.includes('maxQueueSize:2_500'),'queue must accommodate up to ten strategy candidates across the 218-symbol F&O universe');
+});
+
+test('autonomous Entry reuses official option master, isolated socket pins and the ten-strategy option verifier', async () => {
+  const server = await read('../server.js');
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  assert.match(processor, /getFyersOptionChain\(/);
+  assert.match(processor, /const exchangeBucket = Number\.isFinite/);
+  assert.match(processor, /cachedLastTime === exchangeBucket/);
+  assert.match(processor, /getVerifiedOptionContract\(/);
+  assert.match(processor, /pinSetupEvaluationSymbols\(/);
+  assert.match(server, /evaluateNineStrategies\(/);
+  assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
+  assert.match(server, /countFreshIndexTicks\(/);
+  assert.match(server, /isFreshFnoTick\(/);
+  assert.match(server, /normalizeActiveSetup\(/);
+  assert.match(server, /activeSetupLedger\.set\(retained\.id,retained\)/);
+});
+
+test('active option subscriptions have no two-contract cap and remain inside FYERS 100-symbol limit', async () => {
+  const socket = await read('../src/fyers-market-socket.js');
+  const start = socket.indexOf('export function setActiveTradeOptionSymbols');
+  const end = socket.indexOf('\nexport function setSelectedOptionSymbol', start);
+  const fn = socket.slice(start, end);
+  assert.doesNotMatch(fn, /symbols\.length\s*>\s*2/);
+  assert.match(fn, /desiredCount\s*>\s*100/);
+  assert.match(fn, /no setup was retained without live exit monitoring/);
+});
+
+test('worker diagnostics explicitly disclose that its queue is process-local', async () => {
+  const worker = await read('../src/autonomous-entry-worker.js');
+  assert.match(worker, /queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS'/);
+  assert.ok(worker.includes('finishedKeys.size > 5_000'),'finished-key dedup must cover a complete F&O strategy pass');
+});
+
+test('browser setup persistence never truncates ACTIVE setups when retaining closed history', async () => {
+  const app = await read('../public/app.js');
+  assert.match(app, /function retainSetupHistory\(rows=\[\]\)/);
+  assert.match(app, /const active=rows\.filter\(row=>row\?\.status==='ACTIVE'\)/);
+  assert.match(app, /const closed=rows\.filter\(row=>row\?\.status!=='ACTIVE'\)\.slice\(-20\)/);
+  assert.match(app, /activeSetups=retainSetupHistory\(\[\.\.\.byId\.values\(\)\]\)/);
+  assert.doesNotMatch(app, /activeSetups\.slice\(-10\)/);
+  assert.doesNotMatch(app, /JSON\.stringify\(activeSetups\.slice\(-10\)\)/);
+});

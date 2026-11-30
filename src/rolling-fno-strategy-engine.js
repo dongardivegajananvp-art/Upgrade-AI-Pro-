@@ -28,13 +28,21 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
       fresh: Boolean(tick && now - Number(tick.receivedAt) >= 0 && now - Number(tick.receivedAt) <= 10000 && now / 1000 - Number(tick.exchangeTime) >= -3 && Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 >= 0 && Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 <= 5000)
     };
     evaluations.push(row);
-    if (result.status === 'UNDERLYING_SETUP_CONFIRMED' && row.fresh) {
-      if (!excluded.has(symbol)) candidates.push({ ...row, side: result.side, strategy: result.strategy,
-        lastCompletedCandleTime: five?.candles?.at(-1)?.time || null,
-        qualityScore: null, grade: 'PRICE_SETUP', targetR: 2,
-        targetRationale: 'Minimum 2R is calculated only after official option verification',
-        evidence: ['Fresh FYERS underlying tick', 'Completed 5-minute strategy price structure'],
-        invalidation: 'Re-evaluate the strategy structure on the next completed 5-minute candle' });
+    if (result.status === 'UNDERLYING_SETUP_CONFIRMED' && row.fresh && !excluded.has(symbol)) {
+      // Preserve every independently detected strategy trigger for server-side
+      // option verification. The UI's Top 3 remains display-only.
+      const strategyCandidates = Array.isArray(result.strategyCandidates) && result.strategyCandidates.length
+        ? result.strategyCandidates : [result];
+      for (const setup of strategyCandidates) {
+        if (!setup || !['LONG','SHORT'].includes(setup.side) || !setup.strategy) continue;
+        candidates.push({ ...row, side: setup.side, strategy: setup.strategy,
+          breakoutLevel: setup.breakoutLevel, confirmedAt: setup.confirmedAt,
+          lastCompletedCandleTime: result.underlyingCandleTime || null,
+          qualityScore: null, grade: 'PRICE_SETUP', targetR: 2,
+          targetRationale: 'Minimum 2R is calculated only after official option verification',
+          evidence: ['Fresh FYERS underlying tick', 'Completed 5-minute strategy price structure'],
+          invalidation: 'Re-evaluate this strategy structure on the next completed 5-minute candle' });
+      }
     }
   }
   // Prefer a fresh Top-5 F&O gainer when multiple price-only candidates are
@@ -42,6 +50,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   candidates.sort((a,b) => Number(gainers.has(b.symbol))-Number(gainers.has(a.symbol)) ||
     Number(b.lastCompletedCandleTime||0)-Number(a.lastCompletedCandleTime||0) ||
     String(a.symbol).localeCompare(String(b.symbol)));
+  const rankedCandidates = candidates.map((item,index)=>({...item,rank:index+1}));
   return {
     status: candidates.length ? 'PRICE_SETUPS_AVAILABLE' : 'NO_PRICE_SETUP',
     universeCount: evaluations.length,
@@ -49,7 +58,10 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     blockedCount: evaluations.filter(row => row.status === 'DATA_UNAVAILABLE_NO_TRADE').length,
     candidateCount: candidates.length,
     coverageMode: 'ROLLING_FO_UNIVERSE_NOT_SIMULTANEOUS',
-    top3: candidates.slice(0,3).map((item,index)=>({...item,rank:index+1})),
+    // UI continues to render only Top 3; the autonomous server worker receives
+    // the complete fresh candidate list so a display ranking cannot cap Entries.
+    candidates: rankedCandidates,
+    top3: rankedCandidates.slice(0,3),
     evaluations
   };
 }

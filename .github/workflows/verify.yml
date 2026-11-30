@@ -21,6 +21,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check server.js
+          node --check src/autonomous-entry-worker.js
           node --check src/api-access.js
           node --check public/app.js
           node --check src/fyers-market-socket.js

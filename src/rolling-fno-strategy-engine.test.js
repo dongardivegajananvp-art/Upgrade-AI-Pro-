@@ -37,7 +37,7 @@ test('rolling scanner surfaces a fresh 5m price setup without daily/15m research
     fiveMinute:new Map([[symbol,{candles}]]),now
   });
   assert.equal(result.status,'PRICE_SETUPS_AVAILABLE');
-  assert.equal(result.candidateCount,1);
+  assert.equal(result.candidateCount,2);
   assert.ok(['EMA20_EMA50_TREND','DAY_HIGH_LOW_BREAK_RETEST'].includes(result.top3[0].strategy));
   assert.equal(result.top3[0].side,'LONG');
   assert.equal(result.top3[0].grade,'PRICE_SETUP');
@@ -77,4 +77,62 @@ test('rolling scanner passes cached daily history into Strategy 3 ledger',()=>{
  const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
  const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),fiveMinute:new Map([[symbol,{candles:five}]]),daily:new Map([[symbol,{candles:daily}]]),now});
  assert.ok(result.evaluations[0].strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'));
+});
+
+test('autonomous queue receives all fresh candidates while UI ranking remains Top 3',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
+  });
+  const symbols=['NSE:AAA-EQ','NSE:BBB-EQ','NSE:CCC-EQ','NSE:DDD-EQ'];
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,exchangeTime:now/1000-1,receivedAt:now}]));
+  const history=new Map(symbols.map(symbol=>[symbol,{candles}]));
+  const result=evaluateRollingFnoUniverse({universe:symbols.map(symbol=>({symbol})),ticks,fiveMinute:history,now});
+  assert.equal(result.candidateCount,8);
+  assert.equal(result.candidates.length,8);
+  assert.equal(result.top3.length,3);
+  assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4,5,6,7,8]);
+});
+
+test('rolling scanner fans out every independently detected strategy while UI remains Top 3',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,
+    topGainers:[{symbol,fresh:true}]
+  });
+  const strategies=result.candidates.filter(item=>item.symbol===symbol).map(item=>item.strategy);
+  assert.ok(strategies.includes('TOP_GAINER_MOMENTUM_BREAKOUT'));
+  assert.ok(strategies.includes('EMA20_EMA50_TREND'));
+  assert.ok(result.candidateCount>1,'each independent detected strategy must reach the Entry queue');
+  assert.equal(result.top3.length,Math.min(3,result.candidateCount));
+  assert.equal(new Set(result.candidates.map(item=>[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|'))).size,result.candidates.length);
+});
+
+test('rolling candidate identity uses the last completed candle, never the forming bucket',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:52},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const currentBucket=Math.floor((now/1000)/300)*300;
+  assert.equal(candles.at(-1).time,currentBucket);
+  const tick={symbol,price:153,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now
+  });
+  assert.ok(result.candidates.length>0);
+  assert.ok(result.candidates.every(item=>item.lastCompletedCandleTime===currentBucket-300));
 });

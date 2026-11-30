@@ -26,17 +26,18 @@ import { createSingleFlight } from './src/setup-evaluation-flight.js';
 import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
+import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const EXPECTED_REDIRECT_URI = 'https://upgrade-ai-pro.onrender.com/api/fyers/auth/callback';
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml' };
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 4096) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk.toString();
-    if (raw.length > 4096) throw new Error('Request body too large');
+    if (raw.length > maxBytes) throw new Error('Request body too large');
   }
   return raw ? JSON.parse(raw) : {};
 }
@@ -89,6 +90,8 @@ let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
+const autonomousEntryPending = new Map();
+let autonomousEntryWorker = null;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
 const fnoSymbolScanLedger = new Map();
@@ -537,6 +540,221 @@ function normalizeActiveSetup(input) {
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};
 }
+
+function getAutonomousEntryCandidates(now = Date.now()) {
+  if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
+  const market = getMarketData(now);
+  if (countFreshIndexTicks(market.indices || {}, now) !== 3) return [];
+  const rest = getRestDiagnostics();
+  if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
+  const snapshot = getFnoUniverseSnapshot();
+  if (!snapshot.universe.length) return [];
+  const histories = getCachedResearchHistories();
+  const latestCandleTimes = new Map(snapshot.universe.map(item => [
+    item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
+  ]));
+  const cycle = getOpportunityCycleState({
+    setups:[...activeSetupLedger.values()],
+    recentlyClosed:recentlyClosedSetupByUnderlying,
+    latestCandleTimes
+  });
+  for (const symbol of cycle.expiredClosedUnderlyings) recentlyClosedSetupByUnderlying.delete(symbol);
+  const result = evaluateRollingFnoUniverse({
+    universe:snapshot.universe,ticks:snapshot.ticks,
+    fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
+    topGainers:market.fno?.topGainers||[],now,
+    excludeSymbols:cycle.excludedUnderlyings
+  });
+  return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
+    .map(item => ({
+      ...item,
+      key:[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|')
+    }));
+}
+
+function releaseAutonomousCandidate(key) {
+  const pending = autonomousEntryPending.get(key);
+  if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);
+  autonomousEntryPending.delete(key);
+}
+
+async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()) {
+  const underlyingTick = getMarketTick(pending.underlying, now);
+  const freshIndexCount = countFreshIndexTicks(getMarketData(now).indices || {}, now);
+  if (freshIndexCount !== 3) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'All three FYERS index feeds must remain fresh before autonomous Entry evaluation' };
+  }
+  if (!isFreshFnoTick(underlyingTick,now) || !isFreshFnoTick(optionTick,now)) {
+    return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Fresh exchange-timestamped underlying and option ticks are required' };
+  }
+  const underlyingHistory = await getFiveMinuteHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m');
+  const optionHistory = await getFiveMinuteHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m');
+  const dailyHistory = await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily');
+  const evaluationAt = Date.now();
+  const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
+  const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
+  if (countFreshIndexTicks(getMarketData(evaluationAt).indices || {},evaluationAt) !== 3 ||
+      !isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
+    return { retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'FYERS data became stale while verified history was loading; no Entry was created' };
+  }
+  const result = evaluateNineStrategies({
+    underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
+    optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
+    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:[],
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
+  });
+  pending.lastUnderlyingCandleTime = underlyingHistory.candles.at(-1)?.time || null;
+  pending.lastOptionCandleTime = optionHistory.candles.at(-1)?.time || null;
+  pending.lastOptionBucket = Math.floor(Number(latestOption.exchangeTime)/300)*300;
+  pending.lastEvaluationAt = new Date(evaluationAt).toISOString();
+  pending.lastResult = result.status;
+  pending.lastReason = result.reason || null;
+  if (result.status === 'WAITING_FOR_OPTION_BREAKOUT') {
+    pending.entryTriggerPrice = Number(result.entryTriggerPrice);
+    pending.optionTickSize = Number(result.optionTickSize);
+    return { retryable:true,retryAfterMs:1_000,status:result.status,reason:result.reason };
+  }
+  if (result.status !== 'SETUP_CONFIRMED') {
+    const retryable = result.status === 'DATA_UNAVAILABLE_NO_TRADE' &&
+      /tick|stale|cooldown|rate limit|recovery probe|history|unavailable/i.test(String(result.reason||''));
+    return { retryable,retryAfterMs:retryable?5_000:undefined,status:result.status,reason:result.reason||'No verified option Entry confirmation' };
+  }
+
+  const duplicate = [...activeSetupLedger.values()].some(row =>
+    row.status === 'ACTIVE' && (row.underlying === pending.underlying || row.contract === pending.contract.symbol));
+  if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Underlying or exact option contract already has an active retained setup' };
+  const retained = normalizeActiveSetup({
+    id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
+    underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
+    entry:result.entry,stopLoss:result.stopLoss,target:result.target,
+    entryAt:new Date(evaluationAt).toISOString(),setupCandleTime:pending.candidate.lastCompletedCandleTime
+  });
+  if (!retained) return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Fixed Entry/SL/Target failed official contract or minimum 1:2 RR validation' };
+  const activeContracts = [...new Set([...activeSetupLedger.values()]
+    .filter(row=>row.status==='ACTIVE').map(row=>row.contract).concat(retained.contract))];
+  const subscription = setActiveTradeOptionSymbols(activeContracts);
+  if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') {
+    return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:subscription.reason||'FYERS live option monitoring capacity is unavailable; setup was not retained' };
+  }
+  activeSetupLedger.set(retained.id,retained);
+  updateActiveSetupLifecycle(getMarketData());
+  console.info('[AUTONOMOUS_ENTRY] setup retained:',JSON.stringify({
+    id:retained.id,underlying:retained.underlying,contract:retained.contract,
+    strategy:retained.strategy,entry:retained.entry,stopLoss:retained.stopLoss,
+    target:retained.target,rr:retained.rr,activeSetupCount:activeSetupLedger.size,
+    orders:'DISABLED',source:'SERVER_SIDE_WORKER'
+  }));
+  return { status:'SETUP_CONFIRMED',reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring' };
+}
+
+async function processAutonomousEntryCandidate(candidate, context = {}) {
+  const key = String(context.key || candidate.key || '');
+  const now = Date.now();
+  const restState = getRestDiagnostics();
+  if (restState.cooldownActive || restState.recoveryProbeRequired) {
+    const deadline = Number(restState.cooldownUntil);
+    return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
+      status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+  }
+  const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
+  const underlyingTickAtScan = getMarketTick(candidate.symbol,now);
+  const exchangeBucket = Number.isFinite(Number(underlyingTickAtScan?.exchangeTime))
+    ? Math.floor(Number(underlyingTickAtScan.exchangeTime)/300)*300 : 0;
+  const cachedCandles = Array.isArray(latestHistory?.candles) ? latestHistory.candles : [];
+  const cachedLastTime = Number(cachedCandles.at(-1)?.time || 0);
+  const currentCandleTime = cachedLastTime === exchangeBucket
+    ? Number(cachedCandles.at(-2)?.time || 0) : cachedLastTime;
+  if (!currentCandleTime || currentCandleTime !== Number(candidate.lastCompletedCandleTime)) {
+    releaseAutonomousCandidate(key);
+    return { status:'CANDIDATE_CANDLE_SUPERSEDED',reason:'Candidate completed candle is no longer the latest verified underlying candle' };
+  }
+  if (now/1000-(currentCandleTime+300)>600) {
+    releaseAutonomousCandidate(key);
+    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
+  }
+  if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
+  const marketAtStart = getMarketData(now);
+  if (countFreshIndexTicks(marketAtStart.indices || {},now) !== 3) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'All three FYERS index feeds must be fresh before option-chain work begins' };
+  }
+  const latestUnderlying = getMarketTick(candidate.symbol,now);
+  if (!isFreshFnoTick(latestUnderlying,now)) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
+  }
+  const active = [...activeSetupLedger.values()].some(row =>
+    row.status==='ACTIVE' && (row.underlying===candidate.symbol || row.strategy===candidate.strategy && row.setupCandleTime===candidate.lastCompletedCandleTime));
+  if (active) {
+    releaseAutonomousCandidate(key);
+    return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };
+  }
+
+  let pending = autonomousEntryPending.get(key);
+  if (!pending) {
+    const chainPayload = await getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain');
+    const chainData = chainPayload.data || chainPayload;
+    const selection = chooseDirectionalOption({
+      optionsChain:chainData.optionsChain||[],underlyingPrice:Number(latestUnderlying.price),side:candidate.side
+    });
+    if (selection.status !== 'CANDIDATE_SELECTED') {
+      return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };
+    }
+    const contract = getVerifiedOptionContract(selection.symbol);
+    const expectedUnderlying = String(candidate.symbol).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
+    if (!contract || contract.symbol!==selection.symbol || contract.underlying!==expectedUnderlying ||
+        contract.side!==selection.side || contract.side!==(candidate.side==='LONG'?'CE':'PE') ||
+        !Number.isFinite(Number(contract.expiry)) || Number(contract.expiry)*1000 < now ||
+        !(Number(contract.tickSize)>0) || !(Number(contract.lotSize)>0) || !contract.fyToken) {
+      return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'FYERS option-chain candidate did not match the active official NSE contract master' };
+    }
+    const pin = pinSetupEvaluationSymbols(key,[candidate.symbol,contract.symbol]);
+    if (pin.status!=='SETUP_EVALUATION_SYMBOLS_PINNED') {
+      return { retryable:true,retryAfterMs:10_000,status:'OPTION_FEED_PIN_PENDING',reason:pin.reason||'Independent option feed pin is not available yet' };
+    }
+    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey:key,
+      entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
+      createdAt:new Date(now).toISOString(),lastResult:'WAITING_FOR_FRESH_OPTION_TICK' };
+    autonomousEntryPending.set(key,pending);
+    console.info('[AUTONOMOUS_ENTRY] official option selected and independent feed pin requested:',JSON.stringify({
+      key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
+      strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize
+    }));
+    return { retryable:true,retryAfterMs:2_000,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
+  }
+
+  const optionTick = getMarketTick(pending.contract.symbol,now);
+  if (!isFreshFnoTick(optionTick,now)) {
+    return { retryable:true,retryAfterMs:2_000,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
+  }
+  const currentBucket = Math.floor(Number(optionTick.exchangeTime)/300)*300;
+  if (pending.entryTriggerPrice && Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice) &&
+      currentBucket===Number(pending.lastOptionBucket)) {
+    return { retryable:true,retryAfterMs:1_000,status:'WAITING_FOR_OPTION_BREAKOUT',reason:'Fresh option tick has not crossed the verified completed-candle high plus one official tick' };
+  }
+  if (pending.lastEvaluationAt && currentBucket===Number(pending.lastOptionBucket) &&
+      (!pending.entryTriggerPrice || Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice))) {
+    return { retryable:true,retryAfterMs:1_000,status:pending.lastResult||'WAITING_FOR_OPTION_BREAKOUT',reason:pending.lastReason||'Waiting for next fresh option tick' };
+  }
+  const result = await evaluateAutonomousCandidate(pending,optionTick,now);
+  if (result.status==='SETUP_CONFIRMED' || !result.retryable) releaseAutonomousCandidate(key);
+  return result;
+}
+
+function startAutonomousEntryWorker() {
+  if (autonomousEntryWorker) return autonomousEntryWorker.snapshot();
+  autonomousEntryWorker = createAutonomousEntryWorker({
+    getCandidates:getAutonomousEntryCandidates,
+    processCandidate:processAutonomousEntryCandidate,
+    isSessionOpen:isNseSignalWindow,
+    intervalMs:5_000,
+    maxQueueSize:2_500,
+    onEvent:event=>console.info('[AUTONOMOUS_ENTRY_WORKER]',JSON.stringify(event))
+  });
+  return autonomousEntryWorker.start();
+}
+
 function getSessionMarketData() {
   const market = getMarketData();
   if (!isFnoMasterCurrent()) {
@@ -576,6 +794,9 @@ function ensureFyersMarketStarted() {
   const market = startMarketSocket();
   startIndexStrategyScanner();
   startActiveSetupMonitor();
+  // Wait until the authenticated browser restores its persisted active-setup
+  // ledger before arming Entry. This prevents post-restart duplicate candidates
+  // racing ahead of locally persisted active setups.
   const sessionDate = getNseSessionDate();
   if (fnoUniverseRetryDate !== sessionDate) {
     fnoUniverseRetryDate = sessionDate;
@@ -717,7 +938,9 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && url.pathname === '/api/active-setups') return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row}))});
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
     try {
-      const body = await readJson(req);
+      // Active setup restoration may contain many independently retained setups;
+      // allow a bounded payload sized for the 100-symbol FYERS monitoring ceiling.
+      const body = await readJson(req,256*1024);
       const restore = planActiveSetupRestore({
         currentSetups:[...activeSetupLedger.values()],
         incomingSetups:body.setups,
@@ -728,7 +951,12 @@ const server = http.createServer(async (req,res) => {
       for (const row of restore.setups) activeSetupLedger.set(row.id,row);
       const contracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
       const subscription=setActiveTradeOptionSymbols(contracts);
-      return send(res,200,{status:subscription.status,setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
+      if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') {
+        return send(res,503,{status:'ACTIVE_SETUP_RESTORE_PENDING',reason:subscription.reason||'Active option feed pins are not ready; autonomous Entry remains paused',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
+      }
+      const worker = startAutonomousEntryWorker();
+      console.info('[AUTONOMOUS_ENTRY] browser active-setup restore acknowledged; server worker armed:',JSON.stringify({activeSetups:contracts.length,workerStatus:worker.status,orders:'DISABLED'}));
+      return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription,worker});
     } catch(error) {
       return send(res,400,{status:'REJECTED',reason:String(error.message||'Active setup restore failed').slice(0,180)});
     }
@@ -916,7 +1144,7 @@ const server = http.createServer(async (req,res) => {
         loadedDate:fnoUniverseLoadedDate, ordersEnabled:tradingEnabled(), authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
-        rest:getRestDiagnostics(), runtimeMemory:process.memoryUsage()
+        rest:getRestDiagnostics(), autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
       indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -952,7 +1180,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'THREE_INDEX_NINE_STRATEGY_UNDERLYING_ONLY',status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_NINE_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, strategyEngine:'NINE_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'THREE_INDEX_NINE_STRATEGY_UNDERLYING_ONLY',status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_NINE_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, strategyEngine:'NINE_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

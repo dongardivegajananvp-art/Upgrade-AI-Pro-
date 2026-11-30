@@ -49,12 +49,12 @@ test('identified FYERS quota errors use exponential backoff and fourth daily bre
   assert.equal(getRateLimitCooldownUntil(now, '72000', 4), now + 72000_000);
 });
 
-test('Cloudflare 1015 uses its 30-second baseline and never inherits FYERS rest-of-day lock', () => {
+test('Cloudflare 1015 holds for at least 15 minutes and never inherits FYERS rest-of-day lock', () => {
   const now = Date.parse('2026-11-21T10:00:00Z');
   const nextIstMidnight = Date.parse('2026-11-21T18:30:00Z');
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, '0', 1), now + 30_000);
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 2), now + 60_000);
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 3), now + 120_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, '0', 1), now + 15 * 60_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 2), now + 30 * 60_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 3), now + 60 * 60_000);
   assert.equal(getCloudflareRateLimitCooldownUntil(now, '7200', 1), now + 7200_000);
   assert.notEqual(getCloudflareRateLimitCooldownUntil(now, null, 4), nextIstMidnight);
 });
@@ -67,10 +67,10 @@ test('unknown 429 uses bounded backoff without assuming a FYERS daily quota brea
 });
 
 test('WebSocket 1015 backoff grows exponentially and remains bounded', () => {
-  assert.equal(getSocketRateLimitBackoffMs(1), 60000);
-  assert.equal(getSocketRateLimitBackoffMs(2), 120000);
-  assert.equal(getSocketRateLimitBackoffMs(3), 240000);
-  assert.equal(getSocketRateLimitBackoffMs(99), 15*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(1), 15*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(2), 30*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(3), 60*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(99), 60*60*1000);
 });
 
 test('socket recovery cannot clear backoff before transport and all subscription batches are ready', () => {
@@ -166,15 +166,15 @@ test('rate-limit diagnostics preserve the exact upstream caller and recent histo
 
 import { getHistoryRequestWindowWaitMs } from '../src/rest-scheduler-utils.js';
 
-test('history endpoint is capped at eight requests per rolling minute without blocking other paths', () => {
-  const requests = Array.from({length:8}, (_, index) => ({
+test('history endpoint is capped at one request per rolling minute without blocking other paths', () => {
+  const requests = Array.from({length:2}, (_, index) => ({
     at:new Date(1000 + index * 5000).toISOString(), path:'/history'
   }));
   requests.push({at:new Date(40000).toISOString(),path:'/quotes'});
   assert.equal(getHistoryRequestWindowWaitMs(requests, 41000), 20000);
   assert.equal(getHistoryRequestWindowWaitMs(requests, 76000), 0);
   assert.equal(getHistoryRequestWindowWaitMs([{at:new Date(40000).toISOString(),path:'/quotes'}], 41000), 0);
-  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 9), 0);
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 3), 0);
 });
 
 
@@ -206,14 +206,14 @@ test('interactive Entry and Chart work retain priority over fair background clas
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'chart');
 });
 
-test('non-Entry REST traffic leaves two global request slots reserved for Entry', () => {
-  assert.equal(getRestTotalWindowLimit(100),5);
-  for (const priority of [90,80,60,40,30,10,-20]) assert.equal(getRestTotalWindowLimit(priority),3);
-  assert.equal(getRestTotalWindowLimit(20),3);
+test('all REST priorities share a two-request rolling-minute ceiling', () => {
+  assert.equal(getRestTotalWindowLimit(100),2);
+  for (const priority of [90,80,60,40,30,20,10,-20]) assert.equal(getRestTotalWindowLimit(priority),2);
+  assert.equal(getRestTotalWindowLimit(20),2);
   const now=Date.UTC(2026,10,23,5,0,0);
-  const fourNonEntry=Array.from({length:3},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:80}));
+  const fourNonEntry=Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:80}));
   assert.ok(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(80))>0);
-  assert.equal(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(100)),0);
+  assert.ok(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(100))>0);
   const fiveTotal=[...fourNonEntry,...Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:100}))];
   assert.ok(getRestRequestWindowWaitMs(fiveTotal,now,getRestTotalWindowLimit(100))>0);
 });
@@ -225,7 +225,7 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(20),65000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
-  assert.equal(getRestQueueMaxAgeMs(10),40000);
+  assert.equal(getRestQueueMaxAgeMs(10),75000);
   assert.equal(getRestQueueMaxAgeMs(-20),120000);
   assert.equal(isRestQueueExpired(1000,10999,10000),false);
   assert.equal(isRestQueueExpired(1000,11000,10000),true);
@@ -329,9 +329,9 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 });
 
 
-test('Account Feed retains two rolling-window slots without bypassing the global FYERS cap', () => {
+test('Account Feed retains one rolling-window slot without bypassing the global FYERS cap', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
-  assert.equal(getRestTotalWindowLimit(20),3);
+  assert.equal(getRestTotalWindowLimit(20),2);
   const twoAccount=[
     {at:new Date(now-2000).toISOString(),priority:20,path:'/positions'},
     {at:new Date(now-1000).toISOString(),priority:20,path:'/orders'}
@@ -339,19 +339,19 @@ test('Account Feed retains two rolling-window slots without bypassing the global
   assert.ok(getRestAccountWindowWaitMs(twoAccount,now)>0);
   assert.equal(getRestAccountWindowWaitMs(twoAccount,now+60_001),0);
   const oneAccount=[twoAccount[0]];
-  assert.equal(getRestAccountWindowWaitMs(oneAccount,now),0);
+  assert.ok(getRestAccountWindowWaitMs(oneAccount,now)>0);
   const background=[
     {at:new Date(now-3000).toISOString(),priority:10,path:'/history'},
     {at:new Date(now-2000).toISOString(),priority:40,path:'/history'},
   ];
-  assert.ok(getRestRequestWindowWaitMs(background,now,getRestTotalWindowLimit(20))===0);
+  assert.ok(getRestRequestWindowWaitMs(background,now,getRestTotalWindowLimit(20))>0);
   const globalFive=[...background,...twoAccount,{at:new Date(now).toISOString(),priority:80,path:'/history'}];
   assert.ok(getRestRequestWindowWaitMs(globalFive,now,getRestTotalWindowLimit(100))>0);
 });
 
 
-test('read-only Account Feed may perform the single REST recovery probe while background work remains blocked', () => {
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),true);
+test('Account Feed is held during recovery until an interactive Chart or Entry probe is allowed', () => {
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.RESEARCH}),false);

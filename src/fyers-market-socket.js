@@ -16,7 +16,7 @@ const INDEX_SYMBOLS = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY
 // Three indices + twenty rotating F&O symbols + five pinned gainers + selected
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
 const MAX_UNDERLYING_SLOTS = 20;
-// History-backed strategy checks use two guarded REST slots per minute. Hold the
+// History-backed strategy checks use one guarded REST slot per minute. Hold the
 // 20-symbol socket slice for ten minutes so every subscribed symbol can receive
 // a fresh tick and one history scan before the next slice replaces it.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
@@ -543,17 +543,27 @@ export function releaseSetupEvaluationSymbols(key) {
   return {status:'SETUP_EVALUATION_SYMBOLS_RELEASED'};
 }
 export function setActiveTradeOptionSymbols(symbols = []) {
-  if (!Array.isArray(symbols) || symbols.length > 2) return { status:'REJECTED', reason:'At most two active option contracts may be pinned' };
+  if (!Array.isArray(symbols)) return { status:'REJECTED', reason:'Active option contracts must be supplied as an array' };
   const next = [...new Set(symbols.filter(symbol => typeof symbol === 'string' && /^NSE:[A-Z0-9&._-]+$/.test(symbol)))];
-  if (next.length !== symbols.length) return { status:'REJECTED', reason:'Every active option contract must be a valid NSE symbol' };
+  if (next.length !== symbols.length) return { status:'REJECTED', reason:'Every active option contract must be a unique valid NSE symbol' };
+  const previous = activeTradeOptionSymbols;
   activeTradeOptionSymbols = next;
+  const desiredCount = desiredSocketSubscriptions().length;
+  if (desiredCount > 100) {
+    activeTradeOptionSymbols = previous;
+    return { status:'REJECTED', reason:'FYERS 100-symbol socket capacity would be exceeded; no setup was retained without live exit monitoring', desiredCount };
+  }
   pruneSocketSymbolState();
   if (socket && socketStatus === 'CONNECTED') {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'active-trade-option-pins'); }
-    catch (error) { lastError = safeError(error); return { status:'SUBSCRIPTION_UPDATE_ERROR', reason:lastError }; }
+    catch (error) {
+      activeTradeOptionSymbols = previous;
+      lastError = safeError(error);
+      return { status:'SUBSCRIPTION_UPDATE_ERROR', reason:lastError };
+    }
   }
-  console.info('[FYERS_DATA] active trade option pins:', JSON.stringify({count:next.length,symbols:next}));
-  return { status:'ACTIVE_TRADE_OPTIONS_PINNED', symbols:[...next] };
+  console.info('[FYERS_DATA] active trade option pins:', JSON.stringify({count:next.length,symbols:next,desiredSubscriptionCount:desiredCount,providerLimit:100}));
+  return { status:'ACTIVE_TRADE_OPTIONS_PINNED', symbols:[...next], desiredSubscriptionCount:desiredCount };
 }
 export function setSelectedOptionSymbol(symbol) {
   const next = symbol && /^NSE:[A-Z0-9&._-]+$/.test(symbol) ? symbol : null;

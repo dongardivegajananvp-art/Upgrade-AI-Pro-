@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAutonomousEntryWorker } from './autonomous-entry-worker.js';
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('autonomous worker discovers and processes candidates without a browser callback', async () => {
+  let calls = 0;
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [{ key: 'NSE:ABC-EQ|STRATEGY|LONG|123' }],
+    processCandidate: async candidate => { calls++; return { status: 'SETUP_CONFIRMED', setup: candidate }; },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  const state = worker.snapshot();
+  assert.equal(calls, 1);
+  assert.equal(state.confirmed, 1);
+  assert.equal(state.queueDepth, 0);
+  assert.equal(state.lastResult, 'SETUP_CONFIRMED');
+  worker.stop();
+});
+
+test('autonomous worker retries a candidate after bounded backoff and then completes it', async () => {
+  let clock = 1_000;
+  let calls = 0;
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [{ key: 'ABC|EMA|LONG|300' }],
+    processCandidate: async () => (++calls === 1
+      ? { status: 'DATA_UNAVAILABLE_NO_TRADE', retryable: true, retryAfterMs: 2_000 }
+      : { status: 'SETUP_CONFIRMED' }),
+    isSessionOpen: () => true,
+    now: () => clock,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  assert.equal(worker.snapshot().queueDepth, 1);
+  assert.equal(worker.snapshot().retries, 1);
+  await worker.runCycle();
+  assert.equal(calls, 1, 'candidate must respect its retry deadline');
+  clock += 2_001;
+  await worker.runCycle();
+  assert.equal(calls, 2);
+  assert.equal(worker.snapshot().confirmed, 1);
+  assert.equal(worker.snapshot().queueDepth, 0);
+  worker.stop();
+});
+
+test('autonomous worker does not overlap a slow candidate evaluation', async () => {
+  let release;
+  let calls = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [{ key: 'ABC|MOMENTUM|LONG|600' }],
+    processCandidate: async () => { calls++; await gate; return { status: 'NO_TRADE' }; },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  assert.equal(calls, 1);
+  release();
+  await flush();
+  assert.equal(worker.snapshot().processed, 1);
+  worker.stop();
+});
+
+test('autonomous worker pauses candidate processing outside the NSE session', async () => {
+  let candidateReads = 0;
+  let processCalls = 0;
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => { candidateReads++; return [{ key: 'ABC|DAY_LOW|LONG|900' }]; },
+    processCandidate: async () => { processCalls++; return { status: 'SETUP_CONFIRMED' }; },
+    isSessionOpen: () => false,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  assert.equal(candidateReads, 0);
+  assert.equal(processCalls, 0);
+  assert.equal(worker.snapshot().lastResult, 'OUTSIDE_NSE_SESSION');
+  worker.stop();
+});
+
+test('autonomous worker deduplicates candidates while they are queued', async () => {
+  let release;
+  let calls = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [{ key: 'ABC|FLAG|LONG|1200' }],
+    processCandidate: async () => { calls++; await gate; return { status: 'NO_TRADE' }; },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  worker.enqueue({ key: 'ABC|FLAG|LONG|1200' });
+  assert.equal(worker.snapshot().queueDepth, 0);
+  release();
+  await flush();
+  worker.stop();
+});
+
+test('autonomous worker rotates past a retrying candidate instead of starving later candidates',async()=>{
+  let calls=[];
+  const worker=createAutonomousEntryWorker({
+    getCandidates:async()=>[{key:'A|STRATEGY|LONG|300'},{key:'B|STRATEGY|LONG|300'}],
+    processCandidate:async candidate=>{
+      calls.push(candidate.key);
+      return candidate.key.startsWith('A')&&calls.filter(key=>key.startsWith('A')).length===1
+        ?{status:'FYERS_REST_RECOVERY_WAIT',retryable:true,retryAfterMs:30_000}
+        :{status:'NO_TRADE'};
+    },
+    isSessionOpen:()=>true,
+    setIntervalFn:()=>({unref(){}}),
+    clearIntervalFn:()=>{}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  assert.deepEqual(calls,['A|STRATEGY|LONG|300','B|STRATEGY|LONG|300']);
+  worker.stop();
+});
+
+test('finished candidate deduplication survives a full 2,180-candidate F&O strategy pass',async()=>{
+  const worker=createAutonomousEntryWorker({
+    getCandidates:async()=>[],
+    processCandidate:async()=>({status:'NO_TRADE'}),
+    isSessionOpen:()=>true,
+    setIntervalFn:()=>({unref(){}}),
+    clearIntervalFn:()=>{}
+  });
+  worker.start();
+  await flush();
+  worker.enqueue({key:'FIRST|STRATEGY|LONG|300'});
+  await worker.runCycle();
+  for(let index=0;index<2_180;index++){
+    worker.enqueue({key:'SYMBOL'+index+'|STRATEGY|LONG|300'});
+    await worker.runCycle();
+  }
+  assert.equal(worker.enqueue({key:'FIRST|STRATEGY|LONG|300'}),false,
+    'a completed candidate must not be rediscovered as actionable during the same candle');
+  worker.stop();
+});

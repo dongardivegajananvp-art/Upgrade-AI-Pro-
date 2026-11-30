@@ -604,7 +604,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:[],
-    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,now:evaluationAt
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
   pending.lastUnderlyingCandleTime = underlyingHistory.candles.at(-1)?.time || null;
   pending.lastOptionCandleTime = optionHistory.candles.at(-1)?.time || null;

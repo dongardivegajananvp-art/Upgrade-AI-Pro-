@@ -33,6 +33,7 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(processor, /getVerifiedOptionContract\(/);
   assert.match(processor, /pinSetupEvaluationSymbols\(/);
   assert.match(server, /evaluateNineStrategies\(/);
+  assert.match(server, /requiredStrategy:pending\\.candidate\\.strategy/);
   assert.match(server, /countFreshIndexTicks\(/);
   assert.match(server, /isFreshFnoTick\(/);
   assert.match(server, /normalizeActiveSetup\(/);

@@ -96,6 +96,29 @@ test('autonomous queue receives all fresh candidates while UI ranking remains To
   assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4,5,6,7,8]);
 });
 
+test('rolling candidates carry verified multi-timeframe quality and adaptive target without gating price setups',()=>{
+ const now=Date.parse('2026-11-20T05:25:05Z');
+ const epoch=value=>Date.parse(value)/1000;
+ const candle=(time,index=0)=>({time,open:100+index*.1,high:101+index*.1,low:99+index*.1,close:100.5+index*.1,volume:1000+index});
+ const fiveStart=epoch('2026-11-20T01:15:00Z');
+ const five=Array.from({length:50},(_,i)=>candle(fiveStart+i*300,i));
+ const session=day=>Array.from({length:25},(_,i)=>candle(epoch(day+'T03:45:00Z')+i*900,i));
+ const fifteen=[...session('2026-11-18'),...session('2026-11-19'),...Array.from({length:6},(_,i)=>candle(epoch('2026-11-20T03:45:00Z')+i*900,i))];
+ const symbol='NSE:AAA-EQ';
+ const tick={symbol,price:200,exchangeTime:epoch('2026-11-20T05:25:00Z'),receivedAt:now};
+ const result=evaluateRollingFnoUniverse({
+   universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+   fiveMinute:new Map([[symbol,{candles:five}]]),
+   fifteenMinute:new Map([[symbol,{candles:fifteen}]]),now
+ });
+ assert.ok(result.candidateCount>0);
+ assert.ok(result.candidates.every(item=>item.researchStatus==='COMPLETE'));
+ assert.ok(result.candidates.every(item=>Number.isFinite(item.qualityScore)));
+ assert.ok(result.candidates.every(item=>item.targetR>=2));
+ assert.ok(result.candidates.every(item=>item.marketRegime));
+ assert.ok(result.candidates.every(item=>item.researchEvidence.length>0));
+});
+
 test('rolling scanner fans out every independently detected strategy while UI remains Top 3',()=>{
   const now=Date.parse('2026-11-26T08:00:30Z');
   const symbol='NSE:AAA-EQ';

@@ -189,16 +189,16 @@ test('background history budget preserves two rolling-window slots for Entry and
 });
 
 
-test('global FYERS REST budget reserves two of five requests per minute for live Entry', () => {
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ENTRY), 5);
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.CHART), 3);
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.OPTION_CHAIN), 3);
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ACCOUNT), 3);
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.SCANNER), 3);
+test('global FYERS REST budget caps all priorities at two requests per minute', () => {
+  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ENTRY), 2);
+  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.CHART), 2);
+  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.OPTION_CHAIN), 2);
+  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ACCOUNT), 2);
+  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.SCANNER), 2);
   const now=Date.UTC(2026,10,23,5,0,0);
-  const nonEntry=Array.from({length:3},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:REST_PRIORITY.CHART}));
+  const nonEntry=Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:REST_PRIORITY.CHART}));
   assert.ok(getRestRequestWindowWaitMs(nonEntry,now,getRestTotalWindowLimit(REST_PRIORITY.CHART))>0);
-  assert.equal(getRestRequestWindowWaitMs(nonEntry,now,getRestTotalWindowLimit(REST_PRIORITY.ENTRY)),0);
+  assert.ok(getRestRequestWindowWaitMs(nonEntry,now,getRestTotalWindowLimit(REST_PRIORITY.ENTRY))>0);
   const allFive=[...nonEntry,...Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:REST_PRIORITY.ENTRY}))];
   assert.ok(getRestRequestWindowWaitMs(allFive,now,getRestTotalWindowLimit(REST_PRIORITY.ENTRY))>0);
   const accountRequests=[
@@ -273,7 +273,7 @@ test('queued REST work has strict freshness deadlines by request class', () => {
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ACCOUNT), 65_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CONTEXT), 120_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.RESEARCH), 120_000);
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER), 40_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER), 75_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.WARMUP), 120_000);
 });
 

@@ -38,7 +38,7 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /isFreshFnoTick\(/);
   assert.match(server, /normalizeActiveSetup\(/);
   assert.match(server, /activeSetupLedger\.set\(retained\.id,retained\)/);
-  assert.match(server, /option\\|bullish\\|session-aligned/,
+  assert.match(server, /option\|bullish\|session-aligned/,
     'option candle confirmation failures must retry on the next completed option candle instead of permanently finishing the candidate');
   assert.match(processor, /if \(!currentCandleTime\)/,
     'missing cached completed-candle context must wait instead of terminally dropping the candidate');

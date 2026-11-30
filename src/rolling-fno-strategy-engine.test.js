@@ -115,5 +115,5 @@ test('rolling scanner fans out every independently detected strategy while UI re
   assert.ok(strategies.includes('EMA20_EMA50_TREND'));
   assert.ok(result.candidateCount>1,'each independent detected strategy must reach the Entry queue');
   assert.equal(result.top3.length,Math.min(3,result.candidateCount));
-  assert.equal(new Set(result.candidates.map(item=>item.key)).size,result.candidates.length);
+  assert.equal(new Set(result.candidates.map(item=>[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|'))).size,result.candidates.length);
 });

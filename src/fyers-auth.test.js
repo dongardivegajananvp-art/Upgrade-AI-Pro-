@@ -67,7 +67,7 @@ test('FYERS session survives process-memory loss through an encrypted HttpOnly c
 
 test('FYERS REST cooldown survives restart through an encrypted browser safety cookie',()=>{
  const now=Date.UTC(2026,10,24,5,0,0);
- const state={cooldownUntil:now+120000,rateLimitDayKey:'2026-11-24',rateLimitCountToday:2,cloudflareRateLimitCountToday:1,unknownRateLimitCountToday:0,lastRateLimitAt:new Date(now).toISOString(),lastRateLimitKind:'CLOUDFLARE_1015'};
+ const state={cooldownUntil:now+120000,socketCooldownUntil:now+300000,socketRateLimitAttempt:2,rateLimitDayKey:'2026-11-24',rateLimitCountToday:2,cloudflareRateLimitCountToday:1,unknownRateLimitCountToday:0,lastRateLimitAt:new Date(now).toISOString(),lastRateLimitKind:'CLOUDFLARE_1015'};
  const cookie=createRestSafetyCookie({appId:'TEST-100',appSecret:'test-secret',state,now});
  assert.ok(cookie&&cookie.value.length>40);
  assert.equal(cookie.value.includes(String(state.cooldownUntil)),false);
@@ -79,8 +79,16 @@ test('FYERS REST cooldown survives restart through an encrypted browser safety c
  assert.equal(restoreRestSafetyCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret',now:cookie.expiresAt}),null);
 });
 
+test('encrypted safety cookie can persist a socket-only 1015 cooldown across restart',()=>{
+ const now=Date.UTC(2026,10,24,5,0,0);
+ const state={cooldownUntil:null,socketCooldownUntil:now+900000,socketRateLimitAttempt:3};
+ const cookie=createRestSafetyCookie({appId:'TEST-100',appSecret:'test-secret',state,now});
+ assert.ok(cookie&&cookie.value.length>40);
+ assert.deepEqual(restoreRestSafetyCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret',now:now+1000}),state);
+});
+
 test('FYERS REST safety cookie is not created when no active cooldown exists',()=>{
- assert.equal(createRestSafetyCookie({appId:'TEST-100',appSecret:'test-secret',state:{cooldownUntil:null},now:1000}),null);
+ assert.equal(createRestSafetyCookie({appId:'TEST-100',appSecret:'test-secret',state:{cooldownUntil:null,socketCooldownUntil:null},now:1000}),null);
 });
 
 

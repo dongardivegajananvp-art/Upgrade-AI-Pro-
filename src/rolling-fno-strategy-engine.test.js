@@ -117,3 +117,22 @@ test('rolling scanner fans out every independently detected strategy while UI re
   assert.equal(result.top3.length,Math.min(3,result.candidateCount));
   assert.equal(new Set(result.candidates.map(item=>[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|'))).size,result.candidates.length);
 });
+
+test('rolling candidate identity uses the last completed candle, never the forming bucket',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:52},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const currentBucket=Math.floor((now/1000)/300)*300;
+  assert.equal(candles.at(-1).time,currentBucket);
+  const tick={symbol,price:153,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now
+  });
+  assert.ok(result.candidates.length>0);
+  assert.ok(result.candidates.every(item=>item.lastCompletedCandleTime===currentBucket-300));
+});

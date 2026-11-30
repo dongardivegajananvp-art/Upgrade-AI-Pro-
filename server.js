@@ -662,9 +662,11 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
   const currentCandleTime = Number(latestHistory?.candles?.at(-1)?.time || 0);
   if (!currentCandleTime || currentCandleTime !== Number(candidate.lastCompletedCandleTime)) {
+    releaseAutonomousCandidate(key);
     return { status:'CANDIDATE_CANDLE_SUPERSEDED',reason:'Candidate completed candle is no longer the latest verified underlying candle' };
   }
   if (now/1000-(currentCandleTime+300)>600) {
+    releaseAutonomousCandidate(key);
     return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };

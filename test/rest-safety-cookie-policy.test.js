@@ -20,7 +20,7 @@ test('REST cooldown persistence is encrypted and scoped to the authenticated bro
 });
 
 test('safety cookie is refreshed only when this process has a newer active cooldown',()=>{
-  assert.match(server,/Number\(restoredSafety\.cooldownUntil\)>=deadline/);
+  assert.match(server,/restoredDeadline>=deadline/);
   assert.match(server,/deadline<=Date\.now\(\)\) return null/);
   assert.match(server,/const existing = res\.getHeader\('set-cookie'\)/);
 });

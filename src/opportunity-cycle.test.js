@@ -23,3 +23,12 @@ test('an exited underlying stays excluded until a newer completed five-minute ca
   assert.deepEqual(ready.coolingUnderlyings,[]);
   assert.deepEqual(ready.expiredClosedUnderlyings,['NSE:AAA-EQ']);
 });
+
+import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
+
+test('null opportunity slots mean uncapped capacity, not zero',()=>{
+  assert.equal(resolveAvailableSetupSlots(null),Infinity);
+  assert.equal(resolveAvailableSetupSlots(undefined),Infinity);
+  assert.equal(resolveAvailableSetupSlots(0),0);
+  assert.equal(resolveAvailableSetupSlots(3),3);
+});

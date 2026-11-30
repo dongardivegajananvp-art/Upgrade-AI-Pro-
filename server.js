@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory } from './src/strategy-engine.js';
@@ -869,14 +869,17 @@ const server = http.createServer(async (req,res) => {
       };
     }
     const restoredSafety=restoreRestSafetyCookie(requestCookies.fyers_rest_safety,{appId,appSecret});
-    if (restoredSafety) restoreRestSafetyState(restoredSafety);
-    // Attach a cookie only when this process has a newer active cooldown than
-    // the browser already holds. This avoids rewriting Set-Cookie on 2s polling.
+    if (restoredSafety) {
+      restoreRestSafetyState(restoredSafety);
+      restoreSocketRateLimitState(restoredSafety);
+    }
+    // Persist whichever FYERS REST/socket cooldown is newer. This avoids losing
+    // a socket 1015 hold if the Free Render process restarts between browser polls.
     res.__fyersRestSafetyCookieFactory=()=>{
-      const state=getRestSafetyState();
-      const deadline=Number(state.cooldownUntil);
-      if (!Number.isFinite(deadline) || deadline<=Date.now()) return null;
-      if (restoredSafety && Number(restoredSafety.cooldownUntil)>=deadline) return null;
+      const state={...getRestSafetyState(),...getSocketRateLimitState()};
+      const deadline=Math.max(Number(state.cooldownUntil)||0,Number(state.socketCooldownUntil)||0);
+      const restoredDeadline=Math.max(Number(restoredSafety?.cooldownUntil)||0,Number(restoredSafety?.socketCooldownUntil)||0);
+      if (!Number.isFinite(deadline) || deadline<=Date.now() || restoredDeadline>=deadline) return null;
       const cookie=createRestSafetyCookie({appId,appSecret,state});
       return cookie ? `fyers_rest_safety=${cookie.value}; Max-Age=${cookie.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax` : null;
     };

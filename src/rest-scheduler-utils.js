@@ -159,7 +159,7 @@ export function buildRestRateLimitContext({ requestRecord, requestSources = [], 
 export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
-  const limit = Math.max(1, Math.floor(Number(maxRequests) || 1));
+  const limit = Math.max(1, Math.floor(Number(maxRequests) || 2));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
     .filter(item => !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))

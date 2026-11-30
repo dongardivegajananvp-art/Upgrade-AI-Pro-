@@ -29,6 +29,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
+import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -709,8 +710,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
   }
-  const active = [...activeSetupLedger.values()].some(row =>
-    row.status==='ACTIVE' && (row.underlying===candidate.symbol || row.strategy===candidate.strategy && row.setupCandleTime===candidate.lastCompletedCandleTime));
+  const active = hasActiveSetupConflict([...activeSetupLedger.values()],{underlying:candidate.symbol});
   if (active) {
     releaseAutonomousCandidate(key);
     return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };

@@ -77,6 +77,17 @@ test('duplicate active underlying or option contract is rejected', () => {
   assert.equal(canAcceptStrategyTrade([{underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE'}], { underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE' }).ok, false);
 });
 
+test('multiple independent active setups are allowed without a fixed simultaneous cap', () => {
+  const active = [
+    {underlying:'NSE:AAA-EQ',contract:'NSE:AAA26000CE'},
+    {underlying:'NSE:BBB-EQ',contract:'NSE:BBB26000PE'},
+    {underlying:'NSE:CCC-EQ',contract:'NSE:CCC26000CE'}
+  ];
+  assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:DDD-EQ',contract:'NSE:DDD26000PE'}).ok, true);
+  assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:AAA-EQ',contract:'NSE:AAA26000PE'}).ok, false);
+  assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:DDD-EQ',contract:'NSE:BBB26000PE'}).ok, false);
+});
+
 
 function makeDailyCandles(now,direction='LONG',count=60){
  const d=new Date(now);d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-1);while(d.getUTCDay()===0||d.getUTCDay()===6)d.setUTCDate(d.getUTCDate()-1);

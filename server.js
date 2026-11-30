@@ -622,8 +622,12 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:1_000,status:result.status,reason:result.reason };
   }
   if (result.status !== 'SETUP_CONFIRMED') {
+    // Option-candle confirmation is time-dependent. A bearish, incomplete, or
+    // not-yet-session-aligned option candle must not permanently finish this
+    // underlying candidate: keep its verified contract pin and retry on the next
+    // completed option candle while the underlying setup candle remains valid.
     const retryable = result.status === 'DATA_UNAVAILABLE_NO_TRADE' &&
-      /tick|stale|cooldown|rate limit|recovery probe|history|unavailable/i.test(String(result.reason||''));
+      /tick|stale|cooldown|rate limit|recovery probe|history|unavailable|option|bullish|session-aligned/i.test(String(result.reason||''));
     return { retryable,retryAfterMs:retryable?5_000:undefined,status:result.status,reason:result.reason||'No verified option Entry confirmation' };
   }
 

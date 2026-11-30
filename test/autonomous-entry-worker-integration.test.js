@@ -48,3 +48,13 @@ test('worker diagnostics explicitly disclose that its queue is process-local', a
   const worker = await read('../src/autonomous-entry-worker.js');
   assert.match(worker, /queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS'/);
 });
+
+test('browser setup persistence never truncates ACTIVE setups when retaining closed history', async () => {
+  const app = await read('../public/app.js');
+  assert.match(app, /function retainSetupHistory\(rows=\[\]\)/);
+  assert.match(app, /const active=rows\.filter\(row=>row\?\.status==='ACTIVE'\)/);
+  assert.match(app, /const closed=rows\.filter\(row=>row\?\.status!=='ACTIVE'\)\.slice\(-20\)/);
+  assert.match(app, /activeSetups=retainSetupHistory\(\[\.\.\.byId\.values\(\)\]\)/);
+  assert.doesNotMatch(app, /activeSetups\.slice\(-10\)/);
+  assert.doesNotMatch(app, /JSON\.stringify\(activeSetups\.slice\(-10\)\)/);
+});

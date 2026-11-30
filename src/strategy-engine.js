@@ -459,13 +459,8 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   const candidates=[], evaluated=[], blocked=[], strategyLedger=[];
   const triggerRejected=[];
   const consider=(name,eligible,detect,blockedReason,rejectedReason='Latest completed candle does not meet this strategy pattern/trigger conditions')=>{
-    // One stock advances only its first fully confirmed strategy to the Entry
-    // pipeline. Remaining strategies are deliberately skipped for this symbol;
-    // the next symbol scan will evaluate them there.
-    if(candidates.length){
-      strategyLedger.push({strategy:name,status:'SKIPPED_AFTER_FIRST_PASS',reason:'A higher-priority strategy already passed; Entry verification has priority'});
-      return;
-    }
+    // Evaluate every independent strategy for this symbol. Candidate selection
+    // happens only after all strategy-specific checks have populated the ledger.
     if(!eligible){
       blocked.push(name);
       strategyLedger.push({strategy:name,status:'BLOCKED',reason:blockedReason});
@@ -489,7 +484,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
       result.triggerConfirmation=confirmation;
     }
     candidates.push(result);
-    strategyLedger.push({strategy:name,status:'DETECTED',reason:'First valid strategy passed its own completed-candle trigger; Entry verification starts immediately',side:result.side,confirmedAt:result.confirmedAt});
+    strategyLedger.push({strategy:name,status:'DETECTED',reason:'This strategy independently passed its own completed-candle trigger',side:result.side,confirmedAt:result.confirmedAt});
   };
   // Each strategy validates only the candle history it actually consumes.
   // A gap in an older EMA50 window must not disable a valid two-candle momentum breakout.
@@ -498,8 +493,8 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   const w30=contiguousWindow(rows,30,sessionStartMinute,sessionCloseMinute);
   const w2=contiguousWindow(rows,2,sessionStartMinute,sessionCloseMinute);
   const dailyValid=hasFreshCompletedDailyHistory(dailyCandles,now,50,4);
-  // Execute in specificity order. Once one strategy passes its own trigger,
-  // this symbol moves to option/Entry verification without waiting for the rest.
+  // Evaluate all ten independent strategies before selecting the candidate
+  // that proceeds to option/Entry verification.
   consider('TOP_GAINER_MOMENTUM_BREAKOUT',isTopGainer&&w2,()=>detectTopGainerMomentum(rows,isTopGainer),!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set':'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)','Latest completed 5-minute close did not break the previous completed candle high');
   consider('DAILY_TREND_5M_PULLBACK',w50&&dailyValid,()=>detectDailyTrendPullback(rows,dailyCandles,now),!w50?'Requires 50 contiguous completed 5-minute candles':!dailyValid?'Requires 50 fresh completed FYERS daily candles; daily history is missing, stale or invalid':'Requires fresh daily EMA20/EMA50 trend, 5-minute EMA20 pullback touch and next-candle resume close','Daily EMA20/EMA50 trend, 5-minute EMA20 pullback touch and next completed candle resume did not all confirm');
   const sessionRows=currentSessionRows(rows);

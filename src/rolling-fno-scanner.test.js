@@ -140,17 +140,17 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 30-second pacing and completes without triggering REST cooldown',()=>{
+test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 60-second pacing and completes without triggering REST cooldown',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
  let rotation=0,minute=0,minutesInSlice=0,lastRequestAt=null,requestCount=0,cooldownActivations=0;
  const base=Date.parse('2026-11-30T03:45:00Z');
- while(successful.size<total&&minute<200){
+ while(successful.size<total&&minute<240){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
   assert.deepEqual(candidates.slice(0,active.length),active,'all rotating symbols get priority over pinned gainers');
   for(let slot=0;slot<FNO_SCAN_PER_SLICE;slot++){
-   const now=base+minute*60000+slot*30000;
+   const now=base+minute*60000+slot*60000;
    // Only symbols in the currently subscribed slice and pinned Top-5 have ticks.
    const subscribed=new Set([...active,...stableTop5]);
    const ticks=new Map([...subscribed].map(symbol=>[symbol,{
@@ -158,13 +158,13 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 3
    }]));
    const symbol=getNextFreshFnoScanSymbol(candidates,ticks,ledger,now);
    if(!symbol)break;
-   if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=30000,'history requests must be at least 30 seconds apart');
+   if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 30 seconds apart');
    lastRequestAt=now;requestCount++;
    successful.add(symbol);
    ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
   }
   minute++;minutesInSlice++;
-  if(minutesInSlice>=10){
+  if(minutesInSlice>=20){
    rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
    minutesInSlice=0;
   }
@@ -172,5 +172,5 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 3
  assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
  assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
  assert.equal(cooldownActivations,0,'normal scanner pacing must not activate REST cooldown');
- assert.equal(minute,109,'218 symbols at two scans per minute require 109 minutes under ideal conditions');
+ assert.equal(minute,218,'218 symbols at one scan per minute require 218 minutes under ideal conditions');
 });

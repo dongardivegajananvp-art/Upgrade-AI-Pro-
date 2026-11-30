@@ -722,10 +722,9 @@ const server = http.createServer(async (req,res) => {
       const restore = planActiveSetupRestore({
         currentSetups:[...activeSetupLedger.values()],
         incomingSetups:body.setups,
-        normalizeSetup:normalizeActiveSetup,
-        maxActiveSetups:MAX_ACTIVE_SETUP_LEDGER
+        normalizeSetup:normalizeActiveSetup
       });
-      if (!restore.ok) return send(res,restore.reason.includes('Maximum two')?409:400,{status:'REJECTED',reason:restore.reason});
+      if (!restore.ok) return send(res,400,{status:'REJECTED',reason:restore.reason});
       activeSetupLedger.clear();
       for (const row of restore.setups) activeSetupLedger.set(row.id,row);
       const contracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];

@@ -138,40 +138,52 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol scanner simulation survives changing Top-5, 1015 cooldown, stale-tick retry and selective daily warmup',()=>{
- const visited=new Set(),attempts=new Map(),total=218,staleSymbol=universe[1].symbol;
- let rotation=0,cycles=0,minute=0,cooldownUntil=0,cooldownPauses=0,pendingRetry=null;
+test('218-symbol history scanner simulation proves stable Top-5 fairness, 1015 cooldown, stale retry and successful coverage',()=>{
+ const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
+ const successful=new Set(),ledger=new Map(),staleSymbol=universe[0].symbol;
+ let rotation=0,minute=0,cooldownUntil=0,cooldownPauses=0,pendingRetry=null;
  let staleInjected=false,staleRetryCount=0,warmupPending=false,warmups=0;
- while(visited.size<total&&minute<2500){
-  const active=buildFnoRotationSlice(universe,rotation,20),gainer=universe[(minute*17)%total].symbol;
-  // Two simulated Cloudflare 1015 events pause new REST dispatch for two minutes.
+ while(successful.size<total&&minute<1200){
+  const active=buildFnoRotationSlice(universe,rotation,20);
+  const candidates=buildFnoScanCandidates(active,stableTop5);
   if(minute===25||minute===90)cooldownUntil=minute+2;
-  if(minute<cooldownUntil){cooldownPauses++;minute++;rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);if(rotation===0)cycles++;continue;}
-  // A queued daily-history warmup consumes a later background slot; it is only
-  // queued for a small subset of 5m-prefilter-positive candidates.
-  if(warmupPending){warmupPending=false;warmups++;minute++;rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);if(rotation===0)cycles++;continue;}
-  const candidates=buildFnoScanCandidates(active,[gainer]),chosen=[];
-  let budget=2;
-  // The exact stale-after-history symbol is retried when it re-enters the
-  // active/gainer candidate set; it is not marked completed on the first pass.
-  if(pendingRetry&&candidates.includes(pendingRetry)){chosen.push(pendingRetry);pendingRetry=null;budget--;}
-  for(const symbol of candidates){
-   if(budget<=0)break;
-   if(chosen.includes(symbol))continue;
-   if(symbol===staleSymbol&&!staleInjected){staleInjected=true;pendingRetry=symbol;staleRetryCount++;budget--;continue;}
-   if((attempts.get(symbol)||0)===0){chosen.push(symbol);budget--;}
+  if(minute<cooldownUntil){
+   cooldownPauses++;minute++;
+   rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
+   continue;
   }
-  for(const symbol of chosen){
-   visited.add(symbol);attempts.set(symbol,(attempts.get(symbol)||0)+1);
-   const index=Number(symbol.match(/STOCK(\d+)/)?.[1]||0);
+  // One daily-context warmup consumes one scanner slot, as it does in production.
+  let budget=FNO_SCAN_PER_SLICE;
+  if(warmupPending){warmupPending=false;warmups++;budget--;}
+  for(let slot=0;slot<budget;slot++){
+   let symbol=null;
+   if(pendingRetry&&candidates.includes(pendingRetry)){
+    symbol=pendingRetry;pendingRetry=null;
+   }else{
+    const now=Date.parse('2026-11-30T03:45:00Z')+minute*60000+slot*1000;
+    const ticks=new Map(candidates.map(item=>[item,{symbol:item,price:100,receivedAt:now,exchangeTime:now/1000}]));
+    symbol=getNextFreshFnoScanSymbol(candidates,ticks,ledger,now);
+   }
+   if(!symbol)break;
+   if(symbol===staleSymbol&&!staleInjected){
+    staleInjected=true;pendingRetry=symbol;staleRetryCount++;
+    ledger.set(symbol,{scannedAt:new Date(Date.parse('2026-11-30T03:45:00Z')+minute*60000).toISOString()});
+    continue;
+   }
+   successful.add(symbol);
+   const now=Date.parse('2026-11-30T03:45:00Z')+minute*60000+slot*1000;
+   ledger.set(symbol,{scannedAt:new Date(now).toISOString(),status:'SUCCESS'});
+   const index=Number(symbol.match(/STOCK(\\d+)/)?.[1]||0);
    if(active.includes(symbol)&&index%19===0)warmupPending=true;
   }
-  minute++;rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);if(rotation===0)cycles++;
+  minute++;
+  rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
  }
- assert.equal(visited.size,total);
- assert.ok(minute<=total*11);
- assert.ok(cycles>=10);
+ assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
+ assert.ok(minute>=109,'two history slots/minute establish a hard lower bound of 109 minutes');
+ assert.ok(minute<1200,'stable Top-5, retries, cooldown and warmups must not starve the rotating universe');
  assert.equal(staleRetryCount,1);
  assert.ok(cooldownPauses>=4);
  assert.ok(warmups>0);
+ assert.ok(stableTop5.every(symbol=>successful.has(symbol)));
 });

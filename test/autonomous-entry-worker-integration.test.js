@@ -4,12 +4,19 @@ import { readFile } from 'node:fs/promises';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 
-test('server starts autonomous Entry worker from authenticated market bootstrap, not browser polling', async () => {
+test('autonomous Entry worker waits until authenticated browser active-setup restore completes', async () => {
   const server = await read('../server.js');
-  assert.match(server, /import \{ createAutonomousEntryWorker \} from '\.\/src\/autonomous-entry-worker\.js'/);
-  assert.match(server, /function startAutonomousEntryWorker\(\)/);
-  const bootstrap = server.slice(server.indexOf('function ensureFyersMarketStarted()'));
-  assert.match(bootstrap, /startAutonomousEntryWorker\(\)/);
+  assert.match(server, /import \\{ createAutonomousEntryWorker \\} from '\\.\\/src\\/autonomous-entry-worker\\.js'/);
+  assert.match(server, /function startAutonomousEntryWorker\\(\\)/);
+  const bootstrapStart = server.indexOf('function ensureFyersMarketStarted()');
+  const bootstrapEnd = server.indexOf('const server = http.createServer', bootstrapStart);
+  const bootstrap = server.slice(bootstrapStart, bootstrapEnd);
+  assert.doesNotMatch(bootstrap, /startAutonomousEntryWorker\\(\\)/);
+  const restoreStart = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/active-setups')");
+  const restoreEnd = server.indexOf("if (req.method === 'GET' && url.pathname.startsWith('/api/'))", restoreStart);
+  const restoreRoute = server.slice(restoreStart, restoreEnd);
+  assert.match(restoreRoute, /subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED'/);
+  assert.match(restoreRoute, /const worker = startAutonomousEntryWorker\\(\\)/);
   assert.match(server, /getCandidates:getAutonomousEntryCandidates/);
   assert.match(server, /processCandidate:processAutonomousEntryCandidate/);
 });

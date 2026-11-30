@@ -107,7 +107,7 @@ export function isGenericSubscriptionAck(item) {
 // FYERS Node DataSocket reconnect policy must be configured before opening the
 // transport. Keep this ordering in one testable helper so a disconnect cannot
 // leave the SDK running without its reconnect handler.
-export function connectWithAutoReconnect(socket, retryCount = 10) {
+export function connectWithAutoReconnect(socket, retryCount = 1) {
   if (!socket || typeof socket.autoreconnect !== 'function' || typeof socket.connect !== 'function') {
     throw new TypeError('FYERS DataSocket must expose autoreconnect() and connect()');
   }
@@ -115,6 +115,13 @@ export function connectWithAutoReconnect(socket, retryCount = 10) {
   socket.connect();
   return true;
 }
+// A rate-limited socket may reconnect only after its provider hold expires.
+// This gate is intentionally strict: no duplicate connect while CONNECTING/CONNECTED.
+export function canAttemptSocketRateLimitReconnect({ socketExists, transportConnected, socketStatus, now, cooldownUntil } = {}) {
+  return Boolean(socketExists) && !Boolean(transportConnected) &&
+    socketStatus === 'DISCONNECTED' && Number(now) >= Number(cooldownUntil);
+}
+
 export function formatSocketCloseDetail(details = []) {
   if (!Array.isArray(details) || details.length === 0) return null;
   const parts = details.map(value => {

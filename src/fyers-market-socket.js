@@ -29,6 +29,7 @@ let activeFnoSymbols = [];
 let pinnedTopGainerSymbols = [];
 let rotationIndex = 0;
 let rotationTimer = null;
+let lastRotationAt = 0;
 let selectedOptionSymbol = null;
 let activeTradeOptionSymbols = [];
 const setupEvaluationPins = new Map();
@@ -464,6 +465,7 @@ export function setFnoUniverse(items) {
   pruneSocketSymbolState();
   rotationIndex = 0;
   applyFnoRotation();
+  lastRotationAt=Date.now();
   if (rotationTimer) clearInterval(rotationTimer);
   if (universe.length) {
     rotationTimer = setInterval(() => {
@@ -472,15 +474,17 @@ export function setFnoUniverse(items) {
         return;
       }
       // Do not replace a slice while its paced subscription queue is still being
-      // delivered or while FYERS 1015 backoff is active. Otherwise each 60s
-      // rotation discards queued symbols faster than the socket can subscribe.
+      // delivered or while FYERS 1015 backoff is active. Refresh pinned gainers
+      // every minute, but advance the 20-symbol scan slice only after ten minutes.
       const pendingCount = pendingSubscriptionSet.size + pendingUnsubscriptionSet.size;
       if (!shouldAdvanceFnoRotation({ pendingCount, cooldownActive: Date.now() < socketRateLimitUntil })) {
         console.info('[FYERS_DATA] F&O rotation held until subscription queue drains:', JSON.stringify({ pendingCount, pendingUnsubscribeCount: pendingUnsubscriptionSet.size, rateLimitWaitMs: Math.max(0, socketRateLimitUntil - Date.now()) }));
         return;
       }
-      applyFnoRotation(activeFnoSymbols.length > 0 && universe.length > MAX_UNDERLYING_SLOTS);
-    }, ROTATION_INTERVAL_MS);
+      const advance=activeFnoSymbols.length>0 && universe.length>MAX_UNDERLYING_SLOTS && Date.now()-lastRotationAt>=ROTATION_INTERVAL_MS;
+      applyFnoRotation(advance);
+      if(advance) lastRotationAt=Date.now();
+    }, 60_000);
     rotationTimer.unref?.();
   }
   return { universeCount: universe.length, activeCount: activeFnoSymbols.length, scanPerSlice: universe.length > MAX_UNDERLYING_SLOTS ? getFnoScanBatchSize(universe.length,rotationIndex,SCAN_PER_SLICE) : activeFnoSymbols.length, rotationIntervalMs: ROTATION_INTERVAL_MS, symbolCap: 100, reservedHeadroom: 70 };

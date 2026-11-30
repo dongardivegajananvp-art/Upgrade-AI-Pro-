@@ -668,6 +668,10 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
+  const marketAtStart = getMarketData(now);
+  if (countFreshIndexTicks(marketAtStart.indices || {},now) !== 3) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'All three FYERS index feeds must be fresh before option-chain work begins' };
+  }
   const latestUnderlying = getMarketTick(candidate.symbol,now);
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };

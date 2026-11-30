@@ -1,5 +1,5 @@
 export const SOCKET_SUBSCRIPTION_BATCH_SIZE = 1;
-// Two paced batches complete a 20-symbol rotation while reducing subscription-control churn.
+// One symbol-level subscription change per minute minimizes Cloudflare 1015 churn.
 export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 60_000;
 
 export function shouldAdvanceFnoRotation({ pendingCount = 0, cooldownActive = false } = {}) {

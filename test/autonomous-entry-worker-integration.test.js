@@ -21,6 +21,7 @@ test('autonomous Entry worker waits until authenticated browser active-setup res
   assert.ok(restoreRoute.includes('readJson(req,256*1024)'),'active setup restore must support bounded multi-setup payloads');
   assert.ok(server.includes('getCandidates:getAutonomousEntryCandidates'));
   assert.ok(server.includes('processCandidate:processAutonomousEntryCandidate'));
+  assert.ok(server.includes('maxQueueSize:2_500'),'queue must accommodate up to ten strategy candidates across the 218-symbol F&O universe');
 });
 
 test('autonomous Entry reuses official option master, isolated socket pins and the ten-strategy option verifier', async () => {

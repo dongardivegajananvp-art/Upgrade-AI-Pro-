@@ -251,8 +251,13 @@ export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxR
     REST_PRIORITY.ACCOUNT, REST_PRIORITY.ACCOUNT);
 }
 
-export function getRestQueueMaxAgeMs(priority = 0) {
+export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   const value = Number(priority) || 0;
+  // Autonomous Entry option-chain discovery shares the same two-request/minute
+  // governor as every FYERS endpoint. Give this internal verification request
+  // one full rolling-window interval plus jitter; the returned contract is still
+  // revalidated against a fresh exchange tick before any Entry can be created.
+  if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 75_000;
   // Entry may wait behind one in-flight FYERS call (12s timeout) plus pacing.
   // Exchange-timestamped ticks are revalidated after all history requests finish.
   if (value >= REST_PRIORITY.ENTRY) return 60_000;

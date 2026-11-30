@@ -221,6 +221,8 @@ test('all REST priorities share a two-request rolling-minute ceiling', () => {
 test('queued REST requests expire at their exact deadline and invalid timestamps fail closed', () => {
   assert.equal(getRestQueueMaxAgeMs(100),60000);
   assert.equal(getRestQueueMaxAgeMs(90),15000);
+  assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),15000);
+  assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),75000);
   assert.equal(getRestQueueMaxAgeMs(80),30000);
   assert.equal(getRestQueueMaxAgeMs(20),65000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);

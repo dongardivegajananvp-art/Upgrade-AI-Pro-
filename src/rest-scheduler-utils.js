@@ -14,7 +14,7 @@ export function isRestBackgroundPriority(priority = 0) {
 // Scanner, research, context and warmup remain blocked until a higher-trust request succeeds.
 export function canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted = false, priority } = {}) {
   const level=Number(priority);
-  const trustedProbe=level===REST_PRIORITY.ACCOUNT || level>=REST_PRIORITY.CHART;
+  const trustedProbe=level>=REST_PRIORITY.CHART;
   return !Boolean(recoveryProbeRequired) || (!Boolean(recoveryProbeAttempted) && trustedProbe);
 }
 
@@ -74,9 +74,10 @@ export function getRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs =
   return boundedBackoffUntil(current, retryAfter, n, baseMs, maxMs);
 }
 
-// Cloudflare documents a 30-second default Retry-After for 1015.
+// Cloudflare 1015 persisted across process restarts and repeated socket probes in production.
+// Hold at least 15 minutes after the first 1015, then exponentially back off to one hour.
 // Repeated 1015 responses back off further, but never trigger FYERS' daily quota lock.
-export function getCloudflareRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs = 30_000, maxMs = 15 * 60_000) {
+export function getCloudflareRateLimitCooldownUntil(now, retryAfter, attempt = 1, baseMs = 15 * 60_000, maxMs = 60 * 60_000) {
   return boundedBackoffUntil(now, retryAfter, attempt, baseMs, maxMs);
 }
 
@@ -93,7 +94,7 @@ export function getRecoveryProbeRetryDelayMs(attempt, baseMs = 60_000, maxMs = 5
   return Math.min(cap, base * (2 ** Math.min(n - 1, 20)));
 }
 
-export function getSocketRateLimitBackoffMs(attempt, baseMs = 60_000, maxMs = 15 * 60_000) {
+export function getSocketRateLimitBackoffMs(attempt, baseMs = 15 * 60_000, maxMs = 60 * 60_000) {
   const n = Math.max(1, Math.floor(Number(attempt) || 1));
   const base = Math.max(1, Number(baseMs) || 60_000);
   const cap = Math.max(base, Number(maxMs) || 15 * 60_000);

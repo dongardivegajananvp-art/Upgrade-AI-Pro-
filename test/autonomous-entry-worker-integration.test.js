@@ -27,6 +27,8 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(processor, /getFyersOptionChain\(/);
+  assert.match(processor, /const exchangeBucket = Number\\.isFinite/);
+  assert.match(processor, /cachedLastTime === exchangeBucket/);
   assert.match(processor, /getVerifiedOptionContract\(/);
   assert.match(processor, /pinSetupEvaluationSymbols\(/);
   assert.match(server, /evaluateNineStrategies\(/);

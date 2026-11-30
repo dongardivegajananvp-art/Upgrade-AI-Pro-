@@ -126,7 +126,7 @@ function scheduleSubscriptionFlush(delay = 0) {
         count: batch.length,
         remainingUnsubscribe: pendingUnsubscriptionSymbols.length,
         remainingSubscribe: pendingSubscriptionSymbols.length,
-        batchSize: SUBSCRIPTION_BATCH_SIZE,
+        batchSize: batch.length,
         intervalMs: SUBSCRIPTION_BATCH_INTERVAL_MS
       }));
       lastSentSubscriptionOperation = { type: operation, symbols: [...batch], at: Date.now() };

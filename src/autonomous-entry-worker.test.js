@@ -65,9 +65,12 @@ test('autonomous worker does not overlap a slow candidate evaluation', async () 
   await flush();
   await worker.runCycle();
   assert.equal(calls, 1);
+  assert.equal(worker.snapshot().status,'PROCESSING');
+  assert.ok(worker.snapshot().busySinceAt);
   release();
   await flush();
   assert.equal(worker.snapshot().processed, 1);
+  assert.equal(worker.snapshot().busySinceAt,null);
   worker.stop();
 });
 

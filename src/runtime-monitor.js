@@ -1,0 +1,90 @@
+export function buildRuntimeMonitorReport({
+  now = Date.now(), marketSessionOpen = false, authStatus = {}, market = {},
+  indexFreshCount = 0, totalIndexCount = 3, masterCurrent = false,
+  scanner = {}, worker = {}, rest = {}
+} = {}) {
+  const alerts = [];
+  const add = (code, severity, message, action) => alerts.push({ code, severity, message, action });
+  if (!marketSessionOpen) {
+    return { status:'OUTSIDE_NSE_SESSION', asOf:new Date(now).toISOString(), alerts:[] };
+  }
+  if (!authStatus.tokenStored) add('FYERS_AUTH_NOT_READY','CRITICAL','FYERS session is not authenticated','RESTORE_FYERS_SESSION');
+  if (rest.cooldownActive) add('FYERS_REST_COOLDOWN_ACTIVE','WARNING',
+    'FYERS REST cooldown is active until ' + String(rest.cooldownUntil || 'provider recovery is unknown'),
+    'WAIT_FOR_PROVIDER_COOLDOWN');
+  if (market.socketStatus !== 'CONNECTED') add('FYERS_WEBSOCKET_NOT_CONNECTED',
+    rest.cooldownActive ? 'WARNING' : 'CRITICAL',
+    'FYERS market WebSocket is not connected','WAIT_FOR_COOLDOWN_OR_CONTROLLED_RECONNECT');
+  if (Number(indexFreshCount) !== Number(totalIndexCount)) add('INDEX_FEED_NOT_FULLY_FRESH','CRITICAL',
+    'Fresh index feeds: ' + Number(indexFreshCount || 0) + '/' + Number(totalIndexCount || 0),
+    'NO_TRADE_UNTIL_ALL_INDEX_FEEDS_ARE_FRESH');
+  if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
+  if (scanner.status !== 'RUNNING') add('FNO_SCANNER_NOT_RUNNING','WARNING',
+    'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
+  if (worker.status !== 'RUNNING') add('ENTRY_WORKER_NOT_RUNNING','WARNING',
+    'Autonomous Entry worker status is ' + String(worker.status || 'NOT_STARTED'),'RESTORE_ACTIVE_SETUP_STATE');
+  else {
+    const heartbeat = Date.parse(worker.heartbeatAt || '');
+    const ageMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
+    if (ageMs > 30_000) add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',
+      'Entry worker heartbeat is stale (' + (Number.isFinite(ageMs) ? Math.round(ageMs) + 'ms' : 'missing') + ')',
+      'CHECK_WORKER_PROCESS_AND_RENDER_HEALTH');
+  }
+  const critical = alerts.some(alert => alert.severity === 'CRITICAL');
+  return {
+    status: critical ? 'CRITICAL' : alerts.length ? 'DEGRADED' : 'HEALTHY',
+    asOf:new Date(now).toISOString(),
+    marketSessionOpen:true,
+    alerts
+  };
+}
+
+export function createRuntimeMonitor({
+  getSnapshot, onAlert = () => {}, intervalMs = 15_000, now = Date.now,
+  setIntervalFn = setInterval, clearIntervalFn = clearInterval
+} = {}) {
+  if (typeof getSnapshot !== 'function') throw new TypeError('Runtime monitor requires a snapshot callback');
+  let timer = null;
+  let report = { status:'NOT_STARTED', asOf:null, alerts:[] };
+  let active = new Map();
+  function poll() {
+    let nextReport;
+    try {
+      nextReport = buildRuntimeMonitorReport({ ...getSnapshot(), now:now() });
+    } catch (error) {
+      nextReport = {
+        status:'CRITICAL', asOf:new Date(now()).toISOString(),
+        alerts:[{code:'RUNTIME_MONITOR_SNAPSHOT_FAILED',severity:'CRITICAL',
+          message:String(error?.message || error).slice(0,180),action:'CHECK_RUNTIME_MONITOR'}]
+      };
+    }
+    const next = new Map(nextReport.alerts.map(alert => [alert.code,alert]));
+    for (const [code, alert] of next) {
+      const previous = active.get(code);
+      if (!previous || previous.message !== alert.message || previous.severity !== alert.severity) {
+        try { onAlert({ event:'ALERT', alert, at:nextReport.asOf }); } catch {}
+      }
+    }
+    for (const [code, alert] of active) {
+      if (!next.has(code)) {
+        try { onAlert({ event:'RECOVERED', alert, at:nextReport.asOf }); } catch {}
+      }
+    }
+    active = next;
+    report = nextReport;
+    return report;
+  }
+  function start() {
+    if (timer) return report;
+    poll();
+    timer = setIntervalFn(poll, Math.max(1000, Number(intervalMs) || 15_000));
+    timer?.unref?.();
+    return report;
+  }
+  function stop() {
+    if (timer) clearIntervalFn(timer);
+    timer = null;
+    return report;
+  }
+  return { start, stop, poll, snapshot:() => report };
+}

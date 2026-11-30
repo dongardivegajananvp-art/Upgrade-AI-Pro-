@@ -193,9 +193,9 @@ async function drainRestQueue() {
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (job.url.pathname === '/history') {
-          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 8);
+          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1);
           const historyBackgroundWait = isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           return historyWindowWait === 0 && historyBackgroundWait === 0;
         }
@@ -616,8 +616,8 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
       : 0,
     historyWindowWaitMs: path === '/history'
       ? Math.max(
-          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 8),
-          background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
+          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1),
+          background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
         )
       : 0
   });
@@ -712,7 +712,7 @@ export function getRestDiagnostics(now = Date.now()) {
 }
 
 // Scanner cache accessors expose only FYERS history already fetched through the
-// shared 4-second REST scheduler; they never trigger extra upstream requests.
+// shared 12-second REST scheduler; they never trigger extra upstream requests.
 export function getCachedResearchHistories() {
   return {
     fiveMinute: new Map([...fiveMinuteCache].map(([symbol, entry]) => [symbol, entry.value])),

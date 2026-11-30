@@ -20,7 +20,7 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
   }while(start!==0);
   assert.equal(visited.size,218);
   assert.equal(iterations,11);
-  assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),2);
+  assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),1);
 });
 
 test('selected underlying does not replace symbols in the stable rolling slice',()=>{
@@ -51,18 +51,18 @@ test('rolling leaderboard excludes stale and old-session observations from live 
 });
 
 
-test('history-backed scanner uses two guarded REST background slots per minute',()=>{
-  assert.equal(FNO_SCAN_PER_SLICE,2);
-  assert.equal(getFnoScanBatchSize(218,0),2);
-  assert.equal(getFnoScanBatchSize(218,216),2);
+test('history-backed scanner uses one guarded REST background slot per minute',()=>{
+  assert.equal(FNO_SCAN_PER_SLICE,1);
+  assert.equal(getFnoScanBatchSize(218,0),1);
+  assert.equal(getFnoScanBatchSize(218,216),1);
   assert.equal(getFnoScanBatchSize(218,217),1);
 });
 
 
-test('WebSocket holds each 20-symbol slice for ten minutes at the two-REST-scans-per-minute cadence',()=>{
+test('WebSocket holds each 20-symbol slice for twenty minutes at the one-REST-scan-per-minute cadence',()=>{
   assert.equal(FNO_SCAN_PER_SLICE,2);
   assert.equal(FNO_SOCKET_ROTATION_ADVANCE,20);
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,10*60*1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,20*60*1000);
   const visited=new Set();
   let start=0,rotations=0;
   do{

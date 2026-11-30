@@ -709,7 +709,7 @@ const server = http.createServer(async (req,res) => {
       freshIndexCount,totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
       scanReady:inSession&&freshIndexCount===3,
       scans,restBudget:'SHARED_BACKGROUND_MAX_2_PER_MINUTE',
-      note:'Three fresh FYERS index ticks and recent completed FYERS 5-minute candles are required. Nine underlying strategies only; any detected setup still requires independent fresh CE/PE tick and completed option-candle confirmation. No Entry/SL/Target or orders are produced by this index scan.'
+      note:'Three fresh FYERS index ticks and recent completed FYERS 5-minute candles are required. Ten independent NSE strategies; any detected setup still requires independent fresh CE/PE tick and completed option-candle confirmation. No Entry/SL/Target or orders are produced by this index scan.'
     });
   }
 

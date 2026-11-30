@@ -156,7 +156,7 @@ export function buildRestRateLimitContext({ requestRecord, requestSources = [], 
 // Cloudflare 1015 was observed on mixed REST traffic at only eight requests/minute.
 // Apply a conservative process-local rolling budget to every FYERS REST endpoint,
 // not only /history. This is an application safety guard, not a published FYERS quota.
-export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 6, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
+export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
   const limit = Math.max(1, Math.floor(Number(maxRequests) || 6));
@@ -173,7 +173,7 @@ export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxR
 // Cloudflare 1015 was observed on /data/history at 11 requests in one minute.
 // Keep this endpoint below that observed edge threshold with a conservative
 // rolling-window ceiling; this is an application guard, not FYERS' published plan limit.
-export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 8, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
+export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
   const limit = Math.max(1, Math.floor(Number(maxRequests) || 8));
@@ -240,12 +240,12 @@ export function getRestTotalWindowLimit(priority = 0) {
   // Cloudflare 1015 hit the shared origin on mixed REST traffic. Cap ordinary
   // non-Entry work at three requests/minute; Account Feed and Entry may use the
   // full five-request origin budget, with their own reserved windows below.
-  return Number(priority) >= REST_PRIORITY.ENTRY ? 5 : 3;
+  return 2;
 }
 
 // Positions and orderbook are separate read-only endpoints. Keep two slots per
 // rolling minute available to Account Feed so scanner/research cannot starve it.
-export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000) {
+export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
   return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
     REST_PRIORITY.ACCOUNT, REST_PRIORITY.ACCOUNT);
 }
@@ -263,7 +263,7 @@ export function getRestQueueMaxAgeMs(priority = 0) {
   // Scanner history runs under the two-requests/minute background cap.
   // Allow one full 30s budget interval plus pacing/jitter; callers revalidate
   // exchange-time freshness and completed-candle continuity after the wait.
-  if (value === REST_PRIORITY.SCANNER) return 40_000;
+  if (value === REST_PRIORITY.SCANNER) return 75_000;
   return 120_000;
 }
 

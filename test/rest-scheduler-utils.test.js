@@ -166,15 +166,15 @@ test('rate-limit diagnostics preserve the exact upstream caller and recent histo
 
 import { getHistoryRequestWindowWaitMs } from '../src/rest-scheduler-utils.js';
 
-test('history endpoint is capped at eight requests per rolling minute without blocking other paths', () => {
-  const requests = Array.from({length:8}, (_, index) => ({
+test('history endpoint is capped at one request per rolling minute without blocking other paths', () => {
+  const requests = Array.from({length:2}, (_, index) => ({
     at:new Date(1000 + index * 5000).toISOString(), path:'/history'
   }));
   requests.push({at:new Date(40000).toISOString(),path:'/quotes'});
   assert.equal(getHistoryRequestWindowWaitMs(requests, 41000), 20000);
   assert.equal(getHistoryRequestWindowWaitMs(requests, 76000), 0);
   assert.equal(getHistoryRequestWindowWaitMs([{at:new Date(40000).toISOString(),path:'/quotes'}], 41000), 0);
-  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 9), 0);
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 2), 0);
 });
 
 
@@ -207,11 +207,11 @@ test('interactive Entry and Chart work retain priority over fair background clas
 });
 
 test('non-Entry REST traffic leaves two global request slots reserved for Entry', () => {
-  assert.equal(getRestTotalWindowLimit(100),5);
-  for (const priority of [90,80,60,40,30,10,-20]) assert.equal(getRestTotalWindowLimit(priority),3);
-  assert.equal(getRestTotalWindowLimit(20),3);
+  assert.equal(getRestTotalWindowLimit(100),2);
+  for (const priority of [90,80,60,40,30,20,10,-20]) assert.equal(getRestTotalWindowLimit(priority),2);
+  assert.equal(getRestTotalWindowLimit(20),2);
   const now=Date.UTC(2026,10,23,5,0,0);
-  const fourNonEntry=Array.from({length:3},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:80}));
+  const fourNonEntry=Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:80}));
   assert.ok(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(80))>0);
   assert.equal(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(100)),0);
   const fiveTotal=[...fourNonEntry,...Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:100}))];
@@ -225,7 +225,7 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(20),65000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
-  assert.equal(getRestQueueMaxAgeMs(10),40000);
+  assert.equal(getRestQueueMaxAgeMs(10),75000);
   assert.equal(getRestQueueMaxAgeMs(-20),120000);
   assert.equal(isRestQueueExpired(1000,10999,10000),false);
   assert.equal(isRestQueueExpired(1000,11000,10000),true);
@@ -329,7 +329,7 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 });
 
 
-test('Account Feed retains two rolling-window slots without bypassing the global FYERS cap', () => {
+test('Account Feed retains one rolling-window slot without bypassing the global FYERS cap', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
   assert.equal(getRestTotalWindowLimit(20),3);
   const twoAccount=[
@@ -339,12 +339,12 @@ test('Account Feed retains two rolling-window slots without bypassing the global
   assert.ok(getRestAccountWindowWaitMs(twoAccount,now)>0);
   assert.equal(getRestAccountWindowWaitMs(twoAccount,now+60_001),0);
   const oneAccount=[twoAccount[0]];
-  assert.equal(getRestAccountWindowWaitMs(oneAccount,now),0);
+  assert.ok(getRestAccountWindowWaitMs(oneAccount,now)>0);
   const background=[
     {at:new Date(now-3000).toISOString(),priority:10,path:'/history'},
     {at:new Date(now-2000).toISOString(),priority:40,path:'/history'},
   ];
-  assert.ok(getRestRequestWindowWaitMs(background,now,getRestTotalWindowLimit(20))===0);
+  assert.ok(getRestRequestWindowWaitMs(background,now,getRestTotalWindowLimit(20))>0);
   const globalFive=[...background,...twoAccount,{at:new Date(now).toISOString(),priority:80,path:'/history'}];
   assert.ok(getRestRequestWindowWaitMs(globalFive,now,getRestTotalWindowLimit(100))>0);
 });

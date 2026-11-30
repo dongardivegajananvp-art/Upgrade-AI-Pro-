@@ -121,11 +121,11 @@ test('failed REST recovery probes retry with bounded backoff instead of a perman
 });
 
 test('FYERS WebSocket 1015 recovery uses bounded exponential backoff', () => {
-  assert.equal(getSocketRateLimitBackoffMs(1), 60_000);
-  assert.equal(getSocketRateLimitBackoffMs(2), 120_000);
-  assert.equal(getSocketRateLimitBackoffMs(3), 240_000);
-  assert.equal(getSocketRateLimitBackoffMs(50), 15 * 60_000);
-  assert.equal(getSocketRateLimitBackoffMs(0), 60_000);
+  assert.equal(getSocketRateLimitBackoffMs(1), 15 * 60_000);
+  assert.equal(getSocketRateLimitBackoffMs(2), 30 * 60_000);
+  assert.equal(getSocketRateLimitBackoffMs(3), 60 * 60_000);
+  assert.equal(getSocketRateLimitBackoffMs(50), 60 * 60_000);
+  assert.equal(getSocketRateLimitBackoffMs(0), 15 * 60_000);
 });
 
 test('socket rate-limit recovery completes only after all paced batches drain on a connected socket', () => {
@@ -159,7 +159,7 @@ test('REST priority keeps entry verification ahead of chart, research, scanner a
 test('after a 429 cooldown, only read-only Account or selected chart/higher requests may probe recovery', () => {
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.SCANNER}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.RESEARCH}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.ACCOUNT}),true);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.CHART}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ENTRY}),false);

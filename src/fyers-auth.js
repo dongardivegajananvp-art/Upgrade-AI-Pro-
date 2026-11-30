@@ -186,13 +186,18 @@ function restSafetyKey(appId, appSecret) {
   return createHash('sha256').update(`upgrade-ai-pro:fyers-rest-safety:v${REST_SAFETY_COOKIE_VERSION}:${appId}:${appSecret}`).digest();
 }
 export function createRestSafetyCookie({ appId, appSecret, state = {}, now = Date.now() } = {}) {
-  const cooldownUntil = Number(state.cooldownUntil);
-  if (!Number.isFinite(cooldownUntil) || cooldownUntil <= now) return null;
   const maxDeadline = now + 30 * 24 * 60 * 60 * 1000;
-  const boundedCooldownUntil = Math.min(cooldownUntil, maxDeadline);
-  const expiresAt = Math.min(maxDeadline, Math.max(now + 24 * 60 * 60 * 1000, boundedCooldownUntil + 60 * 60 * 1000));
+  const rawRestCooldown = Number(state.cooldownUntil);
+  const rawSocketCooldown = Number(state.socketCooldownUntil);
+  const restCooldownUntil = Number.isFinite(rawRestCooldown) && rawRestCooldown > now ? Math.min(rawRestCooldown, maxDeadline) : null;
+  const socketCooldownUntil = Number.isFinite(rawSocketCooldown) && rawSocketCooldown > now ? Math.min(rawSocketCooldown, maxDeadline) : null;
+  if (restCooldownUntil === null && socketCooldownUntil === null) return null;
+  const expiresAt = Math.min(maxDeadline, Math.max(now + 24 * 60 * 60 * 1000,
+    (restCooldownUntil || 0) + 60 * 60 * 1000, (socketCooldownUntil || 0) + 60 * 60 * 1000));
   const safeState = {
-    cooldownUntil: boundedCooldownUntil,
+    cooldownUntil: restCooldownUntil,
+    socketCooldownUntil,
+    socketRateLimitAttempt: Math.max(0, Math.min(100, Math.floor(Number(state.socketRateLimitAttempt) || 0))),
     rateLimitDayKey: typeof state.rateLimitDayKey === 'string' ? state.rateLimitDayKey.slice(0,10) : null,
     rateLimitCountToday: Math.max(0, Math.floor(Number(state.rateLimitCountToday) || 0)),
     cloudflareRateLimitCountToday: Math.max(0, Math.floor(Number(state.cloudflareRateLimitCountToday) || 0)),
@@ -216,12 +221,17 @@ export function restoreRestSafetyCookie(value, { appId, appSecret, now = Date.no
     decipher.setAuthTag(packed.subarray(12,28));
     const payload = JSON.parse(Buffer.concat([decipher.update(packed.subarray(28)),decipher.final()]).toString('utf8'));
     const state = payload.state;
+    const restUntil = Number(state?.cooldownUntil);
+    const socketUntil = Number(state?.socketCooldownUntil);
+    const hasRestCooldown = Number.isFinite(restUntil) && restUntil > 0 && restUntil <= now + 30 * 24 * 60 * 60 * 1000;
+    const hasSocketCooldown = Number.isFinite(socketUntil) && socketUntil > 0 && socketUntil <= now + 30 * 24 * 60 * 60 * 1000;
     if (payload.v !== REST_SAFETY_COOKIE_VERSION || !Number.isFinite(payload.issuedAt) ||
         !Number.isFinite(payload.expiresAt) || now >= payload.expiresAt || payload.issuedAt > now + 60000 ||
-        !state || typeof state !== 'object' || !Number.isFinite(Number(state.cooldownUntil)) ||
-        Number(state.cooldownUntil) <= 0 || Number(state.cooldownUntil) > now + 30 * 24 * 60 * 60 * 1000) return null;
+        !state || typeof state !== 'object' || (!hasRestCooldown && !hasSocketCooldown)) return null;
     return {
-      cooldownUntil:Number(state.cooldownUntil),
+      cooldownUntil:hasRestCooldown ? restUntil : null,
+      socketCooldownUntil:hasSocketCooldown ? socketUntil : null,
+      socketRateLimitAttempt:Math.max(0,Math.min(100,Math.floor(Number(state.socketRateLimitAttempt)||0))),
       rateLimitDayKey:typeof state.rateLimitDayKey === 'string' ? state.rateLimitDayKey : null,
       rateLimitCountToday:Math.max(0,Math.floor(Number(state.rateLimitCountToday)||0)),
       cloudflareRateLimitCountToday:Math.max(0,Math.floor(Number(state.cloudflareRateLimitCountToday)||0)),

@@ -100,6 +100,16 @@ test('1015 recovery makes a controlled reconnect only after cooldown and only fr
   assert.equal(canAttemptSocketRateLimitReconnect({...base,socketExists:false}),false);
 });
 
+test('socket cooldown state restores only a future deadline and does not reset an equal hold', async () => {
+  const socketModule = await import('../src/fyers-market-socket.js');
+  const now = Date.now();
+  const state = { socketCooldownUntil: now + 120_000, socketRateLimitAttempt: 2 };
+  assert.equal(socketModule.restoreSocketRateLimitState(state, now), true);
+  assert.deepEqual(socketModule.getSocketRateLimitState(now), state);
+  assert.equal(socketModule.restoreSocketRateLimitState(state, now + 1), false);
+  assert.equal(socketModule.restoreSocketRateLimitState({socketCooldownUntil: now - 1}, now), false);
+});
+
 test('socket close diagnostics preserve provider detail while bounding log size', () => {
   assert.equal(formatSocketCloseDetail([]),null);
   assert.equal(formatSocketCloseDetail(['closed', {code:1006,reason:'network'}]),'closed | {"code":1006,"reason":"network"}');

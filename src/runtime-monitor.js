@@ -21,14 +21,21 @@ export function buildRuntimeMonitorReport({
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
   if (scanner.status !== 'RUNNING') add('FNO_SCANNER_NOT_RUNNING','WARNING',
     'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
-  if (worker.status !== 'RUNNING') add('ENTRY_WORKER_NOT_RUNNING','WARNING',
+  const workerActive = ['RUNNING','PROCESSING'].includes(worker.status);
+  if (!workerActive) add('ENTRY_WORKER_NOT_RUNNING','WARNING',
     'Autonomous Entry worker status is ' + String(worker.status || 'NOT_STARTED'),'RESTORE_ACTIVE_SETUP_STATE');
   else {
     const heartbeat = Date.parse(worker.heartbeatAt || '');
-    const ageMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
-    if (ageMs > 30_000) add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',
-      'Entry worker heartbeat is stale (' + (Number.isFinite(ageMs) ? Math.round(ageMs) + 'ms' : 'missing') + ')',
-      'CHECK_WORKER_PROCESS_AND_RENDER_HEALTH');
+    const heartbeatAgeMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
+    const busySince = Date.parse(worker.busySinceAt || '');
+    const busyAgeMs = Number.isFinite(busySince) ? Math.max(0, Number(now) - busySince) : 0;
+    const stale = worker.busy === true ? busyAgeMs > 120_000 : heartbeatAgeMs > 30_000;
+    if (stale) {
+      const ageMs = worker.busy === true ? busyAgeMs : heartbeatAgeMs;
+      add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',
+        'Entry worker heartbeat is stale (' + (Number.isFinite(ageMs) ? Math.round(ageMs) + 'ms' : 'missing') + ')',
+        'CHECK_WORKER_PROCESS_AND_RENDER_HEALTH');
+    }
   }
   const critical = alerts.some(alert => alert.severity === 'CRITICAL');
   return {

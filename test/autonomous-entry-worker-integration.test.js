@@ -6,19 +6,19 @@ const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('autonomous Entry worker waits until authenticated browser active-setup restore completes', async () => {
   const server = await read('../server.js');
-  assert.match(server, /import \\{ createAutonomousEntryWorker \\} from '\\.\\/src\\/autonomous-entry-worker\\.js'/);
-  assert.match(server, /function startAutonomousEntryWorker\\(\\)/);
+  assert.ok(server.includes("import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js'"));
+  assert.ok(server.includes('function startAutonomousEntryWorker()'));
   const bootstrapStart = server.indexOf('function ensureFyersMarketStarted()');
   const bootstrapEnd = server.indexOf('const server = http.createServer', bootstrapStart);
   const bootstrap = server.slice(bootstrapStart, bootstrapEnd);
-  assert.doesNotMatch(bootstrap, /startAutonomousEntryWorker\\(\\)/);
+  assert.ok(!bootstrap.includes('startAutonomousEntryWorker()'));
   const restoreStart = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/active-setups')");
   const restoreEnd = server.indexOf("if (req.method === 'GET' && url.pathname.startsWith('/api/'))", restoreStart);
   const restoreRoute = server.slice(restoreStart, restoreEnd);
-  assert.match(restoreRoute, /subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED'/);
-  assert.match(restoreRoute, /const worker = startAutonomousEntryWorker\\(\\)/);
-  assert.match(server, /getCandidates:getAutonomousEntryCandidates/);
-  assert.match(server, /processCandidate:processAutonomousEntryCandidate/);
+  assert.ok(restoreRoute.includes("subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED'"));
+  assert.ok(restoreRoute.includes('const worker = startAutonomousEntryWorker()'));
+  assert.ok(server.includes('getCandidates:getAutonomousEntryCandidates'));
+  assert.ok(server.includes('processCandidate:processAutonomousEntryCandidate'));
 });
 
 test('autonomous Entry reuses official option master, isolated socket pins and the ten-strategy option verifier', async () => {

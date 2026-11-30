@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -232,13 +232,45 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
       scheduleSocketRateLimitRecovery(socketRateLimitUntil - now);
       return;
     }
+    if (!socketTransportConnected) {
+      if (canAttemptSocketRateLimitReconnect({
+        socketExists: Boolean(socket),
+        transportConnected: socketTransportConnected,
+        socketStatus,
+        now,
+        cooldownUntil: socketRateLimitUntil
+      })) {
+        // The SDK is deliberately limited to one automatic retry. If that retry
+        // was exhausted while the provider hold was active, make one app-controlled
+        // connect attempt only after the full cooldown has elapsed.
+        socketStatus = 'CONNECTING';
+        try {
+          console.warn('[FYERS_DATA] 1015 hold elapsed; starting one controlled WebSocket reconnect:', JSON.stringify({
+            at: new Date(now).toISOString(),
+            cooldownUntil: new Date(socketRateLimitUntil).toISOString()
+          }));
+          socket.connect();
+        } catch (error) {
+          socketStatus = 'ERROR';
+          lastError = safeError(error);
+          console.error('[FYERS_DATA] controlled WebSocket reconnect failed:', lastError);
+        }
+        return;
+      }
+      console.warn('[FYERS_DATA] rate-limit recovery waiting for a safe disconnected-socket state:', JSON.stringify({
+        transportConnected: socketTransportConnected,
+        socketStatus,
+        pendingCount: pendingSubscriptionSymbols.length
+      }));
+      return;
+    }
     if (!canResumeSocketSubscriptionRecovery({
       transportConnected: socketTransportConnected,
       socketStatus,
       now,
       cooldownUntil: socketRateLimitUntil
     })) {
-      console.warn('[FYERS_DATA] rate-limit recovery deferred until socket transport reconnects:', JSON.stringify({
+      console.warn('[FYERS_DATA] rate-limit recovery deferred until socket transport is ready:', JSON.stringify({
         transportConnected: socketTransportConnected,
         socketStatus,
         pendingCount: pendingSubscriptionSymbols.length
@@ -707,7 +739,7 @@ export function startMarketSocket() {
       }));
     });
     // Configure the SDK's reconnect handler before opening the transport.
-    connectWithAutoReconnect(socket, 10);
+    connectWithAutoReconnect(socket, 1);
     return { status: socketStatus };
   } catch (error) {
     socketStatus = 'ERROR';

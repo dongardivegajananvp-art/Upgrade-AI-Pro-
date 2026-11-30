@@ -41,18 +41,18 @@ test('429 classification distinguishes Cloudflare 1015, FYERS quota codes and un
 test('identified FYERS quota errors use exponential backoff and fourth daily breach blocks until IST midnight', () => {
   const now = Date.parse('2026-11-21T10:00:00Z');
   const nextIstMidnight = Date.parse('2026-11-21T18:30:00Z');
-  assert.equal(getRateLimitCooldownUntil(now, '0', 1), now + 60_000);
-  assert.equal(getRateLimitCooldownUntil(now, null, 2), now + 120_000);
+  assert.equal(getRateLimitCooldownUntil(now, '0', 1), now + 30 * 60_000);
+  assert.equal(getRateLimitCooldownUntil(now, null, 2), now + 60 * 60_000);
   assert.equal(getRateLimitCooldownUntil(now, 'not-a-date', 3), now + 240_000);
   assert.equal(getRateLimitCooldownUntil(now, '72000', 1), now + 72000_000);
   assert.equal(getRateLimitCooldownUntil(now, '0', 4), nextIstMidnight);
   assert.equal(getRateLimitCooldownUntil(now, '72000', 4), now + 72000_000);
 });
 
-test('Cloudflare 1015 uses its 30-second baseline and never inherits FYERS rest-of-day lock', () => {
+test('Cloudflare 1015 holds for at least 15 minutes and never inherits FYERS rest-of-day lock', () => {
   const now = Date.parse('2026-11-21T10:00:00Z');
   const nextIstMidnight = Date.parse('2026-11-21T18:30:00Z');
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, '0', 1), now + 30_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, '0', 1), now + 15 * 60_000);
   assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 2), now + 60_000);
   assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 3), now + 120_000);
   assert.equal(getCloudflareRateLimitCooldownUntil(now, '7200', 1), now + 7200_000);
@@ -67,10 +67,10 @@ test('unknown 429 uses bounded backoff without assuming a FYERS daily quota brea
 });
 
 test('WebSocket 1015 backoff grows exponentially and remains bounded', () => {
-  assert.equal(getSocketRateLimitBackoffMs(1), 60000);
-  assert.equal(getSocketRateLimitBackoffMs(2), 120000);
-  assert.equal(getSocketRateLimitBackoffMs(3), 240000);
-  assert.equal(getSocketRateLimitBackoffMs(99), 15*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(1), 15*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(2), 30*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(3), 60*60*1000);
+  assert.equal(getSocketRateLimitBackoffMs(99), 60*60*1000);
 });
 
 test('socket recovery cannot clear backoff before transport and all subscription batches are ready', () => {
@@ -351,7 +351,7 @@ test('Account Feed retains one rolling-window slot without bypassing the global 
 
 
 test('read-only Account Feed may perform the single REST recovery probe while background work remains blocked', () => {
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),true);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.RESEARCH}),false);

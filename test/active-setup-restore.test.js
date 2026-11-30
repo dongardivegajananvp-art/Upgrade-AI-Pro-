@@ -37,17 +37,15 @@ test('restore rejects duplicate underlying or contract under different IDs atomi
   assert.equal(result.setups,undefined);
 });
 
-test('restore rejects a third active setup without partially changing the ledger',()=>{
-  const current=[active('a','NSE:AAA-EQ','NSE:AAA26DEC100CE'),active('b','NSE:BBB-EQ','NSE:BBB26DEC100CE')];
-  const result=planActiveSetupRestore({
-    currentSetups:current,
-    incomingSetups:[{id:'c',underlying:'NSE:CCC-EQ',contract:'NSE:CCC26DEC100CE',entry:100,stopLoss:90,target:120}],
-    normalizeSetup:normalize
-  });
-  assert.equal(result.ok,false);
-  assert.match(result.reason,/Maximum two/i);
-  assert.equal(result.setups,undefined);
-  assert.equal(current.length,2);
+test('restore accepts more than two independent verified setups without an artificial count cap',()=>{
+  const incomingSetups=Array.from({length:25},(_,i)=>({
+    id:'setup-'+i,underlying:'NSE:STOCK'+i+'-EQ',contract:'NSE:STOCK'+i+'26DEC100CE',
+    entry:100,stopLoss:90,target:120
+  }));
+  const result=planActiveSetupRestore({incomingSetups,normalizeSetup:normalize});
+  assert.equal(result.ok,true);
+  assert.equal(result.setups.length,25);
+  assert.equal(new Set(result.setups.map(row=>row.underlying)).size,25);
 });
 
 test('restore cannot reactivate a previously closed setup',()=>{

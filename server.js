@@ -70,7 +70,6 @@ function parseCookies(header='') {
 const consumedOAuthStates = new Set();
 const setupEvaluationFlight = createSingleFlight();
 const activeSetupLedger = new Map();
-const MAX_ACTIVE_SETUP_LEDGER = 2;
 const recentlyClosedSetupByUnderlying = new Map();
 let fnoUniverseLoadPromise = null;
 let fnoUniverseLoadedDate = null;
@@ -793,7 +792,7 @@ const server = http.createServer(async (req,res) => {
         const opportunityCycle=getOpportunityCycleState({
           setups:[...activeSetupLedger.values()],
           recentlyClosed:recentlyClosedSetupByUnderlying,
-          latestCandleTimes,maxActiveSetups:MAX_ACTIVE_SETUP_LEDGER
+          latestCandleTimes
         });
         for(const symbol of opportunityCycle.expiredClosedUnderlyings) recentlyClosedSetupByUnderlying.delete(symbol);
         const excludedUnderlyings=opportunityCycle.excludedUnderlyings;
@@ -1035,15 +1034,10 @@ const server = http.createServer(async (req,res) => {
       // whether an active slot is still occupied by a position that has exited.
       const market = getSessionMarketData();
       const activeRows=[...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE');
-      if(activeRows.length>=MAX_ACTIVE_SETUP_LEDGER) return send(res,200,{
-        status:'ACTIVE_SETUP_LIMIT_NO_TRADE',
-        reason:'Two verified setups are already active. The independent F&O scanner continues searching; option confirmation waits until an active slot is released.',
-        activeSetupCount:activeRows.length,availableSetupSlots:0,orders:'DISABLED'
-      });
       if(activeRows.some(row=>row.underlying===body.underlying||row.contract===body.contract)) return send(res,200,{
         status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',
         reason:'This underlying or option contract already has an active retained setup.',
-        activeSetupCount:activeRows.length,availableSetupSlots:Math.max(0,MAX_ACTIVE_SETUP_LEDGER-activeRows.length),orders:'DISABLED'
+        activeSetupCount:activeRows.length,availableSetupSlots:null,orders:'DISABLED'
       });
       const freshIndexCount=Object.values(market.indices||{}).filter(tick=>tick?.fresh).length;
       if(freshIndexCount!==3) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'All three FYERS indices (NIFTY 50, BANK NIFTY and FIN NIFTY) must be fresh; one stale index blocks the setup'});

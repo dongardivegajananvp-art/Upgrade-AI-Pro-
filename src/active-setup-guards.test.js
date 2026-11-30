@@ -23,6 +23,6 @@ test('an exact active option contract remains protected from duplicate retention
   assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:OTHER-EQ', contract: 'NSE:ABC26DEC100CE' }), true);
 });
 
-test('missing candidate identity fails closed without inventing a conflict', () => {
-  assert.equal(hasActiveSetupConflict(active, {}), false);
+test('missing candidate identity fails closed and cannot consume a new setup slot', () => {
+  assert.equal(hasActiveSetupConflict(active, {}), true);
 });

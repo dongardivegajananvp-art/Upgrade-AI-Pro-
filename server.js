@@ -674,7 +674,10 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   const active = [...activeSetupLedger.values()].some(row =>
     row.status==='ACTIVE' && (row.underlying===candidate.symbol || row.strategy===candidate.strategy && row.setupCandleTime===candidate.lastCompletedCandleTime));
-  if (active) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };
+  if (active) {
+    releaseAutonomousCandidate(key);
+    return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };
+  }
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {

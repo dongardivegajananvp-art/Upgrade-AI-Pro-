@@ -7,6 +7,9 @@
 export const FNO_SCAN_PER_SLICE = 2;
 // Rotate exactly 20 F&O symbols into the live socket window each minute.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
+// Hold each 20-symbol live slice long enough for its symbols to receive the
+// two-per-minute history budget without racing the scanner cursor.
+export const FNO_SOCKET_ROTATION_INTERVAL_MS = 10 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0, 10);
@@ -123,8 +126,9 @@ export function shouldResetFnoScanCursor(previousRotation, nextRotation, previou
 export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
  const active=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
  const gainers=[...new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean))];
- const priority=gainers.find(x=>!active.includes(x))||gainers[0]||null;
- return [...(priority?[priority]:[]),...active,...gainers.filter(x=>x!==priority&&!active.includes(x))];
+ // Finish the rotating universe slice first. Pinned Top Gainers remain subscribed,
+ // but must not consume one of the 20 history slots and starve a rotating symbol.
+ return [...active,...gainers.filter(x=>!active.includes(x))];
 }
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');

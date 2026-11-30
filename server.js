@@ -273,15 +273,14 @@ function startFnoStrategyScanner() {
       // Research warmups deliberately survive slice rotation and manual selection
       // changes; eligible candidates discovered in the previous slice are retained.
     }
-    // Fresh rolling Top-5 gainers are subscribed independently of the 20-symbol
-    // rotation. Put them first in the bounded history-scan queue so a newly
-    // observed leader is not forced to wait for the full 218-symbol rotation.
-    // The shared REST governor and two-scan-per-minute budget remain unchanged.
+    // Pinned Top-5 gainers stay subscribed for observation, but the rotating
+    // 20-symbol slice owns the history-scan slots. This prevents pinned symbols
+    // from displacing rotating names and starving full-universe coverage.
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
       .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol))
       .map(item=>item.symbol);
     const scanCandidates=buildFnoScanCandidates(active,freshTopGainers);
-    const scanLimit=Math.min(snapshot.scanPerSlice || 12,scanCandidates.length);
+    const scanLimit=active.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
     // daily context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(fnoStrategyScanRetrySymbol && scanCandidates.includes(fnoStrategyScanRetrySymbol) &&

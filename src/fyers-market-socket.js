@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
+import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
@@ -16,11 +16,11 @@ const INDEX_SYMBOLS = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY
 // Three indices + twenty rotating F&O symbols + five pinned gainers + selected
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
 const MAX_UNDERLYING_SLOTS = 20;
-// The shared REST governor permits three background history requests per minute.
-// History-backed strategy checks remain at that provider-safe cadence while the
-// 20-symbol live socket window rotates to the next slice each minute.
+// History-backed strategy checks use two guarded REST slots per minute. Hold the
+// 20-symbol socket slice for ten minutes so every subscribed symbol can receive
+// a fresh tick and one history scan before the next slice replaces it.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
-const ROTATION_INTERVAL_MS = 60_000;
+const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;
 let socket = null;
 let socketStatus = 'NOT_STARTED';
 let lastError = null;
@@ -29,6 +29,7 @@ let activeFnoSymbols = [];
 let pinnedTopGainerSymbols = [];
 let rotationIndex = 0;
 let rotationTimer = null;
+let lastRotationAt = 0;
 let selectedOptionSymbol = null;
 let activeTradeOptionSymbols = [];
 const setupEvaluationPins = new Map();
@@ -464,6 +465,7 @@ export function setFnoUniverse(items) {
   pruneSocketSymbolState();
   rotationIndex = 0;
   applyFnoRotation();
+  lastRotationAt=Date.now();
   if (rotationTimer) clearInterval(rotationTimer);
   if (universe.length) {
     rotationTimer = setInterval(() => {
@@ -472,15 +474,17 @@ export function setFnoUniverse(items) {
         return;
       }
       // Do not replace a slice while its paced subscription queue is still being
-      // delivered or while FYERS 1015 backoff is active. Otherwise each 60s
-      // rotation discards queued symbols faster than the socket can subscribe.
+      // delivered or while FYERS 1015 backoff is active. Refresh pinned gainers
+      // every minute, but advance the 20-symbol scan slice only after ten minutes.
       const pendingCount = pendingSubscriptionSet.size + pendingUnsubscriptionSet.size;
       if (!shouldAdvanceFnoRotation({ pendingCount, cooldownActive: Date.now() < socketRateLimitUntil })) {
         console.info('[FYERS_DATA] F&O rotation held until subscription queue drains:', JSON.stringify({ pendingCount, pendingUnsubscribeCount: pendingUnsubscriptionSet.size, rateLimitWaitMs: Math.max(0, socketRateLimitUntil - Date.now()) }));
         return;
       }
-      applyFnoRotation(activeFnoSymbols.length > 0 && universe.length > MAX_UNDERLYING_SLOTS);
-    }, ROTATION_INTERVAL_MS);
+      const advance=activeFnoSymbols.length>0 && universe.length>MAX_UNDERLYING_SLOTS && Date.now()-lastRotationAt>=ROTATION_INTERVAL_MS;
+      applyFnoRotation(advance);
+      if(advance) lastRotationAt=Date.now();
+    }, 60_000);
     rotationTimer.unref?.();
   }
   return { universeCount: universe.length, activeCount: activeFnoSymbols.length, scanPerSlice: universe.length > MAX_UNDERLYING_SLOTS ? getFnoScanBatchSize(universe.length,rotationIndex,SCAN_PER_SLICE) : activeFnoSymbols.length, rotationIntervalMs: ROTATION_INTERVAL_MS, symbolCap: 100, reservedHeadroom: 70 };

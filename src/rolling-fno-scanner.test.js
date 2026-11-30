@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -73,6 +73,18 @@ test('WebSocket holds each 20-symbol slice for twenty minutes at the one-REST-sc
   }while(start!==0);
   assert.equal(visited.size,218);
   assert.equal(rotations,11);
+});
+
+test('top-gainer socket pins include only currently fresh ranked leaders',()=>{
+  const leaderboard={topGainers:[
+    {symbol:'NSE:FRESH-A-EQ',fresh:true},
+    {symbol:'NSE:STALE-B-EQ',fresh:false},
+    {symbol:'NSE:FRESH-C-EQ',fresh:true},
+    {symbol:'NSE:NO-FLAG-EQ'}
+  ]};
+  assert.deepEqual(getFreshTopGainerSymbols(leaderboard,5),['NSE:FRESH-A-EQ','NSE:FRESH-C-EQ']);
+  assert.deepEqual(getFreshTopGainerSymbols({observations:[{symbol:'NSE:OLD-EQ',fresh:false}]},5),[]);
+  assert.deepEqual(getFreshTopGainerSymbols(leaderboard,1),['NSE:FRESH-A-EQ']);
 });
 
 test('scanner picks the oldest fresh symbol and skips stale active ticks without losing the slot',()=>{

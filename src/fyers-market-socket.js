@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
+import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
@@ -16,11 +16,11 @@ const INDEX_SYMBOLS = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY
 // Three indices + twenty rotating F&O symbols + five pinned gainers + selected
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
 const MAX_UNDERLYING_SLOTS = 20;
-// The shared REST governor permits three background history requests per minute.
-// History-backed strategy checks remain at that provider-safe cadence while the
-// 20-symbol live socket window rotates to the next slice each minute.
+// History-backed strategy checks use two guarded REST slots per minute. Hold the
+// 20-symbol socket slice for ten minutes so every subscribed symbol can receive
+// a fresh tick and one history scan before the next slice replaces it.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
-const ROTATION_INTERVAL_MS = 60_000;
+const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;
 let socket = null;
 let socketStatus = 'NOT_STARTED';
 let lastError = null;

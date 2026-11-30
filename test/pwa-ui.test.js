@@ -364,6 +364,10 @@ test('live ticks never replace the chart loading or history-error state when com
 
 test('opportunity cycle automatically hands the next fresh price candidate to option verification when a slot is free',()=>{
   assert.match(app,/availableSlots>0&&!userSelectedSymbol/);
+  assert.match(app,/resolveAvailableSetupSlots\(data\.availableSetupSlots\)/);
+  assert.doesNotMatch(app,/Math\.max\(0,2-activeCount\)|ACTIVE '\+[^;]*\/2/);
+  assert.match(server,/Ten independent NSE strategies/);
+  assert.doesNotMatch(server,/Nine underlying strategies only/);
   assert.match(app,/const nextCandidate=data\.top3\.find/);
   assert.match(app,/qualityScore!==null/);
   assert.match(server,/excludeSymbols:excludedUnderlyings/);

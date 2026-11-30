@@ -98,7 +98,12 @@ export async function loadFnoEquityUniverse(now = Date.now()) {
     fetch(FO_MASTER, { signal: AbortSignal.timeout(15000) }),
     fetch(CM_MASTER, { signal: AbortSignal.timeout(15000) })
   ]);
-  if (!foResponse.ok || !cmResponse.ok) throw new Error('Official FYERS NSE symbol-master download failed');
+  if (!foResponse.ok || !cmResponse.ok) {
+    const failed = !foResponse.ok ? foResponse : cmResponse;
+    const error = new Error('Official FYERS NSE symbol-master download failed with HTTP ' + Number(failed.status || 0));
+    error.status = Number(failed.status || 0);
+    throw error;
+  }
   const [foMaster, cmMaster] = await Promise.all([foResponse.json(), cmResponse.json()]);
   const result = buildFnoEquityUniverse(foMaster, cmMaster, now);
   cachedDate = today;

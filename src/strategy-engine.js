@@ -58,7 +58,6 @@ export function analyzeSetupResearch({candles=[],fifteenMinuteCandles=[],tick,se
 
 
 const INTERVAL_SECONDS = 300;
-const MAX_ACTIVE_TRADES = 2;
 const STRATEGIES = Object.freeze([
   'EMA20_EMA50_TREND',
   'TOP_GAINER_MOMENTUM_BREAKOUT',
@@ -597,12 +596,10 @@ export function evaluateNineStrategies({ underlyingCandles, underlyingTick, opti
   if(plan.status!=='SETUP_CONFIRMED')return{...plan,strategy:chosen.strategy,optionBreakoutLevel:premiumLevel,entryTriggerPrice:entry,optionTickSize:tickSize,contract:contract.symbol,optionSide:contract.side,strategyLedger:(setup.strategyLedger||[]).map(row=>row.status==='DETECTED'?{...row,status:'BLOCKED',reason:plan.reason}:row)};
   return{status:'SETUP_CONFIRMED',strategy:chosen.strategy,underlyingSide:chosen.side,optionSide:contract.side,breakoutLevel:chosen.breakoutLevel,optionBreakoutLevel:premiumLevel,entry:plan.entry,entryTriggerPrice:plan.entry,stopLoss:plan.stopLoss,target:plan.target,risk:plan.risk,reward:Number((plan.target-plan.entry).toFixed(8)),rr:plan.rr,confirmedAt:chosen.confirmedAt,optionCandleTime:confirmation.time,optionConfirmation:'ONE_COMPLETED_BULLISH_5M_CANDLE_PLUS_LIVE_BREAKOUT',entryTiming:'LIVE_PREMIUM_BREAK_AFTER_ONE_COMPLETED_BULLISH_CANDLE',entryBasis:'COMPLETED_CANDLE_HIGH_PLUS_ONE_OFFICIAL_TICK',stopLossBasis:'COMPLETED_CANDLE_LOW_MINUS_ONE_OFFICIAL_TICK',targetBasis:'AI_RESEARCH_ADAPTIVE_RISK_MULTIPLE',targetR:plan.targetR,targetRationale:chosen.research?.targetRationale||'Minimum 2R research objective',contract:contract.symbol,research:chosen.research||null,researchRanking:chosen.researchRanking||[],strategyLedger:setup.strategyLedger||[]};
 }
-export function canAcceptStrategyTrade(activeTrades, candidateTrade, maxActive=MAX_ACTIVE_TRADES) {
+export function canAcceptStrategyTrade(activeTrades, candidateTrade) {
   if(!Array.isArray(activeTrades)||!candidateTrade||!candidateTrade.underlying||!candidateTrade.contract)return{ok:false,reason:'Active trade state or candidate identity is invalid'};
-  if(!Number.isInteger(maxActive)||maxActive<1||maxActive>MAX_ACTIVE_TRADES)return{ok:false,reason:'Maximum active trade limit cannot exceed two'};
-  if(activeTrades.length>=maxActive)return{ok:false,reason:'Maximum of two simultaneous strategy trades reached'};
   const duplicate=activeTrades.some(t=>t&&((t.underlying&&t.underlying===candidateTrade.underlying)||(t.contract&&t.contract===candidateTrade.contract)));
   if(duplicate)return{ok:false,reason:'Duplicate underlying or option contract already has an active trade'};
   return{ok:true};
 }
-export { MAX_ACTIVE_TRADES, STRATEGIES };
+export { STRATEGIES };

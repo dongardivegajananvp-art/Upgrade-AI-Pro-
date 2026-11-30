@@ -610,7 +610,20 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:[],
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
-  pending.lastUnderlyingCandleTime = underlyingHistory.candles.at(-1)?.time || null;
+  const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;
+  const cachedUnderlyingCandles = Array.isArray(underlyingHistory.candles) ? underlyingHistory.candles : [];
+  const latestUnderlyingCandleTime = Number(cachedUnderlyingCandles.at(-1)?.time || 0) === underlyingExchangeBucket
+    ? Number(cachedUnderlyingCandles.at(-2)?.time || 0) : Number(cachedUnderlyingCandles.at(-1)?.time || 0);
+  if (!latestUnderlyingCandleTime) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Latest completed FYERS underlying candle is unavailable; candidate remains queued for fresh history' };
+  }
+  // The socket queue can take more than one 5-minute candle to deliver a
+  // selected option tick. Revalidate the original strategy against the newest
+  // completed underlying history instead of discarding the candidate solely
+  // because its discovery candle rolled over while waiting for that option feed.
+  pending.candidate = {...pending.candidate,lastCompletedCandleTime:latestUnderlyingCandleTime};
+  pending.lastUnderlyingCandleTime = latestUnderlyingCandleTime;
   pending.lastOptionCandleTime = optionHistory.candles.at(-1)?.time || null;
   pending.lastOptionBucket = Math.floor(Number(latestOption.exchangeTime)/300)*300;
   pending.lastEvaluationAt = new Date(evaluationAt).toISOString();
@@ -675,10 +688,14 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const cachedLastTime = Number(cachedCandles.at(-1)?.time || 0);
   const currentCandleTime = cachedLastTime === exchangeBucket
     ? Number(cachedCandles.at(-2)?.time || 0) : cachedLastTime;
-  if (!currentCandleTime || currentCandleTime !== Number(candidate.lastCompletedCandleTime)) {
-    releaseAutonomousCandidate(key);
-    return { status:'CANDIDATE_CANDLE_SUPERSEDED',reason:'Candidate completed candle is no longer the latest verified underlying candle' };
+  if (!currentCandleTime) {
+    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Latest verified underlying candle is not ready; candidate remains queued' };
   }
+  // Candidate discovery may precede a paced FYERS option subscription by more
+  // than one candle. A candle rollover is not itself a terminal failure:
+  // evaluateAutonomousCandidate fetches fresh 5m history and reruns the same
+  // strategy before any Entry can be retained.
   if (now/1000-(currentCandleTime+300)>600) {
     releaseAutonomousCandidate(key);
     return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };

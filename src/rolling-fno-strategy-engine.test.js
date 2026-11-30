@@ -95,3 +95,25 @@ test('autonomous queue receives all fresh candidates while UI ranking remains To
   assert.equal(result.top3.length,3);
   assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4]);
 });
+
+test('rolling scanner fans out every independently detected strategy while UI remains Top 3',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,
+    topGainers:[{symbol,fresh:true}]
+  });
+  const strategies=result.candidates.filter(item=>item.symbol===symbol).map(item=>item.strategy);
+  assert.ok(strategies.includes('TOP_GAINER_MOMENTUM_BREAKOUT'));
+  assert.ok(strategies.includes('EMA20_EMA50_TREND'));
+  assert.ok(result.candidateCount>1,'each independent detected strategy must reach the Entry queue');
+  assert.equal(result.top3.length,Math.min(3,result.candidateCount));
+  assert.equal(new Set(result.candidates.map(item=>item.key)).size,result.candidates.length);
+});

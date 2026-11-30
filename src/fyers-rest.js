@@ -4,7 +4,7 @@ import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getClou
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const API_BASE = 'https://api-t1.fyers.in/api/v3';
-const MIN_REST_GAP_MS = 4000;
+const MIN_REST_GAP_MS = 12_000;
 const MAX_REST_QUEUE_SIZE = 100;
 let nextRequestAt = 0;
 let cooldownUntil = 0;
@@ -184,7 +184,7 @@ async function drainRestQueue() {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
         const totalWindowWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
         const backgroundWindowWait = isRestBackgroundPriority(job.priority)
-          ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+          ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
           : 0;
         const accountWindowWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
           ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
@@ -205,7 +205,7 @@ async function drainRestQueue() {
         const waits = restQueue.map(job => {
           const totalWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
           const backgroundWait = isRestBackgroundPriority(job.priority)
-            ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           const historyWait = job.url.pathname === '/history'
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 8)

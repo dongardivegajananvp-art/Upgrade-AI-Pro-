@@ -3,7 +3,7 @@
 export function hasActiveSetupConflict(activeSetups = [], candidate = {}) {
   const underlying = String(candidate?.underlying || '').trim();
   const contract = String(candidate?.contract || '').trim();
-  if (!underlying && !contract) return false;
+  if (!underlying && !contract) return true;
   return (Array.isArray(activeSetups) ? activeSetups : []).some(row =>
     row?.status === 'ACTIVE' && (
       (underlying && row.underlying === underlying) ||

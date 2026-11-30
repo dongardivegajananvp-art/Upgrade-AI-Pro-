@@ -174,7 +174,7 @@ test('history endpoint is capped at one request per rolling minute without block
   assert.equal(getHistoryRequestWindowWaitMs(requests, 41000), 20000);
   assert.equal(getHistoryRequestWindowWaitMs(requests, 76000), 0);
   assert.equal(getHistoryRequestWindowWaitMs([{at:new Date(40000).toISOString(),path:'/quotes'}], 41000), 0);
-  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 2), 0);
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 3), 0);
 });
 
 
@@ -206,14 +206,14 @@ test('interactive Entry and Chart work retain priority over fair background clas
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'chart');
 });
 
-test('non-Entry REST traffic leaves two global request slots reserved for Entry', () => {
+test('all REST priorities share a two-request rolling-minute ceiling', () => {
   assert.equal(getRestTotalWindowLimit(100),2);
   for (const priority of [90,80,60,40,30,20,10,-20]) assert.equal(getRestTotalWindowLimit(priority),2);
   assert.equal(getRestTotalWindowLimit(20),2);
   const now=Date.UTC(2026,10,23,5,0,0);
   const fourNonEntry=Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:80}));
   assert.ok(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(80))>0);
-  assert.equal(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(100)),0);
+  assert.ok(getRestRequestWindowWaitMs(fourNonEntry,now,getRestTotalWindowLimit(100))>0);
   const fiveTotal=[...fourNonEntry,...Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:100}))];
   assert.ok(getRestRequestWindowWaitMs(fiveTotal,now,getRestTotalWindowLimit(100))>0);
 });
@@ -331,7 +331,7 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 
 test('Account Feed retains one rolling-window slot without bypassing the global FYERS cap', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
-  assert.equal(getRestTotalWindowLimit(20),3);
+  assert.equal(getRestTotalWindowLimit(20),2);
   const twoAccount=[
     {at:new Date(now-2000).toISOString(),priority:20,path:'/positions'},
     {at:new Date(now-1000).toISOString(),priority:20,path:'/orders'}

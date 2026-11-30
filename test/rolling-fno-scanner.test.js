@@ -82,5 +82,5 @@ test('one REST history check operates inside each twenty-symbol slice per minute
   assert.equal(getFnoSliceScanSymbols(active,FNO_SCAN_PER_SLICE).length,1);
   assert.equal(getNextFnoRotationIndex(universe.length,0,FNO_SOCKET_ROTATION_ADVANCE),20);
   const fullCycleMinutes=Math.ceil(universe.length/20)*Math.ceil(20/FNO_SCAN_PER_SLICE);
-  assert.equal(fullCycleMinutes,110);
+  assert.equal(fullCycleMinutes,220);
 });

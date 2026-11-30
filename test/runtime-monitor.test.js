@@ -60,3 +60,28 @@ test('runtime monitor suppresses market-closed noise and emits alert/recovery tr
  snapshot={...healthy(),marketSessionOpen:false};
  assert.equal(buildRuntimeMonitorReport(snapshot).status,'OUTSIDE_NSE_SESSION');
 });
+
+test('scanner budget and cadence waits are operational states, not scanner-down alerts',()=>{
+  for (const status of [
+    'WAITING_FOR_REST_BUDGET',
+    'WAITING_FOR_SHARED_REST_BUDGET',
+    'WAITING_FOR_SCAN_INTERVAL',
+    'WAITING_FOR_ACTIVE_FNO_SLICE',
+    'WAITING_FOR_FRESH_INDEX_FEED',
+    'WAITING_FOR_VERIFIED_INDEX_CANDLES',
+    'FYERS_REST_COOLDOWN_WAIT',
+    'FYERS_REST_RECOVERY_PROBE_WAIT'
+  ]) {
+    const input=healthy();
+    input.scanner={status};
+    const result=buildRuntimeMonitorReport(input);
+    assert.equal(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'),false,status);
+  }
+});
+
+test('scanner lifecycle failures still alert instead of being hidden as a budget wait',()=>{
+  const input=healthy();
+  input.scanner={status:'NOT_STARTED'};
+  const result=buildRuntimeMonitorReport(input);
+  assert.ok(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'));
+});

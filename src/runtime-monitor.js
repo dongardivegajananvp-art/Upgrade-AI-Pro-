@@ -19,8 +19,23 @@ export function buildRuntimeMonitorReport({
     'Fresh index feeds: ' + Number(indexFreshCount || 0) + '/' + Number(totalIndexCount || 0),
     'NO_TRADE_UNTIL_ALL_INDEX_FEEDS_ARE_FRESH');
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
-  if (scanner.status !== 'RUNNING') add('FNO_SCANNER_NOT_RUNNING','WARNING',
-    'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
+  // These are live scheduler states, not a stopped scanner. Keep genuine
+  // lifecycle failures visible while avoiding false "not running" alerts during
+  // the intentionally conservative FYERS REST budget and scan cadence waits.
+  const scannerWaiting = new Set([
+    'WAITING_FOR_REST_BUDGET',
+    'WAITING_FOR_SHARED_REST_BUDGET',
+    'WAITING_FOR_SCAN_INTERVAL',
+    'WAITING_FOR_ACTIVE_FNO_SLICE',
+    'WAITING_FOR_FRESH_INDEX_FEED',
+    'WAITING_FOR_VERIFIED_INDEX_CANDLES',
+    'FYERS_REST_COOLDOWN_WAIT',
+    'FYERS_REST_RECOVERY_PROBE_WAIT'
+  ]);
+  if (scanner.status !== 'RUNNING' && !scannerWaiting.has(String(scanner.status || ''))) {
+    add('FNO_SCANNER_NOT_RUNNING','WARNING',
+      'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
+  }
   const workerActive = ['RUNNING','PROCESSING'].includes(worker.status);
   if (!workerActive) add('ENTRY_WORKER_NOT_RUNNING','WARNING',
     'Autonomous Entry worker status is ' + String(worker.status || 'NOT_STARTED'),'RESTORE_ACTIVE_SETUP_STATE');

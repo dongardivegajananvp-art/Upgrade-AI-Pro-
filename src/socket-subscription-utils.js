@@ -28,6 +28,20 @@ export function resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next
   return previousUnderlying === nextUnderlying ? selectedOption : null;
 }
 
+
+// Entry/retained-setup feeds outrank a chart-only option selection. This keeps
+// the exact contract being verified from waiting behind the UI's unrelated
+// selected option while preserving the one-symbol-per-minute provider pacing.
+export function buildCriticalSubscriptionPriority({ activeTradeSymbols = [], setupEvaluationSymbols = [], selectedOptionSymbol = null, selectedUnderlyingSymbol = null } = {}) {
+  const values = [
+    ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
+    ...(Array.isArray(setupEvaluationSymbols) ? setupEvaluationSymbols : []),
+    selectedOptionSymbol,
+    selectedUnderlyingSymbol
+  ];
+  return [...new Set(values.filter(symbol => typeof symbol === 'string' && symbol))];
+}
+
 export function prioritizeSubscriptionQueue(pendingSymbols = [], prioritySymbols = null) {
   const queue = [...new Set((Array.isArray(pendingSymbols) ? pendingSymbols : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];

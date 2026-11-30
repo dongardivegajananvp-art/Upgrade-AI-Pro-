@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -124,6 +124,7 @@ function scheduleSubscriptionFlush(delay = 0) {
     try {
       console.info(`[FYERS_DATA] paced ${operation} batch:`, JSON.stringify({
         count: batch.length,
+        symbols: batch,
         remainingUnsubscribe: pendingUnsubscriptionSymbols.length,
         remainingSubscribe: pendingSubscriptionSymbols.length,
         batchSize: batch.length,
@@ -210,12 +211,12 @@ function syncSocketSubscriptions(desiredSymbols, reason = 'unspecified') {
       pendingSubscriptionSet.add(symbol);
     }
   }
-  const criticalSymbols = [
+  const criticalSymbols = buildCriticalSubscriptionPriority({
+    activeTradeSymbols:activeTradeOptionSymbols,
+    setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
     selectedOptionSymbol,
-    ...activeTradeOptionSymbols,
-    ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
     selectedUnderlyingSymbol
-  ].filter(Boolean);
+  });
   const beforePriority = [...pendingSubscriptionSymbols];
   pendingSubscriptionSymbols = prioritizeSubscriptionQueue(pendingSubscriptionSymbols, criticalSymbols);
   const movedCritical = criticalSymbols.filter(symbol => beforePriority.includes(symbol) &&

@@ -655,8 +655,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const now = Date.now();
   const restState = getRestDiagnostics();
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
-    const deadline = Date.parse(restState.cooldownUntil || '');
-    return { retryable:true,retryAfterMs:Number.isFinite(deadline)?Math.max(5_000,deadline-now):30_000,
+    const deadline = Number(restState.cooldownUntil);
+    return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
       status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
   }
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);

@@ -159,7 +159,7 @@ export function buildRestRateLimitContext({ requestRecord, requestSources = [], 
 export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 2, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
-  const limit = Math.max(1, Math.floor(Number(maxRequests) || 6));
+  const limit = Math.max(1, Math.floor(Number(maxRequests) || 1));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
     .filter(item => !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
@@ -176,7 +176,7 @@ export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxR
 export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000, minPriority = Number.NEGATIVE_INFINITY, maxPriority = Number.POSITIVE_INFINITY, excludedPriorities = []) {
   const current = Number(now);
   const excluded = new Set((Array.isArray(excludedPriorities) ? excludedPriorities : []).map(Number));
-  const limit = Math.max(1, Math.floor(Number(maxRequests) || 8));
+  const limit = Math.max(1, Math.floor(Number(maxRequests) || 1));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
     .filter(item => item?.path === '/history' && !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
@@ -237,14 +237,14 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
 // Queue age limits prevent requests whose UI/market context has expired from
 // being submitted upstream after a long rate-governor wait.
 export function getRestTotalWindowLimit(priority = 0) {
-  // Cloudflare 1015 hit the shared origin on mixed REST traffic. Cap ordinary
-  // non-Entry work at three requests/minute; Account Feed and Entry may use the
-  // full five-request origin budget, with their own reserved windows below.
+  // Cloudflare 1015 occurred below the previous application ceiling. Use a strict
+  // two-request shared rolling-minute budget for every REST priority; priority
+  // only determines queue order, never a rate-limit bypass.
   return 2;
 }
 
-// Positions and orderbook are separate read-only endpoints. Keep two slots per
-// rolling minute available to Account Feed so scanner/research cannot starve it.
+// Positions and orderbook share one Account Feed slot per rolling minute; they
+// alternate fairly rather than burst together into the Cloudflare edge.
 export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
   return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
     REST_PRIORITY.ACCOUNT, REST_PRIORITY.ACCOUNT);

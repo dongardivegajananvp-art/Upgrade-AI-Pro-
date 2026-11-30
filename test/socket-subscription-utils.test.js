@@ -72,13 +72,13 @@ test('one-symbol subscription pacing can serialize newly added symbols safely', 
 });
 
 
-test('FYERS auto-reconnect is configured before the WebSocket transport connects', () => {
+test('FYERS auto-reconnect is limited to one SDK retry before the transport connects', () => {
   const events=[];
   const socket={
     autoreconnect(retryCount){events.push(['autoreconnect',retryCount]);},
     connect(){events.push(['connect']);}
   };
-  assert.equal(connectWithAutoReconnect(socket,10),true);
+  assert.equal(connectWithAutoReconnect(socket,1),true);
   assert.deepEqual(events,[['autoreconnect',1],['connect']]);
 });
 

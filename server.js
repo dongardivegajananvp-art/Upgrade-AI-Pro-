@@ -604,7 +604,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:[],
-    isTopGainer:Boolean(pending.candidate.isTopGainer),researchEnabled:false,now:evaluationAt
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,now:evaluationAt
   });
   pending.lastUnderlyingCandleTime = underlyingHistory.candles.at(-1)?.time || null;
   pending.lastOptionCandleTime = optionHistory.candles.at(-1)?.time || null;
@@ -653,6 +653,20 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 async function processAutonomousEntryCandidate(candidate, context = {}) {
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
+  const restState = getRestDiagnostics();
+  if (restState.cooldownActive || restState.recoveryProbeRequired) {
+    const deadline = Date.parse(restState.cooldownUntil || '');
+    return { retryable:true,retryAfterMs:Number.isFinite(deadline)?Math.max(5_000,deadline-now):30_000,
+      status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+  }
+  const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
+  const currentCandleTime = Number(latestHistory?.candles?.at(-1)?.time || 0);
+  if (!currentCandleTime || currentCandleTime !== Number(candidate.lastCompletedCandleTime)) {
+    return { status:'CANDIDATE_CANDLE_SUPERSEDED',reason:'Candidate completed candle is no longer the latest verified underlying candle' };
+  }
+  if (now/1000-(currentCandleTime+300)>600) {
+    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
+  }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
   const latestUnderlying = getMarketTick(candidate.symbol,now);
   if (!isFreshFnoTick(latestUnderlying,now)) {
@@ -1106,7 +1120,7 @@ const server = http.createServer(async (req,res) => {
         loadedDate:fnoUniverseLoadedDate, ordersEnabled:tradingEnabled(), authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
-        rest:getRestDiagnostics(), runtimeMemory:process.memoryUsage()
+        rest:getRestDiagnostics(), autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
       indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -1142,7 +1156,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'THREE_INDEX_NINE_STRATEGY_UNDERLYING_ONLY',status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_NINE_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, strategyEngine:'NINE_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'THREE_INDEX_NINE_STRATEGY_UNDERLYING_ONLY',status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_NINE_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, strategyEngine:'NINE_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

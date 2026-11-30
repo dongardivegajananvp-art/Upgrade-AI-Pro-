@@ -60,6 +60,14 @@ export function buildFnoRotationSlice(universe = [], startIndex = 0, slotCount =
   return slice;
 }
 
+export function getFreshTopGainerSymbols(leaderboard = {}, limit = 5) {
+  const count = Math.max(1, Math.floor(Number(limit) || 5));
+  return (Array.isArray(leaderboard.topGainers) ? leaderboard.topGainers : [])
+    .filter(item => item?.fresh === true && typeof item.symbol === 'string' && item.symbol.length > 0)
+    .slice(0, count)
+    .map(item => item.symbol);
+}
+
 export function getNextFreshFnoScanSymbol(activeSymbols, ticks = new Map(), scanLedger = new Map(), now = Date.now(), minRescanIntervalMs = FNO_SYMBOL_RESCAN_COOLDOWN_MS) {
   if (!Array.isArray(activeSymbols) || !activeSymbols.length) return null;
   const eligible = activeSymbols.filter(symbol => {

@@ -173,7 +173,7 @@ test('218-symbol history scanner simulation proves stable Top-5 fairness, 1015 c
    successful.add(symbol);
    const now=Date.parse('2026-11-30T03:45:00Z')+minute*60000+slot*1000;
    ledger.set(symbol,{scannedAt:new Date(now).toISOString(),status:'SUCCESS'});
-   const index=Number(symbol.match(/STOCK(\\d+)/)?.[1]||0);
+   const index=Number(symbol.match(/STOCK(\d+)/)?.[1]||0);
    if(active.includes(symbol)&&index%19===0)warmupPending=true;
   }
   minute++;

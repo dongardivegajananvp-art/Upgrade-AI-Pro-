@@ -366,6 +366,11 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   assert.match(app,/availableSlots>0&&!userSelectedSymbol/);
   assert.match(app,/resolveAvailableSetupSlots\(data\.availableSetupSlots\)/);
   assert.doesNotMatch(app,/Math\.max\(0,2-activeCount\)|ACTIVE '\+[^;]*\/2/);
+  const retainStart=app.indexOf('function registerTriggeredSetup(');
+  const retainEnd=app.indexOf('\nasync function viewActiveOptionChart',retainStart);
+  const retainFlow=app.slice(retainStart,retainEnd);
+  assert.match(retainFlow,/const duplicate=activeSetups\.find/);
+  assert.doesNotMatch(retainFlow,/length\s*>=\s*2|Two verified setups are already active/,'verified setups must not be capped at two');
   assert.match(server,/Ten independent NSE strategies/);
   assert.doesNotMatch(server,/Nine underlying strategies only/);
   assert.match(app,/const nextCandidate=data\.top3\.find/);

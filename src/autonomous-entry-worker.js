@@ -127,6 +127,7 @@ export function createAutonomousEntryWorker({
       processingKeys.clear();
       lastHeartbeatAt = now();
       busy = false;
+      busySinceAt = 0;
     }
   }
 

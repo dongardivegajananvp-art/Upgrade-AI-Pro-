@@ -108,3 +108,24 @@ test('autonomous worker deduplicates candidates while they are queued', async ()
   await flush();
   worker.stop();
 });
+
+test('autonomous worker rotates past a retrying candidate instead of starving later candidates',async()=>{
+  let calls=[];
+  const worker=createAutonomousEntryWorker({
+    getCandidates:async()=>[{key:'A|STRATEGY|LONG|300'},{key:'B|STRATEGY|LONG|300'}],
+    processCandidate:async candidate=>{
+      calls.push(candidate.key);
+      return candidate.key.startsWith('A')&&calls.filter(key=>key.startsWith('A')).length===1
+        ?{status:'FYERS_REST_RECOVERY_WAIT',retryable:true,retryAfterMs:30_000}
+        :{status:'NO_TRADE'};
+    },
+    isSessionOpen:()=>true,
+    setIntervalFn:()=>({unref(){}}),
+    clearIntervalFn:()=>{}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  assert.deepEqual(calls,['A|STRATEGY|LONG|300','B|STRATEGY|LONG|300']);
+  worker.stop();
+});

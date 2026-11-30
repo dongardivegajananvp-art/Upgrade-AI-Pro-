@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -181,4 +181,24 @@ test('active trade option and selected chart subscriptions jump ahead of backgro
     ['NSE:ACTIVECE','NSE:SELECTED-EQ','NSE:A-EQ','NSE:B-EQ']
   );
   assert.deepEqual(prioritizeSubscriptionQueue(['A','B','C'], 'C'), ['C','A','B']);
+});
+
+
+test('setup-evaluation and active trade option feeds outrank chart-only option subscriptions', () => {
+  const priority = buildCriticalSubscriptionPriority({
+    activeTradeSymbols:['NSE:ACTIVE-OPTION'],
+    setupEvaluationSymbols:['NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ'],
+    selectedOptionSymbol:'NSE:CHART-ONLY-OPTION',
+    selectedUnderlyingSymbol:'NSE:CHART-UNDERLYING-EQ'
+  });
+  assert.deepEqual(priority,[
+    'NSE:ACTIVE-OPTION','NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ',
+    'NSE:CHART-ONLY-OPTION','NSE:CHART-UNDERLYING-EQ'
+  ]);
+  const queue=prioritizeSubscriptionQueue([
+    'NSE:BACKGROUND-EQ','NSE:CHART-ONLY-OPTION','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION'
+  ],priority);
+  assert.deepEqual(queue,[
+    'NSE:ACTIVE-OPTION','NSE:ENTRY-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
+  ]);
 });

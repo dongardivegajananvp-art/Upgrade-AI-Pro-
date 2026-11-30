@@ -20,6 +20,7 @@ export function createAutonomousEntryWorker({
 
   const queue = [];
   const queuedKeys = new Set();
+  const processingKeys = new Set();
   const finishedKeys = new Map();
   let timer = null;
   let busy = false;
@@ -47,7 +48,7 @@ export function createAutonomousEntryWorker({
   };
   const enqueue = candidate => {
     const key = String(candidate?.key || '').trim();
-    if (!key || finishedKeys.has(key) || queuedKeys.has(key)) return false;
+    if (!key || finishedKeys.has(key) || queuedKeys.has(key) || processingKeys.has(key)) return false;
     if (queue.length >= maxQueueSize) {
       lastReason = 'Autonomous Entry queue is full; candidate will be rediscovered on the next scanner cycle';
       return false;
@@ -81,6 +82,7 @@ export function createAutonomousEntryWorker({
       }
       const [item] = queue.splice(index, 1);
       queuedKeys.delete(item.key);
+      processingKeys.add(item.key);
       item.attempts++;
       lastCandidateAt = now();
       lastCandidateKey = item.key;
@@ -94,6 +96,7 @@ export function createAutonomousEntryWorker({
         result = { status: 'WORKER_ERROR', retryable: true, reason: String(error?.message || error).slice(0, 180) };
       }
       processed++;
+      processingKeys.delete(item.key);
       lastResult = String(result?.status || 'UNKNOWN');
       lastReason = result?.reason || null;
       if (result?.retryable) {
@@ -119,6 +122,7 @@ export function createAutonomousEntryWorker({
       lastReason = String(error?.message || error).slice(0, 180);
       emit('CYCLE_ERROR', { reason: lastReason });
     } finally {
+      processingKeys.clear();
       lastHeartbeatAt = now();
       busy = false;
     }

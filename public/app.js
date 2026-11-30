@@ -100,7 +100,7 @@ function registerTriggeredSetup(setup,underlying,contract) {
   if(sameTrigger)return {ok:true,existing:true,row:sameTrigger};
   const duplicate=activeSetups.find(row=>row.status==='ACTIVE'&&(row.contract===contract||row.underlying===underlying));
   if(duplicate)return {ok:true,existing:true,row:duplicate};
-  if(activeSetups.filter(row=>row.status==='ACTIVE').length>=2)return {ok:false,reason:'Two verified setups are already active; existing Entry/SL/Target levels are being retained'};
+  // No daily or concurrent active-setup cap: retain every independent verified opportunity.
   const entry=Number(setup.entry),stopLoss=Number(setup.stopLoss),target=Number(setup.target),risk=entry-stopLoss,reward=target-entry;
   if(!(entry>0&&stopLoss>0&&stopLoss<entry&&target>entry&&risk>0&&reward/risk>=2))return {ok:false,reason:'Fixed Entry/SL/Target failed minimum 1:2 risk validation'};
   const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};

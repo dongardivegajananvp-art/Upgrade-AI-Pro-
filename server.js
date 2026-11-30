@@ -15,6 +15,7 @@ import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
+import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError } from './src/rolling-fno-scanner.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
@@ -101,6 +102,7 @@ const indexStrategyScanStats = Object.fromEntries(INDEX_STRATEGY_SYMBOLS.map(sym
   attemptCount:0, lastScanAt:null, lastCompletedCandleTime:null,
   reason:'Waiting for three fresh FYERS index ticks'
 }]));
+let runtimeMonitor = null;
 let indexStrategyScannerStatus='NOT_STARTED';
 let indexStrategyScanTimer=null;
 let indexStrategyScanBusy=false;
@@ -1151,7 +1153,8 @@ const server = http.createServer(async (req,res) => {
       }),
       indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
-        signalWindowOpen:isNseSignalWindow(Date.now()),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'}
+        signalWindowOpen:isNseSignalWindow(Date.now()),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
+      monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/status') {
@@ -1442,4 +1445,21 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,data,mime[extname(path)] || 'application/octet-stream');
   } catch { return send(res,404,{error:'Not found'}); }
 });
-server.listen(port,'0.0.0.0',()=>console.log(`Upgrade AI Pro listening on ${port}`));
+runtimeMonitor=createRuntimeMonitor({
+  getSnapshot:()=>{
+    const now=Date.now();
+    const market=getSessionMarketData();
+    return {
+      now,marketSessionOpen:isNseSignalWindow(now),authStatus:getAuthStatus(),market,
+      indexFreshCount:countFreshIndexTicks(market.indices||{},now),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
+      masterCurrent:isFnoMasterCurrent(),scanner:fnoStrategyScanStats,
+      worker:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
+    };
+  },
+  onAlert:event=>console.warn('[RUNTIME_MONITOR]',JSON.stringify(event)),
+  intervalMs:15_000
+});
+server.listen(port,'0.0.0.0',()=>{
+  runtimeMonitor.start();
+  console.log(`Upgrade AI Pro listening on ${port}`);
+});

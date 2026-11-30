@@ -40,6 +40,13 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /activeSetupLedger\.set\(retained\.id,retained\)/);
   assert.match(processor, /option\\|bullish\\|session-aligned/,
     'option candle confirmation failures must retry on the next completed option candle instead of permanently finishing the candidate');
+  assert.match(processor, /if \(!currentCandleTime\)/,
+    'missing cached completed-candle context must wait instead of terminally dropping the candidate');
+  assert.doesNotMatch(processor, /currentCandleTime !== Number\(candidate\.lastCompletedCandleTime\)/,
+    'a candle rollover during the paced option-feed wait must not terminally discard the candidate');
+  assert.match(server, /pending\.candidate = \{\.\.\.pending\.candidate,lastCompletedCandleTime:latestUnderlyingCandleTime\}/,
+    'the same strategy must be revalidated against and retained with the newest completed underlying candle');
+
 });
 
 test('active option subscriptions have no two-contract cap and remain inside FYERS 100-symbol limit', async () => {

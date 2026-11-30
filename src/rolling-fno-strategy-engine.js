@@ -42,6 +42,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   candidates.sort((a,b) => Number(gainers.has(b.symbol))-Number(gainers.has(a.symbol)) ||
     Number(b.lastCompletedCandleTime||0)-Number(a.lastCompletedCandleTime||0) ||
     String(a.symbol).localeCompare(String(b.symbol)));
+  const rankedCandidates = candidates.map((item,index)=>({...item,rank:index+1}));
   return {
     status: candidates.length ? 'PRICE_SETUPS_AVAILABLE' : 'NO_PRICE_SETUP',
     universeCount: evaluations.length,
@@ -49,7 +50,10 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     blockedCount: evaluations.filter(row => row.status === 'DATA_UNAVAILABLE_NO_TRADE').length,
     candidateCount: candidates.length,
     coverageMode: 'ROLLING_FO_UNIVERSE_NOT_SIMULTANEOUS',
-    top3: candidates.slice(0,3).map((item,index)=>({...item,rank:index+1})),
+    // UI continues to render only Top 3; the autonomous server worker receives
+    // the complete fresh candidate list so a display ranking cannot cap Entries.
+    candidates: rankedCandidates,
+    top3: rankedCandidates.slice(0,3),
     evaluations
   };
 }

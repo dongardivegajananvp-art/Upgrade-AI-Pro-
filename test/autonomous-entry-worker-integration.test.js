@@ -38,6 +38,8 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /isFreshFnoTick\(/);
   assert.match(server, /normalizeActiveSetup\(/);
   assert.match(server, /activeSetupLedger\.set\(retained\.id,retained\)/);
+  assert.match(processor, /option\\|bullish\\|session-aligned/,
+    'option candle confirmation failures must retry on the next completed option candle instead of permanently finishing the candidate');
 });
 
 test('active option subscriptions have no two-contract cap and remain inside FYERS 100-symbol limit', async () => {

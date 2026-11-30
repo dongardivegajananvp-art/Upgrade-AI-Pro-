@@ -129,3 +129,24 @@ test('autonomous worker rotates past a retrying candidate instead of starving la
   assert.deepEqual(calls,['A|STRATEGY|LONG|300','B|STRATEGY|LONG|300']);
   worker.stop();
 });
+
+test('finished candidate deduplication survives a full 2,180-candidate F&O strategy pass',async()=>{
+  const worker=createAutonomousEntryWorker({
+    getCandidates:async()=>[],
+    processCandidate:async()=>({status:'NO_TRADE'}),
+    isSessionOpen:()=>true,
+    setIntervalFn:()=>({unref(){}}),
+    clearIntervalFn:()=>{}
+  });
+  worker.start();
+  await flush();
+  worker.enqueue({key:'FIRST|STRATEGY|LONG|300'});
+  await worker.runCycle();
+  for(let index=0;index<2_180;index++){
+    worker.enqueue({key:'SYMBOL'+index+'|STRATEGY|LONG|300'});
+    await worker.runCycle();
+  }
+  assert.equal(worker.enqueue({key:'FIRST|STRATEGY|LONG|300'}),false,
+    'a completed candidate must not be rediscovered as actionable during the same candle');
+  worker.stop();
+});

@@ -153,6 +153,7 @@ export function createAutonomousEntryWorker({
       lastCandidateAt: lastCandidateAt ? new Date(lastCandidateAt).toISOString() : null,
       lastCandidateKey, lastResult, lastReason,
       queueDepth: queue.length, discovered, processed, confirmed, retries, rejected,
+      queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS',
       queued: queue.slice(0, 20).map(item => ({
         key: item.key, attempts: item.attempts,
         nextAttemptAt: new Date(item.nextAttemptAt).toISOString()

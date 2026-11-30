@@ -33,11 +33,11 @@ const port = Number(process.env.PORT || 3000);
 const EXPECTED_REDIRECT_URI = 'https://upgrade-ai-pro.onrender.com/api/fyers/auth/callback';
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml' };
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 4096) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk.toString();
-    if (raw.length > 4096) throw new Error('Request body too large');
+    if (raw.length > maxBytes) throw new Error('Request body too large');
   }
   return raw ? JSON.parse(raw) : {};
 }
@@ -932,7 +932,9 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && url.pathname === '/api/active-setups') return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row}))});
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
     try {
-      const body = await readJson(req);
+      // Active setup restoration may contain many independently retained setups;
+      // allow a bounded payload sized for the 100-symbol FYERS monitoring ceiling.
+      const body = await readJson(req,256*1024);
       const restore = planActiveSetupRestore({
         currentSetups:[...activeSetupLedger.values()],
         incomingSetups:body.setups,

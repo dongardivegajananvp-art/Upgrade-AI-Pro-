@@ -37,7 +37,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
         if (!setup || !['LONG','SHORT'].includes(setup.side) || !setup.strategy) continue;
         candidates.push({ ...row, side: setup.side, strategy: setup.strategy,
           breakoutLevel: setup.breakoutLevel, confirmedAt: setup.confirmedAt,
-          lastCompletedCandleTime: five?.candles?.at(-1)?.time || null,
+          lastCompletedCandleTime: result.underlyingCandleTime || null,
           qualityScore: null, grade: 'PRICE_SETUP', targetR: 2,
           targetRationale: 'Minimum 2R is calculated only after official option verification',
           evidence: ['Fresh FYERS underlying tick', 'Completed 5-minute strategy price structure'],

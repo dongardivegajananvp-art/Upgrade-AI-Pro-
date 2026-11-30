@@ -78,3 +78,20 @@ test('rolling scanner passes cached daily history into Strategy 3 ledger',()=>{
  const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),fiveMinute:new Map([[symbol,{candles:five}]]),daily:new Map([[symbol,{candles:daily}]]),now});
  assert.ok(result.evaluations[0].strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'));
 });
+
+test('autonomous queue receives all fresh candidates while UI ranking remains Top 3',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
+  });
+  const symbols=['NSE:AAA-EQ','NSE:BBB-EQ','NSE:CCC-EQ','NSE:DDD-EQ'];
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,exchangeTime:now/1000-1,receivedAt:now}]));
+  const history=new Map(symbols.map(symbol=>[symbol,{candles}]));
+  const result=evaluateRollingFnoUniverse({universe:symbols.map(symbol=>({symbol})),ticks,fiveMinute:history,now});
+  assert.equal(result.candidateCount,4);
+  assert.equal(result.candidates.length,4);
+  assert.equal(result.top3.length,3);
+  assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4]);
+});

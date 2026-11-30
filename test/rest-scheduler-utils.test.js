@@ -41,8 +41,8 @@ test('429 classification distinguishes Cloudflare 1015, FYERS quota codes and un
 test('identified FYERS quota errors use exponential backoff and fourth daily breach blocks until IST midnight', () => {
   const now = Date.parse('2026-11-21T10:00:00Z');
   const nextIstMidnight = Date.parse('2026-11-21T18:30:00Z');
-  assert.equal(getRateLimitCooldownUntil(now, '0', 1), now + 30 * 60_000);
-  assert.equal(getRateLimitCooldownUntil(now, null, 2), now + 60 * 60_000);
+  assert.equal(getRateLimitCooldownUntil(now, '0', 1), now + 60_000);
+  assert.equal(getRateLimitCooldownUntil(now, null, 2), now + 120_000);
   assert.equal(getRateLimitCooldownUntil(now, 'not-a-date', 3), now + 240_000);
   assert.equal(getRateLimitCooldownUntil(now, '72000', 1), now + 72000_000);
   assert.equal(getRateLimitCooldownUntil(now, '0', 4), nextIstMidnight);

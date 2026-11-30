@@ -749,7 +749,7 @@ function startAutonomousEntryWorker() {
     processCandidate:processAutonomousEntryCandidate,
     isSessionOpen:isNseSignalWindow,
     intervalMs:5_000,
-    maxQueueSize:500,
+    maxQueueSize:2_500,
     onEvent:event=>console.info('[AUTONOMOUS_ENTRY_WORKER]',JSON.stringify(event))
   });
   return autonomousEntryWorker.start();

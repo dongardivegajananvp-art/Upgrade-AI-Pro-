@@ -60,7 +60,7 @@ test('history-backed scanner uses one guarded REST background slot per minute',(
 
 
 test('WebSocket holds each 20-symbol slice for twenty minutes at the one-REST-scan-per-minute cadence',()=>{
-  assert.equal(FNO_SCAN_PER_SLICE,2);
+  assert.equal(FNO_SCAN_PER_SLICE,1);
   assert.equal(FNO_SOCKET_ROTATION_ADVANCE,20);
   assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,20*60*1000);
   const visited=new Set();

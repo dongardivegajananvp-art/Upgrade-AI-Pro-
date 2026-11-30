@@ -1,5 +1,5 @@
 export const SOCKET_SUBSCRIPTION_BATCH_SIZE = 1;
-// One symbol-level subscription change per minute minimizes Cloudflare 1015 churn.
+// Background F&O changes default to one symbol per minute; official indices are grouped in one call.
 export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 60_000;
 
 export function shouldAdvanceFnoRotation({ pendingCount = 0, cooldownActive = false } = {}) {

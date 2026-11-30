@@ -565,7 +565,7 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     topGainers:market.fno?.topGainers||[],now,
     excludeSymbols:cycle.excludedUnderlyings
   });
-  return (result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
+  return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({
       ...item,
       key:[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|')

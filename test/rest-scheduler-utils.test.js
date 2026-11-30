@@ -53,8 +53,8 @@ test('Cloudflare 1015 holds for at least 15 minutes and never inherits FYERS res
   const now = Date.parse('2026-11-21T10:00:00Z');
   const nextIstMidnight = Date.parse('2026-11-21T18:30:00Z');
   assert.equal(getCloudflareRateLimitCooldownUntil(now, '0', 1), now + 15 * 60_000);
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 2), now + 60_000);
-  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 3), now + 120_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 2), now + 30 * 60_000);
+  assert.equal(getCloudflareRateLimitCooldownUntil(now, null, 3), now + 60 * 60_000);
   assert.equal(getCloudflareRateLimitCooldownUntil(now, '7200', 1), now + 7200_000);
   assert.notEqual(getCloudflareRateLimitCooldownUntil(now, null, 4), nextIstMidnight);
 });
@@ -350,7 +350,7 @@ test('Account Feed retains one rolling-window slot without bypassing the global 
 });
 
 
-test('read-only Account Feed may perform the single REST recovery probe while background work remains blocked', () => {
+test('Account Feed is held during recovery until an interactive Chart or Entry probe is allowed', () => {
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);

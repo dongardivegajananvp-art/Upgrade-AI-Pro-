@@ -660,7 +660,13 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
   }
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
-  const currentCandleTime = Number(latestHistory?.candles?.at(-1)?.time || 0);
+  const underlyingTickAtScan = getMarketTick(candidate.symbol,now);
+  const exchangeBucket = Number.isFinite(Number(underlyingTickAtScan?.exchangeTime))
+    ? Math.floor(Number(underlyingTickAtScan.exchangeTime)/300)*300 : 0;
+  const cachedCandles = Array.isArray(latestHistory?.candles) ? latestHistory.candles : [];
+  const cachedLastTime = Number(cachedCandles.at(-1)?.time || 0);
+  const currentCandleTime = cachedLastTime === exchangeBucket
+    ? Number(cachedCandles.at(-2)?.time || 0) : cachedLastTime;
   if (!currentCandleTime || currentCandleTime !== Number(candidate.lastCompletedCandleTime)) {
     releaseAutonomousCandidate(key);
     return { status:'CANDIDATE_CANDLE_SUPERSEDED',reason:'Candidate completed candle is no longer the latest verified underlying candle' };

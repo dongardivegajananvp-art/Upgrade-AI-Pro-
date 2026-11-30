@@ -788,7 +788,9 @@ function ensureFyersMarketStarted() {
   const market = startMarketSocket();
   startIndexStrategyScanner();
   startActiveSetupMonitor();
-  startAutonomousEntryWorker();
+  // Wait until the authenticated browser restores its persisted active-setup
+  // ledger before arming Entry. This prevents post-restart duplicate candidates
+  // racing ahead of locally persisted active setups.
   const sessionDate = getNseSessionDate();
   if (fnoUniverseRetryDate !== sessionDate) {
     fnoUniverseRetryDate = sessionDate;
@@ -941,7 +943,12 @@ const server = http.createServer(async (req,res) => {
       for (const row of restore.setups) activeSetupLedger.set(row.id,row);
       const contracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
       const subscription=setActiveTradeOptionSymbols(contracts);
-      return send(res,200,{status:subscription.status,setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
+      if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') {
+        return send(res,503,{status:'ACTIVE_SETUP_RESTORE_PENDING',reason:subscription.reason||'Active option feed pins are not ready; autonomous Entry remains paused',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
+      }
+      const worker = startAutonomousEntryWorker();
+      console.info('[AUTONOMOUS_ENTRY] browser active-setup restore acknowledged; server worker armed:',JSON.stringify({activeSetups:contracts.length,workerStatus:worker.status,orders:'DISABLED'}));
+      return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription,worker});
     } catch(error) {
       return send(res,400,{status:'REJECTED',reason:String(error.message||'Active setup restore failed').slice(0,180)});
     }

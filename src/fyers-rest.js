@@ -376,7 +376,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       if (normalizedPriority > existing.priority) {
         existing.priority = normalizedPriority;
         existing.source = String(source || existing.source);
-        existing.maxQueueAgeMs = Math.min(existing.maxQueueAgeMs, getRestQueueMaxAgeMs(normalizedPriority));
+        existing.maxQueueAgeMs = Math.min(existing.maxQueueAgeMs, getRestQueueMaxAgeMs(normalizedPriority, source));
       }
       return;
     }
@@ -385,7 +385,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       inFlight.waiters.push({ resolve, reject });
       return;
     }
-    const job = { url, options, priority: normalizedPriority, source:String(source || 'UNCLASSIFIED'), sequence: ++restQueueSequence, enqueuedAt:Date.now(), maxQueueAgeMs:getRestQueueMaxAgeMs(normalizedPriority), coalesceKey, waiters:[], resolve, reject };
+    const job = { url, options, priority: normalizedPriority, source:String(source || 'UNCLASSIFIED'), sequence: ++restQueueSequence, enqueuedAt:Date.now(), maxQueueAgeMs:getRestQueueMaxAgeMs(normalizedPriority, source), coalesceKey, waiters:[], resolve, reject };
     const admission = admitRestJob(restQueue, job, MAX_REST_QUEUE_SIZE);
     if (!admission.accepted) {
       reject(new Error('FYERS REST queue is full; request was rejected before upstream submission'));

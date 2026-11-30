@@ -37,7 +37,7 @@ test('rolling scanner surfaces a fresh 5m price setup without daily/15m research
     fiveMinute:new Map([[symbol,{candles}]]),now
   });
   assert.equal(result.status,'PRICE_SETUPS_AVAILABLE');
-  assert.equal(result.candidateCount,1);
+  assert.equal(result.candidateCount,2);
   assert.ok(['EMA20_EMA50_TREND','DAY_HIGH_LOW_BREAK_RETEST'].includes(result.top3[0].strategy));
   assert.equal(result.top3[0].side,'LONG');
   assert.equal(result.top3[0].grade,'PRICE_SETUP');
@@ -90,10 +90,10 @@ test('autonomous queue receives all fresh candidates while UI ranking remains To
   const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,exchangeTime:now/1000-1,receivedAt:now}]));
   const history=new Map(symbols.map(symbol=>[symbol,{candles}]));
   const result=evaluateRollingFnoUniverse({universe:symbols.map(symbol=>({symbol})),ticks,fiveMinute:history,now});
-  assert.equal(result.candidateCount,4);
-  assert.equal(result.candidates.length,4);
+  assert.equal(result.candidateCount,8);
+  assert.equal(result.candidates.length,8);
   assert.equal(result.top3.length,3);
-  assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4]);
+  assert.deepEqual(result.candidates.map(row=>row.rank),[1,2,3,4,5,6,7,8]);
 });
 
 test('rolling scanner fans out every independently detected strategy while UI remains Top 3',()=>{

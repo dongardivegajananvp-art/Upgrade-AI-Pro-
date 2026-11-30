@@ -624,6 +624,31 @@ export function setSelectedOptionSymbol(symbol) {
   console.info('[FYERS_DATA] option subscription state:', optionSubscriptionStatus, next || 'cleared');
   return { status: optionSubscriptionStatus, symbol: next };
 }
+export function getSocketRateLimitState(now = Date.now()) {
+  return {
+    socketCooldownUntil: socketRateLimitUntil > now ? socketRateLimitUntil : null,
+    socketRateLimitAttempt: socketRateLimitAttempt
+  };
+}
+
+// Restore only a future, bounded socket cooldown from the authenticated encrypted
+// browser safety cookie. Repeated polling with the same deadline must not reset
+// the recovery timer or postpone a safe reconnect.
+export function restoreSocketRateLimitState(state = {}, now = Date.now()) {
+  const restoredUntil = Number(state?.socketCooldownUntil);
+  if (!Number.isFinite(restoredUntil) || restoredUntil <= now || restoredUntil > now + 60 * 60_000) return false;
+  const changed = restoredUntil > socketRateLimitUntil;
+  socketRateLimitAttempt = Math.max(socketRateLimitAttempt, Math.min(100, Math.floor(Number(state?.socketRateLimitAttempt) || 0)));
+  if (!changed) return false;
+  socketRateLimitUntil = restoredUntil;
+  scheduleSocketRateLimitRecovery(restoredUntil - now);
+  console.warn('[FYERS_DATA] restored encrypted socket 1015 cooldown:', JSON.stringify({
+    retryAt: new Date(socketRateLimitUntil).toISOString(),
+    attempt: socketRateLimitAttempt
+  }));
+  return true;
+}
+
 export function startMarketSocket() {
   const token = getAccessTokenForServer();
   if (!token) return { status: 'NOT_AUTHENTICATED' };

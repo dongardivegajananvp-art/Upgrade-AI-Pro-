@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -79,7 +79,7 @@ test('FYERS auto-reconnect is configured before the WebSocket transport connects
     connect(){events.push(['connect']);}
   };
   assert.equal(connectWithAutoReconnect(socket,10),true);
-  assert.deepEqual(events,[['autoreconnect',10],['connect']]);
+  assert.deepEqual(events,[['autoreconnect',1],['connect']]);
 });
 
 test('FYERS auto-reconnect retry count is bounded to the SDK supported range', () => {
@@ -90,6 +90,15 @@ test('FYERS auto-reconnect retry count is bounded to the SDK supported range', (
   assert.throws(()=>connectWithAutoReconnect({connect(){}},10),/autoreconnect/);
 });
 
+
+test('1015 recovery makes a controlled reconnect only after cooldown and only from DISCONNECTED', () => {
+  const base={socketExists:true,transportConnected:false,socketStatus:'DISCONNECTED',now:900_000,cooldownUntil:900_000};
+  assert.equal(canAttemptSocketRateLimitReconnect(base),true);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,now:899_999}),false);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'CONNECTING'}),false);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'CONNECTED',transportConnected:true}),false);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,socketExists:false}),false);
+});
 
 test('socket close diagnostics preserve provider detail while bounding log size', () => {
   assert.equal(formatSocketCloseDetail([]),null);

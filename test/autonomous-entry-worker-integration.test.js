@@ -17,6 +17,8 @@ test('autonomous Entry worker waits until authenticated browser active-setup res
   const restoreRoute = server.slice(restoreStart, restoreEnd);
   assert.ok(restoreRoute.includes("subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED'"));
   assert.ok(restoreRoute.includes('const worker = startAutonomousEntryWorker()'));
+  assert.ok(server.includes('async function readJson(req, maxBytes = 4096)'));
+  assert.ok(restoreRoute.includes('readJson(req,256*1024)'),'active setup restore must support bounded multi-setup payloads');
   assert.ok(server.includes('getCandidates:getAutonomousEntryCandidates'));
   assert.ok(server.includes('processCandidate:processAutonomousEntryCandidate'));
 });

@@ -81,7 +81,7 @@ test('FYERS REST cooldown survives restart through an encrypted browser safety c
 
 test('encrypted safety cookie can persist a socket-only 1015 cooldown across restart',()=>{
  const now=Date.UTC(2026,10,24,5,0,0);
- const state={cooldownUntil:null,socketCooldownUntil:now+900000,socketRateLimitAttempt:3};
+ const state={cooldownUntil:null,socketCooldownUntil:now+900000,socketRateLimitAttempt:3,rateLimitDayKey:null,rateLimitCountToday:0,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,lastRateLimitAt:null,lastRateLimitKind:null};
  const cookie=createRestSafetyCookie({appId:'TEST-100',appSecret:'test-secret',state,now});
  assert.ok(cookie&&cookie.value.length>40);
  assert.deepEqual(restoreRestSafetyCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret',now:now+1000}),state);

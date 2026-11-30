@@ -44,7 +44,7 @@ export function createAutonomousEntryWorker({
   const rememberFinished = (key, status) => {
     finishedKeys.delete(key);
     finishedKeys.set(key, status);
-    while (finishedKeys.size > 2_000) finishedKeys.delete(finishedKeys.keys().next().value);
+    while (finishedKeys.size > 5_000) finishedKeys.delete(finishedKeys.keys().next().value);
   };
   const enqueue = candidate => {
     const key = String(candidate?.key || '').trim();

@@ -53,6 +53,7 @@ test('active option subscriptions have no two-contract cap and remain inside FYE
 test('worker diagnostics explicitly disclose that its queue is process-local', async () => {
   const worker = await read('../src/autonomous-entry-worker.js');
   assert.match(worker, /queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS'/);
+  assert.ok(worker.includes('finishedKeys.size > 5_000'),'finished-key dedup must cover a complete F&O strategy pass');
 });
 
 test('browser setup persistence never truncates ACTIVE setups when retaining closed history', async () => {

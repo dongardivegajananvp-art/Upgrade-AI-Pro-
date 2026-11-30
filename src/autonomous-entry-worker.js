@@ -24,6 +24,7 @@ export function createAutonomousEntryWorker({
   const finishedKeys = new Map();
   let timer = null;
   let busy = false;
+  let busySinceAt = 0;
   let stopped = true;
   let lastHeartbeatAt = null;
   let lastCycleAt = null;
@@ -65,6 +66,7 @@ export function createAutonomousEntryWorker({
   async function runCycle() {
     if (stopped || busy) return;
     busy = true;
+    busySinceAt = now();
     lastHeartbeatAt = now();
     lastCycleAt = lastHeartbeatAt;
     cycles++;
@@ -125,6 +127,7 @@ export function createAutonomousEntryWorker({
       processingKeys.clear();
       lastHeartbeatAt = now();
       busy = false;
+      busySinceAt = 0;
     }
   }
 
@@ -147,7 +150,8 @@ export function createAutonomousEntryWorker({
   function snapshot() {
     return {
       status: stopped ? 'STOPPED' : busy ? 'PROCESSING' : 'RUNNING',
-      busy, sessionOpen: !stopped && Boolean(isSessionOpen(now())),
+      busy, busySinceAt:busySinceAt ? new Date(busySinceAt).toISOString() : null,
+      sessionOpen: !stopped && Boolean(isSessionOpen(now())),
       heartbeatAt: lastHeartbeatAt ? new Date(lastHeartbeatAt).toISOString() : null,
       lastCycleAt: lastCycleAt ? new Date(lastCycleAt).toISOString() : null,
       lastCandidateAt: lastCandidateAt ? new Date(lastCandidateAt).toISOString() : null,

@@ -36,6 +36,15 @@ test('runtime monitor flags stale Entry worker heartbeat and does not hide it be
  assert.ok(result.alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'));
 });
 
+test('runtime monitor treats an actively processing Entry worker as alive and detects a stuck cycle',()=>{
+ const input=healthy();
+ input.worker={status:'PROCESSING',busy:true,busySinceAt:'2026-11-30T04:59:50.000Z',heartbeatAt:'2026-11-30T04:59:50.000Z'};
+ assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_NOT_RUNNING'),false);
+ assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),false);
+ input.worker.busySinceAt='2026-11-30T04:57:00.000Z';
+ assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),true);
+});
+
 test('runtime monitor suppresses market-closed noise and emits alert/recovery transitions once',()=>{
  const events=[];
  let snapshot=healthy();

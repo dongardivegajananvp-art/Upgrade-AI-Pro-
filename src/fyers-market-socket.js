@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -101,8 +101,18 @@ function scheduleSubscriptionFlush(delay = 0) {
 
     // Serialize both control operations through one paced queue. Rotation
     // unsubscribe calls must not bypass the same provider backoff as subscribe.
+    // Unsubscriptions remain strictly one-at-a-time. For new subscriptions,
+    // send the three official indices together so the FYERS SDK performs one HSM
+    // mapping lookup; all F&O/background symbols continue at one per minute.
+    const indexFirstQueue = prioritizeSubscriptionQueue(pendingSubscriptionSymbols, INDEX_SYMBOLS);
+    const indexBatchSize = pendingUnsubscriptionSymbols.length
+      ? SUBSCRIPTION_BATCH_SIZE
+      : getSocketSubscriptionBatchSize(indexFirstQueue, INDEX_SYMBOLS, SUBSCRIPTION_BATCH_SIZE);
+    if (!pendingUnsubscriptionSymbols.length && indexBatchSize > SUBSCRIPTION_BATCH_SIZE) {
+      pendingSubscriptionSymbols = indexFirstQueue;
+    }
     const nextOperation = buildNextSocketSubscriptionOperation(
-      pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, SUBSCRIPTION_BATCH_SIZE
+      pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, indexBatchSize
     );
     if (!nextOperation) return;
     const { type: operation, symbols: batch } = nextOperation;
@@ -116,7 +126,7 @@ function scheduleSubscriptionFlush(delay = 0) {
         count: batch.length,
         remainingUnsubscribe: pendingUnsubscriptionSymbols.length,
         remainingSubscribe: pendingSubscriptionSymbols.length,
-        batchSize: SUBSCRIPTION_BATCH_SIZE,
+        batchSize: batch.length,
         intervalMs: SUBSCRIPTION_BATCH_INTERVAL_MS
       }));
       lastSentSubscriptionOperation = { type: operation, symbols: [...batch], at: Date.now() };

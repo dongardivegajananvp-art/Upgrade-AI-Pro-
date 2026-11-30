@@ -1,5 +1,5 @@
 export const SOCKET_SUBSCRIPTION_BATCH_SIZE = 1;
-// One symbol-level subscription change per minute minimizes Cloudflare 1015 churn.
+// Background F&O changes default to one symbol per minute; official indices are grouped in one call.
 export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 60_000;
 
 export function shouldAdvanceFnoRotation({ pendingCount = 0, cooldownActive = false } = {}) {
@@ -146,6 +146,19 @@ export function buildFnoCandleObservationSymbols(activeSymbols = [], pinnedTopGa
 
 // Produce one serialized WebSocket control operation; removals take priority
 // so a rotating slice frees its old slots before new symbols are subscribed.
+// Keep official index symbols in one SDK subscribe call. The FYERS Node SDK
+// fetches public HSM mapping during subscribe; group the three index instruments
+// to avoid three separate mapping lookups while background F&O stays paced.
+export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymbols = [], defaultBatchSize = 1) {
+  const priority = new Set((Array.isArray(prioritySymbols) ? prioritySymbols : []).filter(Boolean));
+  let leadingPriorityCount = 0;
+  for (const symbol of Array.isArray(pendingSymbols) ? pendingSymbols : []) {
+    if (!priority.has(symbol)) break;
+    leadingPriorityCount++;
+  }
+  return leadingPriorityCount > 0 ? leadingPriorityCount : Math.max(1, Math.floor(Number(defaultBatchSize) || 1));
+}
+
 export function buildNextSocketSubscriptionOperation(pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], batchSize = SOCKET_SUBSCRIPTION_BATCH_SIZE) {
   const unsubscribe = [...new Set((Array.isArray(pendingUnsubscribeSymbols) ? pendingUnsubscribeSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];
   const subscribe = [...new Set((Array.isArray(pendingSubscribeSymbols) ? pendingSubscribeSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];

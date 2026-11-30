@@ -6,6 +6,7 @@ import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
+import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
@@ -77,6 +78,7 @@ let fnoUniverseLoadPromise = null;
 let fnoUniverseLoadedDate = null;
 let fnoUniverseRetryDate = null;
 let fnoUniverseLoadRetryAt = 0;
+let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
 let activeSetupMonitorTimer = null;
 let fyersRefreshRetryAt = 0;
@@ -803,11 +805,22 @@ function ensureFyersMarketStarted() {
   if (fnoUniverseRetryDate !== sessionDate) {
     fnoUniverseRetryDate = sessionDate;
     fnoUniverseLoadRetryAt = 0;
+    fnoUniverseLoadAttempt = 0;
   }
   // Refresh official NSE F&O and option-contract masters once per IST trading day.
   // Fail closed: remove the prior session's universe and selections while today's
   // official master is unavailable; retry master download with bounded backoff.
-  if (fnoUniverseLoadedDate !== sessionDate && !fnoUniverseLoadPromise && Date.now() >= fnoUniverseLoadRetryAt) {
+  const restCooldown = getRestDiagnostics();
+  const socketCooldown = getSocketRateLimitState();
+  const restHoldUntil = Number(restCooldown.cooldownUntil) || 0;
+  const socketHoldUntil = Number(socketCooldown.socketCooldownUntil) || 0;
+  const fallbackRestHoldUntil = restCooldown.cooldownActive && restHoldUntil <= Date.now()
+    ? (fnoUniverseLoadRetryAt > Date.now() ? fnoUniverseLoadRetryAt : Date.now() + 15 * 60_000)
+    : 0;
+  const providerHoldUntil = Math.max(restHoldUntil, socketHoldUntil, fallbackRestHoldUntil);
+  if (providerHoldUntil > Date.now()) fnoUniverseLoadRetryAt = Math.max(fnoUniverseLoadRetryAt, providerHoldUntil);
+  if (fnoUniverseLoadedDate !== sessionDate && !fnoUniverseLoadPromise &&
+      Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
     fnoUniverseLoadPromise = loadFnoEquityUniverse().then(({ date, universe, diagnostics }) => {
@@ -827,12 +840,19 @@ function ensureFyersMarketStarted() {
       }
       fnoUniverseLoadedDate = date;
       fnoUniverseLoadRetryAt = 0;
+      fnoUniverseLoadAttempt = 0;
       startFnoStrategyScanner();
       console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify(diagnostics), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
       return true;
     }).catch(error => {
-      fnoUniverseLoadRetryAt = Date.now() + 30_000;
-      console.error('[FYERS_SCANNER] official symbol-master load failed; retry in 30s:', String(error?.message || error).slice(0,180));
+      fnoUniverseLoadAttempt += 1;
+      const rateLimited = isFnoMasterRateLimitError(error);
+      const retryDelayMs = getFnoMasterRetryDelayMs(fnoUniverseLoadAttempt, rateLimited);
+      fnoUniverseLoadRetryAt = Date.now() + retryDelayMs;
+      console.error('[FYERS_SCANNER] official symbol-master load failed; retry backoff armed:', JSON.stringify({
+        attempt:fnoUniverseLoadAttempt,rateLimited,status:Number(error?.status||error?.statusCode||0)||null,
+        retryDelayMs,retryAt:new Date(fnoUniverseLoadRetryAt).toISOString(),reason:String(error?.message||error).slice(0,180)
+      }));
       return false;
     }).finally(() => {
       fnoUniverseLoadPromise = null;

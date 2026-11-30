@@ -1,3 +1,4 @@
+import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './fno-master-retry.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFnoEquityUniverse, verifyOptionContractRow } from './fyers-symbol-master.js';
@@ -57,4 +58,19 @@ test('fails closed for invalid FYERS option master lot, tick, strike, token or i
   for(const patch of [{minLotSize:0},{tickSize:0},{strikePrice:0},{fyToken:''},{tradeStatus:0},{underSym:''}]) {
     assert.throws(()=>verifyOptionContractRow({...base,...patch},base.symTicker,now));
   }
+});
+
+test('official F&O master retries use long exponential holds for provider rate limits',()=>{
+ assert.equal(isFnoMasterRateLimitError({status:429,message:'HTTP 429'}),true);
+ assert.equal(isFnoMasterRateLimitError({status:1015,message:'Too many requests'}),true);
+ assert.equal(getFnoMasterRetryDelayMs(1,true),15*60_000);
+ assert.equal(getFnoMasterRetryDelayMs(2,true),30*60_000);
+ assert.equal(getFnoMasterRetryDelayMs(3,true),60*60_000);
+});
+
+test('official F&O master retries back off without mistaking ordinary network errors for 1015',()=>{
+ assert.equal(isFnoMasterRateLimitError(new Error('network timeout')),false);
+ assert.equal(getFnoMasterRetryDelayMs(1,false),60_000);
+ assert.equal(getFnoMasterRetryDelayMs(2,false),2*60_000);
+ assert.equal(getFnoMasterRetryDelayMs(3,false),5*60_000);
 });

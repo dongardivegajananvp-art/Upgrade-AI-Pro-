@@ -108,11 +108,25 @@ function scheduleSubscriptionFlush(delay = 0) {
     const indexBatchSize = pendingUnsubscriptionSymbols.length
       ? SUBSCRIPTION_BATCH_SIZE
       : getSocketSubscriptionBatchSize(indexFirstQueue, INDEX_SYMBOLS, SUBSCRIPTION_BATCH_SIZE);
-    if (!pendingUnsubscriptionSymbols.length && indexBatchSize > SUBSCRIPTION_BATCH_SIZE) {
+    const criticalSymbols = buildCriticalSubscriptionPriority({
+      activeTradeSymbols:activeTradeOptionSymbols,
+      setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
+      selectedOptionSymbol,
+      selectedUnderlyingSymbol
+    });
+    // Keep one paced SDK control operation per minute, but send a critical
+    // underlying+exact-option pair together. Previously each symbol consumed a
+    // separate minute, leaving an Entry candidate without its option feed for
+    // several minutes and repeatedly starving the serial Entry queue.
+    const criticalBatchSize = !pendingUnsubscriptionSymbols.length && indexBatchSize === SUBSCRIPTION_BATCH_SIZE
+      ? getSocketSubscriptionBatchSize(indexFirstQueue,criticalSymbols,SUBSCRIPTION_BATCH_SIZE,2)
+      : SUBSCRIPTION_BATCH_SIZE;
+    const subscriptionBatchSize = Math.max(indexBatchSize,criticalBatchSize);
+    if (!pendingUnsubscriptionSymbols.length && subscriptionBatchSize > SUBSCRIPTION_BATCH_SIZE) {
       pendingSubscriptionSymbols = indexFirstQueue;
     }
     const nextOperation = buildNextSocketSubscriptionOperation(
-      pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, indexBatchSize
+      pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, subscriptionBatchSize
     );
     if (!nextOperation) return;
     const { type: operation, symbols: batch } = nextOperation;

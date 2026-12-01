@@ -9,6 +9,7 @@ export function createAutonomousEntryWorker({
   intervalMs = 5_000,
   maxQueueSize = 500,
   maxRetryDelayMs = 120_000,
+  maxConcurrentFeedPins = 2,
   now = Date.now,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval
@@ -67,8 +68,20 @@ export function createAutonomousEntryWorker({
   // traffic can leave its scarce live-feed pin idle until the four-minute
   // timeout. Generic REST/backoff retries retain the existing fair FIFO order.
   const nextReadyIndex = timestamp => {
-    const pinnedIndex = queue.findIndex(item => item.feedPinned && item.nextAttemptAt <= timestamp);
-    return pinnedIndex >= 0 ? pinnedIndex : queue.findIndex(item => item.nextAttemptAt <= timestamp);
+    const readyPinned = queue.findIndex(item => item.feedPinned && !item.yieldToUnpinned && item.nextAttemptAt <= timestamp);
+    if (readyPinned >= 0) return readyPinned;
+
+    // A pinned candidate waiting for its premium breakout does not need to
+    // monopolize the single REST/verification worker: its socket feed continues
+    // updating independently. Use remaining setup-pin capacity for the next
+    // unpinned candidate, but never exceed the two-pin safety budget.
+    const pinnedCount = queue.filter(item => item.feedPinned).length;
+    if (pinnedCount < Math.max(1, Number(maxConcurrentFeedPins) || 2)) {
+      const unpinned = queue.findIndex(item => !item.feedPinned && item.nextAttemptAt <= timestamp);
+      if (unpinned >= 0) return unpinned;
+    }
+    const waitingPinned = queue.findIndex(item => item.feedPinned && item.nextAttemptAt <= timestamp);
+    return waitingPinned >= 0 ? waitingPinned : queue.findIndex(item => item.nextAttemptAt <= timestamp);
   };
   const retryDelay = attempts => Math.min(maxRetryDelayMs, 5_000 * (2 ** Math.min(5, Math.max(0, attempts - 1))));
 
@@ -141,6 +154,7 @@ export function createAutonomousEntryWorker({
         // Some safe intermediate waits (e.g. breakout confirmation or index refresh)
         // do not repeat feedPinned in their result object.
         item.feedPinned = result?.feedPinned === true || item.feedPinned === true;
+        item.yieldToUnpinned = item.feedPinned && result?.status === 'WAITING_FOR_OPTION_BREAKOUT';
         if (item.feedPinned) {
           // Round-robin pinned candidates among themselves, but keep all of
           // them ahead of candidates that have not consumed a live feed pin.

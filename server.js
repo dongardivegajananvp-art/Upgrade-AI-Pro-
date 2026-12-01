@@ -977,6 +977,11 @@ const server = http.createServer(async (req,res) => {
     };
     ensureFyersMarketStarted();
   }
+  // Public, data-minimal liveness endpoint for the free-host keepalive monitor.
+  // It intentionally does not expose broker state or arm the trading worker.
+  if (req.method === 'GET' && url.pathname === '/healthz') {
+    return send(res,200,{status:'ok',service:'upgrade-ai-pro'});
+  }
   // Public endpoints are limited to non-account market/status views and OAuth
   // entry/callback. All broker-backed data and workstation controls require the
   // caller's own cryptographically valid FYERS session cookie.

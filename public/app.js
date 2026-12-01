@@ -1,12 +1,15 @@
 import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
+import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
   ['NSE:FINNIFTY-INDEX','finnifty','finnifty-change','finnifty-feed-age']
 ];
 let selectedSymbol = null;
+let selectedFeedRecoveryRunning = false;
+let selectedFeedRecoveryRetryAt = 0;
 let userSelectedSymbol = false;
 let lastAutoTop3CandidateKey = null;
 let symbolSelectionGeneration = 0;
@@ -439,6 +442,55 @@ async function refreshUniverseScan() {
     container.textContent=String(error.message||'Cached FYERS universe evaluation unavailable');
   } finally {universeScanRunning=false;}
 }
+async function restoreSelectedFeedPins(md) {
+  const chartSymbol = selectedSymbol;
+  const contractSymbol = selectedContractSymbol;
+  if (!chartSymbol || selectedFeedRecoveryRunning || Date.now() < selectedFeedRecoveryRetryAt) return;
+  const plan = resolveSelectedFeedRecoveryPlan({
+    chartSymbol, contractSymbol,
+    backendUnderlyingSymbol: md?.selectedUnderlyingSymbol || md?.selectedUnderlying?.symbol || null,
+    backendOptionSymbol: md?.selectedOptionSymbol || md?.selectedOption?.symbol || null
+  });
+  if (!plan.restoreUnderlying && !plan.restoreOption) return;
+  selectedFeedRecoveryRunning = true;
+  const generation = symbolSelectionGeneration;
+  try {
+    if (plan.restoreUnderlying) {
+      const response = await fetch('/api/select-underlying', {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({symbol:chartSymbol})
+      });
+      const result = await readJsonResponse(response, 'FYERS UNDERLYING RESTORE');
+      if (!response.ok || !['UNDERLYING_PINNED_TO_SOCKET_SLICE','UNCHANGED'].includes(result.status)) {
+        throw new Error(result.reason || 'Selected underlying feed could not be restored');
+      }
+    }
+    if (generation !== symbolSelectionGeneration || selectedSymbol !== chartSymbol) return;
+    if (contractSymbol && (plan.restoreOption || plan.restoreUnderlying)) {
+      const response = await fetch('/api/select-option', {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({symbol:contractSymbol})
+      });
+      const result = await readJsonResponse(response, 'FYERS OPTION RESTORE');
+      if (!response.ok || result.status !== 'CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') {
+        throw new Error(result.reason || 'Selected official option feed could not be restored');
+      }
+    }
+    if (generation !== symbolSelectionGeneration || selectedSymbol !== chartSymbol) return;
+    selectedFeedRecoveryRetryAt = 0;
+    setupEvaluationDone = false; setupOptionTrigger = null; setupRetryAfter = 0;
+    const state = document.querySelector('#setup-state');
+    if (state) state.textContent = 'SELECTED FYERS FEEDS RESTORED · WAITING FOR FRESH EXCHANGE TICKS';
+  } catch (error) {
+    selectedFeedRecoveryRetryAt = Date.now() + 5000;
+    const state = document.querySelector('#setup-state');
+    if (state && selectedSymbol === chartSymbol) {
+      state.textContent = 'FYERS FEED RESTORE WAITING · ' + String(error.message || 'Retry scheduled').slice(0,120);
+      state.dataset.state = 'blocked';
+    }
+  } finally {
+    selectedFeedRecoveryRunning = false;
+  }
+}
+
 async function refresh() {
   if (refreshRunning || document.hidden) return;
   refreshRunning = true;
@@ -457,12 +509,15 @@ async function refresh() {
       if (accountStatus) accountStatus.textContent = 'FYERS ACCOUNT FEED · SESSION REQUIRED';
     }
     const md = s.marketData || {};
+    void restoreSelectedFeedPins(md);
     mergeActiveSetups(md.activeSetups||[]);
     if(s.auth?.tokenStored) void syncActiveSetups();
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
     if(s.auth?.tokenStored && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();
     renderMovers(md.fno || {});
-    if (selectedSymbol && setupEvaluationDone && researchContextReadySymbol !== selectedSymbol && !researchContextLoadingSymbol && Date.now() >= researchContextRetryAt) {
+    // Warm selected-stock 15m research context independently of option-feed readiness.
+    // Entry waits for live option ticks; research warmup must not wait for Entry completion.
+    if (selectedSymbol && researchContextReadySymbol !== selectedSymbol && !researchContextLoadingSymbol && Date.now() >= researchContextRetryAt) {
       void ensureResearchContext(selectedSymbol).catch(() => {});
     }
     const optionTick = md.selectedOption;
@@ -1545,7 +1600,7 @@ function renderEntryEvaluationGate(md) {
   else if(setupEvaluationDone) state='EVALUATION COMPLETE · WAIT NEXT VALID TRIGGER';
   else if(setupRetryAfter>Date.now()) state='RETRY COOLDOWN · '+Math.ceil((setupRetryAfter-Date.now())/1000)+'s';
   else if(blockers.length) state='BLOCKED · '+blockers.join(' + ');
-  panel.textContent='ENTRY EVAL GATE · '+state+' · '+checks.map(([name,ok])=>name+': '+(ok?'PASS':'WAIT')).join(' · ')+' · 15M HISTORY: '+(fifteenMinuteContextReady?'READY':'WARMING · ENTRY EVALUATION USES FRESH 15M/5M');
+  panel.textContent='ENTRY EVAL GATE · '+state+' · '+checks.map(([name,ok])=>name+': '+(ok?'PASS':'WAIT')).join(' · ')+' · 15M RESEARCH CONTEXT: '+(fifteenMinuteContextReady?'READY':'WARMING · NOT AN ENTRY GATE');
 }
 async function evaluateSelectedSetup() {
   // Live entry is driven by the selected underlying/option freshness and each
@@ -1561,7 +1616,7 @@ async function evaluateSelectedSetup() {
   researchResults.replaceChildren();
   const researchNote=document.createElement('div');
   researchNote.className='empty-inline';
-  researchNote.textContent='Checking fresh FYERS 15-minute trend and completed 5-minute price candles for the selected stock.';
+  researchNote.textContent='Checking each strategy’s own completed 5-minute price rules. Separate 15-minute research context does not block valid Entry evaluation.';
   researchResults.append(researchNote);
   for(const id of ['setup-entry','setup-sl','setup-target','setup-rr']) document.getElementById(id).textContent='—';
   chartSetupLevels = null;

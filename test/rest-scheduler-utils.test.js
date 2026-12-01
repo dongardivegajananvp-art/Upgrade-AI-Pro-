@@ -352,11 +352,13 @@ test('Account Feed retains one rolling-window slot without bypassing the global 
 });
 
 
-test('Account Feed is held during recovery until an interactive Chart or Entry probe is allowed', () => {
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),false);
+test('read-only Account Feed may perform one recovery probe while background scans remain blocked', () => {
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ENTRY}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.RESEARCH}),false);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.WARMUP}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:false,recoveryProbeAttempted:true,priority:REST_PRIORITY.SCANNER}),true);
 });

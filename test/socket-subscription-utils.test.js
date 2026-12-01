@@ -195,26 +195,26 @@ test('critical Entry underlying and exact-option pair share one paced subscripti
 });
 
 test('critical subscription batching is capped at one underlying-option pair', () => {
-  const priority=['NSE:ACTIVE-OPTION-A','NSE:ACTIVE-OPTION-B','NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  const priority=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:SECOND-UNDERLYING-EQ','NSE:SECOND-OPTION'];
   assert.equal(getSocketSubscriptionBatchSize(priority,priority,1,2),2);
 });
 
 test('setup-evaluation and active trade option feeds outrank chart-only option subscriptions', () => {
   const priority = buildCriticalSubscriptionPriority({
     activeTradeSymbols:['NSE:ACTIVE-OPTION'],
-    setupEvaluationSymbols:['NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ'],
+    setupEvaluationSymbols:['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'],
     selectedOptionSymbol:'NSE:CHART-ONLY-OPTION',
     selectedUnderlyingSymbol:'NSE:CHART-UNDERLYING-EQ'
   });
   assert.deepEqual(priority,[
-    'NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ','NSE:ACTIVE-OPTION',
+    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION',
     'NSE:CHART-ONLY-OPTION','NSE:CHART-UNDERLYING-EQ'
   ]);
   const queue=prioritizeSubscriptionQueue([
     'NSE:BACKGROUND-EQ','NSE:CHART-ONLY-OPTION','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION'
   ],priority);
   assert.deepEqual(queue,[
-    'NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
+    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
   ]);
 });
 

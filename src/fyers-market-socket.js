@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -104,26 +104,33 @@ function scheduleSubscriptionFlush(delay = 0) {
     // Unsubscriptions remain strictly one-at-a-time. For new subscriptions,
     // send the three official indices together so the FYERS SDK performs one HSM
     // mapping lookup; all F&O/background symbols continue at one per minute.
-    const indexFirstQueue = prioritizeSubscriptionQueue(pendingSubscriptionSymbols, INDEX_SYMBOLS);
-    const indexBatchSize = pendingUnsubscriptionSymbols.length
-      ? SUBSCRIPTION_BATCH_SIZE
-      : getSocketSubscriptionBatchSize(indexFirstQueue, INDEX_SYMBOLS, SUBSCRIPTION_BATCH_SIZE);
     const criticalSymbols = buildCriticalSubscriptionPriority({
       activeTradeSymbols:activeTradeOptionSymbols,
       setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
       selectedOptionSymbol,
       selectedUnderlyingSymbol
     });
-    // Keep one paced SDK control operation per minute, but send a critical
-    // underlying+exact-option pair together. Previously each symbol consumed a
-    // separate minute, leaving an Entry candidate without its option feed for
-    // several minutes and repeatedly starving the serial Entry queue.
+    // Preserve strict group order: the three indices first, then exact
+    // underlying+option pairs for autonomous Entry, then retained/chart feeds,
+    // and finally background F&O symbols. The previous implementation computed
+    // a critical batch size against the un-reordered FIFO queue, so critical
+    // symbols behind background subscriptions never formed a batch.
+    const prioritizedSubscriptionQueue = prioritizeSubscriptionQueueByGroups(
+      pendingSubscriptionSymbols,
+      [INDEX_SYMBOLS, criticalSymbols]
+    );
+    const indexBatchSize = pendingUnsubscriptionSymbols.length
+      ? SUBSCRIPTION_BATCH_SIZE
+      : getSocketSubscriptionBatchSize(prioritizedSubscriptionQueue, INDEX_SYMBOLS, SUBSCRIPTION_BATCH_SIZE);
+    // After the index batch has drained, group at most one exact Entry feed pair
+    // in a single SDK operation. This keeps the existing 60-second cadence and
+    // never batches background subscriptions.
     const criticalBatchSize = !pendingUnsubscriptionSymbols.length && indexBatchSize === SUBSCRIPTION_BATCH_SIZE
-      ? getSocketSubscriptionBatchSize(indexFirstQueue,criticalSymbols,SUBSCRIPTION_BATCH_SIZE,2)
+      ? getSocketSubscriptionBatchSize(prioritizedSubscriptionQueue, criticalSymbols, SUBSCRIPTION_BATCH_SIZE, 2)
       : SUBSCRIPTION_BATCH_SIZE;
     const subscriptionBatchSize = Math.max(indexBatchSize,criticalBatchSize);
-    if (!pendingUnsubscriptionSymbols.length && subscriptionBatchSize > SUBSCRIPTION_BATCH_SIZE) {
-      pendingSubscriptionSymbols = indexFirstQueue;
+    if (!pendingUnsubscriptionSymbols.length) {
+      pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
     }
     const nextOperation = buildNextSocketSubscriptionOperation(
       pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, subscriptionBatchSize

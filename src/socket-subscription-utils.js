@@ -34,8 +34,10 @@ export function resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next
 // operation cadence remains unchanged to avoid increasing provider call rate.
 export function buildCriticalSubscriptionPriority({ activeTradeSymbols = [], setupEvaluationSymbols = [], selectedOptionSymbol = null, selectedUnderlyingSymbol = null } = {}) {
   const values = [
-    ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
+    // Keep each pending Entry underlying+exact-option pair contiguous so the
+    // paced subscription scheduler can batch that pair without mixing feeds.
     ...(Array.isArray(setupEvaluationSymbols) ? setupEvaluationSymbols : []),
+    ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
     selectedOptionSymbol,
     selectedUnderlyingSymbol
   ];
@@ -50,6 +52,23 @@ export function prioritizeSubscriptionQueue(pendingSymbols = [], prioritySymbols
   if (!priorities.length) return queue;
   const prioritySet = new Set(priorities);
   return [...priorities, ...queue.filter(symbol => !prioritySet.has(symbol))];
+}
+
+export function prioritizeSubscriptionQueueByGroups(pendingSymbols = [], priorityGroups = []) {
+  const queue = [...new Set((Array.isArray(pendingSymbols) ? pendingSymbols : [])
+    .filter(symbol => typeof symbol === 'string' && symbol))];
+  const available = new Set(queue);
+  const prioritized = [];
+  const seen = new Set();
+  for (const group of Array.isArray(priorityGroups) ? priorityGroups : []) {
+    for (const symbol of Array.isArray(group) ? group : [group]) {
+      if (available.has(symbol) && !seen.has(symbol)) {
+        prioritized.push(symbol);
+        seen.add(symbol);
+      }
+    }
+  }
+  return [...prioritized, ...queue.filter(symbol => !seen.has(symbol))];
 }
 
 export function splitSubscriptionBatches(symbols = [], batchSize = 4) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -195,25 +195,55 @@ test('critical Entry underlying and exact-option pair share one paced subscripti
 });
 
 test('critical subscription batching is capped at one underlying-option pair', () => {
-  const priority=['NSE:ACTIVE-OPTION-A','NSE:ACTIVE-OPTION-B','NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  const priority=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:SECOND-UNDERLYING-EQ','NSE:SECOND-OPTION'];
   assert.equal(getSocketSubscriptionBatchSize(priority,priority,1,2),2);
 });
 
 test('setup-evaluation and active trade option feeds outrank chart-only option subscriptions', () => {
   const priority = buildCriticalSubscriptionPriority({
     activeTradeSymbols:['NSE:ACTIVE-OPTION'],
-    setupEvaluationSymbols:['NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ'],
+    setupEvaluationSymbols:['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'],
     selectedOptionSymbol:'NSE:CHART-ONLY-OPTION',
     selectedUnderlyingSymbol:'NSE:CHART-UNDERLYING-EQ'
   });
   assert.deepEqual(priority,[
-    'NSE:ACTIVE-OPTION','NSE:ENTRY-OPTION','NSE:ENTRY-UNDERLYING-EQ',
+    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION',
     'NSE:CHART-ONLY-OPTION','NSE:CHART-UNDERLYING-EQ'
   ]);
   const queue=prioritizeSubscriptionQueue([
     'NSE:BACKGROUND-EQ','NSE:CHART-ONLY-OPTION','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION'
   ],priority);
   assert.deepEqual(queue,[
-    'NSE:ACTIVE-OPTION','NSE:ENTRY-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
+    'NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
   ]);
+});
+
+test('paced subscription queue keeps indices first, then an exact Entry pair, ahead of background symbols', () => {
+  const pending=[
+    'NSE:BACKGROUND-A-EQ','NSE:ENTRY-UNDERLYING-EQ','NSE:FINNIFTY-INDEX',
+    'NSE:ENTRY-OPTION','NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:BACKGROUND-B-EQ'
+  ];
+  const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  const ordered=prioritizeSubscriptionQueueByGroups(pending,[
+    ['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'],
+    critical
+  ]);
+  assert.deepEqual(ordered,[
+    'NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX',
+    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION',
+    'NSE:BACKGROUND-A-EQ','NSE:BACKGROUND-B-EQ'
+  ]);
+  assert.equal(getSocketSubscriptionBatchSize(ordered,critical,1,2),1);
+  const afterIndexes=ordered.slice(3);
+  assert.equal(getSocketSubscriptionBatchSize(afterIndexes,critical,1,2),2);
+  assert.deepEqual(buildNextSocketSubscriptionOperation([],afterIndexes,2),{
+    type:'subscribe',symbols:['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION']
+  });
+});
+
+test('grouped subscription priority preserves active feed pairs and de-duplicates overlap', () => {
+  assert.deepEqual(prioritizeSubscriptionQueueByGroups(
+    ['BG-A','IDX-B','ENTRY-UNDER','BG-B','IDX-A','ENTRY-OPTION','BG-A'],
+    [['IDX-A','IDX-B'],['ENTRY-UNDER','ENTRY-OPTION']]
+  ),['IDX-A','IDX-B','ENTRY-UNDER','ENTRY-OPTION','BG-A','BG-B']);
 });

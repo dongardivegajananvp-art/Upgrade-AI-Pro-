@@ -35,12 +35,14 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /evaluateNineStrategies\(/);
   assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.match(evaluator, /getFifteenMinuteHistory\([\s\S]*?autonomous-entry-underlying-15m/,
-    'final Entry evaluation must fetch/cache verified FYERS 15-minute history');
-  assert.match(evaluator, /fifteenMinuteCandles:fifteenMinuteHistory\.candles\|\|\[\]/,
-    'the final ten-strategy Entry evaluator must receive verified 15-minute candles');
+  assert.doesNotMatch(evaluator, /getFifteenMinuteHistory\(/,
+    'live autonomous Entry must not spend a FYERS REST slot on unused 15-minute research context');
+  assert.match(evaluator, /const fifteenMinuteCandles = \[\]/,
+    'live Entry uses researchEnabled:false, so its 15-minute research context must remain explicitly unused');
+  assert.match(evaluator, /fifteenMinuteCandles,/,
+    'the evaluator must pass its explicit no-15m-research context');
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
-  assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteHistory\.candles\?\.length\|\|0/);
+  assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,
     'production logs must expose all evaluated strategies after downstream option gates');
   assert.match(server, /countFreshIndexTicks\(/);

@@ -184,6 +184,21 @@ test('active trade option and selected chart subscriptions jump ahead of backgro
 });
 
 
+test('critical Entry underlying and exact-option pair share one paced subscription operation', () => {
+  const priority=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:BACKGROUND-A-EQ','NSE:BACKGROUND-B-EQ'];
+  const size=getSocketSubscriptionBatchSize(priority,['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'],1,2);
+  assert.equal(size,2);
+  assert.deepEqual(buildNextSocketSubscriptionOperation([],priority,size),{
+    type:'subscribe',symbols:['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION']
+  });
+  assert.equal(getSocketSubscriptionBatchSize(['NSE:BACKGROUND-A-EQ','NSE:BACKGROUND-B-EQ'],['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'],1,2),1);
+});
+
+test('critical subscription batching is capped at one underlying-option pair', () => {
+  const priority=['NSE:ACTIVE-OPTION-A','NSE:ACTIVE-OPTION-B','NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  assert.equal(getSocketSubscriptionBatchSize(priority,priority,1,2),2);
+});
+
 test('setup-evaluation and active trade option feeds outrank chart-only option subscriptions', () => {
   const priority = buildCriticalSubscriptionPriority({
     activeTradeSymbols:['NSE:ACTIVE-OPTION'],

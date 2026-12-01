@@ -2,6 +2,7 @@ import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
+import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -37,6 +38,7 @@ let optionChainRows = [];
 let selectedOptionSide = 'CE';
 let selectedContractSymbol = null;
 let accountRefreshRunning = false;
+let nextAccountFeed = 'POSITIONS';
 let chartCandles = [];
 let chartLiveCandle = null;
 let chartViewMode = 'UNDERLYING';
@@ -712,58 +714,58 @@ async function refreshAccount() {
   if (accountRefreshRunning) return;
   accountRefreshRunning = true;
   lastAccountRefresh = Date.now();
+  const feed = nextAccountFeed;
+  nextAccountFeed = getNextAccountFeed(feed);
   const positionsEl = document.querySelector('#positions-data');
   const ordersEl = document.querySelector('#orders-data');
   const accountStatus = document.querySelector('#account-feed-status');
-  if (accountStatus) accountStatus.textContent = 'CHECKING FYERS ACCOUNT FEED';
+  if (accountStatus) accountStatus.textContent = 'CHECKING FYERS ' + feed + ' · READ-ONLY';
   try {
-    const [positionsResponse, ordersResponse] = await Promise.all([
-      fetch('/api/positions', { cache: 'no-store' }),
-      fetch('/api/orderbook', { cache: 'no-store' })
-    ]);
-    const [positions, orders] = await Promise.all([
-      positionsResponse.json(), ordersResponse.json()
-    ]);
-    positionsEl.replaceChildren();
-    ordersEl.replaceChildren();
+    // FYERS Account Feed endpoints share one conservative upstream slot/minute.
+    // Poll exactly one endpoint per refresh; concurrent positions + orderbook
+    // requests used to force the second call to wait ~60s and congest the queue.
+    const response = await fetch(getAccountFeedPath(feed), { cache: 'no-store' });
+    const payload = await response.json();
+    const target = feed === 'POSITIONS' ? positionsEl : ordersEl;
+    target.replaceChildren();
     if (accountStatus) {
-      if (positionsResponse.ok && ordersResponse.ok) {
-        accountStatus.textContent = 'FYERS ACCOUNT FEED · CONNECTED · READ-ONLY';
+      if (response.ok) {
+        accountStatus.textContent = 'FYERS ACCOUNT FEED · CONNECTED · ' + feed + ' UPDATED · READ-ONLY';
         accountStatus.dataset.state = 'connected';
       } else {
-        const failed = !positionsResponse.ok ? positionsResponse : ordersResponse;
-        accountStatus.textContent = failed.status === 429
+        accountStatus.textContent = response.status === 429
           ? 'FYERS ACCOUNT FEED · RATE LIMITED'
-          : failed.status === 401 || failed.status === 403
+          : response.status === 401 || response.status === 403
             ? 'FYERS ACCOUNT FEED · AUTHORIZATION REQUIRED'
-            : 'FYERS ACCOUNT FEED · UNAVAILABLE · HTTP ' + failed.status;
+            : 'FYERS ACCOUNT FEED · UNAVAILABLE · HTTP ' + response.status;
         accountStatus.dataset.state = 'stale';
       }
     }
-    if (!positionsResponse.ok) appendLine(positionsEl, positions.reason || 'FYERS positions are unavailable.');
-    else {
-      const rows = positions.netPositions || positions.data?.netPositions || [];
-      const total = positions.overall?.pl;
-      appendLine(positionsEl, `CURRENT-DAY POSITIONS · ${rows.length}`);
-      if (Number.isFinite(Number(total))) appendLine(positionsEl, `Overall P&L: ₹${showNumber(total)}`);
-      if (!rows.length) appendLine(positionsEl, 'No open or closed positions returned for today.');
-      for (const row of rows.slice(0, 20)) {
-        appendLine(positionsEl, `${row.symbol || 'Unknown'} · Net Qty ${showNumber(row.netQty,0)} · Avg ${showNumber(row.netAvg)} · P&L ₹${showNumber(row.pl)}`);
-      }
+    if (!response.ok) {
+      appendLine(target, payload.reason || 'FYERS ' + feed.toLowerCase() + ' are unavailable.');
+      return;
     }
-    if (!ordersResponse.ok) appendLine(ordersEl, orders.reason || 'FYERS orderbook is unavailable.');
-    else {
-      const rows = orders.orderBook || [];
-      const statusNames = {1:'CANCELLED',2:'FILLED',4:'TRANSIT',5:'REJECTED',6:'PENDING',7:'EXPIRED'};
-      appendLine(ordersEl, `TODAY’S ORDERS · ${rows.length} · READ-ONLY`);
-      if (!rows.length) appendLine(ordersEl, 'No orders returned for today.');
+    if (feed === 'POSITIONS') {
+      const rows = payload.netPositions || payload.data?.netPositions || [];
+      const total = payload.overall?.pl;
+      appendLine(target, 'CURRENT-DAY POSITIONS · ' + rows.length);
+      if (Number.isFinite(Number(total))) appendLine(target, `Overall P&L: ₹${showNumber(total)}`);
+      if (!rows.length) appendLine(target, 'No open or closed positions returned for today.');
       for (const row of rows.slice(0, 20)) {
-        appendLine(ordersEl, `${row.symbol || 'Unknown'} · ${row.side === 1 ? 'BUY' : row.side === -1 ? 'SELL' : '—'} · ${statusNames[row.status] || 'STATUS ' + row.status} · Filled ${showNumber(row.filledQty,0)}/${showNumber(row.qty,0)}`);
+        appendLine(target, `${row.symbol || 'Unknown'} · Net Qty ${showNumber(row.netQty,0)} · Avg ${showNumber(row.netAvg)} · P&L ₹${showNumber(row.pl)}`);
+      }
+    } else {
+      const rows = payload.orderBook || [];
+      const statusNames = {1:'CANCELLED',2:'FILLED',4:'TRANSIT',5:'REJECTED',6:'PENDING',7:'EXPIRED'};
+      appendLine(target, `TODAY’S ORDERS · ${rows.length} · READ-ONLY`);
+      if (!rows.length) appendLine(target, 'No orders returned for today.');
+      for (const row of rows.slice(0, 20)) {
+        appendLine(target, `${row.symbol || 'Unknown'} · ${row.side === 1 ? 'BUY' : row.side === -1 ? 'SELL' : '—'} · ${statusNames[row.status] || 'STATUS ' + row.status} · Filled ${showNumber(row.filledQty,0)}/${showNumber(row.qty,0)}`);
       }
     }
   } catch {
-    positionsEl.textContent = 'Account snapshot unavailable; no data is assumed.';
-    ordersEl.textContent = 'Order status unavailable; no data is assumed.';
+    const target = feed === 'POSITIONS' ? positionsEl : ordersEl;
+    target.textContent = 'Account snapshot unavailable; no data is assumed.';
     if (accountStatus) {
       accountStatus.textContent = 'FYERS ACCOUNT FEED · REQUEST FAILED';
       accountStatus.dataset.state = 'stale';

@@ -134,11 +134,14 @@ test('verified history chart survives option-chain and research failures', () =>
 });
 
 
-test('read-only positions and orderbook REST polling is throttled to two minutes', () => {
+test('read-only positions and orderbook REST polling is throttled and staggered one request per cycle', () => {
   assert.match(app, /const ACCOUNT_REFRESH_INTERVAL_MS = 120_000/);
   assert.match(app, /Date\.now\(\) - lastAccountRefresh >= ACCOUNT_REFRESH_INTERVAL_MS/);
-  assert.match(app, /fetch\('\/api\/orderbook'/);
-  assert.match(app, /fetch\('\/api\/positions'/);
+  assert.match(app, /getAccountFeedPath\(feed\)/);
+  assert.match(app, /getNextAccountFeed\(feed\)/);
+  const accountRefresh = app.slice(app.indexOf('async function refreshAccount()'), app.indexOf('function readTopGainersSnapshot()'));
+  assert.equal((accountRefresh.match(/fetch\(/g) || []).length, 1);
+  assert.doesNotMatch(accountRefresh, /Promise\.all/);
 });
 
 

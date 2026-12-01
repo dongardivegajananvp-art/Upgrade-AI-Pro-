@@ -54,7 +54,7 @@ test('verified option contract is retained across temporary socket-pin failures 
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   const contractBlock = processor.indexOf('getFyersOptionChain(');
   const retainBlock = processor.indexOf('autonomousEntryPending.set(key,pending)', contractBlock);
-  const pinBlock = processor.indexOf('pinSetupEvaluationSymbols(key,[pending.underlying,pending.contract.symbol])', retainBlock);
+  const pinBlock = processor.indexOf('pinSetupEvaluationSymbols(pending.pinKey,[pending.underlying,pending.contract.symbol])', retainBlock);
   assert.ok(contractBlock >= 0 && retainBlock > contractBlock && pinBlock > retainBlock,
     'the official contract must be retained before the first socket-pin attempt');
   assert.match(processor, /if \(!pending\.pinActive\)\s*\{[\s\S]*?pinSetupEvaluationSymbols\(/,
@@ -87,4 +87,12 @@ test('browser setup persistence never truncates ACTIVE setups when retaining clo
   assert.match(app, /activeSetups=retainSetupHistory\(\[\.\.\.byId\.values\(\)\]\)/);
   assert.doesNotMatch(app, /activeSetups\.slice\(-10\)/);
   assert.doesNotMatch(app, /JSON\.stringify\(activeSetups\.slice\(-10\)\)/);
+});
+
+test('same underlying and exact option contract share one socket pin across independent strategy/candle candidates', async () => {
+  const server = await read('../server.js');
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  assert.match(server, /getSetupEvaluationPinKey\(candidate\.symbol,contract\.symbol\)/);
+  assert.match(processor, /pinSetupEvaluationSymbols\(pending\.pinKey,\[pending\.underlying,pending\.contract\.symbol\]\)/);
+  assert.match(server, /releaseSetupEvaluationSymbols\(pending\.pinKey\)/);
 });

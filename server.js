@@ -96,6 +96,9 @@ let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
+// A stalled exact-option subscription must not occupy one of the two critical
+// setup feed pins indefinitely; allow four paced subscription intervals.
+const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
 let autonomousEntryWorker = null;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
@@ -697,6 +700,17 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 async function processAutonomousEntryCandidate(candidate, context = {}) {
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
+  const pendingAtStart = autonomousEntryPending.get(key);
+  const pendingAgeMs = pendingAtStart ? now - Number(pendingAtStart.createdAtMs) : 0;
+  if (pendingAtStart && Number.isFinite(pendingAgeMs) && pendingAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS) {
+    console.warn('[AUTONOMOUS_ENTRY] stalled option feed pin expired:',JSON.stringify({
+      key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
+      pinActive:Boolean(pendingAtStart.pinActive),pendingAgeMs,
+      maxAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS
+    }));
+    releaseAutonomousCandidate(key);
+    return {status:'OPTION_FEED_PIN_TIMEOUT',reason:'Exact option feed did not become fresh within four paced subscription intervals; pin released so other candidates can proceed'};
+  }
   const restState = getRestDiagnostics();
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
     const deadline = Number(restState.cooldownUntil);
@@ -763,7 +777,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     if(!pinKey) return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Verified NSE underlying/option feed-pin identity is invalid' };
     pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
-      createdAt:new Date(now).toISOString(),lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
+      createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,

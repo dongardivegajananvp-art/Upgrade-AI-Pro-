@@ -233,6 +233,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return interactive[0].index;
   }
+  const stats = new Map();
   for (const request of recentRequests) {
     const at = Date.parse(request?.at);
     if (!Number.isFinite(at) || at > current || current - at >= windowMs) continue;

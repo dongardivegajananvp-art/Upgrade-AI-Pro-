@@ -570,6 +570,8 @@ export function evaluateNineStrategies({ underlyingCandles, underlyingTick, opti
   let setup=null;
   const blockDetected=(reason)=>({
     status:'DATA_UNAVAILABLE_NO_TRADE',reason,
+    evaluatedStrategies:setup?.evaluatedStrategies||[],
+    blockedStrategies:setup?.blockedStrategies||[],
     strategyLedger:(setup?.strategyLedger||[]).map(row=>row.status==='DETECTED'?{...row,status:'BLOCKED',reason:'Underlying strategy detected; '+reason}:row)
   });
   const fail=(reason)=>({status:'DATA_UNAVAILABLE_NO_TRADE',reason});

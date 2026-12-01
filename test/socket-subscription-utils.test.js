@@ -218,7 +218,7 @@ test('setup-evaluation and active trade option feeds outrank chart-only option s
   ]);
 });
 
-test('paced subscription queue keeps indices first, then an exact Entry pair, ahead of background symbols', () => {
+test('priority queue helper keeps indices and an exact Entry pair ahead of background symbols', () => {
   const pending=[
     'NSE:BACKGROUND-A-EQ','NSE:ENTRY-UNDERLYING-EQ','NSE:FINNIFTY-INDEX',
     'NSE:ENTRY-OPTION','NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:BACKGROUND-B-EQ'

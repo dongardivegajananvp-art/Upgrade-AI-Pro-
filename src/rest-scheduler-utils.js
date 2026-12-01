@@ -10,11 +10,12 @@ export function isRestBackgroundPriority(priority = 0) {
   return value < REST_PRIORITY.CHART && value !== REST_PRIORITY.ACCOUNT;
 }
 
-// Only interactive Chart/Entry work may perform the single recovery probe after startup/cooldown.
-// Automatic Account Feed polling and all background scans remain blocked until recovery succeeds.
+// A read-only Account Feed request may perform the single recovery probe after
+// startup/cooldown. This prevents Positions/Order Status from remaining blocked
+// indefinitely when no Chart/Entry request is made. Scanner/research/warmup stay held.
 export function canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted = false, priority } = {}) {
   const level=Number(priority);
-  const trustedProbe=level>=REST_PRIORITY.CHART;
+  const trustedProbe=level>=REST_PRIORITY.CHART || level===REST_PRIORITY.ACCOUNT;
   return !Boolean(recoveryProbeRequired) || (!Boolean(recoveryProbeAttempted) && trustedProbe);
 }
 

@@ -201,18 +201,38 @@ export function getRestRequestClass(job = {}) {
   return 'RESEARCH';
 }
 
+export const REST_ACCOUNT_AGING_PROMOTION_MS = 45_000;
+
 export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Date.now(), isEligible = () => true, windowMs = 60_000) {
   const eligible = jobs.map((job, index) => ({ job, index }))
     .filter(({ job }) => Boolean(isEligible(job)));
   if (!eligible.length) return -1;
+  const current = Number(now);
+  // Entry verification remains the highest-priority class. Account reads are
+  // promoted only after waiting 45s, ahead of chart/option-chain refreshes, so
+  // a busy interactive UI cannot starve Positions and Order Status indefinitely.
+  const entry = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.ENTRY);
+  if (entry.length) {
+    entry.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return entry[0].index;
+  }
+  const agedAccount = eligible.filter(({ job }) =>
+    getRestRequestClass(job) === 'ACCOUNT' &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_ACCOUNT_AGING_PROMOTION_MS
+  );
+  if (agedAccount.length) {
+    agedAccount.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedAccount[0].index;
+  }
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {
     interactive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return interactive[0].index;
   }
-  const current = Number(now);
-  const stats = new Map();
   for (const request of recentRequests) {
     const at = Date.parse(request?.at);
     if (!Number.isFinite(at) || at > current || current - at >= windowMs) continue;
@@ -262,11 +282,16 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Entry may wait behind one in-flight FYERS call (12s timeout) plus pacing.
   // Exchange-timestamped ticks are revalidated after all history requests finish.
   if (value >= REST_PRIORITY.ENTRY) return 60_000;
-  if (value >= REST_PRIORITY.OPTION_CHAIN) return 15_000;
+  // The shared two-request/minute governor can legitimately hold a panel refresh
+  // behind one in-flight request and a prior rolling-window slot. Keep one
+  // pending request coalesced rather than expiring it and causing a retry storm.
+  if (value >= REST_PRIORITY.OPTION_CHAIN) return 90_000;
   if (value >= REST_PRIORITY.CHART) return 30_000;
   // CONTEXT and RESEARCH (priorities 30/40) often need two sequential
   // history requests. They must not inherit the shorter ACCOUNT queue TTL.
-  if (value === REST_PRIORITY.ACCOUNT) return 65_000;
+  // Positions and orderbook are read-only and limited to one combined Account
+  // Feed dispatch/minute. Allow the second request to wait for its fair slot.
+  if (value === REST_PRIORITY.ACCOUNT) return 180_000;
   // Scanner history runs under the two-requests/minute background cap.
   // Allow one full 30s budget interval plus pacing/jitter; callers revalidate
   // exchange-time freshness and completed-candle continuity after the wait.

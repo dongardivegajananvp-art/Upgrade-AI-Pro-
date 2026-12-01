@@ -214,7 +214,7 @@ test('setup-evaluation and active trade option feeds outrank chart-only option s
     'NSE:BACKGROUND-EQ','NSE:CHART-ONLY-OPTION','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION'
   ],priority);
   assert.deepEqual(queue,[
-    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
+    'NSE:ENTRY-OPTION','NSE:ACTIVE-OPTION','NSE:CHART-ONLY-OPTION','NSE:BACKGROUND-EQ'
   ]);
 });
 

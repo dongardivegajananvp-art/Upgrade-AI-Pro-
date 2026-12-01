@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = path => readFile(new URL(path, import.meta.url), 'utf8');
+
+test('public keepalive health endpoint is minimal and does not bypass broker auth for private routes', async () => {
+  const server = await read('../server.js');
+  const health = server.indexOf("url.pathname === '/healthz'");
+  const authGate = server.indexOf("if (requiresFyersSession(url.pathname) && !hasFyersSession)");
+  assert.ok(health >= 0 && authGate > health, 'health check must be handled before private API auth gate');
+  const route = server.slice(health, authGate);
+  assert.match(route, /send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\)/);
+  assert.doesNotMatch(route, /token|secret|account|marketData|activeSetup/i,
+    'keepalive response must not expose broker or account state');
+});
+
+test('Render Free keepalive runs on a ten-minute schedule without secrets or trading actions', async () => {
+  const workflow = await read('../.github/workflows/render-free-keepalive.yml');
+  assert.match(workflow, /cron: ["']?\*\/10 \* \* \* \*["']?/);
+  assert.match(workflow, /https:\/\/upgrade-ai-pro\.onrender\.com\/healthz/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /FYERS|token|secret|orders|trade/i);
+});

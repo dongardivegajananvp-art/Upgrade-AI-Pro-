@@ -602,12 +602,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
     ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily')
     : {candles:[]};
-  // Supply verified FYERS 15-minute context to the final Entry evaluator.
-  // getFifteenMinuteHistory is single-flight and cache-backed, so retries reuse
-  // the same verified window instead of creating a REST request burst.
-  const fifteenMinuteHistory = await getFifteenMinuteHistory(
-    pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-15m'
-  );
+  // Live autonomous Entry runs researchEnabled:false, so its ten-strategy
+  // evaluator does not consume 15-minute research context. Strategy 3 uses
+  // verified daily EMA20/EMA50 context instead. Do not spend a scarce FYERS
+  // history slot on an unused 15-minute request for every Entry candidate.
+  const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
@@ -619,7 +618,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const result = evaluateNineStrategies({
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
-    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:fifteenMinuteHistory.candles||[],
+    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles,
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
@@ -627,7 +626,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     candidateStrategy:pending.candidate.strategy,status:result.status,
     reason:result.reason||null,underlying5mCount:underlyingHistory.candles?.length||0,
     option5mCount:optionHistory.candles?.length||0,dailyCandleCount:dailyHistory.candles?.length||0,
-    fifteenMinuteCandleCount:fifteenMinuteHistory.candles?.length||0,
+    fifteenMinuteCandleCount:fifteenMinuteCandles.length,
     evaluatedStrategies:result.evaluatedStrategies||[],blockedStrategies:result.blockedStrategies||[],
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
     stopLoss:Number.isFinite(Number(result.stopLoss))?result.stopLoss:null,

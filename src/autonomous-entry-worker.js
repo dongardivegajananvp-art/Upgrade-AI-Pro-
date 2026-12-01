@@ -136,7 +136,11 @@ export function createAutonomousEntryWorker({
         : retryDelay(item.attempts);
       item.nextAttemptAt = now() + delay;
       if (queue.length < maxQueueSize) {
-        item.feedPinned = result?.feedPinned === true;
+        // Once an exact live-feed pin has been acquired, retain its queue priority
+        // across every retry until processCandidate completes/releases that pin.
+        // Some safe intermediate waits (e.g. breakout confirmation or index refresh)
+        // do not repeat feedPinned in their result object.
+        item.feedPinned = result?.feedPinned === true || item.feedPinned === true;
         if (item.feedPinned) {
           // Round-robin pinned candidates among themselves, but keep all of
           // them ahead of candidates that have not consumed a live feed pin.

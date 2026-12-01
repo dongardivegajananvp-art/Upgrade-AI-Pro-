@@ -62,7 +62,14 @@ export function createAutonomousEntryWorker({
     emit('CANDIDATE_QUEUED', { key, queueDepth: queue.length });
     return true;
   };
-  const nextReadyIndex = timestamp => queue.findIndex(item => item.nextAttemptAt <= timestamp);
+  // A candidate with an already-pinned exact option feed must get the next
+  // verification slot ahead of unpinned discoveries. Otherwise FIFO discovery
+  // traffic can leave its scarce live-feed pin idle until the four-minute
+  // timeout. Generic REST/backoff retries retain the existing fair FIFO order.
+  const nextReadyIndex = timestamp => {
+    const pinnedIndex = queue.findIndex(item => item.feedPinned && item.nextAttemptAt <= timestamp);
+    return pinnedIndex >= 0 ? pinnedIndex : queue.findIndex(item => item.nextAttemptAt <= timestamp);
+  };
   const retryDelay = attempts => Math.min(maxRetryDelayMs, 5_000 * (2 ** Math.min(5, Math.max(0, attempts - 1))));
 
   // Discovery has its own single-flight guard and is deliberately independent
@@ -129,7 +136,18 @@ export function createAutonomousEntryWorker({
         : retryDelay(item.attempts);
       item.nextAttemptAt = now() + delay;
       if (queue.length < maxQueueSize) {
-        queue.push(item);
+        item.feedPinned = result?.feedPinned === true;
+        if (item.feedPinned) {
+          // Round-robin pinned candidates among themselves, but keep all of
+          // them ahead of candidates that have not consumed a live feed pin.
+          let lastPinnedIndex = -1;
+          for (let index = 0; index < queue.length; index++) {
+            if (queue[index].feedPinned) lastPinnedIndex = index;
+          }
+          queue.splice(lastPinnedIndex + 1, 0, item);
+        } else {
+          queue.push(item);
+        }
         queuedKeys.add(item.key);
         retries++;
         emit('CANDIDATE_RETRY_QUEUED', { key: item.key, attempt: item.attempts, retryAfterMs: delay, reason: lastReason, queueDepth: queue.length });

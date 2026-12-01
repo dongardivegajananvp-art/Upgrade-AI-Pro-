@@ -122,7 +122,7 @@ function scheduleSubscriptionFlush(delay = 0) {
     // official indices, one critical Entry pair, or up to twenty background
     // F&O symbols as separate homogeneous operations; unsubscribe before subscribe.
     const subscriptionBatchSize = getPacedSubscriptionBatchSize({
-      pendingUnsubscribeSymbols,
+      pendingUnsubscribeSymbols:pendingUnsubscriptionSymbols,
       pendingSubscribeSymbols:prioritizedSubscriptionQueue,
       indexSymbols:INDEX_SYMBOLS,
       criticalSymbols,

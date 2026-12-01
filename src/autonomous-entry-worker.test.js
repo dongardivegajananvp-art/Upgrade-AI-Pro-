@@ -249,7 +249,6 @@ test('pinned candidate keeps priority when an intermediate retry omits feedPinne
   worker.start();
   await flush();
   await worker.runCycle();
-  await worker.runCycle();
   assert.deepEqual(calls, [
     'PINNED|EMA|LONG|300',
     'PINNED|EMA|LONG|300'

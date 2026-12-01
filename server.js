@@ -715,7 +715,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
     const deadline = Number(restState.cooldownUntil);
     return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
-      status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+      feedPinned:Boolean(pendingAtStart?.pinActive),status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
   }
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
   const underlyingTickAtScan = getMarketTick(candidate.symbol,now);
@@ -794,12 +794,12 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));
-    return { retryable:true,retryAfterMs:2_000,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
+    return { retryable:true,retryAfterMs:2_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
   }
 
   const optionTick = getMarketTick(pending.contract.symbol,now);
   if (!isFreshFnoTick(optionTick,now)) {
-    return { retryable:true,retryAfterMs:2_000,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
+    return { retryable:true,retryAfterMs:2_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
   }
   const currentBucket = Math.floor(Number(optionTick.exchangeTime)/300)*300;
   if (pending.entryTriggerPrice && Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice) &&
@@ -812,6 +812,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   const result = await evaluateAutonomousCandidate(pending,optionTick,now);
   if (result.status==='SETUP_CONFIRMED' || !result.retryable) releaseAutonomousCandidate(key);
+  else result.feedPinned = true;
   return result;
 }
 

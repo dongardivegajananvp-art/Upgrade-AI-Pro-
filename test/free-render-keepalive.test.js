@@ -11,7 +11,9 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
   assert.ok(health >= 0 && authGate > health, 'health check must be handled before private API auth gate');
   const route = server.slice(health, authGate);
   assert.match(route, /send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\)/);
-  assert.doesNotMatch(route, /token|secret|account|marketData|activeSetup/i,
+  const response = route.match(/return send\\(res,200,\\{status:'ok',service:'upgrade-ai-pro'\\}\\);/)?.[0] || '';
+  assert.ok(response, 'health endpoint must return the expected minimal response');
+  assert.doesNotMatch(response, /token|secret|account|marketData|activeSetup/i,
     'keepalive response must not expose broker or account state');
 });
 

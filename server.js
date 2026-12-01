@@ -622,6 +622,18 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:fifteenMinuteHistory.candles||[],
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
+  console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
+    underlying:pending.underlying,contract:pending.contract.symbol,
+    candidateStrategy:pending.candidate.strategy,status:result.status,
+    reason:result.reason||null,underlying5mCount:underlyingHistory.candles?.length||0,
+    option5mCount:optionHistory.candles?.length||0,dailyCandleCount:dailyHistory.candles?.length||0,
+    fifteenMinuteCandleCount:fifteenMinuteHistory.candles?.length||0,
+    evaluatedStrategies:result.evaluatedStrategies||[],blockedStrategies:result.blockedStrategies||[],
+    strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
+    stopLoss:Number.isFinite(Number(result.stopLoss))?result.stopLoss:null,
+    target:Number.isFinite(Number(result.target))?result.target:null,
+    rr:Number.isFinite(Number(result.rr))?result.rr:null,orders:'DISABLED'
+  }));
   const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;
   const cachedUnderlyingCandles = Array.isArray(underlyingHistory.candles) ? underlyingHistory.candles : [];
   const latestUnderlyingCandleTime = Number(cachedUnderlyingCandles.at(-1)?.time || 0) === underlyingExchangeBucket

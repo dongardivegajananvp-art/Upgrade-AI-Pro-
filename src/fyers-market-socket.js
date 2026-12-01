@@ -17,7 +17,7 @@ const INDEX_SYMBOLS = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks use one guarded REST slot per minute. Hold the
-// 20-symbol socket slice for ten minutes so every subscribed symbol can receive
+// 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
 // a fresh tick and one history scan before the next slice replaces it.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
 const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;

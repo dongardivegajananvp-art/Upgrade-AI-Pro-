@@ -30,6 +30,7 @@ import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, is
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
+import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -741,7 +742,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     // Retain the verified contract before attempting the socket pin. If the
     // bounded pin capacity is temporarily full, retry the pin without issuing
     // another FYERS option-chain REST request for the same candidate.
-    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey:key,pinActive:false,
+    const pinKey=getSetupEvaluationPinKey(candidate.symbol,contract.symbol);
+    if(!pinKey) return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Verified NSE underlying/option feed-pin identity is invalid' };
+    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
@@ -751,7 +754,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     }));
   }
   if (!pending.pinActive) {
-    const pin = pinSetupEvaluationSymbols(key,[pending.underlying,pending.contract.symbol]);
+    const pin = pinSetupEvaluationSymbols(pending.pinKey,[pending.underlying,pending.contract.symbol]);
     if (pin.status!=='SETUP_EVALUATION_SYMBOLS_PINNED') {
       return { retryable:true,retryAfterMs:10_000,status:'OPTION_FEED_PIN_PENDING',reason:pin.reason||'Independent option feed pin is not available yet' };
     }

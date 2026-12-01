@@ -602,6 +602,12 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
     ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily')
     : {candles:[]};
+  // Supply verified FYERS 15-minute context to the final Entry evaluator.
+  // getFifteenMinuteHistory is single-flight and cache-backed, so retries reuse
+  // the same verified window instead of creating a REST request burst.
+  const fifteenMinuteHistory = await getFifteenMinuteHistory(
+    pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-15m'
+  );
   const evaluationAt = Date.now();
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
@@ -613,7 +619,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const result = evaluateNineStrategies({
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
-    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:[],
+    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:fifteenMinuteHistory.candles||[],
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
   const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;

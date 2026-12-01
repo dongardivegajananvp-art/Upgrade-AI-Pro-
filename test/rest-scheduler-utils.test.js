@@ -220,11 +220,11 @@ test('all REST priorities share a two-request rolling-minute ceiling', () => {
 
 test('queued REST requests expire at their exact deadline and invalid timestamps fail closed', () => {
   assert.equal(getRestQueueMaxAgeMs(100),60000);
-  assert.equal(getRestQueueMaxAgeMs(90),15000);
-  assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),15000);
+  assert.equal(getRestQueueMaxAgeMs(90),90000);
+  assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),75000);
   assert.equal(getRestQueueMaxAgeMs(80),30000);
-  assert.equal(getRestQueueMaxAgeMs(20),65000);
+  assert.equal(getRestQueueMaxAgeMs(20),180000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
   assert.equal(getRestQueueMaxAgeMs(10),75000);
@@ -361,4 +361,26 @@ test('read-only Account Feed may perform one recovery probe while background sca
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.WARMUP}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ACCOUNT}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:false,recoveryProbeAttempted:true,priority:REST_PRIORITY.SCANNER}),true);
+});
+
+
+test('aged Account Feed work is promoted ahead of option-chain/chart refreshes but never ahead of Entry', () => {
+  const now=Date.UTC(2026,11,1,5,55,0);
+  const jobs=[
+    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:1,enqueuedAt:now-10000},
+    {id:'positions',priority:REST_PRIORITY.ACCOUNT,sequence:2,enqueuedAt:now-45000},
+    {id:'chart',priority:REST_PRIORITY.CHART,sequence:3,enqueuedAt:now-5000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'positions');
+  const withEntry=[...jobs,{id:'entry',priority:REST_PRIORITY.ENTRY,sequence:4,enqueuedAt:now-1000}];
+  assert.equal(withEntry[findFairRestQueueIndex(withEntry,[],now,()=>true)].id,'entry');
+});
+
+test('Account Feed is not promoted before its 45-second aging threshold', () => {
+  const now=Date.UTC(2026,11,1,5,55,0);
+  const jobs=[
+    {id:'positions',priority:REST_PRIORITY.ACCOUNT,sequence:1,enqueuedAt:now-44999},
+    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:2,enqueuedAt:now-1000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'option-chain');
 });

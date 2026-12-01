@@ -246,6 +246,12 @@ test('option entry requires one fresh completed bullish candle and a live premiu
   ]});
   assert.equal(invalid.status,'DATA_UNAVAILABLE_NO_TRADE');
   assert.match(invalid.reason,/latest completed option 5-minute candle must close bullish/i);
+  assert.ok(Array.isArray(invalid.evaluatedStrategies),
+    'evaluated strategy metadata must remain available when the downstream option gate blocks Entry');
+  assert.ok(Array.isArray(invalid.blockedStrategies),
+    'blocked strategy metadata must remain available after downstream gating');
+  assert.equal(invalid.strategyLedger.length,10,
+    'all ten independent strategy outcomes must remain available after downstream gating');
 });
 
 test('confirmed option entry returns Entry/SL/Target/RR and the single confirmation candle timestamp', () => {

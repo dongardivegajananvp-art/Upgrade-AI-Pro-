@@ -39,6 +39,10 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
     'final Entry evaluation must fetch/cache verified FYERS 15-minute history');
   assert.match(evaluator, /fifteenMinuteCandles:fifteenMinuteHistory\.candles\|\|\[\]/,
     'the final ten-strategy Entry evaluator must receive verified 15-minute candles');
+  assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
+  assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteHistory\.candles\?\.length\|\|0/);
+  assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,
+    'production logs must expose all evaluated strategies after downstream option gates');
   assert.match(server, /countFreshIndexTicks\(/);
   assert.match(server, /isFreshFnoTick\(/);
   assert.match(server, /normalizeActiveSetup\(/);

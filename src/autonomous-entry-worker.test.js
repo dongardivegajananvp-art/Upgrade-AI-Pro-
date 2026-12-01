@@ -223,3 +223,39 @@ test('a candidate waiting on its pinned exact option feed is retried before unpi
   assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300');
   worker.stop();
 });
+
+
+test('pinned candidate keeps priority when an intermediate retry omits feedPinned', async () => {
+  const calls = [];
+  let pinnedAttempts = 0;
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [
+      { key: 'PINNED|EMA|LONG|300' },
+      { key: 'UNPINNED|MOMENTUM|LONG|300' }
+    ],
+    processCandidate: async candidate => {
+      calls.push(candidate.key);
+      if (candidate.key.startsWith('PINNED|')) {
+        pinnedAttempts++;
+        if (pinnedAttempts === 1) return { status: 'WAITING_FOR_FRESH_OPTION_TICK', retryable: true, retryAfterMs: 0, feedPinned: true };
+        if (pinnedAttempts === 2) return { status: 'WAITING_FOR_OPTION_BREAKOUT', retryable: true, retryAfterMs: 0 };
+      }
+      return { status: 'NO_TRADE' };
+    },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  await worker.runCycle();
+  assert.deepEqual(calls, [
+    'PINNED|EMA|LONG|300',
+    'PINNED|EMA|LONG|300',
+    'PINNED|EMA|LONG|300'
+  ], 'an intermediate retry must not demote a candidate whose exact option feed pin is still held');
+  await worker.runCycle();
+  assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300');
+  worker.stop();
+});

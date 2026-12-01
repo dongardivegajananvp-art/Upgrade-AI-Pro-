@@ -1,0 +1,29 @@
+name: Render Free Service Keepalive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-free-service-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Wake and keep the Render web service active
+        env:
+          HEALTH_URL: https://upgrade-ai-pro.onrender.com/healthz
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --connect-timeout 15 --max-time 45 \
+            --retry 2 --retry-delay 5 --retry-all-errors \
+            "$HEALTH_URL"
+          echo

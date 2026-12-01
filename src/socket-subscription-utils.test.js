@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, buildSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
+import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize } from './socket-subscription-utils.js';
 
-test('20-symbol F&O slice is subscribed one symbol at a time to reduce 1015 churn', () => {
+test('20-symbol F&O slice is sent in one bounded SDK batch at the existing one-minute cadence', () => {
   const symbols=Array.from({length:20},(_,i)=>'NSE:SYMBOL'+i+'-EQ');
-  const batches=splitSubscriptionBatches(symbols,SOCKET_SUBSCRIPTION_BATCH_SIZE);
-  assert.equal(SOCKET_SUBSCRIPTION_BATCH_SIZE,1);
+  assert.equal(SOCKET_SUBSCRIPTION_BATCH_SIZE,1); // critical/default fallback remains conservative
+  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS,60_000);
-  assert.deepEqual(batches.map(batch=>batch.length),Array(20).fill(1));
-  assert.deepEqual(batches.flat(),symbols);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:symbols}),20);
+  assert.deepEqual(splitSubscriptionBatches(symbols,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE),[symbols]);
 });
 
 test('subscription batching deduplicates symbols and preserves FIFO order', () => {

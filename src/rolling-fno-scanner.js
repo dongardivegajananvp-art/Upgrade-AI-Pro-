@@ -12,12 +12,17 @@ export const FNO_SOCKET_ROTATION_ADVANCE = 20;
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// Ideal initial-pass duration at the configured number of new symbol scans/minute.
-// Real coverage takes longer when fresh ticks, REST backoff or retries intervene.
+// Ideal first-pass estimate includes one paced unsubscribe/subscribe transition
+// between adjacent 20-symbol slices. Each transition costs one 60-second interval
+// because each side is sent as one bounded batch; real coverage can take longer.
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
-  return total > 0 ? Math.ceil(total / rate) : null;
+  if (!total) return null;
+  const scanMinutes = Math.ceil(total / rate);
+  const slices = Math.ceil(total / FNO_SOCKET_ROTATION_ADVANCE);
+  const rotationTransitionMinutes = Math.max(0, slices - 1);
+  return scanMinutes + rotationTransitionMinutes;
 }
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0, 10);

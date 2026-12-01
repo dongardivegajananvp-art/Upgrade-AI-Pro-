@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectDailyTrendPullback, needsDailyTrendPullbackHistory } from './strategy-engine.js';
+import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectDailyTrendPullback, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './strategy-engine.js';
 
 test('exactly ten established NSE strategies are present, including Day-Low reversal', () => {
   assert.equal(STRATEGIES.length, 10);
@@ -10,6 +10,14 @@ test('exactly ten established NSE strategies are present, including Day-Low reve
     'BEARISH_CONTINUATION','FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT','DAY_LOW_REVERSAL_BREAKOUT'
   ]);
 });
+test('only DAILY_TREND_5M_PULLBACK requires daily-history REST context', () => {
+  assert.equal(requiresDailyHistoryForStrategy('DAILY_TREND_5M_PULLBACK'), true);
+  for (const strategy of STRATEGIES.filter(name => name !== 'DAILY_TREND_5M_PULLBACK')) {
+    assert.equal(requiresDailyHistoryForStrategy(strategy), false, strategy + ' must not request unnecessary daily history');
+  }
+  assert.equal(requiresDailyHistoryForStrategy(null), false);
+});
+
 test('Day-Low reversal requires an established session low, bullish rejection and next-candle high breakout', () => {
   const start = Date.parse('2026-11-20T03:45:00Z') / 1000;
   const rows = [

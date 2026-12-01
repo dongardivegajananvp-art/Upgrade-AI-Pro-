@@ -34,8 +34,10 @@ export function resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next
 // operation cadence remains unchanged to avoid increasing provider call rate.
 export function buildCriticalSubscriptionPriority({ activeTradeSymbols = [], setupEvaluationSymbols = [], selectedOptionSymbol = null, selectedUnderlyingSymbol = null } = {}) {
   const values = [
-    ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
+    // Keep each pending Entry underlying+exact-option pair contiguous so the
+    // paced subscription scheduler can batch that pair without mixing feeds.
     ...(Array.isArray(setupEvaluationSymbols) ? setupEvaluationSymbols : []),
+    ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
     selectedOptionSymbol,
     selectedUnderlyingSymbol
   ];

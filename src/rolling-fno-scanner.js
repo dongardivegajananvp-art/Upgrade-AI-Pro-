@@ -5,12 +5,20 @@
 // all 20 symbols receive REST history in one minute. Only actual successful checks
 // are counted by the scanner ledger and UI.
 export const FNO_SCAN_PER_SLICE = 1;
-// Rotate exactly 20 F&O symbols into the live socket window each minute.
+// Advance the live socket window by 20 F&O symbols at each rotation.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
-// Hold each 20-symbol live slice long enough for its symbols to receive the
-// two-per-minute history budget without racing the scanner cursor.
+// Hold each 20-symbol live slice for 20 minutes: one history-backed scan per
+// minute covers the slice without racing the scanner cursor.
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
+
+// Ideal initial-pass duration at the configured number of new symbol scans/minute.
+// Real coverage takes longer when fresh ticks, REST backoff or retries intervene.
+export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
+  const total = Math.max(0, Math.floor(Number(universeCount) || 0));
+  const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
+  return total > 0 ? Math.ceil(total / rate) : null;
+}
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0, 10);
 }

@@ -70,6 +70,12 @@ const STRATEGIES = Object.freeze([
   'OPENING_RANGE_BREAKOUT',
   'DAY_LOW_REVERSAL_BREAKOUT'
 ]);
+
+// Only the daily EMA20/EMA50 pullback strategy needs verified daily candles.
+export function requiresDailyHistoryForStrategy(strategy) {
+  return strategy === 'DAILY_TREND_5M_PULLBACK';
+}
+
 // When multiple setups confirm on the same completed candle, prefer the more specific pattern over the broad EMA trend fallback.
 const STRATEGY_TIE_PRIORITY = Object.freeze([
   'TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK','DAY_HIGH_LOW_BREAK_RETEST',

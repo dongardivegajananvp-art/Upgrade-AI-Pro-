@@ -8,7 +8,7 @@ import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
-import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory } from './src/strategy-engine.js';
+import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
@@ -18,7 +18,7 @@ import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanne
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
@@ -596,7 +596,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   const underlyingHistory = await getFiveMinuteHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m');
   const optionHistory = await getFiveMinuteHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m');
-  const dailyHistory = await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily');
+  // Daily candles are mandatory only for the daily EMA20/EMA50 pullback strategy.
+  // Other strategies must not spend an extra shared FYERS REST slot on unused context.
+  const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
+    ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily')
+    : {candles:[]};
   const evaluationAt = Date.now();
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
@@ -1110,7 +1114,7 @@ const server = http.createServer(async (req,res) => {
           simultaneous:false
         };
         const strategyChecksThisSlice=Number(fnoStrategyScanStats.sliceStrategyCheckCount||0);
-        const fullCycleMinutes=snapshot.activeSymbols?.length&&snapshot.scanPerSlice?Math.ceil((snapshot.universe?.length||0)/snapshot.activeSymbols.length)*Math.ceil(snapshot.activeSymbols.length/snapshot.scanPerSlice):null;
+        const fullCycleMinutes=getFnoFullCycleMinutes(snapshot.universe?.length||0,snapshot.scanPerSlice||1);
         // Candidate generation already requires a fresh underlying tick and a verified
         // completed-candle ten-strategy confirmation. Do not hide valid rolling
         // candidates merely because the active WebSocket slice just rotated and
@@ -1119,7 +1123,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,200,{...result,status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:snapshot.scanPerSlice,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
           scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},coverageSummary,symbolCoverage,
-          note:'Twenty-symbol live socket slices rotate each minute. History-backed strategy checks remain within the FYERS REST governor; counters report actual completed checks only. Per-symbol scan/tick coverage is observational only. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
+          note:'Twenty-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; one new history-backed strategy scan is attempted per minute. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Counters report actual completed checks only. Per-symbol scan/tick coverage is observational only. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Current IST session official FYERS NSE F&O master is not verified'});

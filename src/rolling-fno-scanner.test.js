@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -21,6 +21,13 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
   assert.equal(visited.size,218);
   assert.equal(iterations,11);
   assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),1);
+});
+
+test('full-pass estimate counts one minute per symbol, not padded final socket slots', () => {
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 20 * 60 * 1000);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 218);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 109);
+  assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
 test('selected underlying does not replace symbols in the stable rolling slice',()=>{
@@ -97,7 +104,7 @@ test('scanner picks the oldest fresh symbol and skips stale active ticks without
   assert.equal(getNextFreshFnoScanSymbol([symbols[1]],ticks,ledger,now),null);
 });
 
-test('twenty-symbol socket rotation covers the 218-symbol universe in eleven ten-minute slices',()=>{
+test('twenty-symbol socket rotation covers the 218-symbol universe in eleven twenty-minute slices',()=>{
   const total=218, advance=FNO_SOCKET_ROTATION_ADVANCE, visited=new Set();
   let start=0, rotations=0;
   do {

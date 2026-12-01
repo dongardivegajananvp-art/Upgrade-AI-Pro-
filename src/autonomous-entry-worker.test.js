@@ -193,3 +193,33 @@ test('candidate discovery continues and fills vacant queue slots while one Entry
   assert.equal(processCalls, 2, 'the queued candidate should be processed after the first finishes');
   worker.stop();
 });
+
+
+test('a candidate waiting on its pinned exact option feed is retried before unpinned discoveries', async () => {
+  const calls = [];
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [
+      { key: 'PINNED|EMA|LONG|300' },
+      { key: 'UNPINNED|MOMENTUM|LONG|300' }
+    ],
+    processCandidate: async candidate => {
+      calls.push(candidate.key);
+      return candidate.key.startsWith('PINNED|') && calls.filter(key => key.startsWith('PINNED|')).length === 1
+        ? { status: 'WAITING_FOR_FRESH_OPTION_TICK', retryable: true, retryAfterMs: 0, feedPinned: true }
+        : { status: 'NO_TRADE' };
+    },
+    isSessionOpen: () => true,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  assert.deepEqual(calls, [
+    'PINNED|EMA|LONG|300',
+    'PINNED|EMA|LONG|300'
+  ], 'the live-feed-pinned candidate must get its next verification before an unpinned candidate');
+  await worker.runCycle();
+  assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300');
+  worker.stop();
+});

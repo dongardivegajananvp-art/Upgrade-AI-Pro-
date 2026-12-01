@@ -52,6 +52,23 @@ export function prioritizeSubscriptionQueue(pendingSymbols = [], prioritySymbols
   return [...priorities, ...queue.filter(symbol => !prioritySet.has(symbol))];
 }
 
+export function prioritizeSubscriptionQueueByGroups(pendingSymbols = [], priorityGroups = []) {
+  const queue = [...new Set((Array.isArray(pendingSymbols) ? pendingSymbols : [])
+    .filter(symbol => typeof symbol === 'string' && symbol))];
+  const available = new Set(queue);
+  const prioritized = [];
+  const seen = new Set();
+  for (const group of Array.isArray(priorityGroups) ? priorityGroups : []) {
+    for (const symbol of Array.isArray(group) ? group : [group]) {
+      if (available.has(symbol) && !seen.has(symbol)) {
+        prioritized.push(symbol);
+        seen.add(symbol);
+      }
+    }
+  }
+  return [...prioritized, ...queue.filter(symbol => !seen.has(symbol))];
+}
+
 export function splitSubscriptionBatches(symbols = [], batchSize = 4) {
   const size = Math.max(1, Math.floor(Number(batchSize) || 4));
   const unique = [...new Set((Array.isArray(symbols) ? symbols : []).filter(symbol => typeof symbol === 'string' && symbol))];

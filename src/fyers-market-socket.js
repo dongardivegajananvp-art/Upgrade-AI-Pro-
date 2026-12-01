@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -53,7 +53,6 @@ let socketHasConnected = false;
 // exchange-confirmed subscription state.
 const socketSdkRequestedSymbols = new Set();
 let subscriptionOperationSequence = 0;
-const SUBSCRIPTION_BATCH_SIZE = SOCKET_SUBSCRIPTION_BATCH_SIZE;
 const SUBSCRIPTION_BATCH_INTERVAL_MS = SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS;
 let lastSentSubscriptionOperation = null;
 let pendingSubscriptionSymbols = [];
@@ -119,16 +118,17 @@ function scheduleSubscriptionFlush(delay = 0) {
       pendingSubscriptionSymbols,
       [INDEX_SYMBOLS, criticalSymbols]
     );
-    const indexBatchSize = pendingUnsubscriptionSymbols.length
-      ? SUBSCRIPTION_BATCH_SIZE
-      : getSocketSubscriptionBatchSize(prioritizedSubscriptionQueue, INDEX_SYMBOLS, SUBSCRIPTION_BATCH_SIZE);
-    // After the index batch has drained, group at most one exact Entry feed pair
-    // in a single SDK operation. This keeps the existing 60-second cadence and
-    // never batches background subscriptions.
-    const criticalBatchSize = !pendingUnsubscriptionSymbols.length && indexBatchSize === SUBSCRIPTION_BATCH_SIZE
-      ? getSocketSubscriptionBatchSize(prioritizedSubscriptionQueue, criticalSymbols, SUBSCRIPTION_BATCH_SIZE, 2)
-      : SUBSCRIPTION_BATCH_SIZE;
-    const subscriptionBatchSize = Math.max(indexBatchSize,criticalBatchSize);
+    // One serialized operation remains paced at 60 seconds. Batch the three
+    // official indices, one critical Entry pair, or up to twenty background
+    // F&O symbols as separate homogeneous operations; unsubscribe before subscribe.
+    const subscriptionBatchSize = getPacedSubscriptionBatchSize({
+      pendingUnsubscribeSymbols,
+      pendingSubscribeSymbols:prioritizedSubscriptionQueue,
+      indexSymbols:INDEX_SYMBOLS,
+      criticalSymbols,
+      backgroundBatchSize:SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
+      criticalBatchSize:2
+    });
     if (!pendingUnsubscriptionSymbols.length) {
       pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
     }
@@ -539,7 +539,7 @@ export function setFnoUniverse(items) {
       }
       // Do not replace a slice while its paced subscription queue is still being
       // delivered or while FYERS 1015 backoff is active. Refresh pinned gainers
-      // every minute, but advance the 20-symbol scan slice only after ten minutes.
+      // every minute, but advance the 20-symbol scan slice only after twenty minutes.
       const pendingCount = pendingSubscriptionSet.size + pendingUnsubscriptionSet.size;
       if (!shouldAdvanceFnoRotation({ pendingCount, cooldownActive: Date.now() < socketRateLimitUntil })) {
         console.info('[FYERS_DATA] F&O rotation held until subscription queue drains:', JSON.stringify({ pendingCount, pendingUnsubscribeCount: pendingUnsubscriptionSet.size, rateLimitWaitMs: Math.max(0, socketRateLimitUntil - Date.now()) }));

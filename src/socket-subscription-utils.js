@@ -29,9 +29,9 @@ export function resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next
 }
 
 
-// Entry/retained-setup feeds outrank a chart-only option selection. This keeps
-// the exact contract being verified from waiting behind the UI's unrelated
-// selected option while preserving the one-symbol-per-minute provider pacing.
+// Entry/retained-setup feeds outrank a chart-only option selection. The
+// critical underlying/option pair may be grouped in one SDK operation; the
+// operation cadence remains unchanged to avoid increasing provider call rate.
 export function buildCriticalSubscriptionPriority({ activeTradeSymbols = [], setupEvaluationSymbols = [], selectedOptionSymbol = null, selectedUnderlyingSymbol = null } = {}) {
   const values = [
     ...(Array.isArray(activeTradeSymbols) ? activeTradeSymbols : []),
@@ -163,11 +163,12 @@ export function buildFnoCandleObservationSymbols(activeSymbols = [], pinnedTopGa
 // Keep official index symbols in one SDK subscribe call. The FYERS Node SDK
 // fetches public HSM mapping during subscribe; group the three index instruments
 // to avoid three separate mapping lookups while background F&O stays paced.
-export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymbols = [], defaultBatchSize = 1) {
+export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymbols = [], defaultBatchSize = 1, maxBatchSize = Infinity) {
   const priority = new Set((Array.isArray(prioritySymbols) ? prioritySymbols : []).filter(Boolean));
+  const max = Number.isFinite(Number(maxBatchSize)) ? Math.max(1,Math.floor(Number(maxBatchSize))) : Infinity;
   let leadingPriorityCount = 0;
   for (const symbol of Array.isArray(pendingSymbols) ? pendingSymbols : []) {
-    if (!priority.has(symbol)) break;
+    if (!priority.has(symbol) || leadingPriorityCount >= max) break;
     leadingPriorityCount++;
   }
   return leadingPriorityCount > 0 ? leadingPriorityCount : Math.max(1, Math.floor(Number(defaultBatchSize) || 1));

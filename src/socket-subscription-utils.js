@@ -193,6 +193,46 @@ export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymb
   return leadingPriorityCount > 0 ? leadingPriorityCount : Math.max(1, Math.floor(Number(defaultBatchSize) || 1));
 }
 
+
+// Background F&O rotation uses one paced SDK operation for a bounded 20-symbol
+// batch. This reduces repeated HSM lookups without increasing operation frequency.
+export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 20;
+
+// Pick one homogeneous operation batch: removals first, then official indices,
+// then one critical Entry pair, then background F&O symbols. Never mix priorities.
+export function getPacedSubscriptionBatchSize({
+  pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], indexSymbols = [],
+  criticalSymbols = [], backgroundBatchSize = SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
+  criticalBatchSize = 2
+} = {}) {
+  const clean = values => [...new Set((Array.isArray(values) ? values : [])
+    .filter(symbol => typeof symbol === 'string' && symbol))];
+  const removals = clean(pendingUnsubscribeSymbols);
+  const pending = clean(pendingSubscribeSymbols);
+  const backgroundLimit = Math.max(1, Math.floor(Number(backgroundBatchSize) || SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE));
+  const criticalLimit = Math.max(1, Math.floor(Number(criticalBatchSize) || 2));
+  if (removals.length) return Math.min(backgroundLimit, removals.length);
+  if (!pending.length) return 1;
+
+  const countLeading = (symbols, allowed, limit) => {
+    let count = 0;
+    for (const symbol of symbols) {
+      if (!allowed.has(symbol) || count >= limit) break;
+      count++;
+    }
+    return count;
+  };
+  const indices = new Set(clean(indexSymbols));
+  const indexCount = countLeading(pending, indices, Math.max(1, indices.size));
+  if (indexCount) return indexCount;
+
+  const critical = new Set(clean(criticalSymbols));
+  const criticalCount = countLeading(pending, critical, criticalLimit);
+  if (criticalCount) return criticalCount;
+
+  return Math.min(backgroundLimit, pending.length);
+}
+
 export function buildNextSocketSubscriptionOperation(pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], batchSize = SOCKET_SUBSCRIPTION_BATCH_SIZE) {
   const unsubscribe = [...new Set((Array.isArray(pendingUnsubscribeSymbols) ? pendingUnsubscribeSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];
   const subscribe = [...new Set((Array.isArray(pendingSubscribeSymbols) ? pendingSubscribeSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];

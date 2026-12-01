@@ -49,6 +49,20 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
 
 });
 
+test('verified option contract is retained across temporary socket-pin failures without repeating option-chain REST', async () => {
+  const server = await read('../server.js');
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  const contractBlock = processor.indexOf('getFyersOptionChain(');
+  const retainBlock = processor.indexOf('autonomousEntryPending.set(key,pending)', contractBlock);
+  const pinBlock = processor.indexOf('pinSetupEvaluationSymbols(key,[pending.underlying,pending.contract.symbol])', retainBlock);
+  assert.ok(contractBlock >= 0 && retainBlock > contractBlock && pinBlock > retainBlock,
+    'the official contract must be retained before the first socket-pin attempt');
+  assert.match(processor, /if \(!pending\.pinActive\)\s*\{[\s\S]*?pinSetupEvaluationSymbols\(/,
+    'a retry with a retained candidate must retry only its missing socket pin');
+  assert.match(processor, /pending\.pinActive=true/);
+  assert.match(processor, /status:'OPTION_FEED_PIN_PENDING'/);
+});
+
 test('active option subscriptions have no two-contract cap and remain inside FYERS 100-symbol limit', async () => {
   const socket = await read('../src/fyers-market-socket.js');
   const start = socket.indexOf('export function setActiveTradeOptionSymbols');

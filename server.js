@@ -734,17 +734,27 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
         !(Number(contract.tickSize)>0) || !(Number(contract.lotSize)>0) || !contract.fyToken) {
       return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'FYERS option-chain candidate did not match the active official NSE contract master' };
     }
-    const pin = pinSetupEvaluationSymbols(key,[candidate.symbol,contract.symbol]);
+    // Retain the verified contract before attempting the socket pin. If the
+    // bounded pin capacity is temporarily full, retry the pin without issuing
+    // another FYERS option-chain REST request for the same candidate.
+    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey:key,pinActive:false,
+      entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
+      createdAt:new Date(now).toISOString(),lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
+    autonomousEntryPending.set(key,pending);
+    console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
+      key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
+      strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize
+    }));
+  }
+  if (!pending.pinActive) {
+    const pin = pinSetupEvaluationSymbols(key,[pending.underlying,pending.contract.symbol]);
     if (pin.status!=='SETUP_EVALUATION_SYMBOLS_PINNED') {
       return { retryable:true,retryAfterMs:10_000,status:'OPTION_FEED_PIN_PENDING',reason:pin.reason||'Independent option feed pin is not available yet' };
     }
-    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey:key,
-      entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
-      createdAt:new Date(now).toISOString(),lastResult:'WAITING_FOR_FRESH_OPTION_TICK' };
-    autonomousEntryPending.set(key,pending);
-    console.info('[AUTONOMOUS_ENTRY] official option selected and independent feed pin requested:',JSON.stringify({
-      key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
-      strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize
+    pending.pinActive=true;
+    pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
+    console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
+      key,underlying:pending.underlying,contract:pending.contract.symbol
     }));
     return { retryable:true,retryAfterMs:2_000,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
   }

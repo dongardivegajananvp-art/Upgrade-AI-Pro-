@@ -247,3 +247,17 @@ test('grouped subscription priority preserves active feed pairs and de-duplicate
     [['IDX-A','IDX-B'],['ENTRY-UNDER','ENTRY-OPTION']]
   ),['IDX-A','IDX-B','ENTRY-UNDER','ENTRY-OPTION','BG-A','BG-B']);
 });
+
+
+test('paced socket batching keeps indices, critical Entry pairs and background F&O in separate bounded operations', async () => {
+  const { getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } = await import('../src/socket-subscription-utils.js');
+  const indices=['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'];
+  const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  const background=Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical}),3);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical}),2);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background,indexSymbols:indices,criticalSymbols:critical}),20);
+  assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),20);
+  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...background,'NSE:EXTRA-EQ']}),20);
+});

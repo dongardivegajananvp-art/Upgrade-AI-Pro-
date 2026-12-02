@@ -10,11 +10,8 @@ test('exactly ten established NSE strategies are present, including Day-Low reve
     'BEARISH_CONTINUATION','FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT','DAY_LOW_REVERSAL_BREAKOUT'
   ]);
 });
-test('only DAILY_TREND_5M_PULLBACK requires daily-history REST context', () => {
-  assert.equal(requiresDailyHistoryForStrategy('DAILY_TREND_5M_PULLBACK'), true);
-  for (const strategy of STRATEGIES.filter(name => name !== 'DAILY_TREND_5M_PULLBACK')) {
-    assert.equal(requiresDailyHistoryForStrategy(strategy), false, strategy + ' must not request unnecessary daily history');
-  }
+test('no strategy requires daily-history REST context', () => {
+  for (const strategy of STRATEGIES) assert.equal(requiresDailyHistoryForStrategy(strategy), false, strategy);
   assert.equal(requiresDailyHistoryForStrategy(null), false);
 });
 
@@ -603,11 +600,32 @@ test('daily trend pullback rejects stale 15m candles even when 5m candles are pr
   const stale=Array.from({length:50},(_,i)=>({time:1700000000+i*900,open:100+i,high:101+i,low:99+i,close:100.5+i,volume:1000}));
   assert.equal(detectDailyTrendPullback(rows,stale,1800000000000),null);
 });
-test('daily trend pullback detector blocks missing or stale daily context', () => {
-  const rows=Array.from({length:50},(_,i)=>({time:1800000000+i*300,open:100+i*.1,high:100.2+i*.1,low:99.9+i*.1,close:100.1+i*.1,volume:100}));
-  assert.equal(detectDailyTrendPullback(rows,[],1800000000000),null);
+test('5m trend pullback confirms bullish continuation without daily candles or a 50-bar window', () => {
+  const now=Date.parse('2026-11-23T10:05:00Z'),start=Math.floor(now/1000)-24*300;
+  const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
+  rows[22]={time:start+22*300,open:105.42,high:105.55,low:104.9,close:105.0,volume:120};
+  rows[23]={time:start+23*300,open:105.05,high:105.9,low:104.98,close:105.8,volume:150};
+  const result=detectDailyTrendPullback(rows,[],now);
+  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
+  assert.equal(result?.side,'LONG');
+  assert.equal(result?.trendSource,'5M_EMA20_RISING_PULLBACK_CONTINUATION');
+  assert.equal(detectDailyTrendPullback(rows.slice(-21),[],now),null,'insufficient EMA20 slope history must not create a setup');
 });
-
+test('5m trend pullback confirms bearish continuation without daily candles', () => {
+  const now=Date.parse('2026-11-23T10:05:00Z'),start=Math.floor(now/1000)-24*300;
+  const rows=Array.from({length:24},(_,i)=>{const close=110-i*.25;return{time:start+i*300,open:close+.08,high:close+.15,low:close-.12,close,volume:100};});
+  rows[22]={time:start+22*300,open:104.58,high:105.1,low:104.45,close:105.0,volume:120};
+  rows[23]={time:start+23*300,open:104.95,high:105.02,low:104.0,close:104.1,volume:150};
+  const result=detectDailyTrendPullback(rows,[],now);
+  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
+  assert.equal(result?.side,'SHORT');
+  assert.equal(result?.trendSource,'5M_EMA20_FALLING_PULLBACK_CONTINUATION');
+});
+test('5m trend pullback rejects a missing pullback or continuation break', () => {
+  const now=Date.parse('2026-11-23T10:05:00Z'),start=Math.floor(now/1000)-24*300;
+  const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
+  assert.equal(detectDailyTrendPullback(rows,[],now),null);
+});
 
 test('double-top and double-bottom detectors require a neckline break followed by a retest',()=>{
   const start=1800000000;

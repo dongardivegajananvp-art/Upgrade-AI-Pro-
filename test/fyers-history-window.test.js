@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFiveMinuteHistoryRange, normalizeFiveMinuteCandles, filterFiveMinuteCandlesToNseSession, filterLastNseTradingSessions } from '../src/fyers-rest.js';
+import { getFiveMinuteHistoryRange, getFiveMinuteEntryHistoryRange, getFiveMinuteEntryHistoryFreshness, normalizeFiveMinuteCandles, filterFiveMinuteCandlesToNseSession, filterLastNseTradingSessions } from '../src/fyers-rest.js';
 
 test('five-minute history requests a multi-session FYERS epoch window ending at the last completed bar', () => {
   const now = Date.parse('2026-11-20T04:10:00.000Z'); // 09:40 IST
@@ -68,4 +68,25 @@ test('chart history retains the latest ten distinct NSE dates in IST order', () 
   assert.equal(selected.length,10);
   assert.equal(new Date((selected[0].time+19800)*1000).toISOString().slice(0,10),'2026-11-10');
   assert.equal(new Date((selected.at(-1).time+19800)*1000).toISOString().slice(0,10),'2026-11-23');
+});
+
+test('Entry history uses a bounded five-calendar-day request instead of the wide chart window', () => {
+  const now = Date.parse('2026-11-20T04:10:00.000Z');
+  assert.deepEqual(getFiveMinuteEntryHistoryRange(now), {
+    from: Date.parse('2026-11-14T18:30:00.000Z') / 1000,
+    to: Date.parse('2026-11-20T04:09:59.000Z') / 1000,
+    dateFormat: '0',
+    intervalSeconds: 300
+  });
+});
+
+test('Entry history freshness accepts current completed candles and rejects previous-session stale candles', () => {
+  const now = Date.parse('2026-11-20T04:10:00.000Z');
+  const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;
+  const current = Array.from({length:50}, (_,i) => ({
+    time:last - (49-i)*300, open:100, high:101, low:99, close:100.5, volume:1000, completed:true
+  }));
+  assert.equal(getFiveMinuteEntryHistoryFreshness(current,now).ok,true);
+  const stale = current.map(c => ({...c,time:c.time-86400}));
+  assert.equal(getFiveMinuteEntryHistoryFreshness(stale,now).ok,false);
 });

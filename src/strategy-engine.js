@@ -326,7 +326,7 @@ export function detectOpeningRange(rows, sessionStartMinute = 555) {
   }
   // Retain the existing 15-minute opening-range break/retest path as a
   // second confirmation route within the same ninth strategy.
-  if(day.length<5)return null;
+  if(day.length<4)return null;
   const opening=day.filter(c=>{
     const t=new Date((number(c.time)+19800)*1000);
     const mins=t.getUTCHours()*60+t.getUTCMinutes();

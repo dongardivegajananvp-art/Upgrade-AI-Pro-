@@ -1,8 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldActivateFnoSliceOnFeedRecovery } from '../src/fno-feed-readiness.js';
+import { areAllIndexFeedsFresh, shouldActivateFnoSliceOnFeedRecovery } from '../src/fno-feed-readiness.js';
 
-test('activates the first F&O slice immediately when fresh index feed returns', () => {
+test('requires all three NSE index feeds to be fresh before feed readiness', () => {
+  assert.equal(areAllIndexFeedsFresh([true, true, true]), true);
+  assert.equal(areAllIndexFeedsFresh([true, true, false]), false);
+  assert.equal(areAllIndexFeedsFresh([true, false, false]), false);
+  assert.equal(areAllIndexFeedsFresh([false, false, false]), false);
+  assert.equal(areAllIndexFeedsFresh([true, true]), false);
+  assert.equal(areAllIndexFeedsFresh([]), false);
+});
+
+test('activates the first F&O slice immediately only after all index feeds recover', () => {
   assert.equal(shouldActivateFnoSliceOnFeedRecovery(false, true, 218), true);
 });
 

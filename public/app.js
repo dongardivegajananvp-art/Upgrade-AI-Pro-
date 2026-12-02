@@ -47,6 +47,14 @@ let selectedUnderlyingPrice = null;
 let optionChainRows = [];
 let selectedOptionSide = 'CE';
 let selectedContractSymbol = null;
+function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
+  const underlyingNode=document.querySelector('#option-underlying');
+  const contractNode=document.querySelector('#option-contract');
+  const raw=String(underlying||'').trim();
+  const display=raw.replace(/^NSE:/,'').replace(/-EQ$/,'');
+  if(underlyingNode) underlyingNode.textContent=raw ? display+' · '+raw : '—';
+  if(contractNode) contractNode.textContent=contract?.symbol || 'WAITING FOR VERIFIED OPTION CONTRACT';
+}
 let accountRefreshRunning = false;
 let nextAccountFeed = 'POSITIONS';
 let chartCandles = [];
@@ -858,6 +866,7 @@ async function selectIndexSymbol(symbol) {
   for(const id of ['setup-entry','setup-sl','setup-target','setup-rr'])document.getElementById(id).textContent='—';
   document.querySelector('#setup-state').textContent='INDEX CHART · OPTIONS STRATEGY NOT APPLICABLE';
   document.querySelector('#option-status').textContent='INDEX SELECTED · OPTION CHAIN NOT APPLICABLE';
+  renderOptionIdentity(null,symbol);
   document.querySelector('#option-ltp').textContent='—';document.querySelector('#option-quantity').textContent='—';
   document.querySelector('#expiry-select').replaceChildren(new Option('—',''));
   document.querySelector('#strike-select').replaceChildren(new Option('—',''));
@@ -955,6 +964,7 @@ async function selectSymbol(symbol, livePrice = null) {
   optionSelectionGeneration++;
   selectedSymbol = symbol;
   selectedContractSymbol = null;
+  renderOptionIdentity(null,symbol);
   optionChainRows = [];
   selectedUnderlyingPrice = null;
   researchContextReadySymbol = null;
@@ -1728,6 +1738,7 @@ async function autoSelectDirectionalOption(optionSide) {
   const status=document.querySelector('#option-status');
   const expiry=document.querySelector('#expiry-select').value;
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  renderOptionIdentity(null,requestedUnderlying);
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='AUTO'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent='AUTO-SELECTING '+optionSide+' · VERIFYING FYERS MASTER';
   let retryStatus=0;
@@ -1741,6 +1752,7 @@ async function autoSelectDirectionalOption(optionSide) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||selectedOptionSide!==requestedSide||document.querySelector('#expiry-select').value!==expiry)return;
     if(!response.ok||result.status!=='AUTO_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason||'Automatic option selection failed');
     selectedContractSymbol=result.contract.symbol;
+    renderOptionIdentity(result.contract,requestedUnderlying);
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger=null; setupRetryAfter=0; chartSetupLevels=null; renderChartViewport();
     const strikeSelect=document.querySelector('#strike-select');
@@ -1752,7 +1764,7 @@ async function autoSelectDirectionalOption(optionSide) {
     document.querySelector('#setup-state').textContent='WAITING FOR FRESH UNDERLYING + OPTION TICKS';
   } catch(error) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||selectedOptionSide!==requestedSide||document.querySelector('#expiry-select').value!==expiry)return;
-    selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+    selectedContractSymbol=null; renderOptionIdentity(null,requestedUnderlying); setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
     const retryDelayMs=getOptionRetryDelayMs(retryStatus,retryReason);
     if(retryDelayMs!==null) {
       optionSelectionRetryAt=Date.now()+retryDelayMs;
@@ -1771,6 +1783,7 @@ async function selectOptionContract(symbol) {
   const requestedUnderlying=selectedSymbol,requestedSymbol=symbol;
   const status = document.querySelector('#option-status');
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  renderOptionIdentity(null,requestedUnderlying);
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent = 'VERIFYING EXACT CONTRACT IN FYERS MASTER';
   let retryStatus=0;
@@ -1783,6 +1796,7 @@ async function selectOptionContract(symbol) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||document.querySelector('#strike-select').value!==requestedSymbol)return;
     if (!response.ok || result.status !== 'CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason || 'Contract master verification failed');
     selectedContractSymbol = result.contract.symbol;
+    renderOptionIdentity(result.contract,requestedUnderlying);
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger = null; setupRetryAfter = 0;
     chartSetupLevels = null; renderChartViewport();
@@ -1794,7 +1808,7 @@ async function selectOptionContract(symbol) {
     document.querySelector('#setup-state').textContent='WAITING FOR FRESH UNDERLYING + OPTION TICKS';
   } catch (error) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||document.querySelector('#strike-select').value!==requestedSymbol)return;
-    selectedContractSymbol = null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+    selectedContractSymbol = null; renderOptionIdentity(null,requestedUnderlying); setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
     const retryDelayMs=getOptionRetryDelayMs(retryStatus);
     if(retryDelayMs!==null) { optionSelectionRetryAt=Date.now()+retryDelayMs; optionSelectionRetrySymbol=requestedSymbol; optionSelectionRetryMode='MANUAL'; }
     document.querySelector('#option-quantity').textContent = '—';

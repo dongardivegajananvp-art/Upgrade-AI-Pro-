@@ -104,14 +104,12 @@ test('worker diagnostics explicitly disclose that its queue is process-local', a
   assert.ok(worker.includes('finishedKeys.size > 5_000'),'finished-key dedup must cover a complete F&O strategy pass');
 });
 
-test('browser setup persistence never truncates ACTIVE setups when retaining closed history', async () => {
+test('active setup persistence keeps only current-session ACTIVE risk monitors', async () => {
   const app = await read('../public/app.js');
   assert.match(app, /function retainSetupHistory\(rows=\[\]\)/);
-  assert.match(app, /const active=rows\.filter\(row=>row\?\.status==='ACTIVE'\)/);
-  assert.match(app, /const closed=rows\.filter\(row=>row\?\.status!=='ACTIVE'\)\.slice\(-20\)/);
-  assert.match(app, /activeSetups=retainSetupHistory\(\[\.\.\.byId\.values\(\)\]\)/);
-  assert.doesNotMatch(app, /activeSetups\.slice\(-10\)/);
-  assert.doesNotMatch(app, /JSON\.stringify\(activeSetups\.slice\(-10\)\)/);
+  assert.match(app, /return rows\.filter\(row=>row&&row\.status==='ACTIVE'&&nseSetupSessionDate\(row\.entryAt\)===ACTIVE_SETUP_SESSION_DATE\)/);
+  assert.match(app, /row\.status==='ACTIVE'&&nseSetupSessionDate\(row\.entryAt\)===ACTIVE_SETUP_SESSION_DATE/);
+  assert.doesNotMatch(app, /const closed=rows\.filter/);
 });
 
 test('same underlying and exact option contract share one socket pin across independent strategy/candle candidates', async () => {

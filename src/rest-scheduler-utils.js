@@ -288,8 +288,8 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // one full rolling-window interval plus jitter; the returned contract is still
   // revalidated against a fresh exchange tick before any Entry can be created.
   if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 75_000;
-  // Entry may wait behind one in-flight FYERS call (12s timeout) plus pacing.
-  // Exchange-timestamped ticks are revalidated after all history requests finish.
+  // Entry history may wait for one full rolling history window plus pacing and
+  // queue jitter. Callers revalidate exchange-time freshness after the wait.
   if (value >= REST_PRIORITY.ENTRY) return 90_000;
   // The shared two-request/minute governor can legitimately hold a panel refresh
   // behind one in-flight request and a prior rolling-window slot. Keep one

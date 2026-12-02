@@ -251,8 +251,8 @@ test('option entry requires one fresh completed bullish candle and a live premiu
     'blocked strategy metadata must remain available after downstream gating');
   assert.ok(invalid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
     'downstream option-gate failures must preserve the underlying strategy that actually evaluated');
-  assert.ok(invalid.blockedStrategies.includes('DAILY_TREND_5M_PULLBACK'),
-    'downstream option-gate failures must preserve independently blocked strategy metadata');
+  assert.ok(invalid.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&row.status==='REJECTED'),
+    'downstream option-gate failures must preserve the independently rejected 5m pullback result');
   assert.equal(invalid.strategyLedger.length,10,
     'all ten independent strategy outcomes must remain available after downstream gating');
 });

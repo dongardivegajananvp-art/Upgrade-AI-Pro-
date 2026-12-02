@@ -172,6 +172,14 @@ export function getRestRequestWindowWaitMs(requests = [], now = Date.now(), maxR
   return Math.max(0, recent[0] + window - current);
 }
 
+// Fyers' data host uses /data/history while API callers/tests may use /history.
+// Normalize by suffix so the intended conservative history budget is applied
+// consistently to the actual production pathname.
+export function isFyersHistoryPath(path) {
+  const value = String(path || '').split('?')[0];
+  return value === '/history' || value.endsWith('/history');
+}
+
 // Cloudflare 1015 was observed on /data/history at 11 requests in one minute.
 // Keep this endpoint below that observed edge threshold with a conservative
 // rolling-window ceiling; this is an application guard, not FYERS' published plan limit.
@@ -181,7 +189,7 @@ export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), m
   const limit = Math.max(1, Math.floor(Number(maxRequests) || 1));
   const window = Math.max(1, Number(windowMs) || 60_000);
   const recent = requests
-    .filter(item => item?.path === '/history' && !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
+    .filter(item => isFyersHistoryPath(item?.path) && !excluded.has(Number(item?.priority || 0)) && Number(item?.priority || 0) >= Number(minPriority) && Number(item?.priority || 0) <= Number(maxPriority))
     .map(item => Date.parse(item?.at))
     .filter(at => Number.isFinite(at) && at <= current && current - at < window)
     .sort((a, b) => a - b);
@@ -280,9 +288,9 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // one full rolling-window interval plus jitter; the returned contract is still
   // revalidated against a fresh exchange tick before any Entry can be created.
   if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 75_000;
-  // Entry may wait behind one in-flight FYERS call (12s timeout) plus pacing.
-  // Exchange-timestamped ticks are revalidated after all history requests finish.
-  if (value >= REST_PRIORITY.ENTRY) return 60_000;
+  // Entry history may wait for one full rolling history window plus pacing and
+  // queue jitter. Callers revalidate exchange-time freshness after the wait.
+  if (value >= REST_PRIORITY.ENTRY) return 90_000;
   // The shared two-request/minute governor can legitimately hold a panel refresh
   // behind one in-flight request and a prior rolling-window slot. Keep one
   // pending request coalesced rather than expiring it and causing a retry storm.

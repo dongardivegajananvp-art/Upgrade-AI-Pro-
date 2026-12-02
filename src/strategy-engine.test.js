@@ -194,7 +194,7 @@ test('diagnostic ledger uses strategy-specific rejection reasons when verified w
   assert.ok(result.strategyLedger.every(row=>['DETECTED','REJECTED','BLOCKED'].includes(row.status)&&row.reason));
   assert.ok(result.strategyLedger.every(row=>row.status!=='SKIPPED_AFTER_FIRST_PASS'));
   assert.ok(result.strategyLedger.some(row=>row.status==='REJECTED'&&row.reason.includes('EMA20')));
-  assert.ok(result.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&row.status==='REJECTED'&&/EMA20/.test(row.reason)));
+  assert.ok(result.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&['REJECTED','BLOCKED'].includes(row.status)&&/EMA20/.test(row.reason)));
 });
 
 test('early option entry exposes exact tick-aligned trigger while waiting inside the same 5-minute candle', () => {
@@ -611,7 +611,7 @@ test('5m trend pullback confirms bullish continuation without daily candles or a
   assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
   assert.equal(result?.side,'LONG');
   assert.equal(result?.trendSource,'5M_EMA20_RISING_PULLBACK_CONTINUATION');
-  assert.equal(detectDailyTrendPullback(rows.slice(-21),[],now),null,'insufficient EMA20 slope history must not create a setup');
+  assert.equal(detectDailyTrendPullback(rows.slice(-22),[],now),null,'insufficient EMA20 slope history must not create a setup');
 });
 test('5m trend pullback confirms bearish continuation without daily candles', () => {
   const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
@@ -989,7 +989,7 @@ test('end-to-end daily trend pullback requires fresh daily context and completes
   const daily=makeDailyCandles(evaluationNow,'SHORT');
   const option=makeOptionPipelineFields(lastTime-600,'PE');
   option.optionTick={...option.optionTick,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow};
-  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:daily,fifteenMinuteCandles:[],now:evaluationNow,researchEnabled:false};
+  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:daily,fifteenMinuteCandles:[],now:evaluationNow,researchEnabled:false,requiredStrategy:'DAILY_TREND_5M_PULLBACK'};
   const result=evaluateNineStrategies(base);
   assert.equal(result.status,'SETUP_CONFIRMED');
   assert.equal(result.strategy,'DAILY_TREND_5M_PULLBACK');

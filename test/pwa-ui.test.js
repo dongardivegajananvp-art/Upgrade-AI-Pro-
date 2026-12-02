@@ -411,7 +411,7 @@ test('each retained setup opens its exact verified option strike history chart',
 test('triggered setup history is scoped to the current NSE session and resets on the next IST day',()=>{
   assert.match(app,/function nseSetupSessionDate\(value=Date\.now\(\)\)/);
   assert.match(app,/function ensureActiveSetupSessionDate\(\)/);
-  assert.match(app,/ACTIVE_SETUP_SESSION_DATE=current;[\\s\\S]*?activeSetups=\[\]/);
+  assert.match(app,/ACTIVE_SETUP_SESSION_DATE=current;[\s\S]*?activeSetups=\[\]/);
   assert.match(app,/nseSetupSessionDate\(row\.entryAt\)===ACTIVE_SETUP_SESSION_DATE/);
   assert.match(app,/TODAY’S TRIGGERED SETUPS/);
   assert.match(app,/function retainSetupHistory\(rows=\[\]\)[\s\S]*?const sameDay=rows\.filter/);

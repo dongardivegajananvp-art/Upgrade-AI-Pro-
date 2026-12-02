@@ -357,13 +357,15 @@ export function findRestQueueDuplicate(jobs = [], coalesceKey) {
 
 export function buildRestDispatchGate({
   cooldownActive = false, recoveryProbeRequired = false, priority = 0,
-  recoveryProbeAllowed = true, queueDepth = 0, minGapWaitMs = 0,
+  recoveryProbeAllowed = true, queueDepth = 0, queueAdmissionAllowed = false, minGapWaitMs = 0,
   totalWindowWaitMs = 0, backgroundWindowWaitMs = 0, historyWindowWaitMs = 0
 } = {}) {
   const blockers = [];
   if (cooldownActive) blockers.push('COOLDOWN_ACTIVE');
   if (recoveryProbeRequired && !recoveryProbeAllowed) blockers.push('RECOVERY_PROBE_REQUIRED');
-  if (Number(queueDepth) > 0) blockers.push('QUEUE_NOT_EMPTY');
+  // Low-priority scanner work may enter the bounded priority queue; the drain
+  // still enforces rate limits and always dispatches higher-priority Entry/UI work first.
+  if (Number(queueDepth) > 0 && !Boolean(queueAdmissionAllowed)) blockers.push('QUEUE_NOT_EMPTY');
   if (Number(minGapWaitMs) > 0) blockers.push('MIN_GAP_WAIT');
   if (Number(totalWindowWaitMs) > 0) blockers.push('TOTAL_WINDOW_BUDGET_WAIT');
   if (Number(backgroundWindowWaitMs) > 0) blockers.push('BACKGROUND_WINDOW_BUDGET_WAIT');

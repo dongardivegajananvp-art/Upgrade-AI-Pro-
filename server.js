@@ -598,8 +598,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
-  const underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m');
-  const optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m');
+  const underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+  const optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
   // Daily candles are mandatory only for the daily EMA20/EMA50 pullback strategy.
   // Other strategies must not spend an extra shared FYERS REST slot on unused context.
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
@@ -1389,8 +1389,8 @@ const server = http.createServer(async (req,res) => {
         // ENTRY jobs at once; with the mandatory 4-second REST gap, the final
         // job could expire before dispatch even when the upstream was healthy.
         // Each history accessor reuses its verified in-memory cache / single-flight.
-        const underlyingHistory = await getFiveMinuteEntryHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-5m');
-        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m');
+        const underlyingHistory = await getFiveMinuteEntryHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-5m',2);
+        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
         // Strategy 3 is Daily EMA20/EMA50 trend + 5m pullback/resume.
         // Load completed FYERS daily candles through the same paced ENTRY scheduler.
         const dailyHistory = await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily');

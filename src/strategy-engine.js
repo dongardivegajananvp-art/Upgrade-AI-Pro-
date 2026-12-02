@@ -515,7 +515,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   // Each strategy validates only the candle history it actually consumes.
   // A gap in an older EMA50 window must not disable a valid two-candle momentum breakout.
   const w50=contiguousWindow(rows,50,sessionStartMinute,sessionCloseMinute);
-  const w22=contiguousWindow(rows,22,sessionStartMinute,sessionCloseMinute);
+  const w23=contiguousWindow(rows,23,sessionStartMinute,sessionCloseMinute);
   const w48=contiguousWindow(rows,48,sessionStartMinute,sessionCloseMinute);
   const w30=contiguousWindow(rows,30,sessionStartMinute,sessionCloseMinute);
   const w2=contiguousWindow(rows,2,sessionStartMinute,sessionCloseMinute);

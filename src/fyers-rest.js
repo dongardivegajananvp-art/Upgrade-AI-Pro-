@@ -1,6 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const API_BASE = 'https://api-t1.fyers.in/api/v3';
@@ -192,7 +192,7 @@ async function drainRestQueue() {
         if (totalWindowWait > 0 || backgroundWindowWait > 0 || accountWindowWait > 0) return false;
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
-        if (job.url.pathname === '/history') {
+        if (isFyersHistoryPath(job.url.pathname)) {
           const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1);
           const historyBackgroundWait = isRestBackgroundPriority(job.priority)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
@@ -207,11 +207,11 @@ async function drainRestQueue() {
           const backgroundWait = isRestBackgroundPriority(job.priority)
             ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
-          const historyWait = job.url.pathname === '/history'
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 8)
+          const historyWait = isFyersHistoryPath(job.url.pathname)
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1)
             : 0;
-          const historyBackgroundWait = job.url.pathname === '/history' && isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+          const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           const accountWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
             ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
@@ -703,9 +703,9 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
     totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
     backgroundWindowWaitMs: background
-      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
+      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
       : 0,
-    historyWindowWaitMs: path === '/history'
+    historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
           getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1),
           background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0

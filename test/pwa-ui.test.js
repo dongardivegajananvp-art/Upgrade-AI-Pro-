@@ -342,12 +342,12 @@ test('live setup loads daily strategy context only when the verified 5m prefilte
   const flow = server.slice(start, end);
   const underlying = flow.indexOf("const underlyingHistory = await getFiveMinuteEntryHistory");
   const option = flow.indexOf("const optionHistory = await getFiveMinuteEntryHistory");
-  const daily = flow.indexOf("const dailyHistory = dailyContextRequired");
+  const daily = flow.indexOf("let dailyHistory = {candles:[]}");
   assert.ok(underlying >= 0 && option > underlying && daily > option, '5m underlying and option histories precede the conditional daily context');
   assert.match(flow, /needsDailyTrendPullbackHistory\(underlyingHistory\.candles,dailyContextTick\?\.exchangeTime\)/);
-  assert.match(flow, /if \\(dailyContextRequired\\)/);
-  assert.match(flow, /let dailyHistory = \\{candles:\\[\\]\\}/);
-  assert.match(flow, /await getDailyHistory[\\s\\S]*?catch \\(error\\)/, 'daily-history failure is isolated to Strategy 3 context');
+  assert.match(flow, /if \(dailyContextRequired\)/);
+  assert.match(flow, /let dailyHistory = \{candles:\[\]\}/);
+  assert.match(flow, /await getDailyHistory[\s\S]*?catch \(error\)/, 'daily-history failure is isolated to Strategy 3 context');
   assert.match(flow, /dailyHistoryError/);
   assert.doesNotMatch(flow, /const dailyHistory = await getDailyHistory/, 'daily history is not fetched unconditionally');
   assert.match(flow, /getFiveMinuteEntryHistory/, 'live Entry uses the bounded, freshness-checked 5m history accessor');

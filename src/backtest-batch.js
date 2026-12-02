@@ -1,14 +1,8 @@
 import { runHistoricalSignalReplay } from './backtest-engine.js';
+import { STRATEGIES } from './strategy-engine.js';
 
 const SYMBOL_PATTERN = /^NSE:[A-Z0-9&._-]{1,48}-EQ$/;
 const DAY_MS = 86400000;
-const STRATEGY_IDS = [
-  'EMA20_EMA50_TREND', 'TOP_GAINER_MOMENTUM_BREAKOUT', 'DAILY_TREND_5M_PULLBACK',
-  'DAY_HIGH_LOW_BREAK_RETEST', 'DOUBLE_TOP_BOTTOM_NECKLINE_RETEST',
-  'BULLISH_CONTINUATION', 'BEARISH_CONTINUATION', 'FLAG_BREAKOUT_VOLUME',
-  'OPENING_RANGE_BREAKOUT'
-];
-
 function istDateKey(epochMs) {
   return new Date(Number(epochMs) + 19800000).toISOString().slice(0, 10);
 }
@@ -188,8 +182,8 @@ export function createHistoricalFnoBacktestRunner({
         completedCount: 0,
         blockedCount: 0,
         signalCount: 0,
-        strategySummary: Object.fromEntries(STRATEGY_IDS.map(strategy => [strategy, 0])),
-        strategyDiagnostics: Object.fromEntries(STRATEGY_IDS.map(strategy => [strategy, { blocked:0, rejected:0, detected:0 }])),
+        strategySummary: Object.fromEntries(STRATEGIES.map(strategy => [strategy, 0])),
+        strategyDiagnostics: Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0 }])),
         signals: [],
         failures: [],
         failureCount: 0,

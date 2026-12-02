@@ -265,6 +265,20 @@ test('identical pending FYERS REST requests are discoverable for coalescing', ()
   assert.equal(findRestQueueDuplicate(jobs,''),-1);
 });
 
+test('scanner may join the bounded priority queue without bypassing REST cooldown or rate budgets', () => {
+  const queued=buildRestDispatchGate({queueDepth:3,queueAdmissionAllowed:true});
+  assert.equal(queued.ready,true);
+  assert.deepEqual(queued.blockers,[]);
+  const stillHeld=buildRestDispatchGate({
+    queueDepth:3,queueAdmissionAllowed:true,
+    cooldownActive:true,totalWindowWaitMs:12000,historyWindowWaitMs:15000
+  });
+  assert.equal(stillHeld.ready,false);
+  assert.ok(stillHeld.blockers.includes('COOLDOWN_ACTIVE'));
+  assert.ok(stillHeld.blockers.includes('TOTAL_WINDOW_BUDGET_WAIT'));
+  assert.ok(stillHeld.blockers.includes('HISTORY_WINDOW_BUDGET_WAIT'));
+});
+
 test('scanner dispatch gate holds work when queue, cooldown, pacing or budgets are not ready', () => {
   const ready=buildRestDispatchGate({});
   assert.equal(ready.ready,true);

@@ -69,7 +69,9 @@ test('bearish option-candle confirmation waits for the next exchange 5-minute bo
   assert.match(evaluator, /Math\.floor\(optionExchangeTime \/ 300\) \+ 1/);
   assert.match(evaluator, /nextOptionCandleAtMs - now \+ 2_000/);
   assert.match(evaluator, /latest completed option 5-minute candle must close bullish/);
-  assert.match(evaluator, /else result\.feedPinned = true/);
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  assert.match(processor, /else result\.feedPinned = true/,
+    'a retryable candle wait must keep the exact verified option feed pin active');
 });
 
 

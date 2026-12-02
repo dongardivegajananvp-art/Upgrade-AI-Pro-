@@ -335,8 +335,23 @@ export function detectOpeningRange(rows, sessionStartMinute = 555) {
   if(opening.length!==3)return null;
   const high=Math.max(...opening.map(c=>number(c.high))),low=Math.min(...opening.map(c=>number(c.low)));
   const later=day.filter(c=>number(c.time)>number(opening.at(-1).time));
-  const rangeLast=rows.at(-1), rangePrior=later.slice(0,-1);
-  if(!rangePrior.length)return null;
+  if(!later.length)return null;
+
+  // Direct 15-minute opening-range breakout: the first completed candle after
+  // the 09:15-09:30 range must close beyond the range, with the immediately
+  // preceding completed close still at/inside the range. This path intentionally
+  // does not wait for a later retest; the existing trigger-quality gate still
+  // validates the breakout candle before it can advance to option confirmation.
+  const rangeLast=later.at(-1);
+  const rangePrevious=later.length>1?later.at(-2):opening.at(-1);
+  if(number(rangePrevious.close)<=high&&number(rangeLast.close)>high)
+    return candidate('OPENING_RANGE_BREAKOUT','LONG',high,rangeLast,{pattern:'15M_OPENING_RANGE_DIRECT_BREAKOUT'});
+  if(number(rangePrevious.close)>=low&&number(rangeLast.close)<low)
+    return candidate('OPENING_RANGE_BREAKOUT','SHORT',low,rangeLast,{pattern:'15M_OPENING_RANGE_DIRECT_BREAKDOWN'});
+
+  // The separate break/retest route remains available later in the session.
+  if(day.length<5)return null;
+  const rangePrior=later.slice(0,-1);
   const brokeHigh=rangePrior.some(c=>number(c.close)>high);
   const brokeLow=rangePrior.some(c=>number(c.close)<low);
   if(brokeHigh&&number(rangeLast.low)<=high*1.002&&number(rangeLast.close)>high)return candidate('OPENING_RANGE_BREAKOUT','LONG',high,rangeLast,{pattern:'15M_OPENING_RANGE_BREAK_RETEST',requiresLevelCross:true});

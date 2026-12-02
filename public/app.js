@@ -32,8 +32,16 @@ const TOP_GAINERS_SNAPSHOT_KEY = 'upgrade-ai-pro:last-session-top5:v1';
 const CHART_SNAPSHOT_KEY = 'upgrade-ai-pro:last-verified-chart:v1';
 const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
-const ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
+let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
 let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
+function ensureActiveSetupSessionDate() {
+  const current=nseSetupSessionDate();
+  if(current===ACTIVE_SETUP_SESSION_DATE)return false;
+  ACTIVE_SETUP_SESSION_DATE=current;
+  activeSetups=[];
+  try { localStorage.setItem(ACTIVE_SETUP_KEY,'[]'); } catch {}
+  return true;
+}
 let activeSetupSyncAt = 0;
 let selectedUnderlyingPrice = null;
 let optionChainRows = [];
@@ -86,7 +94,7 @@ function retainSetupHistory(rows=[]) {
   const closed=sameDay.filter(row=>row.status!=='ACTIVE').slice(-20);
   return [...closed,...active];
 }
-function saveActiveSetups() { try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
+function saveActiveSetups() { ensureActiveSetupSessionDate(); try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
 function mergeActiveSetups(rows=[]) {
   if(!Array.isArray(rows))return;
   const activeBefore=activeSetups.filter(row=>row.status==='ACTIVE').length;
@@ -103,6 +111,7 @@ function mergeActiveSetups(rows=[]) {
   saveActiveSetups();renderActiveSetups();
 }
 async function syncActiveSetups(force=false) {
+  ensureActiveSetupSessionDate();
   const active=activeSetups.filter(row=>row.status==='ACTIVE');
   if(!force&&Date.now()-activeSetupSyncAt<15000)return;activeSetupSyncAt=Date.now();
   try { const response=await fetch('/api/active-setups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setups:active})});const result=await response.json();if(response.ok&&Array.isArray(result.setups))mergeActiveSetups(result.setups); } catch {}
@@ -178,6 +187,7 @@ function updateOptionChartLiveStatus(market,contract) {
   }
 }
 function renderActiveSetups() {
+  ensureActiveSetupSessionDate();
   let panel=document.getElementById('active-setups-panel');
   if(!panel) { panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling); }
   panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='TODAY’S TRIGGERED SETUPS · RETAINED UNTIL SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;letter-spacing:.3px;';panel.append(heading);

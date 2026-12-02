@@ -535,12 +535,12 @@ export function getFiveMinuteEntryHistoryFreshness(candles, now = Date.now(), mi
   };
 }
 const fiveMinuteEntryCache = new Map();
-export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priority = REST_PRIORITY.ENTRY, source = 'setup-entry-5m') {
+export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priority = REST_PRIORITY.ENTRY, source = 'setup-entry-5m', minCount = 50) {
   if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
   return runHistoryRequestOnce('5m-entry:' + symbol, async () => {
     const cached = fiveMinuteEntryCache.get(symbol);
     if (cached && now < cached.validUntil) {
-      const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now);
+      const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now, minCount);
       if (readiness.ok) return { ...cached.value, lastCompletedCandleTime:readiness.lastCompletedCandleTime, ageSeconds:readiness.ageSeconds };
     }
     // Reuse the shared chart/scanner payload when it already contains a fresh
@@ -548,7 +548,7 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     // newest completed candle is stale (the production failure being corrected).
     const shared = fiveMinuteCache.get(symbol);
     if (shared && shared.sessionDate === istDate(now) && now < shared.validUntil) {
-      const readiness = getFiveMinuteEntryHistoryFreshness(shared.value.candles, now);
+      const readiness = getFiveMinuteEntryHistoryFreshness(shared.value.candles, now, minCount);
       if (readiness.ok) {
         const value = {
           ...shared.value,
@@ -569,7 +569,7 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
       throw new Error('FYERS did not return verified current-session Entry 5-minute history');
     }
     const candles = normalizeFiveMinuteCandles(body.candles, now);
-    const readiness = getFiveMinuteEntryHistoryFreshness(candles, now);
+    const readiness = getFiveMinuteEntryHistoryFreshness(candles, now, minCount);
     if (!readiness.ok) {
       throw new Error(readiness.reason + (readiness.lastCompletedCandleTime
         ? '; last candle=' + new Date(readiness.lastCompletedCandleTime * 1000).toISOString() +

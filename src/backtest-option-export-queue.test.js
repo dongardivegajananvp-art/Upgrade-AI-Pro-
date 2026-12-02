@@ -33,6 +33,28 @@ test('queue preserves exact FYERS replay signal identity, time, side and underly
  assert.equal(result.ordersEnabled,false);
 });
 
+test('option export registry accepts all live strategies and rejects the retired flag identifier',()=>{
+ const liveStrategies=[
+  'EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK',
+  'DAY_HIGH_LOW_BREAK_RETEST','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST','BULLISH_CONTINUATION',
+  'BEARISH_CONTINUATION','FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT','DAY_LOW_REVERSAL_BREAKOUT'
+ ];
+ for(const strategy of liveStrategies){
+  const item={...signal,strategy};
+  const result=buildOptionExportQueue({report:report([item]),reportSha256:'f'.repeat(64)});
+  if(strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'){
+   assert.equal(result.status,'BLOCKED');
+   assert.match(result.rejected[0].reason,/timestamp-matched membership snapshot/);
+  }else{
+   assert.equal(result.taskCount,1,strategy+' must be recognized by the export registry');
+   assert.equal(result.tasks[0].signal.strategy,strategy);
+  }
+ }
+ const retired=buildOptionExportQueue({report:report([{...signal,strategy:'FLAG_BREAKOUT_VOLUME'}]),reportSha256:'1'.repeat(64)});
+ assert.equal(retired.status,'BLOCKED');
+ assert.equal(retired.taskCount,0);
+});
+
 test('Top Gainer is blocked unless timestamp-matched membership proof is carried',()=>{
  const top={...signal,strategy:'TOP_GAINER_MOMENTUM_BREAKOUT'};
  const result=buildOptionExportQueue({report:report([top]),reportSha256:'b'.repeat(64)});

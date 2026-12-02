@@ -89,9 +89,9 @@ function tickStatusText(md, freshCount) {
 }
 function retainSetupHistory(rows=[]) {
   // Display only this NSE session; never resurrect yesterday's triggered/closed rows.
-  const sessionRows=rows.filter(row=>row&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
-  const active=rows.filter(row=>row?.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
-  const closed=sessionRows.filter(row=>row.status!=='ACTIVE').slice(-20);
+  rows=rows.filter(row=>row&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
+  const active=rows.filter(row=>row?.status==='ACTIVE');
+  const closed=rows.filter(row=>row?.status!=='ACTIVE').slice(-20);
   return [...closed,...active];
 }
 function saveActiveSetups() { ensureActiveSetupSessionDate(); try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }

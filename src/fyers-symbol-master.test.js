@@ -74,3 +74,22 @@ test('official F&O master retries back off without mistaking ordinary network er
  assert.equal(getFnoMasterRetryDelayMs(2,false),2*60_000);
  assert.equal(getFnoMasterRetryDelayMs(3,false),5*60_000);
 });
+
+
+test('reports active F&O underlyings excluded from the NSE cash-equity universe', () => {
+  const now = Date.UTC(2026, 10, 19, 4, 0);
+  const expiry = String(Math.floor((now + 7 * 86400000) / 1000));
+  const fo = {
+    'NSE:SBIN26NOV1000CE': { symTicker:'NSE:SBIN26NOV1000CE', optType:'CE', expiryDate:expiry, underSym:'SBIN', tradeStatus:1 },
+    'NSE:NIFTY26NOV25000CE': { symTicker:'NSE:NIFTY26NOV25000CE', optType:'CE', expiryDate:expiry, underSym:'NIFTY', tradeStatus:1 }
+  };
+  const cm = {
+    'NSE:SBIN-EQ': { symTicker:'NSE:SBIN-EQ', fyToken:'101', tradeStatus:1 }
+  };
+  const result = buildFnoEquityUniverse(fo, cm, now);
+  assert.deepEqual(result.universe.map(row => row.underlying), ['SBIN']);
+  assert.equal(result.diagnostics.activeUnderlyingCount, 2);
+  assert.equal(result.diagnostics.mappedUnderlyingCount, 1);
+  assert.equal(result.diagnostics.unmappedUnderlyingCount, 1);
+  assert.deepEqual(result.diagnostics.unmappedUnderlyings, ['NIFTY']);
+});

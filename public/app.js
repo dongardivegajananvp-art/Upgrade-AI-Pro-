@@ -1737,7 +1737,8 @@ async function autoSelectDirectionalOption(optionSide) {
   const requestedUnderlying=selectedSymbol,requestedSide=optionSide;
   const status=document.querySelector('#option-status');
   const expiry=document.querySelector('#expiry-select').value;
-  selectedContractSymbol=null; renderOptionIdentity(null,requestedUnderlying); setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  renderOptionIdentity(null,requestedUnderlying);
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='AUTO'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent='AUTO-SELECTING '+optionSide+' · VERIFYING FYERS MASTER';
   let retryStatus=0;
@@ -1781,7 +1782,8 @@ async function selectOptionContract(symbol) {
   const requestGeneration=++optionSelectionGeneration;
   const requestedUnderlying=selectedSymbol,requestedSymbol=symbol;
   const status = document.querySelector('#option-status');
-  selectedContractSymbol=null; renderOptionIdentity(null,requestedUnderlying); setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
+  renderOptionIdentity(null,requestedUnderlying);
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent = 'VERIFYING EXACT CONTRACT IN FYERS MASTER';
   let retryStatus=0;

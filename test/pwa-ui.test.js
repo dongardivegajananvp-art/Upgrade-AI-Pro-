@@ -445,3 +445,13 @@ test('interactive underlying and option history retry once only after local queu
   assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/option-history?symbol='+encodeURIComponent(contract),'FYERS OPTION HISTORY')"));
   assert.ok(!app.includes('while (true)'), 'retry remains bounded rather than an open-ended loop');
 });
+
+
+test('index chart history helper does not reference the removed fetch response', () => {
+  const start = app.indexOf('async function selectIndexSymbol(');
+  const end = app.indexOf('async function readJsonResponse(', start);
+  assert.ok(start >= 0 && end > start, 'index selection flow is present');
+  const flow = app.slice(start, end);
+  assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
+  assert.ok(!flow.includes('response.ok'), 'the helper returns parsed payload and owns HTTP status handling');
+});

@@ -150,10 +150,23 @@ test('scanner cursor resets when active slice membership changes without a rotat
 });
 
 
-test('pinned Top-5 observations cannot displace rotating symbols from history-scan slots',()=>{
- const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'],rows=buildFnoScanCandidates(active,['NSE:G1-EQ','NSE:G2-EQ','NSE:A-EQ']);
- assert.deepEqual(rows.slice(0,3),active);
- assert.deepEqual(rows.slice(3),['NSE:G1-EQ','NSE:G2-EQ']);
+test('off-slice pinned Top-5 observations cannot consume rotating history-scan slots',()=>{
+ const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
+ const rows=buildFnoScanCandidates(active,['NSE:G1-EQ','NSE:G2-EQ','NSE:A-EQ']);
+ assert.deepEqual(rows,['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ']);
+ assert.ok(!rows.includes('NSE:G1-EQ'));
+ assert.ok(!rows.includes('NSE:G2-EQ'));
+});
+test('fresh Top-5 gainers are prioritized only when they belong to the active rotation slice',()=>{
+ const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
+ assert.deepEqual(buildFnoScanCandidates(active,['NSE:C-EQ','NSE:G1-EQ']),['NSE:C-EQ','NSE:A-EQ','NSE:B-EQ']);
+});
+test('stale rotating symbols cannot be replaced by fresh off-slice Top Gainers',()=>{
+ const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
+ const candidates=buildFnoScanCandidates(active,['NSE:G1-EQ']);
+ const now=Date.parse('2026-12-02T08:30:00Z');
+ const ticks=new Map([['NSE:G1-EQ',{price:100,receivedAt:now,exchangeTime:now/1000}]]);
+ assert.equal(getNextFreshFnoScanSymbol(candidates,ticks,new Map(),now),null);
 });
 test('stale tick after history wait is retryable while malformed history is not',()=>{
  assert.equal(isRetryableFnoScanError('Fresh FYERS underlying tick became stale after history wait; scan result discarded'),true);
@@ -168,7 +181,9 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
  while(successful.size<total&&minute<240){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
-  assert.deepEqual(candidates.slice(0,active.length),active,'all rotating symbols get priority over pinned gainers');
+  const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
+  const expectedCandidates=[...inSliceGainers,...active.filter(symbol=>!stableTop5.includes(symbol))];
+  assert.deepEqual(candidates,expectedCandidates,'only active rotating symbols receive history slots; in-slice Top Gainers lead');
   for(let slot=0;slot<FNO_SCAN_PER_SLICE;slot++){
    const now=base+minute*60000+slot*60000;
    // Only symbols in the currently subscribed slice and pinned Top-5 have ticks.

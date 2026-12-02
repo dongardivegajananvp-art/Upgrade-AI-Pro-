@@ -146,10 +146,11 @@ export function shouldResetFnoScanCursor(previousRotation, nextRotation, previou
 
 export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
  const active=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
- const gainers=[...new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean))];
- // Finish the rotating universe slice first. Pinned Top Gainers remain subscribed,
- // but must not consume one of the 20 history slots and starve a rotating symbol.
- return [...active,...gainers.filter(x=>!active.includes(x))];
+ const gainers=new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean));
+ // Only members of the current rotating slice may consume its history-scan slots.
+ // Fresh Top Gainers receive priority within that slice; off-slice pinned gainers
+ // remain observation-only until their own rotation, preserving 218-stock coverage.
+ return [...active.filter(symbol=>gainers.has(symbol)),...active.filter(symbol=>!gainers.has(symbol))];
 }
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');

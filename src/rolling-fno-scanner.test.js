@@ -181,7 +181,9 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
  while(successful.size<total&&minute<240){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
-  assert.deepEqual(candidates.slice(0,active.length),active,'all rotating symbols get priority over pinned gainers');
+  const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
+  const expectedCandidates=[...inSliceGainers,...active.filter(symbol=>!stableTop5.includes(symbol))];
+  assert.deepEqual(candidates,expectedCandidates,'only active rotating symbols receive history slots; in-slice Top Gainers lead');
   for(let slot=0;slot<FNO_SCAN_PER_SLICE;slot++){
    const now=base+minute*60000+slot*60000;
    // Only symbols in the currently subscribed slice and pinned Top-5 have ticks.

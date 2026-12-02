@@ -194,7 +194,7 @@ test('diagnostic ledger uses strategy-specific rejection reasons when verified w
   assert.ok(result.strategyLedger.every(row=>['DETECTED','REJECTED','BLOCKED'].includes(row.status)&&row.reason));
   assert.ok(result.strategyLedger.every(row=>row.status!=='SKIPPED_AFTER_FIRST_PASS'));
   assert.ok(result.strategyLedger.some(row=>row.status==='REJECTED'&&row.reason.includes('EMA20')));
-  assert.ok(result.strategyLedger.some(row=>row.status==='BLOCKED'&&row.reason.includes('daily candles')));
+  assert.ok(result.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&row.status==='REJECTED'&&/EMA20/.test(row.reason)));
 });
 
 test('early option entry exposes exact tick-aligned trigger while waiting inside the same 5-minute candle', () => {
@@ -240,6 +240,8 @@ test('option entry requires one fresh completed bullish candle and a live premiu
   assert.equal(valid.entryTriggerPrice,106.05);
   assert.ok(valid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
     'waiting-for-breakout results must preserve evaluated strategy metadata');
+  assert.ok(valid.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&row.status==='REJECTED'),
+    'downstream option-gate failures must preserve independently rejected strategy metadata');
   const invalid=evaluateNineStrategies({...base,optionCandles:[
     {...optionCandles[0],low:102.5,close:103,open:104}
   ]});
@@ -995,9 +997,9 @@ test('end-to-end daily trend pullback requires fresh daily context and completes
   assert.equal(result.optionSide,'PE');
   assert.ok(result.rr>=2);
   const missingDaily=evaluateNineStrategies({...base,dailyCandles:[],fifteenMinuteCandles:[]});
-  assert.notEqual(missingDaily.strategy,'DAILY_TREND_5M_PULLBACK');
-  assert.equal(missingDaily.strategyLedger.find(row=>row.strategy==='DAILY_TREND_5M_PULLBACK').status,'BLOCKED');
-  assertStaleOptionQuoteBlocks(rows,'SHORT','DAILY_TREND_5M_PULLBACK',{dailyCandles:daily});
+  assert.equal(missingDaily.status,'SETUP_CONFIRMED',JSON.stringify(missingDaily));
+  assert.equal(missingDaily.strategy,'DAILY_TREND_5M_PULLBACK','the 5m-only setup must not depend on daily-history availability');
+  assertStaleOptionQuoteBlocks(rows,'SHORT','DAILY_TREND_5M_PULLBACK',{dailyCandles:[]});
 });
 
 
@@ -1156,13 +1158,11 @@ test('fixed premium plan fails closed for invalid prices, tick size and target m
 
 
 
-test('daily-history warmup prefilter queues only a fresh completed 5m pullback/resume structure',()=>{
+test('5m trend pullback does not enqueue unnecessary daily-history warmup',()=>{
  const now=Date.parse('2026-11-26T08:00:30Z'),start=Date.parse('2026-11-26T03:45:00Z')/1000;
- const rows=Array.from({length:50},(_,i)=>({time:start+i*300,open:100,high:100.4,low:99.6,close:100,volume:0}));
+ const rows=Array.from({length:50},(_,i)=>({time:start+i*300,open:100,high:100.4,low:99.6,close:100,volume:100}));
  rows[48]={...rows[48],open:100,high:100.5,low:99.5,close:100};
  rows[49]={...rows[49],open:100.4,high:101.2,low:100.2,close:101};
- assert.equal(needsDailyTrendPullbackHistory(rows,now/1000),true);
- const neutral=rows.map(row=>({...row,open:100,high:100.4,low:99.6,close:100}));
- assert.equal(needsDailyTrendPullbackHistory(neutral,now/1000),false);
+ assert.equal(needsDailyTrendPullbackHistory(rows,now/1000),false);
  assert.equal(needsDailyTrendPullbackHistory(rows,now/1000-700),false);
 });

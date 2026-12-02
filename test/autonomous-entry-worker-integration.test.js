@@ -61,6 +61,18 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
 });
 
 
+test('bearish option-candle confirmation waits for the next exchange 5-minute boundary without releasing its pin', async () => {
+  const server = await read('../server.js');
+  const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
+  assert.match(evaluator, /waitingForNextOptionCandle/);
+  assert.match(evaluator, /WAITING_FOR_OPTION_CANDLE_CONFIRMATION/);
+  assert.match(evaluator, /Math\.floor\(optionExchangeTime \/ 300\) \+ 1/);
+  assert.match(evaluator, /nextOptionCandleAtMs - now \+ 2_000/);
+  assert.match(evaluator, /latest completed option 5-minute candle must close bullish/);
+  assert.match(evaluator, /else result\.feedPinned = true/);
+});
+
+
 test('stalled autonomous option-feed pins expire and release their bounded socket slot', async () => {
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));

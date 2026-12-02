@@ -149,10 +149,9 @@ async function viewActiveOptionChart(row) {
   loading.textContent='Loading this exact entered option contract from FYERS history. No synthetic candles are used.';
   area.append(loading);
   try {
-    const response=await fetch('/api/option-history?symbol='+encodeURIComponent(contract),{cache:'no-store'});
-    const data=await response.json();
+    const data=await fetchVerifiedHistoryWithQueueRetry('/api/option-history?symbol='+encodeURIComponent(contract),'FYERS OPTION HISTORY');
     if(generation!==chartViewGeneration||chartViewMode!=='OPTION'||chartViewSymbol!==contract)return;
-    if(!response.ok||!Array.isArray(data.candles)||!data.candles.length)
+    if(!Array.isArray(data.candles)||!data.candles.length)
       throw new Error(data.reason||'Verified FYERS option candles are unavailable');
     drawHistoryChart(data.candles);
     title.textContent=strikeLabel+' · '+contract+' · '+(data.count??data.candles.length)+' COMPLETED FYERS 5-MIN CANDLES';
@@ -867,8 +866,7 @@ async function selectIndexSymbol(symbol) {
   renderLiveCandleSummary(null);
   try {
     await clearSelectedOption();
-    const response=await fetch('/api/history?symbol='+encodeURIComponent(symbol),{cache:'no-store'});
-    const data=await response.json();
+    const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY');
     if(!response.ok||!Array.isArray(data.candles)||!data.candles.length)throw new Error(data.reason||'Verified FYERS index history unavailable');
     if(selectedSymbol!==symbol)return;
     drawHistoryChart(data.candles);selectedUnderlyingPrice=Number(data.candles.at(-1)?.close)||null;
@@ -888,6 +886,25 @@ async function readJsonResponse(response, endpoint) {
     const contentType = response.headers.get('content-type') || 'content-type missing';
     throw new Error(endpoint + ' returned non-JSON response · HTTP ' + response.status + ' · ' + contentType);
   }
+}
+async function fetchVerifiedHistoryWithQueueRetry(url, endpoint) {
+  const request = async () => {
+    const response = await fetch(url, { cache: 'no-store' });
+    const payload = await readJsonResponse(response, endpoint);
+    return { response, payload };
+  };
+  let { response, payload } = await request();
+  const reason = String(payload?.reason || payload?.error || '');
+  // Only retry a local queue-admission/expiry failure: no FYERS request was
+  // submitted. Never retry provider 429/1015 or stale/invalid market data.
+  const retryableLocalQueueFailure = !response.ok &&
+    /queued request expired before upstream submission|queue capacity|queue is full/i.test(reason);
+  if (retryableLocalQueueFailure) {
+    await new Promise(resolve => setTimeout(resolve, 13_000));
+    ({ response, payload } = await request());
+  }
+  if (!response.ok) throw new Error(payload?.reason || endpoint + ' failed · HTTP ' + response.status);
+  return payload;
 }
 async function ensureResearchContext(symbol) {
   if (!symbol) return;
@@ -989,9 +1006,8 @@ async function selectSymbol(symbol, livePrice = null) {
   if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
 
   try {
-    const response = await fetch('/api/history?symbol=' + encodeURIComponent(symbol), { cache: 'no-store' });
-    data = await readJsonResponse(response, 'FYERS HISTORY /api/history');
-    if (!response.ok || !Array.isArray(data.candles) || !data.candles.length) {
+    data = await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history');
+    if (!Array.isArray(data.candles) || !data.candles.length) {
       throw new Error(data.reason || 'Verified FYERS history is unavailable');
     }
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;

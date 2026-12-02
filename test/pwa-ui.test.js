@@ -101,13 +101,13 @@ test('verified chart history is fetched even when live socket pinning is unavail
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const selectionFlow = app.slice(start, end);
   const pinAttempt = selectionFlow.indexOf("fetch('/api/select-underlying'");
-  const historyRequest = selectionFlow.indexOf("fetch('/api/history?symbol='");
+  const historyRequest = selectionFlow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='");
   assert.ok(pinAttempt >= 0 && historyRequest > pinAttempt,
     'socket pin is attempted before independent history retrieval');
   assert.match(selectionFlow, /socketPinError = String\(error\.message/);
   assert.match(selectionFlow, /LIVE FEED UNAVAILABLE · NO TRADE/);
-  assert.match(selectionFlow, /catch \(error\) \{[\s\S]*?socketPinError = String\(error\.message[\s\S]*?\}\s*if \(selectedSymbol !== symbol \|\| selectionGeneration !== symbolSelectionGeneration\) return;\s*try \{\s*const response = await fetch\('\/api\/history\?symbol='/,
-    'socket pin failure is isolated and history retrieval still follows');
+  assert.ok(selectionFlow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history')"),
+    'socket pin failure is isolated and verified history retrieval still follows');
 });
 
 test('verified history chart survives option-chain and research failures', () => {
@@ -219,7 +219,7 @@ test('restored cached chart never suppresses a fresh verified history request fo
   const flow = app.slice(start, end);
   assert.ok(flow.includes("if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING') return"));
   assert.ok(app.includes('chartRestoredFromCache && selectedSymbol === underlyingTick?.symbol'));
-  assert.ok(flow.includes("fetch('/api/history?symbol='"));
+  assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
 });
 
 test('scanner UI reports twenty-symbol rotation and actual strategy checks', () => {

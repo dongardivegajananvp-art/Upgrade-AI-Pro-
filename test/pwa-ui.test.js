@@ -354,6 +354,15 @@ test('live setup and rolling research receive verified daily strategy context', 
   assert.match(server, /dailyCandles:histories\.daily\.get\(item\.symbol\)\?\.candles/);
 });
 
+test('autonomous Entry worker uses bounded fresh 5m history for underlying and exact option', () => {
+  const start = server.indexOf('async function evaluateAutonomousCandidate(');
+  assert.ok(start >= 0, 'autonomous Entry evaluator is present');
+  const flow = server.slice(start, start + 12000);
+  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.underlying,now,REST_PRIORITY\.ENTRY,'autonomous-entry-underlying-5m'\)/);
+  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.contract\.symbol,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-option-5m'\)/);
+  assert.doesNotMatch(flow, /getFiveMinuteHistory\(pending\.(?:underlying|contract\.symbol)/);
+});
+
 test('live ticks never replace the chart loading or history-error state when completed history is absent', () => {
   const start = app.indexOf('function renderChartViewport()');
   const end = app.indexOf('\nfunction ', start + 10);

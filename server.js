@@ -598,8 +598,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
-  const underlyingHistory = await getFiveMinuteHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m');
-  const optionHistory = await getFiveMinuteHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m');
+  const underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m');
+  const optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m');
   // Daily candles are mandatory only for the daily EMA20/EMA50 pullback strategy.
   // Other strategies must not spend an extra shared FYERS REST slot on unused context.
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)

@@ -240,7 +240,7 @@ test('pinned candidate waiting for the next completed option candle yields the w
         return {
           status: 'WAITING_FOR_OPTION_CANDLE_CONFIRMATION',
           retryable: true,
-          retryAfterMs: 60_000,
+          retryAfterMs: 240_000,
           feedPinned: true
         };
       }
@@ -258,10 +258,14 @@ test('pinned candidate waiting for the next completed option candle yields the w
     'PINNED|EMA|LONG|300',
     'UNPINNED|MOMENTUM|LONG|300'
   ], 'a pinned candidate waiting for a new completed candle must not monopolize the serial worker');
-  clock += 60_001;
+  clock += 120_001;
+  await worker.runCycle();
+  assert.equal(calls.length, 2,
+    'the candle-wait retry must not be truncated to the generic 120-second cap');
+  clock += 120_000;
   await worker.runCycle();
   assert.equal(calls.at(-1), 'PINNED|EMA|LONG|300',
-    'the original verified option pin must be re-evaluated after its retry deadline');
+    'the original verified option pin must be re-evaluated only after its full retry deadline');
   worker.stop();
 });
 

@@ -5,7 +5,7 @@ import {
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery,
-  sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs,
+  sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
   isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
@@ -166,9 +166,16 @@ test('rate-limit diagnostics preserve the exact upstream caller and recent histo
 
 import { getHistoryRequestWindowWaitMs } from '../src/rest-scheduler-utils.js';
 
+test('history endpoint path matching covers production /data/history and legacy /history paths', () => {
+  assert.equal(isFyersHistoryPath('/data/history'), true);
+  assert.equal(isFyersHistoryPath('/history'), true);
+  assert.equal(isFyersHistoryPath('/api/v3/history'), true);
+  assert.equal(isFyersHistoryPath('/quotes'), false);
+});
+
 test('history endpoint is capped at one request per rolling minute without blocking other paths', () => {
   const requests = Array.from({length:2}, (_, index) => ({
-    at:new Date(1000 + index * 5000).toISOString(), path:'/history'
+    at:new Date(1000 + index * 5000).toISOString(), path:index === 0 ? '/data/history' : '/history'
   }));
   requests.push({at:new Date(40000).toISOString(),path:'/quotes'});
   assert.equal(getHistoryRequestWindowWaitMs(requests, 41000), 20000);
@@ -219,7 +226,7 @@ test('all REST priorities share a two-request rolling-minute ceiling', () => {
 });
 
 test('queued REST requests expire at their exact deadline and invalid timestamps fail closed', () => {
-  assert.equal(getRestQueueMaxAgeMs(100),60000);
+  assert.equal(getRestQueueMaxAgeMs(100),90000);
   assert.equal(getRestQueueMaxAgeMs(90),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),75000);

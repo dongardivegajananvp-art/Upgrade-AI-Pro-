@@ -31,6 +31,7 @@ import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
+import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -110,7 +111,9 @@ let fnoStrategyScanRetrySymbol = null;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
 // A stalled exact-option subscription must not occupy one of the two critical
-// setup feed pins indefinitely; allow four paced subscription intervals.
+// setup feed pins indefinitely. Measure the four-minute timeout from the last fresh
+// exchange tick (or pin request before the first tick), not candidate creation, so a
+// valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
 let autonomousEntryWorker = null;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
@@ -735,12 +738,20 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
   const pendingAtStart = autonomousEntryPending.get(key);
-  const pendingAgeMs = pendingAtStart ? now - Number(pendingAtStart.createdAtMs) : 0;
-  if (pendingAtStart && Number.isFinite(pendingAgeMs) && pendingAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS) {
+  if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {
+    const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);
+    if (isFreshFnoTick(observedOptionTick,now)) {
+      pendingAtStart.lastFreshOptionTickAtMs=Number(observedOptionTick.receivedAt)||now;
+    }
+  }
+  const pendingIdleAgeMs = getOptionFeedPinIdleAgeMs(pendingAtStart,now);
+  if (pendingAtStart && pendingIdleAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS) {
     console.warn('[AUTONOMOUS_ENTRY] stalled option feed pin expired:',JSON.stringify({
       key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
-      pinActive:Boolean(pendingAtStart.pinActive),pendingAgeMs,
-      maxAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS
+      pinActive:Boolean(pendingAtStart.pinActive),pinIdleAgeMs:pendingIdleAgeMs,
+      lastFreshOptionTickAt:pendingAtStart.lastFreshOptionTickAtMs?new Date(pendingAtStart.lastFreshOptionTickAtMs).toISOString():null,
+      pinRequestedAt:pendingAtStart.pinRequestedAtMs?new Date(pendingAtStart.pinRequestedAtMs).toISOString():null,
+      maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS
     }));
     releaseAutonomousCandidate(key);
     return {status:'OPTION_FEED_PIN_TIMEOUT',reason:'Exact option feed did not become fresh within four paced subscription intervals; pin released so other candidates can proceed'};
@@ -824,6 +835,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       return { retryable:true,retryAfterMs:10_000,status:'OPTION_FEED_PIN_PENDING',reason:pin.reason||'Independent option feed pin is not available yet' };
     }
     pending.pinActive=true;
+    pending.pinRequestedAtMs=now;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol

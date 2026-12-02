@@ -340,11 +340,12 @@ test('live setup and rolling research receive verified daily strategy context', 
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
   const end = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/auto-select-option')", start);
   const flow = server.slice(start, end);
-  const underlying = flow.indexOf("const underlyingHistory = await getFiveMinuteHistory");
-  const option = flow.indexOf("const optionHistory = await getFiveMinuteHistory");
+  const underlying = flow.indexOf("const underlyingHistory = await getFiveMinuteEntryHistory");
+  const option = flow.indexOf("const optionHistory = await getFiveMinuteEntryHistory");
   const daily = flow.indexOf("const dailyHistory = await getDailyHistory");
   assert.ok(underlying >= 0 && option > underlying && daily > option, '5m underlying, option and daily trend histories are sequential');
   assert.match(flow, /getDailyHistory/);
+  assert.match(flow, /getFiveMinuteEntryHistory/, 'live Entry uses the bounded, freshness-checked 5m history accessor');
   assert.match(flow, /dailyCandles:dailyHistory\.candles/);
   assert.doesNotMatch(flow, /Promise\.all\(/, 'entry history reads are not queued as a burst');
   assert.match(flow, /REST_PRIORITY\.ENTRY/, 'entry reads retain ENTRY priority');

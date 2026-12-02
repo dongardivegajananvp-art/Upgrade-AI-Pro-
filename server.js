@@ -1427,13 +1427,19 @@ const server = http.createServer(async (req,res) => {
         const underlyingHistory = await getFiveMinuteEntryHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-5m',2);
         const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
         // Strategy 3 is Daily EMA20/EMA50 trend + 5m pullback/resume.
-        // Load completed FYERS daily candles through the same paced ENTRY scheduler.
-        const dailyHistory = await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily');
+        // Only request daily candles when its verified 5m pullback/resume prefilter passes;
+        // the other nine independent strategies must not spend an unused FYERS REST slot.
+        const dailyContextTick = getMarketTick(body.underlying);
+        const dailyContextRequired = needsDailyTrendPullbackHistory(underlyingHistory.candles,dailyContextTick?.exchangeTime);
+        const dailyHistory = dailyContextRequired
+          ? await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily')
+          : {candles:[]};
         console.info('[SETUP_EVAL] histories_verified:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,
           underlying5mCount:underlyingHistory.candles.length,
           underlyingLastCompletedCandleTime:underlyingHistory.lastCompletedCandleTime,
           underlying5mAgeSeconds:underlyingHistory.ageSeconds,
+          dailyContextRequired,
           underlyingDailyCount:dailyHistory.candles.length,
           dailyLastCompletedCandleTime:dailyHistory.candles.at(-1)?.time||null,
           option5mCount:optionHistory.candles.length,

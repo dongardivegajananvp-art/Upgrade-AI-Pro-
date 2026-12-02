@@ -336,15 +336,17 @@ test('index chart selection does not request equity-only research context', () =
   assert.match(app, /researchContextReadySymbol = symbol;[\s\S]*?return;/);
 });
 
-test('live setup and rolling research receive verified daily strategy context', () => {
+test('live setup loads daily strategy context only when the verified 5m prefilter passes', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
   const end = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/auto-select-option')", start);
   const flow = server.slice(start, end);
   const underlying = flow.indexOf("const underlyingHistory = await getFiveMinuteEntryHistory");
   const option = flow.indexOf("const optionHistory = await getFiveMinuteEntryHistory");
-  const daily = flow.indexOf("const dailyHistory = await getDailyHistory");
-  assert.ok(underlying >= 0 && option > underlying && daily > option, '5m underlying, option and daily trend histories are sequential');
-  assert.match(flow, /getDailyHistory/);
+  const daily = flow.indexOf("const dailyHistory = dailyContextRequired");
+  assert.ok(underlying >= 0 && option > underlying && daily > option, '5m underlying and option histories precede the conditional daily context');
+  assert.match(flow, /needsDailyTrendPullbackHistory\(underlyingHistory\.candles,dailyContextTick\?\.exchangeTime\)/);
+  assert.match(flow, /dailyContextRequired\s*\?\s*await getDailyHistory/);
+  assert.doesNotMatch(flow, /const dailyHistory = await getDailyHistory/, 'daily history is not fetched unconditionally');
   assert.match(flow, /getFiveMinuteEntryHistory/, 'live Entry uses the bounded, freshness-checked 5m history accessor');
   assert.match(flow, /dailyCandles:dailyHistory\.candles/);
   assert.doesNotMatch(flow, /Promise\.all\(/, 'entry history reads are not queued as a burst');

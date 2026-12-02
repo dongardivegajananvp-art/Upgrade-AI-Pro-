@@ -144,8 +144,14 @@ export function createAutonomousEntryWorker({
     lastReason = result?.reason || null;
     if (result?.retryable) {
       const requested = Number(result.retryAfterMs);
+      // The explicit option-candle wait is aligned to the next exchange 5m
+      // boundary and can legitimately exceed the generic 120s retry cap.
+      // Allow at most one candle interval plus the 2s boundary cushion; keep
+      // every other retry on the existing bounded backoff.
+      const retryDelayLimit = result?.status === 'WAITING_FOR_OPTION_CANDLE_CONFIRMATION'
+        ? 302_000 : maxRetryDelayMs;
       const delay = Number.isFinite(requested) && requested >= 0
-        ? Math.min(maxRetryDelayMs, requested)
+        ? Math.min(retryDelayLimit, requested)
         : retryDelay(item.attempts);
       item.nextAttemptAt = now() + delay;
       if (queue.length < maxQueueSize) {

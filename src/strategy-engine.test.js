@@ -603,7 +603,7 @@ test('daily trend pullback rejects stale 15m candles even when 5m candles are pr
 test('5m trend pullback confirms bullish continuation without daily candles or a 50-bar window', () => {
   const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
-  rows[22]={time:start+22*300,open:105.42,high:105.55,low:104.9,close:105.0,volume:120};
+  rows[22]={time:start+22*300,open:105.42,high:105.55,low:102.5,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:105.05,high:105.9,low:104.98,close:105.8,volume:150};
   const result=detectDailyTrendPullback(rows,[],now);
   assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
@@ -614,7 +614,7 @@ test('5m trend pullback confirms bullish continuation without daily candles or a
 test('5m trend pullback confirms bearish continuation without daily candles', () => {
   const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=110-i*.25;return{time:start+i*300,open:close+.08,high:close+.15,low:close-.12,close,volume:100};});
-  rows[22]={time:start+22*300,open:104.58,high:105.1,low:104.45,close:105.0,volume:120};
+  rows[22]={time:start+22*300,open:104.58,high:107.8,low:104.45,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:104.95,high:105.02,low:104.0,close:104.1,volume:150};
   const result=detectDailyTrendPullback(rows,[],now);
   assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');

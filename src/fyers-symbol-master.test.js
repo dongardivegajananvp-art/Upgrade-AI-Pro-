@@ -76,6 +76,24 @@ test('official F&O master retries back off without mistaking ordinary network er
 });
 
 
+test('classifies the six official NSE index F&O underlyings separately from unmapped equities', () => {
+  const now = Date.UTC(2026, 10, 19, 4, 0);
+  const expiry = String(Math.floor((now + 7 * 86400000) / 1000));
+  const names = ['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'];
+  const fo = Object.fromEntries(names.map((name,index) => {
+    const symbol = `NSE:${name}26NOV${25000+index}CE`;
+    return [symbol,{symTicker:symbol,optType:'CE',expiryDate:expiry,underSym:name,tradeStatus:1}];
+  }));
+  fo['NSE:SBIN26NOV1000CE'] = {symTicker:'NSE:SBIN26NOV1000CE',optType:'CE',expiryDate:expiry,underSym:'SBIN',tradeStatus:1};
+  const cm = {'NSE:SBIN-EQ':{symTicker:'NSE:SBIN-EQ',fyToken:'101',tradeStatus:1}};
+  const result = buildFnoEquityUniverse(fo,cm,now);
+  assert.deepEqual(result.universe.map(row=>row.underlying),['SBIN']);
+  assert.deepEqual(result.diagnostics.indexDerivativeUnderlyings,names);
+  assert.equal(result.diagnostics.indexDerivativeUnderlyingCount,6);
+  assert.equal(result.diagnostics.unmappedUnderlyingCount,0);
+  assert.deepEqual(result.diagnostics.unmappedUnderlyings,[]);
+});
+
 test('reports active F&O underlyings excluded from the NSE cash-equity universe', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
   const expiry = String(Math.floor((now + 7 * 86400000) / 1000));

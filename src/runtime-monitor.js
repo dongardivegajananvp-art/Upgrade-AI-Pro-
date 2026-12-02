@@ -37,9 +37,13 @@ export function buildRuntimeMonitorReport({
       'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
   }
   const workerActive = ['RUNNING','PROCESSING'].includes(worker.status);
-  if (!workerActive) add('ENTRY_WORKER_NOT_RUNNING','WARNING',
+  // The Entry worker is armed by the authenticated workstation's active-setup
+  // restore handshake. During process startup, auth/master may still be warming;
+  // report those primary blockers without a redundant worker-not-started alert.
+  const workerExpected = Boolean(authStatus.tokenStored) && masterCurrent;
+  if (workerExpected && !workerActive) add('ENTRY_WORKER_NOT_RUNNING','WARNING',
     'Autonomous Entry worker status is ' + String(worker.status || 'NOT_STARTED'),'RESTORE_ACTIVE_SETUP_STATE');
-  else {
+  else if (workerActive) {
     const heartbeat = Date.parse(worker.heartbeatAt || '');
     const heartbeatAgeMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
     const busySince = Date.parse(worker.busySinceAt || '');

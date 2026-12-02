@@ -451,9 +451,9 @@ export function detectTopGainerMomentum(rows, isTopGainer=false) {
 }
 export function detectDailyTrendPullback(rows, dailyCandles=[], now=Date.now()) {
   // Trend -> EMA20 pullback -> next completed 5m candle resumes through the pullback extreme.
-  // 22 contiguous 5m candles provide a stable EMA20 slope comparison; no daily candles or 50-bar gate.
-  if(!Array.isArray(rows)||rows.length<22||!contiguousWindow(rows,22))return null;
-  const window=rows.slice(-22),closes=window.map(c=>number(c.close));
+  // 23 contiguous 5m candles provide 20-bar EMA20 slope comparisons; no daily candles or 50-bar gate.
+  if(!Array.isArray(rows)||rows.length<23||!contiguousWindow(rows,23))return null;
+  const window=rows.slice(-23),closes=window.map(c=>number(c.close));
   if(window.some(c=>!validOhlcv(c)))return null;
   const priorTrendEma=ema(closes.slice(0,-3),20),trendEma=ema(closes.slice(0,-2),20);
   if(!Number.isFinite(priorTrendEma)||!Number.isFinite(trendEma))return null;
@@ -522,7 +522,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   // Evaluate all ten independent strategies before selecting the candidate
   // that proceeds to option/Entry verification.
   consider('TOP_GAINER_MOMENTUM_BREAKOUT',isTopGainer&&w2,()=>detectTopGainerMomentum(rows,isTopGainer),!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set':'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)','Latest completed 5-minute close did not break the previous completed candle high');
-  consider('DAILY_TREND_5M_PULLBACK',w22,()=>detectDailyTrendPullback(rows,dailyCandles,now), 'Requires 22 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
+  consider('DAILY_TREND_5M_PULLBACK',w23,()=>detectDailyTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
   const sessionRows=currentSessionRows(rows);
   const sessionContiguous=sessionRows.length>0&&contiguousWindow(sessionRows,sessionRows.length,sessionStartMinute,sessionCloseMinute);
   consider('DAY_HIGH_LOW_BREAK_RETEST',sessionRows.length>=4&&sessionContiguous,()=>detectDayHighLowRetest(rows),sessionRows.length<4?'Requires at least four current-session completed 5-minute candles':'Current-session candles are not contiguous','No current-session day-high/day-low break followed by a retest and close reclaim/rejection was confirmed');

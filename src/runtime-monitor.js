@@ -32,9 +32,15 @@ export function buildRuntimeMonitorReport({
     'FYERS_REST_COOLDOWN_WAIT',
     'FYERS_REST_RECOVERY_PROBE_WAIT'
   ]);
-  if (scanner.status !== 'RUNNING' && !scannerWaiting.has(String(scanner.status || ''))) {
-    add('FNO_SCANNER_NOT_RUNNING','WARNING',
-      'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED'),'CHECK_SCANNER_AND_REST_BUDGET');
+  const scannerPollAt = Date.parse(scanner.lastPollAt || '');
+  const scannerPollAgeMs = Number.isFinite(scannerPollAt) ? Math.max(0, Number(now) - scannerPollAt) : Infinity;
+  const scannerPolling = scannerPollAgeMs <= 10_000;
+  if ((!scannerPolling || (scanner.status !== 'RUNNING' && !scannerWaiting.has(String(scanner.status || '')))) &&
+      scanner.status !== 'OUTSIDE_NSE_SESSION') {
+    const message = !scannerPolling
+      ? 'Rolling F&O scanner has no recent scheduler-poll heartbeat (' + (Number.isFinite(scannerPollAgeMs) ? Math.round(scannerPollAgeMs) + 'ms' : 'missing') + ')'
+      : 'Rolling F&O scanner status is ' + String(scanner.status || 'NOT_STARTED');
+    add('FNO_SCANNER_NOT_RUNNING','WARNING',message,'CHECK_SCANNER_AND_REST_BUDGET');
   }
   const workerActive = ['RUNNING','PROCESSING'].includes(worker.status);
   // The Entry worker is armed by the authenticated workstation's active-setup

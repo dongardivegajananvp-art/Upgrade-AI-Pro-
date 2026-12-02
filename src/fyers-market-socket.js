@@ -7,7 +7,7 @@ import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from 
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
-import { shouldActivateFnoSliceOnFeedRecovery } from './fno-feed-readiness.js';
+import { areAllIndexFeedsFresh, shouldActivateFnoSliceOnFeedRecovery } from './fno-feed-readiness.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
@@ -79,7 +79,7 @@ let socketCloseCount = 0;
 let socketErrorCount = 0;
 
 function sessionFeedReady(now = Date.now()) {
-  return isNseRegularSession(now) && INDEX_SYMBOLS.some(symbol => isFresh(ticks.get(symbol), now));
+  return isNseRegularSession(now) && areAllIndexFeedsFresh(INDEX_SYMBOLS.map(symbol => isFresh(ticks.get(symbol), now)));
 }
 
 function desiredSocketSubscriptions(now = Date.now()) {

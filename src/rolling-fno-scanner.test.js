@@ -170,6 +170,7 @@ test('stale rotating symbols cannot be replaced by fresh off-slice Top Gainers',
 });
 test('stale tick after history wait is retryable while malformed history is not',()=>{
  assert.equal(isRetryableFnoScanError('Fresh FYERS underlying tick became stale after history wait; scan result discarded'),true);
+ assert.equal(isRetryableFnoScanError('Fresh FYERS underlying/futures tick is required; history request skipped'),true);
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });

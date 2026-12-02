@@ -132,7 +132,7 @@ let indexStrategyScanBusy=false;
 let indexStrategyScanCursor=0;
 let indexStrategyScanRetryAt=0;
 
-const fnoStrategyScanStats = { status:'NOT_STARTED', scannedCount:0, sliceScannedCount:0, candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0, lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null, warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0, warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0, warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null };
+const fnoStrategyScanStats = { status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0, candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0, lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null, warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0, warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0, warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null };
 
 function startIndexStrategyScanner() {
   if (indexStrategyScanTimer) return;
@@ -263,6 +263,7 @@ function startFnoStrategyScanner() {
   if (fnoStrategyScanTimer) return;
   fnoStrategyScanStats.status='RUNNING';
   fnoStrategyScanTimer=setInterval(async () => {
+    fnoStrategyScanStats.lastPollAt=new Date().toISOString();
     if (fnoStrategyScanBusy) return;
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (!isNseSignalWindow(Date.now())) {
@@ -274,15 +275,21 @@ function startFnoStrategyScanner() {
     const freshIndexCount=Object.values(sessionMarket.indices||{}).filter(tick=>tick?.fresh).length;
     if (freshIndexCount!==3) {
       fnoStrategyScanStats.status='WAITING_FOR_FRESH_INDEX_FEED';
+      fnoStrategyScanStats.lastReason='Waiting for all three fresh FYERS index ticks before history scanning';
       return;
     }
     const snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];
-    if (!active.length) { fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE'; return; }
+    if (!active.length) {
+      fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE';
+      fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
+      return;
+    }
     // Do not consume warmup retry attempts or advance scans during FYERS's 429 cooldown.
     const restGate=getRestDiagnostics();
     if (restGate.cooldownActive || restGate.recoveryProbeRequired) {
       fnoStrategyScanStats.status=restGate.cooldownActive?'FYERS_REST_COOLDOWN_WAIT':'FYERS_REST_RECOVERY_PROBE_WAIT';
+      fnoStrategyScanStats.lastReason=restGate.cooldownActive?'FYERS REST provider cooldown is active; scanner safely paused':'FYERS REST recovery probe is required before scanner history requests';
       return;
     }
     const activeSliceKey=getFnoScanSliceKey(active);

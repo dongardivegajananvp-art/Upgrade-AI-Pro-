@@ -6,7 +6,7 @@ const healthy = () => ({
   now:Date.parse('2026-11-30T05:00:00Z'),marketSessionOpen:true,
   authStatus:{tokenStored:true},market:{socketStatus:'CONNECTED'},
   indexFreshCount:3,totalIndexCount:3,masterCurrent:true,
-  scanner:{status:'RUNNING'},worker:{status:'RUNNING',heartbeatAt:'2026-11-30T05:00:00.000Z'},
+  scanner:{status:'RUNNING',lastPollAt:'2026-11-30T05:00:00.000Z'},worker:{status:'RUNNING',heartbeatAt:'2026-11-30T05:00:00.000Z'},
   rest:{cooldownActive:false}
 });
 
@@ -73,7 +73,7 @@ test('scanner budget and cadence waits are operational states, not scanner-down 
     'FYERS_REST_RECOVERY_PROBE_WAIT'
   ]) {
     const input=healthy();
-    input.scanner={status};
+    input.scanner={status,lastPollAt:'2026-11-30T05:00:00.000Z'};
     const result=buildRuntimeMonitorReport(input);
     assert.equal(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'),false,status);
   }
@@ -98,4 +98,22 @@ test('runtime monitor suppresses redundant Entry-worker startup warning until FY
  input.authStatus={tokenStored:true};
  input.masterCurrent=true;
  assert.ok(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_NOT_RUNNING'));
+});
+
+
+test('scanner timer startup is not treated as live polling until a recent poll heartbeat exists',()=>{
+  const input=healthy();
+  input.scanner={status:'RUNNING'};
+  const startup=buildRuntimeMonitorReport(input);
+  assert.ok(startup.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'));
+  input.scanner={status:'RUNNING',lastPollAt:'2026-11-30T05:00:00.000Z'};
+  const polling=buildRuntimeMonitorReport(input);
+  assert.equal(polling.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'),false);
+});
+
+test('scanner poll heartbeat older than ten seconds is reported even if status remains RUNNING',()=>{
+  const input=healthy();
+  input.scanner={status:'RUNNING',lastPollAt:'2026-11-30T04:59:49.000Z'};
+  const result=buildRuntimeMonitorReport(input);
+  assert.ok(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'));
 });

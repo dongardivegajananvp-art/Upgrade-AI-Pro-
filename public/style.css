@@ -300,3 +300,10 @@ button,a,input,select{touch-action:manipulation}
   .chart-area{height:68vh;min-height:260px;max-height:none}
   header{position:relative}
 }
+
+/* Keep the option's cash/index underlying and exact verified contract visible together. */
+.option-identity{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(260px,1.3fr);gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid #29415f;border-radius:9px;background:#091525}
+.option-identity>div{min-width:0}
+.option-identity small{display:block;color:#91a9c7;font-size:9px;letter-spacing:.12em}
+.option-identity strong{display:block;margin-top:5px;color:#eaf2ff;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:700px){.option-identity{grid-template-columns:1fr;gap:9px;padding:9px}.option-identity strong{font-size:11px}}

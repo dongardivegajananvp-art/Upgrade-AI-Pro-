@@ -82,12 +82,16 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   }
   universe.sort((a, b) => a.symbol.localeCompare(b.symbol));
   if (!universe.length) throw new Error('No NSE cash equities could be mapped to active F&O underlyings from the official masters');
+  const mappedUnderlyings = new Set(universe.map(item => item.underlying));
+  const unmappedUnderlyings = [...activeUnderlyings].filter(underlying => !mappedUnderlyings.has(underlying)).sort();
   return {
     date: today, universe,
     diagnostics: {
       foMasterRows: foRows.length, cmMasterRows: cmRows.length,
       activeOptionContracts, activeUnderlyingCount: activeUnderlyings.size,
-      mappedUnderlyingCount: universe.length
+      mappedUnderlyingCount: universe.length,
+      unmappedUnderlyingCount: unmappedUnderlyings.length,
+      unmappedUnderlyings
     }
   };
 }

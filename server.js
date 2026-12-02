@@ -86,6 +86,19 @@ let activeSetupMonitorTimer = null;
 let fyersRefreshRetryAt = 0;
 let fyersRefreshMonitorTimer = null;
 let lastPinnedActiveSetupContractsKey = null;
+let activeSetupSessionDate = getNseSessionDate();
+function resetActiveSetupSessionIfNeeded(now=Date.now()) {
+  const sessionDate=getNseSessionDate(now);
+  if(sessionDate===activeSetupSessionDate)return false;
+  const previousSession=activeSetupSessionDate;
+  activeSetupLedger.clear();
+  recentlyClosedSetupByUnderlying.clear();
+  setActiveTradeOptionSymbols([]);
+  lastPinnedActiveSetupContractsKey='';
+  activeSetupSessionDate=sessionDate;
+  console.info('[ACTIVE_SETUPS] daily NSE session reset:',JSON.stringify({previousSession,sessionDate,cleared:true,orders:'DISABLED'}));
+  return true;
+}
 let fnoStrategyScanBusy = false;
 let fnoStrategyScanCursor = 0;
 let fnoStrategyScanRotation = null;
@@ -488,6 +501,7 @@ function isFnoMasterCurrent() {
   return fnoUniverseLoadedDate === getNseSessionDate();
 }
 function updateActiveSetupLifecycle(market) {
+  resetActiveSetupSessionIfNeeded();
   const ticksBySymbol = new Map((market.activeOptionTicks || []).map(row => [row.symbol, row.tick]));
   for (const [id, setup] of activeSetupLedger) {
     if (setup.status !== 'ACTIVE') continue;
@@ -522,6 +536,7 @@ function updateActiveSetupLifecycle(market) {
 function startActiveSetupMonitor() {
   if (activeSetupMonitorTimer) return;
   activeSetupMonitorTimer = setInterval(() => {
+    resetActiveSetupSessionIfNeeded();
     if (!isNseRegularSession(Date.now())) return;
     if (![...activeSetupLedger.values()].some(row => row.status === 'ACTIVE')) return;
     // Tick-driven exit monitoring runs server-side; it does not depend on the
@@ -541,8 +556,10 @@ function normalizeActiveSetup(input) {
   if (!validateNseSymbol(underlying) || !contract || contract.symbol !== contractSymbol ||
       contract.underlying !== expectedUnderlying || !riskPlan.ok) return null;
   const entryAt = Number.isFinite(Date.parse(input.entryAt)) ? new Date(input.entryAt).toISOString() : new Date().toISOString();
+  const sessionDate=getNseSessionDate();
+  if(getNseSessionDate(Date.parse(entryAt))!==sessionDate)return null;
   const id = String(input.id || (contractSymbol + '|' + entryAt));
-  return {id,underlying,contract:contractSymbol,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
+  return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
     entry,stopLoss,target,rr:riskPlan.rr,entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
@@ -1035,8 +1052,9 @@ const server = http.createServer(async (req,res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
-  if (req.method === 'GET' && url.pathname === '/api/active-setups') return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row}))});
+  if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row}))}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
+    resetActiveSetupSessionIfNeeded();
     try {
       // Active setup restoration may contain many independently retained setups;
       // allow a bounded payload sized for the 100-symbol FYERS monitoring ceiling.

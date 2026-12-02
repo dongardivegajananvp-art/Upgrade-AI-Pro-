@@ -436,6 +436,50 @@ test('opening-range setup confirms first breakout using the opening candle as it
   assert.ok(confirmation.volumeRatio>=1.25);
 });
 
+test('15-minute opening range supports direct bullish and bearish breakouts without waiting for a retest', () => {
+  const start=Date.parse('2026-11-20T03:45:00Z')/1000; // 09:15 IST
+  const bullish=[
+    {time:start,open:100,high:101,low:99,close:100.5,volume:100},
+    {time:start+300,open:100.5,high:102.5,low:100.4,close:102,volume:110},
+    {time:start+600,open:102,high:103,low:101.8,close:102.8,volume:120},
+    {time:start+900,open:103,high:105,low:102.9,close:104.8,volume:220}
+  ];
+  const long=detectOpeningRange(bullish);
+  assert.equal(long?.strategy,'OPENING_RANGE_BREAKOUT');
+  assert.equal(long?.side,'LONG');
+  assert.equal(long?.pattern,'15M_OPENING_RANGE_DIRECT_BREAKOUT');
+  const longQuality=confirmStrategyTriggerCandle(bullish,'LONG',long.breakoutLevel,long.confirmedAt);
+  assert.equal(longQuality.ok,true,JSON.stringify(longQuality));
+
+  const bearish=[
+    {time:start,open:100,high:101,low:99,close:99.5,volume:100},
+    {time:start+300,open:99.5,high:99.6,low:98,close:98.5,volume:110},
+    {time:start+600,open:98.5,high:98.6,low:97.5,close:98,volume:120},
+    {time:start+900,open:97.8,high:97.9,low:95,close:95.2,volume:220}
+  ];
+  const short=detectOpeningRange(bearish);
+  assert.equal(short?.strategy,'OPENING_RANGE_BREAKOUT');
+  assert.equal(short?.side,'SHORT');
+  assert.equal(short?.pattern,'15M_OPENING_RANGE_DIRECT_BREAKDOWN');
+  const shortQuality=confirmStrategyTriggerCandle(bearish,'SHORT',short.breakoutLevel,short.confirmedAt);
+  assert.equal(shortQuality.ok,true,JSON.stringify(shortQuality));
+
+  assert.equal(detectOpeningRange(bullish.slice(0,3)),null,
+    'the 15-minute range must be fully formed before a direct breakout can qualify');
+
+  const now=(start+1200)*1000;
+  const evaluated=detectNineStrategySetup({
+    underlyingCandles:bullish,
+    underlyingTick:{symbol:'NSE:ABC-EQ',price:104.8,exchangeTime:now/1000,receivedAt:now},
+    requiredStrategy:'OPENING_RANGE_BREAKOUT',researchEnabled:false,now
+  });
+  assert.equal(evaluated.status,'UNDERLYING_SETUP_CONFIRMED',JSON.stringify(evaluated));
+  assert.equal(evaluated.strategy,'OPENING_RANGE_BREAKOUT');
+  assert.equal(evaluated.pattern,'15M_OPENING_RANGE_DIRECT_BREAKOUT');
+  assert.equal(evaluated.strategyLedger.length,10);
+  assert.ok(evaluated.strategyCandidates.every(item=>item.strategy==='OPENING_RANGE_BREAKOUT'));
+});
+
 test('Opening Range 15-minute retest validates quality on the original breakout candle, not the retest candle', () => {
   const start=Date.parse('2026-11-20T03:45:00Z')/1000;
   const rows=[

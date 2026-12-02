@@ -406,3 +406,15 @@ test('each retained setup opens its exact verified option strike history chart',
   assert.match(server,/getVerifiedOptionContract\(symbol\)/);
   assert.match(server,/FYERS_VERIFIED_OPTION_HISTORY/);
 });
+
+
+test('triggered setup history is scoped to the current NSE session and resets on the next IST day',()=>{
+  assert.match(app,/function nseSetupSessionDate\(value=Date\.now\(\)\)/);
+  assert.match(app,/nseSetupSessionDate\(row\.entryAt\)===ACTIVE_SETUP_SESSION_DATE/);
+  assert.match(app,/TODAY’S TRIGGERED SETUPS/);
+  assert.match(app,/function retainSetupHistory\(rows=\[\]\)[\\s\\S]*?const sameDay=rows\.filter/);
+  assert.match(server,/function resetActiveSetupSessionIfNeeded\(now=Date\.now\(\)\)/);
+  assert.match(server,/activeSetupLedger\.clear\(\);[\\s\\S]*?recentlyClosedSetupByUnderlying\.clear\(\)/);
+  assert.match(server,/getNseSessionDate\(Date\.parse\(entryAt\)\)!==sessionDate/);
+  assert.match(server,/resetActiveSetupSessionIfNeeded\(\);\\s*if \(!isNseRegularSession/);
+});

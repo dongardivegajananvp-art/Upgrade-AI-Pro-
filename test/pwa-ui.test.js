@@ -38,7 +38,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v22/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v23/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -56,7 +56,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
 });
 
 test('top five gainers use distinct rank-based card colors', () => {
@@ -74,7 +74,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -218,7 +218,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -276,7 +276,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {

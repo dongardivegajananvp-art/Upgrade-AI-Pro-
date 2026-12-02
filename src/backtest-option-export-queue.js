@@ -1,16 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
+import { STRATEGIES } from './strategy-engine.js';
 
 const REPORT_FORMAT = 'UPGRADE_AI_PRO_HISTORICAL_REPLAY_RESULTS_V1';
 const QUEUE_FORMAT = 'UPGRADE_AI_PRO_OPTION_EXPORT_QUEUE_V1';
 const PROVENANCE = 'FYERS_HISTORICAL_API';
-const STRATEGIES = new Set([
-  'EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK',
-  'DAY_HIGH_LOW_BREAK_RETEST','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST',
-  'BULLISH_CONTINUATION','BEARISH_CONTINUATION','FLAG_BREAKOUT_VOLUME',
-  'OPENING_RANGE_BREAKOUT'
-]);
+const ALLOWED_STRATEGIES = new Set(STRATEGIES);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const istDate = seconds => new Date((Number(seconds) + 19800) * 1000).toISOString().slice(0, 10);
 const safeJsonName = value => {
@@ -61,7 +57,7 @@ export function buildOptionExportQueue({ report, reportSha256, generatedAt = new
       const confirmedAt = Number(signal?.confirmedAt);
       const evaluatedAt = Number(signal?.evaluatedAt);
       const underlyingClose = Number(signal?.underlyingClose);
-      const valid = STRATEGIES.has(strategy) && symbol === result.symbol &&
+      const valid = ALLOWED_STRATEGIES.has(strategy) && symbol === result.symbol &&
         /^NSE:[A-Z0-9&._-]{1,48}-EQ$/.test(symbol) &&
         ['LONG','SHORT'].includes(signal?.side) &&
         Number.isSafeInteger(confirmedAt) && Number.isSafeInteger(evaluatedAt) &&

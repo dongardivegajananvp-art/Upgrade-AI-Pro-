@@ -6,6 +6,7 @@ import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocke
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
+import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
 import { shouldActivateFnoSliceOnFeedRecovery } from './fno-feed-readiness.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
@@ -514,7 +515,9 @@ function applyFnoRotation(advance = false) {
   }
   activeFnoSymbols = next;
   rotationIndex = nextIndex;
-  if (selectedOptionSymbol) {
+  if (selectedOptionSymbol && shouldQueueOptionSubscriptionAfterRotation(optionSubscriptionStatus)) {
+    // Rotation changes the underlying slice, not the selected option contract.
+    // Do not overwrite a previously verified option tick with a false queued state.
     optionSubscriptionStatus = 'SUBSCRIPTION_QUEUED';
     optionSubscriptionError = null;
   }

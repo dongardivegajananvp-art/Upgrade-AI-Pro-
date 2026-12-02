@@ -39,6 +39,10 @@ function expiryDay(value) {
   const epoch = expiryEpoch(value);
   return epoch ? new Date(epoch * 1000 + 19800000).toISOString().slice(0, 10) : '';
 }
+const NSE_INDEX_FNO_UNDERLYINGS = new Set([
+  'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY', 'NIFTYFPI', 'NIFTYNXT50'
+]);
+
 function normaliseUnderlying(value) {
   return String(value || '').trim().toUpperCase()
     .replace(/^NSE:/, '')
@@ -83,13 +87,22 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   universe.sort((a, b) => a.symbol.localeCompare(b.symbol));
   if (!universe.length) throw new Error('No NSE cash equities could be mapped to active F&O underlyings from the official masters');
   const mappedUnderlyings = new Set(universe.map(item => item.underlying));
-  const unmappedUnderlyings = [...activeUnderlyings].filter(underlying => !mappedUnderlyings.has(underlying)).sort();
+  // Index derivatives are not cash equities. Keep them out of the 218-stock
+  // scanner, but classify the official NSE index F&O underlyings separately
+  // so diagnostics do not report them as missing equity mappings.
+  const indexDerivativeUnderlyings = [...activeUnderlyings]
+    .filter(underlying => NSE_INDEX_FNO_UNDERLYINGS.has(underlying)).sort();
+  const indexDerivativeSet = new Set(indexDerivativeUnderlyings);
+  const unmappedUnderlyings = [...activeUnderlyings]
+    .filter(underlying => !mappedUnderlyings.has(underlying) && !indexDerivativeSet.has(underlying)).sort();
   return {
     date: today, universe,
     diagnostics: {
       foMasterRows: foRows.length, cmMasterRows: cmRows.length,
       activeOptionContracts, activeUnderlyingCount: activeUnderlyings.size,
       mappedUnderlyingCount: universe.length,
+      indexDerivativeUnderlyingCount: indexDerivativeUnderlyings.length,
+      indexDerivativeUnderlyings,
       unmappedUnderlyingCount: unmappedUnderlyings.length,
       unmappedUnderlyings
     }

@@ -95,3 +95,18 @@ test('1015 recovery is timer-driven on a still-connected socket and requeues the
   assert.equal(canResumeSocketSubscriptionRecovery({transportConnected:true,socketStatus:'RATE_LIMITED_WAIT',now:120_000,cooldownUntil:120_000}),true);
   assert.equal(canResumeSocketSubscriptionRecovery({transportConnected:false,socketStatus:'RATE_LIMITED_WAIT',now:120_000,cooldownUntil:120_000}),false);
 });
+
+
+test('paced subscription flush references the declared unsubscribe queue and guards the prior crash regression', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  assert.match(socketSource, /let pendingUnsubscriptionSymbols = \[\];/,
+    'the scheduler unsubscribe queue must have a declared module-level binding');
+  const flushStart = socketSource.indexOf('function scheduleSubscriptionFlush');
+  const flushEnd = socketSource.indexOf('\nfunction ', flushStart + 1);
+  assert.ok(flushStart >= 0 && flushEnd > flushStart, 'subscription flush function must be present');
+  const flush = socketSource.slice(flushStart, flushEnd);
+  assert.match(flush, /pendingUnsubscribeSymbols:\s*pendingUnsubscriptionSymbols\b/,
+    'paced batch helper must receive the declared queue; an undeclared timer callback reference can terminate Node');
+  assert.doesNotMatch(flush, /pendingUnsubscribeSymbols:\s*pendingUnsubscribeSymbols\b/,
+    'the previous typo must never return');
+});

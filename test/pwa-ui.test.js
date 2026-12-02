@@ -30,6 +30,17 @@ test('top five gainer cards expose direction and stale-state styling', () => {
   assert.match(app, /change\.dataset\.state = view\.mode === 'LIVE' && item\.fresh \? direction : 'stale'/);
 });
 
+test('options panel always identifies the selected underlying and exact verified FYERS option contract',()=>{
+  assert.match(html,/id="option-underlying"/);
+  assert.match(html,/id="option-contract"/);
+  assert.match(app,/function renderOptionIdentity\(contract=null, underlying=selectedSymbol\)/);
+  assert.match(app,/renderOptionIdentity\(result\.contract,requestedUnderlying\)/);
+  assert.match(app,/option-underlying/);
+  assert.match(app,/option-contract/);
+  assert.match(css,/\.option-identity/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v22/);
+});
+
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
   for (const label of ['OPTION ENTRY', 'OPTION STOP LOSS', 'OPTION TARGET']) {
     assert.ok(app.includes(label));
@@ -45,7 +56,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v21/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
 });
 
 test('top five gainers use distinct rank-based card colors', () => {
@@ -63,7 +74,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v21/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -207,7 +218,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v21/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -265,7 +276,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v21/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v22/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {

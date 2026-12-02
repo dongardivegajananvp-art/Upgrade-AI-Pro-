@@ -374,7 +374,8 @@ function startFnoStrategyScanner() {
     if(!dispatchGate.ready) {
       fnoStrategyScanRetrySymbol=symbol;
       fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
-      fnoStrategyScanStats.lastReason='Scanner request held before queue admission: '+dispatchGate.blockers.join(',');
+      fnoStrategyScanStats.lastReason='Scanner request held by REST safety gate: '+dispatchGate.blockers.join(',')+
+        (dispatchGate.waitMs>0?'; estimatedWaitMs='+dispatchGate.waitMs:'');
       return;
     }
     if(!retryCandidate) fnoStrategyScanCursor++;

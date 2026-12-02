@@ -699,11 +699,14 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     recoveryProbeRequired,
     recoveryProbeAllowed,
     priority,
+    // Scanner work is admitted behind queued work and relies on the shared
+    // priority drain; it never bypasses cooldown, pacing or rolling budgets.
+    queueAdmissionAllowed: Number(priority) === REST_PRIORITY.SCANNER && isFyersHistoryPath(path),
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
     totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
     backgroundWindowWaitMs: background
-      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
+      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
       : 0,
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(

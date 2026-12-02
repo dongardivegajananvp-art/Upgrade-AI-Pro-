@@ -75,17 +75,25 @@ test('bearish option-candle confirmation waits for the next exchange 5-minute bo
 });
 
 
-test('stalled autonomous option-feed pins expire and release their bounded socket slot', async () => {
+test('stalled autonomous option-feed pins expire only after four minutes without fresh exchange ticks', async () => {
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(server, /AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000/,
-    'a pending exact-option feed pin must have a bounded four-minute lifetime');
+    'a silent exact-option feed must have a bounded four-minute idle lifetime');
+  assert.match(server, /getOptionFeedPinIdleAgeMs/,
+    'pin expiry must use idle age rather than total candidate age');
   assert.match(processor, /pendingAtStart = autonomousEntryPending\.get\(key\)/);
   assert.match(processor, /createdAtMs:now/);
-  assert.match(processor, /pendingAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS/);
+  assert.match(processor, /pendingAtStart\.lastFreshOptionTickAtMs=Number\(observedOptionTick\.receivedAt\)\|\|now/,
+    'each fresh exchange tick must refresh the pin idle timer');
+  assert.match(processor, /pending\.pinRequestedAtMs=now/,
+    'the idle timer must start when the exact option feed pin is actually requested');
+  assert.match(processor, /pendingIdleAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS/);
   assert.match(processor, /releaseAutonomousCandidate\(key\)/);
   assert.match(processor, /OPTION_FEED_PIN_TIMEOUT/,
     'timed-out candidates must finish and release their pin instead of retrying forever');
+  assert.match(processor, /no fresh exchange tick for four minutes/,
+    'timeout diagnostics must describe feed inactivity, not total candidate age');
 });
 
 test('verified option contract is retained across temporary socket-pin failures without repeating option-chain REST', async () => {

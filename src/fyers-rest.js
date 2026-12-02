@@ -541,7 +541,24 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     const cached = fiveMinuteEntryCache.get(symbol);
     if (cached && now < cached.validUntil) {
       const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now);
-      if (readiness.ok) return cached.value;
+      if (readiness.ok) return { ...cached.value, lastCompletedCandleTime:readiness.lastCompletedCandleTime, ageSeconds:readiness.ageSeconds };
+    }
+    // Reuse the shared chart/scanner payload when it already contains a fresh
+    // current-session tail. Only fall back to the short Entry request when its
+    // newest completed candle is stale (the production failure being corrected).
+    const shared = fiveMinuteCache.get(symbol);
+    if (shared && shared.sessionDate === istDate(now) && now < shared.validUntil) {
+      const readiness = getFiveMinuteEntryHistoryFreshness(shared.value.candles, now);
+      if (readiness.ok) {
+        const value = {
+          ...shared.value,
+          lastCompletedCandleTime:readiness.lastCompletedCandleTime,
+          ageSeconds:readiness.ageSeconds,
+          source:'FYERS_VERIFIED_ENTRY_5M_HISTORY'
+        };
+        fiveMinuteEntryCache.set(symbol, { savedAt:now, validUntil:shared.validUntil, value });
+        return value;
+      }
     }
     const range = getFiveMinuteEntryHistoryRange(now);
     const body = await fyersGet(DATA_BASE, '/history', {

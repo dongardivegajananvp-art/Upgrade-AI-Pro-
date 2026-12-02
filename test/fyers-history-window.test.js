@@ -80,6 +80,14 @@ test('Entry history uses a bounded five-calendar-day request instead of the wide
   });
 });
 
+test('Entry history freshness supports strategy-specific underlying and one-candle option windows', () => {
+  const now = Date.parse('2026-11-20T04:10:00.000Z');
+  const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;
+  const shortWindow = [{time:last,open:100,high:101,low:99,close:100.5,volume:1000,completed:true}];
+  assert.equal(getFiveMinuteEntryHistoryFreshness(shortWindow,now,1).ok,true);
+  assert.equal(getFiveMinuteEntryHistoryFreshness(shortWindow,now,2).ok,false);
+});
+
 test('Entry history freshness accepts current completed candles and rejects previous-session stale candles', () => {
   const now = Date.parse('2026-11-20T04:10:00.000Z');
   const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;

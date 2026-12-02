@@ -503,6 +503,80 @@ export async function getFiveMinuteSessionHistory(symbol, now = Date.now(), prio
   });
 }
 
+// Entry evaluation uses a short, bounded window so FYERS cannot truncate the
+// oldest bars of a wide 20-calendar-day chart request before today's candles.
+// Chart/scanner history remains unchanged; only the actionable Entry path uses this.
+export function getFiveMinuteEntryHistoryRange(now = Date.now()) {
+  return getFiveMinuteHistoryRange(now, 5);
+}
+export function getFiveMinuteEntryHistoryFreshness(candles, now = Date.now(), minCount = 50, maxAgeSeconds = 600) {
+  if (!Array.isArray(candles) || candles.length < minCount) {
+    return { ok:false, reason:'Entry history requires at least ' + minCount + ' completed FYERS 5-minute candles' };
+  }
+  const last = candles.at(-1);
+  const candleTime = Number(last?.time);
+  if (last?.completed !== true || !Number.isFinite(candleTime) || candleTime <= 0) {
+    return { ok:false, reason:'Latest Entry 5-minute candle is not a verified completed FYERS candle' };
+  }
+  const ageSeconds = Number(now) / 1000 - (candleTime + 300);
+  if (!Number.isFinite(ageSeconds) || ageSeconds < -3 || ageSeconds > maxAgeSeconds) {
+    return {
+      ok:false,
+      reason:'Latest completed FYERS Entry 5-minute candle is stale or out of sequence',
+      lastCompletedCandleTime:candleTime,
+      ageSeconds:Number.isFinite(ageSeconds) ? Math.round(ageSeconds) : null,
+      maxAgeSeconds
+    };
+  }
+  return {
+    ok:true,
+    lastCompletedCandleTime:candleTime,
+    ageSeconds:Math.max(0, Math.floor(ageSeconds))
+  };
+}
+const fiveMinuteEntryCache = new Map();
+export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priority = REST_PRIORITY.ENTRY, source = 'setup-entry-5m') {
+  if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
+  return runHistoryRequestOnce('5m-entry:' + symbol, async () => {
+    const cached = fiveMinuteEntryCache.get(symbol);
+    if (cached && now < cached.validUntil) {
+      const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now);
+      if (readiness.ok) return cached.value;
+    }
+    const range = getFiveMinuteEntryHistoryRange(now);
+    const body = await fyersGet(DATA_BASE, '/history', {
+      symbol, resolution:'5', date_format:'0',
+      range_from:String(range.from), range_to:String(range.to)
+    }, priority, source);
+    if (body.s !== 'ok' || !Array.isArray(body.candles)) {
+      throw new Error('FYERS did not return verified current-session Entry 5-minute history');
+    }
+    const candles = normalizeFiveMinuteCandles(body.candles, now);
+    const readiness = getFiveMinuteEntryHistoryFreshness(candles, now);
+    if (!readiness.ok) {
+      throw new Error(readiness.reason + (readiness.lastCompletedCandleTime
+        ? '; last candle=' + new Date(readiness.lastCompletedCandleTime * 1000).toISOString() +
+          '; ageSeconds=' + readiness.ageSeconds
+        : '; received=' + candles.length + ' candles'));
+    }
+    const value = {
+      symbol, resolution:'5', candles, count:candles.length,
+      lastCompletedCandleTime:readiness.lastCompletedCandleTime,
+      ageSeconds:readiness.ageSeconds,
+      source:'FYERS_VERIFIED_ENTRY_5M_HISTORY',
+      range:'BOUNDED_5_CALENDAR_DAY_ENTRY_WINDOW',
+      requestRange:{from:range.from,to:range.to,dateFormat:'0'},
+      actionable:true
+    };
+    fiveMinuteEntryCache.set(symbol, {
+      savedAt:now,
+      validUntil:getFiveMinuteCacheValidUntil(now),
+      value
+    });
+    return value;
+  });
+}
+
 export function normalizeFifteenMinuteCandles(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];
   const currentBucket = Math.floor((now / 1000) / 900) * 900;

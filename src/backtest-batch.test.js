@@ -41,6 +41,9 @@ test('three-month F&O batch accepts only unique official NSE equity symbols and 
   assert.equal(final.processedCount, 2);
   assert.equal(final.signalCount, 2);
   assert.equal(final.strategySummary.EMA20_EMA50_TREND, 2);
+  assert.equal(Object.keys(final.strategySummary).length, 10);
+  assert.ok(Object.hasOwn(final.strategySummary, 'FLAG_BREAKOUT_PRICE_STRUCTURE'));
+  assert.ok(Object.hasOwn(final.strategySummary, 'DAY_LOW_REVERSAL_BREAKOUT'));
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call.startTime < call.endTime));
   assert.ok(final.limitations.some(value => /option-trade P&L backtest/.test(value)));

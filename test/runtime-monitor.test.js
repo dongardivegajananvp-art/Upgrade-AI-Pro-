@@ -85,3 +85,17 @@ test('scanner lifecycle failures still alert instead of being hidden as a budget
   const result=buildRuntimeMonitorReport(input);
   assert.ok(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'));
 });
+
+test('runtime monitor suppresses redundant Entry-worker startup warning until FYERS auth and official master are ready',()=>{
+ const input=healthy();
+ input.authStatus={tokenStored:false};
+ input.masterCurrent=false;
+ input.worker={status:'NOT_STARTED'};
+ const result=buildRuntimeMonitorReport(input);
+ assert.ok(result.alerts.some(a=>a.code==='FYERS_AUTH_NOT_READY'));
+ assert.ok(result.alerts.some(a=>a.code==='FNO_MASTER_NOT_CURRENT'));
+ assert.equal(result.alerts.some(a=>a.code==='ENTRY_WORKER_NOT_RUNNING'),false);
+ input.authStatus={tokenStored:true};
+ input.masterCurrent=true;
+ assert.ok(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_NOT_RUNNING'));
+});

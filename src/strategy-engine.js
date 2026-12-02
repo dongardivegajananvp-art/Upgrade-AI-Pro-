@@ -455,15 +455,15 @@ export function detectDailyTrendPullback(rows, dailyCandles=[], now=Date.now()) 
   if(!Array.isArray(rows)||rows.length<22||!contiguousWindow(rows,22))return null;
   const window=rows.slice(-22),closes=window.map(c=>number(c.close));
   if(window.some(c=>!validOhlcv(c)))return null;
-  const trendEma=ema(closes.slice(0,-2),20),pullbackEma=ema(closes.slice(0,-1),20);
-  if(!Number.isFinite(trendEma)||!Number.isFinite(pullbackEma))return null;
+  const priorTrendEma=ema(closes.slice(0,-3),20),trendEma=ema(closes.slice(0,-2),20);
+  if(!Number.isFinite(priorTrendEma)||!Number.isFinite(trendEma))return null;
   const priorTrend=closes.slice(-7,-2),bullishStructure=priorTrend.filter(value=>value>trendEma).length>=3;
   const bearishStructure=priorTrend.filter(value=>value<trendEma).length>=3;
   const pullback=window.at(-2),last=window.at(-1);
-  const touch=number(pullback.low)<=pullbackEma*1.003&&number(pullback.high)>=pullbackEma*0.997;
-  if(pullbackEma>trendEma&&bullishStructure&&touch&&number(last.close)>number(last.open)&&number(last.close)>number(pullback.high)&&number(last.close)>pullbackEma)
+  const touch=number(pullback.low)<=trendEma*1.003&&number(pullback.high)>=trendEma*0.997;
+  if(trendEma>priorTrendEma&&bullishStructure&&touch&&number(last.close)>number(last.open)&&number(last.close)>number(pullback.high)&&number(last.close)>trendEma)
     return candidate(STRATEGIES[2],'LONG',number(pullback.high),last,{trendSource:'5M_EMA20_RISING_PULLBACK_CONTINUATION'});
-  if(pullbackEma<trendEma&&bearishStructure&&touch&&number(last.close)<number(last.open)&&number(last.close)<number(pullback.low)&&number(last.close)<pullbackEma)
+  if(trendEma<priorTrendEma&&bearishStructure&&touch&&number(last.close)<number(last.open)&&number(last.close)<number(pullback.low)&&number(last.close)<trendEma)
     return candidate(STRATEGIES[2],'SHORT',number(pullback.low),last,{trendSource:'5M_EMA20_FALLING_PULLBACK_CONTINUATION'});
   return null;
 }

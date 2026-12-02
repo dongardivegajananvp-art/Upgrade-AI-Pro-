@@ -754,7 +754,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS
     }));
     releaseAutonomousCandidate(key);
-    return {status:'OPTION_FEED_PIN_TIMEOUT',reason:'Exact option feed did not become fresh within four paced subscription intervals; pin released so other candidates can proceed'};
+    return {status:'OPTION_FEED_PIN_TIMEOUT',reason:'Exact option feed has had no fresh exchange tick for four minutes; pin released so other candidates can proceed'};
   }
   const restState = getRestDiagnostics();
   if (restState.cooldownActive || restState.recoveryProbeRequired) {

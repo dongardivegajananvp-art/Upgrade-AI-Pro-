@@ -433,3 +433,14 @@ test('active setup panel removes both stop-loss and target terminal outcomes',()
   assert.match(app,/return rows\.filter\(row=>row&&row\.status==='ACTIVE'/);
   assert.match(app,/TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL \/ TARGET/);
 });
+
+
+test('interactive underlying and option history retry once only after local queue expiry', () => {
+  assert.match(app, /async function fetchVerifiedHistoryWithQueueRetry\\(url, endpoint\\)/);
+  assert.match(app, /queued request expired before upstream submission\\|queue capacity\\|queue is full/);
+  assert.match(app, /await new Promise\\(resolve => setTimeout\\(resolve, 13_000\\)\\)/);
+  assert.match(app, /Never retry provider 429\\/1015 or stale\\/invalid market data/);
+  assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/history\\?symbol='/);
+  assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/option-history\\?symbol='/);
+  assert.doesNotMatch(app, /fetchVerifiedHistoryWithQueueRetry[\\s\\S]{0,900}while \\(/, 'retry is bounded, not an open-ended loop');
+});

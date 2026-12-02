@@ -186,8 +186,9 @@ test('history lanes reserve one background slot alongside high-priority history 
   assert.ok(getHistoryRequestWindowWaitMs(requests, now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) > 0);
   assert.equal(getHistoryRequestWindowWaitMs(requests.slice(0,1), now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1), 0);
   const entry = {at:new Date(now).toISOString(),path:'/history',source:'entry-option-history',priority:REST_PRIORITY.ENTRY};
+  assert.equal(getHistoryRequestWindowWaitMs([entry], now, 2), 0);
   const entryAndScanner = [entry, requests[0]];
-  assert.equal(getHistoryRequestWindowWaitMs(entryAndScanner, now, 2), 0);
+  assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 2) > 0);
   assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT]) > 0);
   const entryRequests = [...requests, entry];
   assert.equal(getHistoryRequestWindowWaitMs(entryRequests, now, 8), 0);

@@ -439,7 +439,7 @@ test('interactive underlying and option history retry once only after local queu
   assert.match(app, /async function fetchVerifiedHistoryWithQueueRetry\\(url, endpoint\\)/);
   assert.match(app, /queued request expired before upstream submission\\|queue capacity\\|queue is full/);
   assert.match(app, /await new Promise\\(resolve => setTimeout\\(resolve, 13_000\\)\\)/);
-  assert.match(app, /Never retry provider 429\\/1015 or stale\\/invalid market data/);
+  assert.ok(app.includes('Never retry provider 429/1015 or stale/invalid market data'));
   assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/history\\?symbol='/);
   assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/option-history\\?symbol='/);
   assert.doesNotMatch(app, /fetchVerifiedHistoryWithQueueRetry[\\s\\S]{0,900}while \\(/, 'retry is bounded, not an open-ended loop');

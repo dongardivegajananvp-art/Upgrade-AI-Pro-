@@ -225,6 +225,47 @@ test('a candidate waiting on its pinned exact option feed is retried before unpi
 });
 
 
+test('pinned candidate waiting for the next completed option candle yields the worker until its retry deadline', async () => {
+  let clock = 1_000;
+  const calls = [];
+  let pinnedAttempts = 0;
+  const worker = createAutonomousEntryWorker({
+    getCandidates: async () => [
+      { key: 'PINNED|EMA|LONG|300' },
+      { key: 'UNPINNED|MOMENTUM|LONG|300' }
+    ],
+    processCandidate: async candidate => {
+      calls.push(candidate.key);
+      if (candidate.key.startsWith('PINNED|') && pinnedAttempts++ === 0) {
+        return {
+          status: 'WAITING_FOR_OPTION_CANDLE_CONFIRMATION',
+          retryable: true,
+          retryAfterMs: 60_000,
+          feedPinned: true
+        };
+      }
+      return { status: 'NO_TRADE' };
+    },
+    isSessionOpen: () => true,
+    now: () => clock,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {}
+  });
+  worker.start();
+  await flush();
+  await worker.runCycle();
+  assert.deepEqual(calls, [
+    'PINNED|EMA|LONG|300',
+    'UNPINNED|MOMENTUM|LONG|300'
+  ], 'a pinned candidate waiting for a new completed candle must not monopolize the serial worker');
+  clock += 60_001;
+  await worker.runCycle();
+  assert.equal(calls.at(-1), 'PINNED|EMA|LONG|300',
+    'the original verified option pin must be re-evaluated after its retry deadline');
+  worker.stop();
+});
+
+
 test('pinned candidate keeps priority when an intermediate retry omits feedPinned', async () => {
   const calls = [];
   let pinnedAttempts = 0;

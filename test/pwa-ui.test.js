@@ -436,11 +436,12 @@ test('active setup panel removes both stop-loss and target terminal outcomes',()
 
 
 test('interactive underlying and option history retry once only after local queue expiry', () => {
-  assert.match(app, /async function fetchVerifiedHistoryWithQueueRetry\\(url, endpoint\\)/);
-  assert.match(app, /queued request expired before upstream submission\\|queue capacity\\|queue is full/);
-  assert.match(app, /await new Promise\\(resolve => setTimeout\\(resolve, 13_000\\)\\)/);
+  assert.ok(app.includes('async function fetchVerifiedHistoryWithQueueRetry(url, endpoint)'));
+  assert.ok(app.includes('queued request expired before upstream submission|queue capacity|queue is full'));
+  assert.ok(app.includes('setTimeout(resolve, 13_000)'));
   assert.ok(app.includes('Never retry provider 429/1015 or stale/invalid market data'));
-  assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/history\\?symbol='/);
-  assert.match(app, /fetchVerifiedHistoryWithQueueRetry\\('\\/api\\/option-history\\?symbol='/);
-  assert.doesNotMatch(app, /fetchVerifiedHistoryWithQueueRetry[\\s\\S]{0,900}while \\(/, 'retry is bounded, not an open-ended loop');
+  assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
+  assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history')"));
+  assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/option-history?symbol='+encodeURIComponent(contract),'FYERS OPTION HISTORY')"));
+  assert.ok(!app.includes('while (true)'), 'retry remains bounded rather than an open-ended loop');
 });

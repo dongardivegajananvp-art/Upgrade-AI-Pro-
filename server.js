@@ -1431,15 +1431,24 @@ const server = http.createServer(async (req,res) => {
         // the other nine independent strategies must not spend an unused FYERS REST slot.
         const dailyContextTick = getMarketTick(body.underlying);
         const dailyContextRequired = needsDailyTrendPullbackHistory(underlyingHistory.candles,dailyContextTick?.exchangeTime);
-        const dailyHistory = dailyContextRequired
-          ? await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily')
-          : {candles:[]};
+        let dailyHistory = {candles:[]};
+        let dailyHistoryError = null;
+        if (dailyContextRequired) {
+          try {
+            dailyHistory = await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily');
+          } catch (error) {
+            // A daily-context failure blocks Strategy 3 only. The other nine
+            // independent strategies can still use their verified 5m/option inputs.
+            dailyHistoryError = String(error?.message || 'Daily strategy context unavailable').slice(0,180);
+          }
+        }
         console.info('[SETUP_EVAL] histories_verified:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,
           underlying5mCount:underlyingHistory.candles.length,
           underlyingLastCompletedCandleTime:underlyingHistory.lastCompletedCandleTime,
           underlying5mAgeSeconds:underlyingHistory.ageSeconds,
           dailyContextRequired,
+          dailyHistoryError,
           underlyingDailyCount:dailyHistory.candles.length,
           dailyLastCompletedCandleTime:dailyHistory.candles.at(-1)?.time||null,
           option5mCount:optionHistory.candles.length,

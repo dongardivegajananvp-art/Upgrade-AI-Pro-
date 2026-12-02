@@ -176,7 +176,7 @@ test('every backend restart starts behind an interactive REST recovery gate', ()
 });
 
 
-test('background history budget preserves two rolling-window slots for Entry and chart work', () => {
+test('history lanes reserve one background slot alongside high-priority history under the shared two-request cap', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const requests = Array.from({length:4}, (_,index) => ({
     at:new Date(now - index * 1000).toISOString(), path:'/history',
@@ -185,7 +185,12 @@ test('background history budget preserves two rolling-window slots for Entry and
   assert.equal(getHistoryRequestWindowWaitMs(requests, now, 8), 0);
   assert.ok(getHistoryRequestWindowWaitMs(requests, now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) > 0);
   assert.equal(getHistoryRequestWindowWaitMs(requests.slice(0,1), now, 2, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1), 0);
-  const entryRequests = [...requests, {at:new Date(now).toISOString(),path:'/history',source:'entry-option-history',priority:REST_PRIORITY.ENTRY}];
+  const entry = {at:new Date(now).toISOString(),path:'/history',source:'entry-option-history',priority:REST_PRIORITY.ENTRY};
+  assert.equal(getHistoryRequestWindowWaitMs([entry], now, 2), 0);
+  const entryAndScanner = [entry, requests[0]];
+  assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 2) > 0);
+  assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT]) > 0);
+  const entryRequests = [...requests, entry];
   assert.equal(getHistoryRequestWindowWaitMs(entryRequests, now, 8), 0);
 });
 

@@ -414,7 +414,7 @@ test('triggered setup history is scoped to the current NSE session and resets on
   assert.match(app,/ACTIVE_SETUP_SESSION_DATE=current;[\s\S]*?activeSetups=\[\]/);
   assert.match(app,/nseSetupSessionDate\(row\.entryAt\)===ACTIVE_SETUP_SESSION_DATE/);
   assert.match(app,/TODAY’S TRIGGERED SETUPS/);
-  assert.match(app,/function retainSetupHistory\(rows=\[\]\)[\s\S]*?const sameDay=rows\.filter/);
+  assert.match(app,/function retainSetupHistory\(rows=\[\]\)[\s\S]*?rows=rows\.filter/);
   assert.match(server,/function resetActiveSetupSessionIfNeeded\(now=Date\.now\(\)\)/);
   assert.match(server,/activeSetupLedger\.clear\(\);[\s\S]*?recentlyClosedSetupByUnderlying\.clear\(\)/);
   assert.match(server,/getNseSessionDate\(Date\.parse\(entryAt\)\)!==sessionDate/);

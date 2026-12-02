@@ -241,6 +241,8 @@ test('option entry requires one fresh completed bullish candle and a live premiu
   const valid=evaluateNineStrategies(base);
   assert.equal(valid.status,'WAITING_FOR_OPTION_BREAKOUT');
   assert.equal(valid.entryTriggerPrice,106.05);
+  assert.ok(valid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
+    'waiting-for-breakout results must preserve evaluated strategy metadata');
   const invalid=evaluateNineStrategies({...base,optionCandles:[
     {...optionCandles[0],low:102.5,close:103,open:104}
   ]});
@@ -250,6 +252,10 @@ test('option entry requires one fresh completed bullish candle and a live premiu
     'evaluated strategy metadata must remain available when the downstream option gate blocks Entry');
   assert.ok(Array.isArray(invalid.blockedStrategies),
     'blocked strategy metadata must remain available after downstream gating');
+  assert.ok(invalid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
+    'downstream option-gate failures must preserve the underlying strategy that actually evaluated');
+  assert.ok(invalid.blockedStrategies.includes('DAILY_TREND_5M_PULLBACK'),
+    'downstream option-gate failures must preserve independently blocked strategy metadata');
   assert.equal(invalid.strategyLedger.length,10,
     'all ten independent strategy outcomes must remain available after downstream gating');
 });

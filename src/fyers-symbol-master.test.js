@@ -108,6 +108,8 @@ test('reports active F&O underlyings excluded from the NSE cash-equity universe'
   assert.deepEqual(result.universe.map(row => row.underlying), ['SBIN']);
   assert.equal(result.diagnostics.activeUnderlyingCount, 2);
   assert.equal(result.diagnostics.mappedUnderlyingCount, 1);
-  assert.equal(result.diagnostics.unmappedUnderlyingCount, 1);
-  assert.deepEqual(result.diagnostics.unmappedUnderlyings, ['NIFTY']);
+  assert.equal(result.diagnostics.indexDerivativeUnderlyingCount, 1);
+  assert.deepEqual(result.diagnostics.indexDerivativeUnderlyings, ['NIFTY']);
+  assert.equal(result.diagnostics.unmappedUnderlyingCount, 0);
+  assert.deepEqual(result.diagnostics.unmappedUnderlyings, []);
 });

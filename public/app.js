@@ -33,7 +33,7 @@ const CHART_SNAPSHOT_KEY = 'upgrade-ai-pro:last-verified-chart:v1';
 const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
-let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
+let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
 function ensureActiveSetupSessionDate() {
   const current=nseSetupSessionDate();
   if(current===ACTIVE_SETUP_SESSION_DATE)return false;
@@ -88,11 +88,9 @@ function tickStatusText(md, freshCount) {
   return 'FYERS STALE · WAITING FOR FRESH EXCHANGE TICKS';
 }
 function retainSetupHistory(rows=[]) {
-  // Display only this NSE session; never resurrect yesterday's triggered/closed rows.
-  rows=rows.filter(row=>row&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
-  const active=rows.filter(row=>row?.status==='ACTIVE');
-  const closed=rows.filter(row=>row?.status!=='ACTIVE').slice(-20);
-  return [...closed,...active];
+  // The panel is an active-risk monitor, not a closed-trade archive. Remove BOTH
+  // terminal outcomes (SL and target) immediately and keep only today's ACTIVE rows.
+  return rows.filter(row=>row&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
 }
 function saveActiveSetups() { ensureActiveSetupSessionDate(); try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
 function mergeActiveSetups(rows=[]) {
@@ -190,7 +188,7 @@ function renderActiveSetups() {
   ensureActiveSetupSessionDate();
   let panel=document.getElementById('active-setups-panel');
   if(!panel) { panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling); }
-  panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='TODAY’S TRIGGERED SETUPS · RETAINED UNTIL SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;letter-spacing:.3px;';panel.append(heading);
+  panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;letter-spacing:.3px;';panel.append(heading);
   if(!activeSetups.length) { const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);return; }
   for(const row of [...activeSetups].reverse()) {
     const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';

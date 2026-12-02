@@ -193,7 +193,7 @@ async function drainRestQueue() {
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (isFyersHistoryPath(job.url.pathname)) {
-          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1);
+          const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2);
           const historyBackgroundWait = isRestBackgroundPriority(job.priority)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
@@ -208,7 +208,7 @@ async function drainRestQueue() {
             ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
           const historyWait = isFyersHistoryPath(job.url.pathname)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1)
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2)
             : 0;
           const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
@@ -710,7 +710,7 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
       : 0,
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
-          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1),
+          getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 2),
           background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
         )
       : 0

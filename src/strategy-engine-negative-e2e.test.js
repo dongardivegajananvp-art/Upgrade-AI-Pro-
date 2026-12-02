@@ -41,7 +41,7 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
       strategy: 'DAILY_TREND_5M_PULLBACK',
       input: neutralPipeline(),
       status: 'REJECTED',
-      reason: /daily EMA20\/EMA50 trend|5-minute EMA20 pullback touch/i
+      reason: /5-minute EMA20 trend|pullback touch|continuation close/i
     },
     {
       strategy: 'DAY_HIGH_LOW_BREAK_RETEST',
@@ -99,14 +99,14 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
   }
 });
 
-test('full evaluator blocks Daily trend pullback when fresh daily history is absent', () => {
+test('full evaluator does not block 5m trend pullback when daily history is absent', () => {
   const input = neutralPipeline({ daily: false });
   const result = evaluateNineStrategies(input);
   assertNoActionablePlan(result, 'DAILY_TREND_5M_PULLBACK');
   assert.equal(result.status, 'NO_TRADE');
   const row = result.strategyLedger.find(item => item.strategy === 'DAILY_TREND_5M_PULLBACK');
-  assert.equal(row.status, 'BLOCKED');
-  assert.match(row.reason, /50 fresh completed FYERS daily candles/);
+  assert.notEqual(row.status, 'BLOCKED');
+  assert.match(row.reason, /5-minute EMA20 trend|pullback touch|continuation close/i);
 });
 
 test('full evaluator blocks Top Gainer strategy when current verified membership is absent', () => {

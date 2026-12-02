@@ -74,7 +74,7 @@ test('bearish flag price continuation confirms SHORT only after compact consolid
   assert.equal(detectFlagPriceStructure(rows.map(c => ({...c, volume: 0})))?.side, 'SHORT');
 });
 
-test('daily trend plus 5m bearish pullback requires fresh daily context and a resumed breakdown',()=>{
+test('5m bearish trend pullback confirms continuation without daily history',()=>{
   const now=Date.parse('2026-11-23T10:05:00Z');
   const start=Math.floor(now/1000)-60*300;
   const rows=Array.from({length:60},(_,i)=>{const close=200-i*.2;return{time:start+i*300,open:close+.05,high:close+.1,low:close-.1,close,volume:100};});
@@ -87,7 +87,7 @@ test('daily trend plus 5m bearish pullback requires fresh daily context and a re
   const result=detectDailyTrendPullback(rows,daily,now);
   assert.equal(result?.side,'SHORT');
   assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
-  assert.equal(detectDailyTrendPullback(rows,[],now),null);
+  assert.equal(detectDailyTrendPullback(rows,[],now)?.side,'SHORT');
 });
 
 

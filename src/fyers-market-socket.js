@@ -514,7 +514,9 @@ function applyFnoRotation(advance = false) {
   }
   activeFnoSymbols = next;
   rotationIndex = nextIndex;
-  if (selectedOptionSymbol) {
+  if (selectedOptionSymbol && optionSubscriptionStatus !== 'TICK_RECEIVED') {
+    // Rotation changes the underlying slice, not the selected option contract.
+    // Do not overwrite a previously verified option tick with a false queued state.
     optionSubscriptionStatus = 'SUBSCRIPTION_QUEUED';
     optionSubscriptionError = null;
   }

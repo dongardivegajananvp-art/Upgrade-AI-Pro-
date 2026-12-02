@@ -92,6 +92,8 @@ test('stalled autonomous option-feed pins expire only after four minutes without
   assert.match(processor, /releaseAutonomousCandidate\(key\)/);
   assert.match(processor, /OPTION_FEED_PIN_TIMEOUT/,
     'timed-out candidates must finish and release their pin instead of retrying forever');
+  assert.match(processor, /no fresh exchange tick for four minutes/,
+    'timeout diagnostics must describe feed inactivity, not total candidate age');
 });
 
 test('verified option contract is retained across temporary socket-pin failures without repeating option-chain REST', async () => {

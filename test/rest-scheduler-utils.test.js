@@ -173,14 +173,16 @@ test('history endpoint path matching covers production /data/history and legacy 
   assert.equal(isFyersHistoryPath('/quotes'), false);
 });
 
-test('history endpoint is capped at one request per rolling minute without blocking other paths', () => {
+test('history endpoint keeps two shared slots while background history remains separately capped', () => {
   const requests = Array.from({length:2}, (_, index) => ({
     at:new Date(1000 + index * 5000).toISOString(), path:index === 0 ? '/data/history' : '/history'
   }));
   requests.push({at:new Date(40000).toISOString(),path:'/quotes'});
-  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000), 20000);
-  assert.equal(getHistoryRequestWindowWaitMs(requests, 76000), 0);
-  assert.equal(getHistoryRequestWindowWaitMs([{at:new Date(40000).toISOString(),path:'/quotes'}], 41000), 0);
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 2), 0);
+  requests.push({at:new Date(40500).toISOString(),path:'/data/history'});
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 2), 20000);
+  assert.equal(getHistoryRequestWindowWaitMs(requests, 76000, 2), 0);
+  assert.equal(getHistoryRequestWindowWaitMs([{at:new Date(40000).toISOString(),path:'/quotes'}], 41000, 2), 0);
   assert.equal(getHistoryRequestWindowWaitMs(requests, 41000, 3), 0);
 });
 

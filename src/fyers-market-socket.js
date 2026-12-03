@@ -526,7 +526,11 @@ function applyFnoRotation(advance = false) {
       // coverage diagnostics but must not hold scarce socket slots or delay
       // replacement by newly moving symbols.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions(buildSessionSocketSubscriptions(INDEX_SYMBOLS, [...next, ...pinnedTopGainerSymbols, selectedUnderlyingSymbol, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)], selectedOptionSymbol, true), advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      syncSocketSubscriptions(buildIndexEngineSocketSubscriptions({
+        enabled:indexEngineEnabled,indexSymbols:INDEX_SYMBOLS,
+        activeStockSymbols:[...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)],
+        selectedStockOptionSymbol:selectedOptionSymbol,indexOptionSymbol:indexOptionWatchSymbol,sessionReady:true
+      }), advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -734,6 +738,7 @@ export function setSelectedOptionSymbol(symbol) {
 }
 export function setIndexOptionWatchSymbol(symbol) {
   const next=symbol&&/^NSE:[A-Z0-9&._-]+$/.test(symbol)?symbol:null;
+  if(next&&!indexEngineEnabled) return {status:'INDEX_ENGINE_OFF',reason:'Enable the Index Engine before subscribing to an Index option'};
   const previous=indexOptionWatchSymbol;
   indexOptionWatchSymbol=next;
   const desiredCount=desiredSocketSubscriptions().length;

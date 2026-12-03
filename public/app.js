@@ -1031,20 +1031,22 @@ async function selectSymbol(symbol, livePrice = null) {
 
   let data;
   let socketPinError = null;
-  try {
-    const selectionResponse = await fetch('/api/select-underlying',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
-    const selection = await readJsonResponse(selectionResponse, 'FYERS UNDERLYING SELECTION');
-    if (!selectionResponse.ok || !['UNDERLYING_PINNED_TO_SOCKET_SLICE','UNCHANGED'].includes(selection.status)) {
-      throw new Error(selection.reason || 'Underlying socket subscription was not confirmed');
+  // Start live-feed pinning and historical chart retrieval together. A delayed
+  // F&O master/socket pin must not hold up independently verifiable chart data.
+  const socketPinPromise = (async () => {
+    try {
+      const selectionResponse = await fetch('/api/select-underlying',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
+      const selection = await readJsonResponse(selectionResponse, 'FYERS UNDERLYING SELECTION');
+      if (!selectionResponse.ok || !['UNDERLYING_PINNED_TO_SOCKET_SLICE','UNCHANGED'].includes(selection.status)) {
+        throw new Error(selection.reason || 'Underlying socket subscription was not confirmed');
+      }
+    } catch (error) {
+      // Live socket pinning is required for fresh-tick trading gates, not for
+      // independently verified historical candles. Keep the chart available
+      // while clearly marking the live feed as unavailable and NO TRADE.
+      socketPinError = String(error.message || 'Underlying socket subscription was not confirmed');
     }
-    if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
-  } catch (error) {
-    // Live socket pinning is required for fresh-tick trading gates, not for
-    // independently verified historical candles. Keep the chart available
-    // while clearly marking the live feed as unavailable and NO TRADE.
-    socketPinError = String(error.message || 'Underlying socket subscription was not confirmed');
-  }
-  if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+  })();
 
   try {
     data = await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history');
@@ -1055,7 +1057,10 @@ async function selectSymbol(symbol, livePrice = null) {
 
     drawHistoryChart(data.candles);
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);
-    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED 5-MIN CANDLES' + (socketPinError ? ' · LIVE FEED UNAVAILABLE · NO TRADE' : '');
+    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED 5-MIN CANDLES';
+    await socketPinPromise;
+    if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+    if (socketPinError) title.textContent += ' · LIVE FEED UNAVAILABLE · NO TRADE';
   } catch (error) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
     area.replaceChildren();

@@ -90,5 +90,18 @@ The current `DAILY_TREND_5M_PULLBACK` implementation is a 5-minute EMA20 pullbac
 ## Status
 
 - **COMPLETED:** Safe concept assessment from previously inventoried Spider70 materials and comparison against current main-branch strategy/scanner architecture.
-- **PENDING:** Fresh full-content retrieval of the large archive in the current session (OneDrive fetch returned read-only 403); detailed formula-by-formula parsing of all 22 QRY5 files; any implementation work.
+- **PENDING:** Concatenation and integrity verification of the seven fetched split parts; extraction and full-content inventory; detailed formula-by-formula parsing of all 22 QRY5 files; any implementation work.
 - **NOT DONE:** No Spider70 executable was run; no proprietary code was copied; no production code or trading behaviour was changed.
+
+
+## Retrieval status correction — 2026-12-03
+
+The initial browser-style OneDrive download route returned a read-only 403, but the files were subsequently fetched successfully using the Graph item endpoint. The seven large-archive parts in `NEW UPGRADE AI/New folder (3)` are present in the working area:
+
+- `ezyZip.z01` through `ezyZip.z06`: six parts of 100,000,000 bytes each.
+- `ezyZip.zip`: final part of 59,996,819 bytes.
+- Total fetched: 659,996,819 bytes.
+
+**Important:** Successful file retrieval is not proof that the split archive is valid. The parts have not yet been concatenated, integrity-tested, or extracted in this session. The small trial archive remains a separate file and must not be confused with the final `ezyZip.zip` part of the large archive. No original part has been modified and no executable or batch file has been run.
+
+The archive-level inventory and QRY5 formula review therefore remain pending until the join, integrity test, and extraction can be completed.

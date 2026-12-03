@@ -178,7 +178,7 @@ async function drainRestQueue() {
       // bypasses either rolling limit; 8/5m is defensive headroom, not a broker quota.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
-        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),8));
+        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
         const backgroundWindowWait = isRestBackgroundPriority(job.priority)
           ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
           : 0;
@@ -199,7 +199,7 @@ async function drainRestQueue() {
       });
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
-          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),8));
+          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
           const backgroundWait = isRestBackgroundPriority(job.priority)
             ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
@@ -700,7 +700,7 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     queueAdmissionAllowed: Number(priority) === REST_PRIORITY.SCANNER && isFyersHistoryPath(path),
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
-    totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,8)),
+    totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6)),
     backgroundWindowWaitMs: background
       ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
       : 0,
@@ -768,7 +768,7 @@ export function getRestDiagnostics(now = Date.now()) {
     minGapMs: MIN_REST_GAP_MS,
     rollingWindowLimitPerMinute: 2,
     rollingWindowLimitPerFiveMinutes: 8,
-    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,8),
+    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6),
     nonEntryRollingWindowLimitPerMinute: 2,
     entryReservedSlotsPerMinute: 0,
     backgroundRollingWindowLimitPerMinute: 1,

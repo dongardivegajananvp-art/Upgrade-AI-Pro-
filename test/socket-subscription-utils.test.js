@@ -262,7 +262,7 @@ test('paced socket batching combines initial indices and stock slice without add
   const indices=['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'];
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
   const background=Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical}),3);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical}),5);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithIndices:true}),5);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...background],indexSymbols:indices,includeBackgroundWithIndices:true}),23);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical}),2);

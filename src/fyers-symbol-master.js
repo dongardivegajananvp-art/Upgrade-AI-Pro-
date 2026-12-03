@@ -21,7 +21,6 @@ export function compactOptionMasterRows(master) {
     tickSize: row.tickSize,
     strikePrice: row.strikePrice,
     underSym: row.underSym,
-    underFyTok: row.underFyTok,
     fyToken: row.fyToken
   }));
 }

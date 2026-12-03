@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,8 @@ import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
+import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
+import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -107,6 +110,9 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   setActiveTradeOptionSymbols([]);
   lastPinnedActiveSetupContractsKey='';
   activeSetupSessionDate=sessionDate;
+  durableAutonomousEntryWorker?.stop();
+  durableAutonomousEntryWorker=null;
+  durableWorkerStartedAtMs=0;
   activeSetupLedgerController=null;
   activeSetupLedgerRestorePromise=null;
   durableLedgerMutationQueue=Promise.resolve();
@@ -137,6 +143,8 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
 let autonomousEntryWorker = null;
+let durableAutonomousEntryWorker = null;
+let durableWorkerStartedAtMs = 0;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
 const fnoSymbolScanLedger = new Map();
@@ -373,6 +381,7 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         fnoStrategyScanBusy=false;
       }
+      publishDurableEntryCandidates();
       return;
     }
     if (fnoStrategyScanCursor>=scanLimit) return;
@@ -508,6 +517,7 @@ function startFnoStrategyScanner() {
         rssBytes:memory.rss,
         heapUsedBytes:memory.heapUsed
       }));
+      publishDurableEntryCandidates();
     }
     if (fnoStrategyScanCursor>=scanLimit && fnoStrategyScanLoggedRotation!==snapshot.rotationIndex) {
       fnoStrategyScanLoggedRotation=snapshot.rotationIndex;
@@ -1024,6 +1034,31 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
 }
 
 function startAutonomousEntryWorker() {
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured) {
+    if (durableAutonomousEntryWorker) return durableAutonomousEntryWorker.snapshot();
+    const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate()});
+    if (!queueConfig.configured || !queueConfig.store) throw new Error(queueConfig.reason||'Durable Autonomous Entry queue storage is unavailable');
+    durableWorkerStartedAtMs=Date.now();
+    durableAutonomousEntryWorker=createDurableAutonomousEntryWorker({
+      store:queueConfig.store,
+      getCandidates:getAutonomousEntryCandidates,
+      processCandidate:processAutonomousEntryCandidate,
+      isSessionOpen:isNseSignalWindow,
+      isCandidateRediscoveryReady:(row,timestamp)=>{
+        const scan=fnoSymbolScanLedger.get(String(row.underlying||''));
+        const scanAt=Date.parse(scan?.scannedAt||'');
+        const sourceCandleTime=Number(row.sourceCandleTime);
+        const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
+        const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
+        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=10*60*1000;
+        return scannerRevalidated||candidateExpired;
+      },
+      workerId:'upgrade-ai-pro:'+process.pid+':'+randomUUID(),
+      onEvent:event=>console.info('[AUTONOMOUS_ENTRY_DURABLE_WORKER]',JSON.stringify(event))
+    });
+    return durableAutonomousEntryWorker.start();
+  }
   if (autonomousEntryWorker) return autonomousEntryWorker.snapshot();
   autonomousEntryWorker = createAutonomousEntryWorker({
     getCandidates:getAutonomousEntryCandidates,
@@ -1034,6 +1069,11 @@ function startAutonomousEntryWorker() {
     onEvent:event=>console.info('[AUTONOMOUS_ENTRY_WORKER]',JSON.stringify(event))
   });
   return autonomousEntryWorker.start();
+}
+function publishDurableEntryCandidates() {
+  if (durableAutonomousEntryWorker && activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY') {
+    void durableAutonomousEntryWorker.discover();
+  }
 }
 
 function getSessionMarketData() {
@@ -1538,7 +1578,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

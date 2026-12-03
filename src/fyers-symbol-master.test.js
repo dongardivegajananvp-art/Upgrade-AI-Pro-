@@ -1,7 +1,7 @@
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './fno-master-retry.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFnoEquityUniverse, verifyOptionContractRow, filterIndexOptionContracts } from './fyers-symbol-master.js';
+import { buildFnoEquityUniverse, verifyOptionContractRow, filterIndexOptionContracts, buildIndexSpotSymbolMap } from './fyers-symbol-master.js';
 
 test('maps active F&O underlyings using official NSE cash ticker', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
@@ -128,4 +128,22 @@ test('filters active six-index option strikes from official master rows only',()
  assert.equal(found.length,1);assert.equal(found[0].symbol,'NSE:NIFTY26DEC25000CE');
  assert.equal(found[0].lotSize,65);assert.equal(found[0].tickSize,0.05);
  assert.throws(()=>filterIndexOptionContracts(rows,{underlying:'SBIN',now}),/six official NSE index F&O underlyings/);
+});
+
+
+test('maps six NSE index spot tickers only through official F&O-underlying and CM-master token matches',()=>{
+ const names=['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'];
+ const spot=['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX','NSE:MIDCPNIFTY-INDEX','NSE:NIFTYNXT50-INDEX','NSE:NIFTYFPI-INDEX'];
+ const fo=Object.fromEntries(names.map((underlying,index)=>['NSE:'+underlying+'26DEC'+index+'CE',{
+  symTicker:'NSE:'+underlying+'26DEC'+index+'CE',underSym:underlying,underFyTok:String(700+index),optType:'CE',tradeStatus:1
+ }]));
+ const cm=Object.fromEntries(spot.map((symTicker,index)=>[symTicker,{symTicker,fyToken:String(700+index),tradeStatus:1}]));
+ const mapping=buildIndexSpotSymbolMap(fo,cm);
+ assert.deepEqual(mapping,Object.fromEntries(names.map((name,index)=>[name,spot[index]])));
+});
+test('does not invent a spot-index ticker when official CM master has no matching underlying token',()=>{
+ const mapping=buildIndexSpotSymbolMap({
+  'NSE:NIFTYFPI26DEC100CE':{symTicker:'NSE:NIFTYFPI26DEC100CE',underSym:'NIFTYFPI',underFyTok:'900',optType:'CE',tradeStatus:1}
+ },{});
+ assert.deepEqual(mapping,{NIFTY:null,BANKNIFTY:null,FINNIFTY:null,MIDCPNIFTY:null,NIFTYNXT50:null,NIFTYFPI:null});
 });

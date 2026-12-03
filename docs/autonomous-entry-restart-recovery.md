@@ -242,3 +242,52 @@ For these reasons the Redis adapter is engine- and transport-contract tested, bu
 - Durable server-authoritative active-setup ledger and option-feed pin restoration: pending.
 - Worker startup/lease integration and actual Render restart test: pending.
 - Production runtime, deployment, and order settings: unchanged.
+
+
+## 15. Event-driven worker and active-setup persistence design
+
+A source inspection of the current server and lifecycle code identified two important constraints that must shape any implementation.
+
+### Active setup writes must be transition-based
+
+The server's active-setup monitor calls `updateActiveSetupLifecycle()` on a one-second timer while any setup is ACTIVE. `updateActiveSetupFromTick()` refreshes transient observation fields (`feedStatus`, `lastObservedPrice`, `lastObservedExchangeTime`, and `lastObservedAt`) on every fresh tick, and changes the lifecycle to `STOP_LOSS_HIT` or `TARGET_HIT` only when the corresponding fixed level is crossed.
+
+Do **not** persist the full setup object on every tick. That would create unbounded write amplification and exhaust a small free command quota. The durable ledger should persist only lifecycle transitions:
+
+1. **Create:** persist the fixed, validated setup identity and immutable risk plan (session date, setup ID, underlying, exact option contract, strategy, side/strike/expiry, Entry, SL, Target, RR, entry time, setup candle time, schema version) before reporting the setup as durably retained.
+2. **Observe:** keep last-price, exchange-time, receive-time, and feed-status fields in process memory only. They are diagnostics, not restart authority.
+3. **Close:** when a fresh exact-contract tick crosses SL or Target, atomically persist the terminal status, exit price, and close time. Do not release the exact option pin or declare the setup fully closed until the durable close is acknowledged.
+4. **Restart:** load only current-session ACTIVE records from the server-side ledger. Revalidate the current official contract master, exact option identity, fixed risk plan and RR, then re-pin every exact contract. Reset transient observation fields to WAITING_FOR_TICK; never restore a previous quote or tick as fresh.
+5. **Failure:** if create/close persistence fails, expose a distinct durable-ledger failure and pause new Entry admission. Continue safe monitoring of already-retained exact contracts where possible. Never silently accept browser localStorage as the authoritative durable ledger.
+
+A close-write failure is especially important: the process may have observed a target/SL hit, but a restart could otherwise reload the old ACTIVE record. Keep the monitoring pin and re-evaluate with a fresh tick after recovery; do not admit a replacement setup until the terminal transition is durably committed or an explicit safe reconciliation has completed.
+
+### Event-driven queue wakeups
+
+The current scanner/worker cadence is five seconds. A durable queue must not call Redis `claim()` on every scanner timer tick. The Free-tier command budget makes that unsafe.
+
+Required orchestration:
+
+- Keep a bounded per-session in-process set of candidate keys already submitted by this process. Call durable `enqueue()` only on the first observation of a new key in that process; Redis idempotency remains the cross-restart authority.
+- Trigger one `claim()` attempt after a successful new durable insertion, and once during startup recovery after active setups have been restored and pinned.
+- If a claim returns a candidate, process it serially and re-fetch all current FYERS evidence. After completion, claim the next item only when the durable store reports that work remains.
+- If a claim returns no due item, it must also return the earliest pending retry deadline (or an equivalent next-wakeup value). Schedule one local wakeup for that deadline. When it fires, make one claim attempt; do not poll while waiting.
+- Persist retry deadlines before releasing the lease. Preserve the exact next-completed-5-minute-candle wait.
+- If the process restarts and loses its local timer, startup recovery performs a single claim/recovery call and receives the next due deadline again.
+- If storage fails, cancel further admission/claims and expose DURABLE_QUEUE_UNAVAILABLE. Do not fall back to the current in-memory production queue.
+
+The existing adapter prototype does not yet return the next pending wakeup, does not provide an active-setup ledger, and is not integrated with the worker. Those are explicit implementation gaps—not completed features.
+
+### Required transition and recovery tests
+
+- A fresh active setup is persisted once; one-second fresh-tick updates do not cause durable writes.
+- A stop-loss/target transition is persisted exactly once; a failed close write keeps the option pin and pauses replacement Entry.
+- Restart restores fixed Entry/SL/Target but clears all transient tick/quote fields.
+- An invalid/old-session contract or risk plan is rejected before pins are restored.
+- All active exact-contract pins are ready before the first queue claim.
+- Duplicate scanner observations within one process do not issue repeated durable enqueue calls.
+- A pending retry returns its next wakeup deadline; the worker makes no claim calls until that wakeup.
+- Restart loses the local timer but recovers the same persisted retry deadline with one startup claim.
+- Storage outage at startup or during enqueue/retry/close is visible and fail-closed; no memory fallback.
+
+**Implementation boundary:** until a no-cost durable provider is actually available and approved, keep this work as a design/test gate. Do not wire the adapter into `server.js`, do not claim restart recovery is complete, and do not change production Entry or order behavior.

@@ -2,8 +2,8 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, connectWithAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
-import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
+import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
@@ -62,6 +62,7 @@ let pendingUnsubscriptionSymbols = [];
 const pendingUnsubscriptionSet = new Set();
 let subscriptionFlushTimer = null;
 let socketRateLimitAttempt = 0;
+let socketReconnectAttempt = 0;
 let socketRateLimitUntil = 0;
 let socketRateLimitRecoveryTimer = null;
 let socketTransportConnected = false;
@@ -285,9 +286,11 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
           }));
           socket.connect();
         } catch (error) {
-          socketStatus = 'ERROR';
+          socketStatus = 'DISCONNECTED';
           lastError = safeError(error);
+          socketReconnectAttempt += 1;
           console.error('[FYERS_DATA] controlled WebSocket reconnect failed:', lastError);
+          scheduleSocketRateLimitRecovery(getRecoveryProbeRetryDelayMs(socketReconnectAttempt, 2_000, 60_000));
         }
         return;
       }
@@ -714,6 +717,7 @@ export function startMarketSocket() {
         return;
       }
       socketStatus = 'CONNECTED';
+      socketReconnectAttempt = 0;
       if (subscriptions.length > 100) {
         socketStatus = 'SUBSCRIPTION_LIMIT_BLOCKED';
         lastError = 'Subscription count exceeded the Standard plan 100-symbol limit';
@@ -781,12 +785,21 @@ export function startMarketSocket() {
         for (const symbol of pendingUnsubscriptionSymbols) pendingUnsubscriptionSet.add(symbol);
         for (const symbol of pendingSubscriptionSymbols) pendingSubscriptionSet.add(symbol);
         resetRateLimitAfterSubscriptionFlush = true;
+        // Disable the SDK's own reconnect loop while the provider hold is active.
+        // The app scheduler owns exactly one reconnect after cooldown; otherwise the
+        // SDK can reconnect every few seconds while all subscriptions are held.
+        try {
+          if (typeof socket?.close === 'function') socket.close();
+        } catch (closeError) {
+          console.warn('[FYERS_DATA] socket close during 1015 circuit-breaker failed:', safeError(closeError));
+        }
         scheduleSocketRateLimitRecovery(backoffMs);
-        console.warn('[FYERS_DATA] rate-limit backoff armed:', JSON.stringify({
+        console.warn('[FYERS_DATA] rate-limit circuit breaker armed:', JSON.stringify({
           attempt: socketRateLimitAttempt, backoffMs,
           retryAt: new Date(socketRateLimitUntil).toISOString(),
           transportConnected: socketTransportConnected,
-          pendingCount: pendingSubscriptionSymbols.length
+          pendingCount: pendingSubscriptionSymbols.length,
+          sdkAutoReconnect: false
         }));
       }
       console.error('[FYERS_DATA] socket error:', lastError);
@@ -798,17 +811,28 @@ export function startMarketSocket() {
       socketConnectedAt = null;
       socketTransportConnected = false;
       socketStatus = 'DISCONNECTED';
-      // FYERS Data Socket auto-reconnect is expected to restore prior SDK requests.
+      // No SDK auto-reconnect: all reconnects are serialized through the app-level
+      // scheduler so provider 1015 holds cannot be bypassed by transport retries.
       // Keep the SDK-requested set to avoid duplicate sends; it is not an exchange ACK.
       // Per-symbol fresh ticks, not this set, prove that the feed has resumed.
       console.warn('[FYERS_DATA] socket closed:', JSON.stringify({
         at:socketLastClosedAt, detail:socketLastCloseDetail,
         reconnectCount:socketReconnectCount, closeCount:socketCloseCount,
-        errorCount:socketErrorCount
+        errorCount:socketErrorCount,
+        rateLimitWaitMs:Math.max(0,socketRateLimitUntil-Date.now())
       }));
+      const waitMs=Math.max(0,socketRateLimitUntil-Date.now());
+      if(waitMs>0)scheduleSocketRateLimitRecovery(waitMs);
+      else {
+        socketReconnectAttempt+=1;
+        const retryMs=getRecoveryProbeRetryDelayMs(socketReconnectAttempt,2_000,60_000);
+        console.warn('[FYERS_DATA] controlled reconnect scheduled after close:',JSON.stringify({attempt:socketReconnectAttempt,retryMs}));
+        scheduleSocketRateLimitRecovery(retryMs);
+      }
     });
-    // Configure the SDK's reconnect handler before opening the transport.
-    connectWithAutoReconnect(socket, 1);
+    // Leave SDK auto-reconnect disabled. One application-level scheduler owns
+    // reconnect attempts and honors provider cooldowns without hidden retry loops.
+    socket.connect();
     return { status: socketStatus };
   } catch (error) {
     socketStatus = 'ERROR';

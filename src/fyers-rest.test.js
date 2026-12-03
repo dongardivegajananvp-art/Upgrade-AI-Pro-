@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
@@ -194,6 +194,13 @@ test('history lanes reserve one background slot alongside high-priority history 
   assert.equal(getHistoryRequestWindowWaitMs(entryRequests, now, 8), 0);
 });
 
+
+test('shared FYERS REST five-minute ceiling leaves headroom below the observed Cloudflare 1015 boundary', () => {
+  const now=Date.UTC(2026,11,3,5,0,0);
+  const six=Array.from({length:6},(_,i)=>({at:new Date(now-i*30_000).toISOString(),priority:REST_PRIORITY.CHART}));
+  assert.ok(getRestFiveMinuteWindowWaitMs(six,now)>0);
+  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now),0);
+});
 
 test('global FYERS REST budget caps all priorities at two requests per minute', () => {
   assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ENTRY), 2);

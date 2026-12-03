@@ -385,12 +385,14 @@ function accept(item) {
   const fallbackPercent = Number.isFinite(previousClose) && previousClose > 0 ? ((price - previousClose) / previousClose) * 100 : null;
   const reportedChange = item.ch ?? item.change;
   const reportedPercent = item.chp ?? item.changePercent;
+  const hasReportedPercent = reportedPercent !== undefined && reportedPercent !== null && Number.isFinite(Number(reportedPercent));
   const change = reportedChange !== undefined && reportedChange !== null && Number.isFinite(Number(reportedChange)) ? Number(reportedChange) : fallbackChange;
-  const changePercent = reportedPercent !== undefined && reportedPercent !== null && Number.isFinite(Number(reportedPercent)) ? Number(reportedPercent) : fallbackPercent;
+  const changePercent = hasReportedPercent ? Number(reportedPercent) : fallbackPercent;
+  const changePercentSource = hasReportedPercent ? 'FYERS_REPORTED' : fallbackPercent !== null ? 'PREVIOUS_CLOSE_FALLBACK' : 'MISSING';
   const cumulativeVolume = Number(item.v ?? item.volume ?? item.vol_traded_today);
   const receivedAt = Date.now();
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
-  const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
+  const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
   if (INDEX_SYMBOLS.includes(symbol)) {
     const bucket = Math.floor(exchangeTime / 300) * 300;
@@ -421,7 +423,9 @@ function accept(item) {
     if (!previousLogAt || tick.receivedAt - previousLogAt >= logIntervalMs) {
       tickTelemetryLoggedAt.set(symbol, tick.receivedAt);
       console.info('[FYERS_DATA] market tick received:', JSON.stringify({
-        symbol, receivedAt: new Date(tick.receivedAt).toISOString(),
+        symbol, price:tick.price, change:tick.change, changePercent:tick.changePercent,
+        changePercentSource:tick.changePercentSource,
+        receivedAt: new Date(tick.receivedAt).toISOString(),
         exchangeTime: new Date(tick.exchangeTime * 1000).toISOString(),
         receiveAgeMs: Date.now() - tick.receivedAt, exchangeAgeMs: Math.round((Date.now() / 1000 - tick.exchangeTime) * 1000),
         fresh: isFresh(tick), index: INDEX_SYMBOLS.includes(symbol),

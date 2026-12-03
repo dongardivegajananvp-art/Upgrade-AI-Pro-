@@ -45,6 +45,12 @@ test('ledger load is session-scoped and returns revisioned server state', async 
   assert.equal(fake.calls.length, 1);
 });
 
+test('empty Redis ledger representation loads as an empty array', async () => {
+  const fake = fakeFetch(async () => ({ ok: true, revision: 0, setups: {} }));
+  const store = createUpstashActiveSetupLedgerStore({ ...base, fetchImpl: fake.fetchImpl });
+  assert.deepEqual(await store.load(), { revision: 0, setups: [] });
+});
+
 test('ledger replace uses atomic revision compare-and-swap and returns new revision', async () => {
   const fake = fakeFetch(async command => {
     assert.equal(command[0], 'EVAL');

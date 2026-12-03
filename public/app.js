@@ -1898,3 +1898,90 @@ fnoSearchInput.addEventListener('keydown',event=>{
 });
 
 renderActiveSetups();
+
+
+// Independent Index Option Search: official active contracts only. It does not
+// modify the selected stock or its existing Stock Option Search controls.
+const indexOptionUnderlying=document.querySelector('#index-option-underlying');
+const indexOptionSideButtons={CE:document.querySelector('#index-ce-select'),PE:document.querySelector('#index-pe-select')};
+const indexOptionExpiry=document.querySelector('#index-option-expiry');
+const indexOptionStrike=document.querySelector('#index-option-strike-search');
+const indexOptionContract=document.querySelector('#index-option-contract');
+const indexOptionStatus=document.querySelector('#index-option-status');
+let indexOptionSide='CE',indexOptionSelectedSymbol=null,indexOptionSearchGeneration=0;
+async function searchIndexOptionContracts(){
+ const generation=++indexOptionSearchGeneration;
+ indexOptionStatus.textContent='SEARCHING CURRENT OFFICIAL FYERS MASTER';
+ try{
+  const query=new URLSearchParams({underlying:indexOptionUnderlying.value,side:indexOptionSide,strike:indexOptionStrike.value.trim()});
+  if(indexOptionExpiry.value)query.set('expiry',indexOptionExpiry.value);
+  const response=await fetch('/api/index-option-contracts?'+query.toString(),{cache:'no-store'});
+  const payload=await readJsonResponse(response,'INDEX OPTION CONTRACT SEARCH');
+  if(generation!==indexOptionSearchGeneration)return;
+  if(!response.ok)throw new Error(payload.reason||'Official index option master unavailable');
+  indexOptionContract.replaceChildren();
+  if(!payload.contracts?.length){
+   indexOptionContract.append(new Option('NO ACTIVE CONTRACTS',''));
+   indexOptionStatus.textContent='NO ACTIVE CONTRACTS · '+payload.underlying+' · '+indexOptionSide;
+   indexOptionSelectedSymbol=null;
+   document.querySelector('#index-option-lot').textContent='—';
+   document.querySelector('#index-option-tick').textContent='—';
+   document.querySelector('#index-option-ltp').textContent='—';
+   return;
+  }
+  if(!indexOptionExpiry.value){
+   const dates=[...new Set(payload.contracts.map(c=>c.expiryDate))];
+   indexOptionExpiry.replaceChildren(new Option('ALL ACTIVE',''));
+   for(const day of dates)indexOptionExpiry.append(new Option(day,day));
+  }
+  for(const contract of payload.contracts){
+   const label=contract.expiryDate+' · '+contract.strike+' '+contract.side+' · LOT '+contract.lotSize+' · TICK '+contract.tickSize;
+   indexOptionContract.append(new Option(label,contract.symbol));
+  }
+  indexOptionStatus.textContent=payload.count+' OFFICIAL ACTIVE CONTRACTS · '+payload.underlying+' · '+indexOptionSide;
+  indexOptionContract.selectedIndex=0;
+  await selectIndexOptionContract(indexOptionContract.value,generation);
+ }catch(error){
+  if(generation!==indexOptionSearchGeneration)return;
+  indexOptionContract.replaceChildren(new Option('CONTRACT SEARCH UNAVAILABLE',''));
+  indexOptionStatus.textContent='SEARCH UNAVAILABLE · '+String(error.message||'FYERS master unavailable');
+ }
+}
+async function selectIndexOptionContract(symbol,generation=indexOptionSearchGeneration){
+ if(!symbol)return;
+ try{
+  const response=await fetch('/api/select-index-option',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
+  const payload=await readJsonResponse(response,'INDEX OPTION CONTRACT VERIFICATION');
+  if(generation!==indexOptionSearchGeneration||indexOptionContract.value!==symbol)return;
+  if(!response.ok||payload.status!=='INDEX_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED')throw new Error(payload.reason||'Contract verification failed');
+  indexOptionSelectedSymbol=payload.contract.symbol;
+  document.querySelector('#index-option-lot').textContent=showNumber(payload.contract.lotSize,0);
+  document.querySelector('#index-option-tick').textContent=showNumber(payload.contract.tickSize,4);
+  document.querySelector('#index-option-ltp').textContent='WAITING FOR FRESH FYERS TICK';
+  indexOptionStatus.textContent='OFFICIAL CONTRACT VERIFIED · '+payload.contract.symbol+' · '+(payload.subscription?.status||'SUBSCRIPTION REQUESTED');
+ }catch(error){
+  if(generation!==indexOptionSearchGeneration)return;
+  indexOptionSelectedSymbol=null;
+  document.querySelector('#index-option-ltp').textContent='—';
+  indexOptionStatus.textContent='CONTRACT NOT VERIFIED · '+String(error.message||'No action');
+ }
+}
+async function refreshIndexOptionQuote(){
+ if(!indexOptionSelectedSymbol)return;
+ try{
+  const response=await fetch('/api/index-option-quote?symbol='+encodeURIComponent(indexOptionSelectedSymbol),{cache:'no-store'});
+  const payload=await response.json();
+  if(indexOptionSelectedSymbol!==payload.contract?.symbol)return;
+  const tick=payload.tick;
+  document.querySelector('#index-option-ltp').textContent=payload.status==='FRESH'&&tick?.fresh
+   ?'₹'+showNumber(tick.price,2):payload.status==='STALE'?'STALE · NO TRADE':'WAITING FOR FRESH TICK';
+ }catch{}
+}
+indexOptionSideButtons.CE.addEventListener('click',()=>{indexOptionSide='CE';indexOptionSideButtons.CE.classList.add('active');indexOptionSideButtons.PE.classList.remove('active');void searchIndexOptionContracts();});
+indexOptionSideButtons.PE.addEventListener('click',()=>{indexOptionSide='PE';indexOptionSideButtons.PE.classList.add('active');indexOptionSideButtons.CE.classList.remove('active');void searchIndexOptionContracts();});
+document.querySelector('#index-option-search-button').addEventListener('click',()=>void searchIndexOptionContracts());
+indexOptionUnderlying.addEventListener('change',()=>{indexOptionExpiry.replaceChildren(new Option('ALL ACTIVE',''));void searchIndexOptionContracts();});
+indexOptionExpiry.addEventListener('change',()=>void searchIndexOptionContracts());
+indexOptionContract.addEventListener('change',()=>void selectIndexOptionContract(indexOptionContract.value));
+let indexOptionQuoteRefreshAt=0;
+setInterval(()=>{if(indexOptionSelectedSymbol&&Date.now()-indexOptionQuoteRefreshAt>=2500){indexOptionQuoteRefreshAt=Date.now();void refreshIndexOptionQuote();}},2500);

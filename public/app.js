@@ -241,6 +241,18 @@ function updateIndexEngineControls(engine={}) {
   }
   if(!indexEngineUiEnabled) {
     indexOptionSelectedSymbol=null;
+    if(selectedSymbol&&selectedSymbol.endsWith('-INDEX')) {
+      selectedSymbol=null;chartCandles=[];chartLiveCandle=null;chartSetupLevels=null;
+      const title=document.querySelector('#symbol');
+      const area=document.querySelector('#chart-area');
+      if(title) title.textContent='SELECT A SYMBOL';
+      if(area) {
+        area.replaceChildren();
+        const empty=document.createElement('div');empty.className='chart-empty';
+        empty.textContent='Index Engine is OFF. Start it to load Index charts.';
+        area.append(empty);
+      }
+    }
     const quote=document.querySelector('#index-option-ltp');
     if(quote) quote.textContent='INDEX ENGINE OFF';
     const optionStatus=document.querySelector('#index-option-status');
@@ -962,12 +974,12 @@ async function selectIndexSymbol(symbol) {
     await clearSelectedOption();
     const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY');
     if(!Array.isArray(data.candles)||!data.candles.length)throw new Error(data.reason||'Verified FYERS index history unavailable');
-    if(selectedSymbol!==symbol)return;
+    if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
     drawHistoryChart(data.candles);selectedUnderlyingPrice=Number(data.candles.at(-1)?.close)||null;
     title.textContent=`${symbol} · FYERS HISTORY · ${data.count} COMPLETED 5-MIN INDEX CANDLES`;
     document.querySelector('#chart-candle-status').textContent='INDEX HISTORY · COMPLETED FYERS CANDLES';
   } catch(error) {
-    if(selectedSymbol!==symbol)return;
+    if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
     area.replaceChildren();const note=document.createElement('div');note.className='chart-empty';
     note.textContent=String(error.message||'Index history unavailable')+' · NO SYNTHETIC DATA';
     area.append(note);title.textContent=symbol+' · INDEX HISTORY UNAVAILABLE';

@@ -132,18 +132,19 @@ test('filters active six-index option strikes from official master rows only',()
 
 
 test('maps six NSE index spot tickers only through official F&O-underlying and CM-master token matches',()=>{
+ const now=Date.UTC(2026,11,3,4,0),expiry=String(Math.floor((now+30*86400000)/1000));
  const names=['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'];
  const spot=['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX','NSE:MIDCPNIFTY-INDEX','NSE:NIFTYNXT50-INDEX','NSE:NIFTYFPI-INDEX'];
  const fo=Object.fromEntries(names.map((underlying,index)=>['NSE:'+underlying+'26DEC'+index+'CE',{
-  symTicker:'NSE:'+underlying+'26DEC'+index+'CE',underSym:underlying,underFyTok:String(700+index),optType:'CE',tradeStatus:1
+  symTicker:'NSE:'+underlying+'26DEC'+index+'CE',underSym:underlying,underFyTok:String(700+index),expiryDate:expiry,optType:'CE',tradeStatus:1
  }]));
  const cm=Object.fromEntries(spot.map((symTicker,index)=>[symTicker,{symTicker,fyToken:String(700+index),tradeStatus:1}]));
- const mapping=buildIndexSpotSymbolMap(fo,cm);
+ const mapping=buildIndexSpotSymbolMap(fo,cm,now);
  assert.deepEqual(mapping,Object.fromEntries(names.map((name,index)=>[name,spot[index]])));
 });
 test('does not invent a spot-index ticker when official CM master has no matching underlying token',()=>{
  const mapping=buildIndexSpotSymbolMap({
-  'NSE:NIFTYFPI26DEC100CE':{symTicker:'NSE:NIFTYFPI26DEC100CE',underSym:'NIFTYFPI',underFyTok:'900',optType:'CE',tradeStatus:1}
- },{});
+  'NSE:NIFTYFPI26DEC100CE':{symTicker:'NSE:NIFTYFPI26DEC100CE',underSym:'NIFTYFPI',underFyTok:'900',expiryDate:String(Math.floor((Date.UTC(2026,11,3,4,0)+30*86400000)/1000)),optType:'CE',tradeStatus:1}
+ },{},Date.UTC(2026,11,3,4,0));
  assert.deepEqual(mapping,{NIFTY:null,BANKNIFTY:null,FINNIFTY:null,MIDCPNIFTY:null,NIFTYNXT50:null,NIFTYFPI:null});
 });

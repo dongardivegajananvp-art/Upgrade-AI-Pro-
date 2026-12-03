@@ -238,21 +238,21 @@ test('restored cached chart never suppresses a fresh verified history request fo
 
 test('restored chart remains visible while fresh verified FYERS history is requested', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('\\nfunction drawHistoryChart', start);
+  const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const flow = app.slice(start, end);
-  assert.match(flow, /const keepCachedChart = chartRestoredFromCache[\\s\\S]*?chartCandles\\.length > 0/);
+  assert.match(flow, /const keepCachedChart = chartRestoredFromCache[\s\S]*?chartCandles\.length > 0/);
   assert.match(flow, /CACHED CHART · VERIFYING FRESH FYERS HISTORY/);
-  assert.match(flow, /if \\(!keepCachedChart\\) \\{[\\s\\S]*?area\\.replaceChildren\\(\\)/);
+  assert.match(flow, /if \(!keepCachedChart\) \{[\s\S]*?area\.replaceChildren\(\)/);
   assert.ok(flow.indexOf('CACHED CHART · VERIFYING FRESH FYERS HISTORY') < flow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
 });
 
 test('stock chart removes the last live candle when its selected FYERS tick becomes stale', () => {
   const start = app.indexOf('async function refresh()');
-  const end = app.indexOf('\\nfunction ', start + 1);
+  const end = app.indexOf('\nfunction ', start + 1);
   assert.ok(start >= 0 && end > start, 'refresh implementation is present');
   const flow = app.slice(start, end);
-  assert.match(flow, /else if \\(chartViewMode==='UNDERLYING'[\\s\\S]*?chartLiveCandle = null;[\\s\\S]*?STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE/);
+  assert.match(flow, /else if \(chartViewMode==='UNDERLYING'[\s\S]*?chartLiveCandle = null;[\s\S]*?STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE/);
 });
 
 test('scanner UI reports twenty-symbol rotation and actual strategy checks', () => {

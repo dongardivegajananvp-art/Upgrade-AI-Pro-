@@ -125,11 +125,23 @@ function normalizeReservation(item) {
       !positiveFinite(item.riskInr)) {
     throw new TypeError('Reservation requires non-empty id, underlying, contract and positive riskInr');
   }
+  let metadata;
+  if (item.metadata !== undefined) {
+    if (!item.metadata || typeof item.metadata !== 'object' || Array.isArray(item.metadata)) {
+      throw new TypeError('Reservation metadata must be a plain object when supplied');
+    }
+    const encoded = JSON.stringify(item.metadata);
+    if (typeof encoded !== 'string' || encoded.length > 12000) {
+      throw new TypeError('Reservation metadata must be JSON serializable and no larger than 12 KB');
+    }
+    metadata = JSON.parse(encoded);
+  }
   return {
     id: item.id.trim(),
     underlying: item.underlying.trim().toUpperCase(),
     contract: item.contract.trim().toUpperCase(),
-    riskInr: Number(item.riskInr)
+    riskInr: Number(item.riskInr),
+    ...(metadata === undefined ? {} : { metadata })
   };
 }
 

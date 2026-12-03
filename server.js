@@ -107,7 +107,14 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   setActiveTradeOptionSymbols([]);
   lastPinnedActiveSetupContractsKey='';
   activeSetupSessionDate=sessionDate;
-  console.info('[ACTIVE_SETUPS] daily NSE session reset:',JSON.stringify({previousSession,sessionDate,cleared:true,orders:'DISABLED'}));
+  activeSetupLedgerController=null;
+  activeSetupLedgerRestorePromise=null;
+  durableLedgerMutationQueue=Promise.resolve();
+  durableLifecycleCommitPending=false;
+  const hasDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  const hasCompleteDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()&&String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  activeSetupLedgerDurabilityStatus=hasDurableConfig?(hasCompleteDurableConfig?'DURABLE_LEDGER_RESTORE_PENDING':'DURABLE_LEDGER_CONFIGURATION_INVALID'):'LEGACY_BROWSER_RESTORE_REQUIRED';
+  console.info('[ACTIVE_SETUPS] daily NSE session reset:',JSON.stringify({previousSession,sessionDate,cleared:true,durableRestoreRequired:hasCompleteDurableConfig,orders:'DISABLED'}));
   return true;
 }
 let fnoStrategyScanBusy = false;
@@ -1041,6 +1048,9 @@ function startFyersRefreshMonitor() {
 
 function ensureFyersMarketStarted() {
   startFyersRefreshMonitor();
+  const hasDurableUrl=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim());
+  const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
   const market = startMarketSocket();
   startIndexStrategyScanner();
   startActiveSetupMonitor();

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const source = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+
+function section(start, end) {
+  const a = source.indexOf(start);
+  assert.notEqual(a, -1, `missing server integration section: ${start}`);
+  const b = source.indexOf(end, a + start.length);
+  assert.notEqual(b, -1, `missing server integration boundary: ${end}`);
+  return source.slice(a, b);
+}
+
+test('durable server restore is triggered only after current official F&O master is loaded', () => {
+  const master = section('fnoUniverseLoadedDate = date;', 'fnoUniverseLoadRetryAt = 0;');
+  assert.match(master, /initializeDurableActiveSetupLedger\(\)/);
+  assert.ok(master.indexOf('fnoUniverseLoadedDate = date;') < master.indexOf('initializeDurableActiveSetupLedger()'));
+});
+
+test('durable restore validates official current-session option contracts and fixed risk plans', () => {
+  const validator = section('function validateDurableActiveSetup(row)', 'function applyDurableActiveSetupSnapshot');
+  assert.match(validator, /row\.sessionDate !== getNseSessionDate\(\)/);
+  assert.match(validator, /normalizeActiveSetup\(row\)/);
+  assert.match(validator, /STOP_LOSS_HIT','TARGET_HIT/);
+  assert.match(validator, /WAITING_FOR_TICK/);
+  assert.match(validator, /lastObservedPrice:null/);
+});
+
+test('server publishes durable restored ledger only after exact option pins are ready', () => {
+  const restore = section('function initializeDurableActiveSetupLedger()', 'function updateActiveSetupLifecycle');
+  assert.ok(restore.indexOf('store,validateSetup:validateDurableActiveSetup') < restore.indexOf('activeSetupLedgerController.restore()'));
+  assert.match(restore, /pinContracts:contracts=>setActiveTradeOptionSymbols\(contracts\)/);
+  assert.match(restore, /startWorker:\(\)=>startAutonomousEntryWorker\(\)/);
+  assert.match(restore, /no memory fallback is allowed/);
+});
+
+test('new setup is durably committed before it is accepted into the server ledger', () => {
+  const create = section('const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL', 'async function processAutonomousEntryCandidate');
+  assert.match(create, /enqueueDurableLedgerMutation/);
+  assert.match(create, /'SETUP_CREATED'/);
+  assert.match(create, /DURABLE_LEDGER_WRITE_FAILED_NO_TRADE/);
+  assert.match(create, /rollback=setActiveTradeOptionSymbols\(previousContracts\)/);
+});
+
+test('SL/Target transition is persisted before terminal setup is published and its pin is released', () => {
+  const lifecycle = section('function updateActiveSetupLifecycle(market)', 'function startActiveSetupMonitor()');
+  assert.match(lifecycle, /terminalUpdates\.push/);
+  assert.match(lifecycle, /enqueueDurableLedgerMutation/);
+  assert.match(lifecycle, /SL_TARGET_TERMINAL_TRANSITION/);
+  assert.match(lifecycle, /terminal setup durably committed before option pin release/);
+  assert.match(lifecycle, /if \(!durableMode\)/);
+});
+
+test('durable mode blocks candidate admission until server restore is READY', () => {
+  const candidates = section('function getAutonomousEntryCandidates(', 'function releaseAutonomousCandidate(');
+  assert.match(candidates, /activeSetupLedgerController\?\.state\(\)\.status !== 'READY'/);
+});
+
+test('browser localStorage restore cannot overwrite durable server ledger', () => {
+  const route = section("if (req.method === 'POST' && url.pathname === '/api/active-setups')", "if (req.method === 'GET' && url.pathname.startsWith('/api/'))");
+  assert.match(route, /durableConfigured/);
+  assert.match(route, /activeSetupLedgerRestorePromise\?await activeSetupLedgerRestorePromise:null/);
+  assert.match(route, /browser restore cannot arm Entry/);
+  assert.ok(route.indexOf("if (durableConfigured)") < route.indexOf('planActiveSetupRestore('));
+});
+
+test('durable persistence stores setup plan and lifecycle only, not transient market observations', () => {
+  const serializer = section('function serializeActiveSetupForDurableLedger(setup)', 'function validateDurableActiveSetup');
+  assert.match(serializer, /entry:setup\.entry/);
+  assert.match(serializer, /stopLoss:setup\.stopLoss/);
+  assert.match(serializer, /target:setup\.target/);
+  assert.doesNotMatch(serializer, /lastObservedPrice|lastObservedExchangeTime|optionTick|candle/);
+});
+
+test('NSE session rollover discards prior controller and requires fresh session ledger restore', () => {
+  const reset = section('function resetActiveSetupSessionIfNeeded(', 'let fnoStrategyScanBusy');
+  assert.match(reset, /activeSetupLedgerController=null/);
+  assert.match(reset, /activeSetupLedgerRestorePromise=null/);
+  assert.match(reset, /DURABLE_LEDGER_RESTORE_PENDING/);
+});

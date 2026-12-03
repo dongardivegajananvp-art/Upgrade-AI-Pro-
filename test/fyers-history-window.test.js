@@ -115,6 +115,6 @@ test('Entry can reuse same-session shared history after chart display TTL expire
   const shared = {sessionDate:'2026-11-20',validUntil:now-1,value:{candles}};
   assert.equal(getReusableSharedFiveMinuteEntryHistory(shared,now).ok,true);
   assert.equal(getReusableSharedFiveMinuteEntryHistory({...shared,sessionDate:'2026-11-19'},now).ok,false);
-  const stale = {...shared,value:{candles:candles.map(c=>({...c,time:c.time-1800}))}}};
+  const stale = {...shared,value:{candles:candles.map(c=>({...c,time:c.time-1800))}};
   assert.equal(getReusableSharedFiveMinuteEntryHistory(stale,now).ok,false);
 });

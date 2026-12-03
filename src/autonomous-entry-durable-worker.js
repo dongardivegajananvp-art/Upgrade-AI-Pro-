@@ -154,7 +154,7 @@ export function createDurableAutonomousEntryWorker({
         .find(row => String(row?.key || '') === key);
       let result;
       if (!candidate && !isCandidateRediscoveryReady(claimed, now())) {
-        result = { status:'WAITING_FOR_CURRENT_FYERS_REDISCOVERY', retryable:true, retryAfterMs:5_000, reason:'Waiting for the current-session scanner to revalidate this candidate after restart' };
+        result = { status:'WAITING_FOR_CURRENT_FYERS_REDISCOVERY', retryable:true, retryAfterMs:60_000, reason:'Waiting for the current-session scanner to revalidate this candidate after restart' };
       } else if (!candidate) {
         result = { status:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE', reason:'Current FYERS-backed scanner no longer confirms this candidate key' };
       } else {

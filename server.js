@@ -31,6 +31,7 @@ import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
+import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
@@ -112,6 +113,10 @@ let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
+// Strategy candidates remain independent, but nearby candidates for the same
+// underlying share one short-lived discovery snapshot. Exact contract, live
+// option tick and completed option-candle gates are still checked per candidate.
+const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000 });
 // A stalled exact-option subscription must not occupy one of the two critical
 // setup feed pins indefinitely. Measure the four-minute timeout from the last fresh
 // exchange tick (or pin request before the first tick), not candidate creation, so a
@@ -156,11 +161,17 @@ function startIndexStrategyScanner() {
       return;
     }
     const symbol=INDEX_STRATEGY_SYMBOLS[indexStrategyScanCursor%INDEX_STRATEGY_SYMBOLS.length];
-    indexStrategyScanCursor=(indexStrategyScanCursor+1)%INDEX_STRATEGY_SYMBOLS.length;
     const tick=market.indices[symbol];
-    if (!isFreshIndexTick(tick,now)) return;
+    if (!isFreshIndexTick(tick,now)) {
+      // Skip only this stale index; do not let its missing tick block the other
+      // independently fresh indices.
+      indexStrategyScanCursor=(indexStrategyScanCursor+1)%INDEX_STRATEGY_SYMBOLS.length;
+      return;
+    }
     const dispatch=getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history');
     if (!dispatch.ready) {
+      // Preserve the selected index while the shared stock/index REST lane is
+      // occupied. Advancing here used to silently skip indices every poll.
       indexStrategyScannerStatus='WAITING_FOR_SHARED_REST_BUDGET';
       return;
     }
@@ -168,6 +179,9 @@ function startIndexStrategyScanner() {
     indexStrategyScannerStatus='RUNNING';
     try {
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'index-nine-strategy-5m');
+      // A completed upstream request consumes this index's turn, whether its
+      // candles are new or unchanged. Failed/held requests retain the turn.
+      indexStrategyScanCursor=(indexStrategyScanCursor+1)%INDEX_STRATEGY_SYMBOLS.length;
       const scanAt=Date.now();
       const latestMarket=getMarketData(scanAt);
       const latestTick=latestMarket.indices?.[symbol]||null;
@@ -796,8 +810,16 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
-    const chainPayload = await getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain');
+    const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
+      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain'));
+    const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;
+    if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
+      console.info('[AUTONOMOUS_ENTRY] shared option-chain discovery snapshot reused:',JSON.stringify({
+        underlying:candidate.symbol,cacheHit:chainSnapshot.cacheHit,sharedInFlight:chainSnapshot.sharedInFlight,
+        snapshotTtlMs:15_000
+      }));
+    }
     const selection = chooseDirectionalOption({
       optionsChain:chainData.optionsChain||[],underlyingPrice:Number(latestUnderlying.price),side:candidate.side
     });

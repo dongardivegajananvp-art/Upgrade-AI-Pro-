@@ -228,7 +228,8 @@ test('restored cached chart never suppresses a fresh verified history request fo
   const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const flow = app.slice(start, end);
-  assert.ok(flow.includes("if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING') return"));
+  assert.ok(flow.includes("if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return"));
+  assert.match(flow, /chartCandles\.length>0\) return/);
   assert.ok(app.includes('chartRestoredFromCache && selectedSymbol === underlyingTick?.symbol'));
   assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
 });

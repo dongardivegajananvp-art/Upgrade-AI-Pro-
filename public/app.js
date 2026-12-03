@@ -565,6 +565,14 @@ async function refresh() {
     if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol && underlyingTick.fresh) {
       chartLiveCandle = underlyingTick.liveCandle || null;
       if (!chartGestureActive) renderChartViewport();
+    } else if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol) {
+      // Never leave the last live candle drawn as if it were current after its
+      // exchange tick crosses the freshness gate. Completed history remains
+      // visible, but the live candle is removed until a fresh tick returns.
+      chartLiveCandle = null;
+      if (!chartGestureActive) renderChartViewport();
+      const candleStatus = document.querySelector('#chart-candle-status');
+      if (candleStatus) candleStatus.textContent = 'STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE';
     }
     if(chartViewMode==='OPTION'&&chartViewSymbol) updateOptionChartLiveStatus(md,chartViewSymbol);
     else renderLiveCandleSummary(underlyingTick);
@@ -970,6 +978,7 @@ async function ensureResearchContext(symbol) {
 async function selectSymbol(symbol, livePrice = null) {
   if (!symbol) return;
   if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return;
+  const keepCachedChart = chartRestoredFromCache && symbol === selectedSymbol && chartViewMode === 'UNDERLYING' && chartCandles.length > 0;
   chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
   // A persisted chart is display-only. Selecting that same symbol must still
   // fetch current verified FYERS history; never let a cache hit suppress reload.
@@ -1004,12 +1013,19 @@ async function selectSymbol(symbol, livePrice = null) {
   document.querySelector('#strike-select').replaceChildren(new Option('WAITING FOR VERIFIED CONTRACTS',''));
   const title = document.querySelector('#symbol');
   const area = document.querySelector('#chart-area');
-  title.textContent = symbol + ' · LOADING VERIFIED FYERS HISTORY';
-  area.replaceChildren();
-  const loading = document.createElement('div');
-  loading.className = 'chart-empty';
-  loading.textContent = 'Loading completed FYERS 5-minute candles. No synthetic candles are used.';
-  area.append(loading);
+  title.textContent = keepCachedChart
+    ? symbol + ' · CACHED CHART · VERIFYING FRESH FYERS HISTORY'
+    : symbol + ' · LOADING VERIFIED FYERS HISTORY';
+  if (!keepCachedChart) {
+    area.replaceChildren();
+    const loading = document.createElement('div');
+    loading.className = 'chart-empty';
+    loading.textContent = 'Loading completed FYERS 5-minute candles. No synthetic candles are used.';
+    area.append(loading);
+  } else {
+    document.querySelector('#chart-candle-status').textContent =
+      'CACHED HISTORY · VERIFYING FRESH FYERS DATA · NOT ACTIONABLE UNTIL LIVE TICK IS FRESH';
+  }
 
   let data;
   let socketPinError = null;

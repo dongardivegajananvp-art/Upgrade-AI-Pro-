@@ -170,176 +170,65 @@ Provider references:
 
 No Upstash account/database has been created, no credentials have been requested or stored, and no external service has been connected. User-side account creation and explicit approval are required before integration can be activated.
 
-## 12. Durable queue adapter proof-of-concept (2026-12-03)
+## 12. Implemented durable Active Setup Ledger and event-driven queue (2026-12-04)
 
-A standalone Upstash Redis REST queue adapter prototype has been added:
+### Durable Active Setup Ledger
 
+Files:
+- `src/active-setup-ledger-store.js`
+- `src/active-setup-ledger-controller.js`
+- `src/active-setup-ledger-compaction.js`
+
+The store uses session-date-scoped Redis keys and atomic revision compare-and-swap writes. It validates current-session ownership, unique setup IDs, active underlying/contract uniqueness, supported lifecycle statuses, and positive fixed Entry/SL/Target plans. The controller serializes writes, fails closed on provider errors or revision conflicts, and does not silently fall back to process memory.
+
+Server integration in `server.js`:
+- Durable restore begins only after the current-session official F&O/option master is loaded.
+- Every row is revalidated against the current session, exact current FYERS option-master contract, underlying mapping, and fixed risk plan.
+- Old ticks, quotes, candles and observation timestamps are cleared. Restored active setups start as `WAITING_FOR_TICK`.
+- All active exact option contracts must be pinned before the server publishes the restored ledger or starts the worker.
+- New setups are durably written before being published in the server ledger.
+- SL/Target terminal transitions are durably committed before the server replaces the active row and releases its option pin. If storage or pin update fails, the prior active row remains in memory and pinned; Entry admission pauses.
+- Durable writes are transition-based, not once per one-second monitor tick. Only fixed setup identity/risk/lifecycle fields are stored; transient market observations are never persisted.
+- The ledger compactor keeps every active setup plus the newest terminal outcome per underlying. Its 500-row bound is for this compacted snapshot, not a daily signal/entry cap.
+- On NSE session rollover the old controller and worker are stopped; the new session waits for its official master and fresh durable restore.
+- In durable mode the browser's localStorage payload is ignored as an authority. The UI replaces stale local ACTIVE rows with the server snapshot once durable state is available.
+
+### Event-driven durable candidate queue
+
+Files:
 - `src/autonomous-entry-queue-store.js`
-- `src/autonomous-entry-queue-store.test.js`
+- `src/autonomous-entry-durable-worker.js`
 
-The adapter uses one Redis Lua `EVAL` operation per enqueue, claim, complete, or retry. Its intended atomic invariants are:
+- The durable worker replaces the legacy 5-second process-memory worker when both Upstash variables are configured.
+- It makes one claim on startup. Candidate enqueue happens only on scanner/warmup completion events, with a local seen-key set plus Redis idempotency. The scanner timer does not poll Redis.
+- Redis stores only candidate identity, underlying, strategy, direction, source candle time and discovery time. A claim re-resolves the candidate from current cached FYERS scanner output; all market evidence and official option contracts are reacquired/revalidated.
+- Retry deadlines are persisted and use one-shot local wake-up timers. After completion, the worker claims again only if Redis reports pending work. An empty queue sleeps until a new scanner insertion.
+- A queued candidate from a prior process is not trusted: it must be rediscovered by a current-session scanner pass; candidates whose source candle is obsolete are completed as non-actionable.
+- Redis leases support crash recovery; the server uses the maximum supported five-minute lease.
+- Any enqueue/claim/retry/complete failure pauses the durable worker. There is no memory-queue fallback.
+- The default 200-item limit bounds only PENDING/LEASED backlog. Completed candidate keys remain idempotent for the session TTL but do not consume pending capacity. This is not a daily signal/entry limit.
 
-- Session-date-scoped queue key; candidate records cannot silently cross NSE sessions.
-- Idempotent candidate enqueue by `candidateKey`.
-- Bounded queue capacity (default 200, hard maximum 1,000).
-- Single atomic claim with a worker lease and attempt counter.
-- Expired leases become claimable again.
-- Only the current lease owner can complete or retry a claimed candidate.
-- Storage HTTP errors, malformed responses, quota errors, and configuration errors propagate; callers must fail closed.
-- Seven-day Redis TTL is cleanup only, not a substitute for explicit session expiry or active-setup lifecycle handling.
+### Verification coverage
 
-This is **adapter-only prototype code**. It is not imported by `server.js`, is not connected to the existing worker, and is not enabled in production. The current worker's process-memory queue and `PROCESS_MEMORY_ONLY_RESTART_LOSS` diagnostic remain unchanged.
+- Controller tests cover restore evidence clearing, exact pin-before-worker ordering, pin/load failure, durable close-before-publish, revision conflict fail-closed behavior, and serialized writes.
+- Active ledger Redis 7 tests cover revisioned save/load, compare-and-swap conflict, session isolation and the adapter HTTP contract through a local Redis-backed shim.
+- Durable worker tests cover startup claim, scanner-triggered enqueue, exact retry deadlines, restart rediscovery, storage failure pause, and no empty-queue polling.
+- Queue Redis 7 tests cover idempotent enqueue, pending-only capacity, lease expiry/reclaim, stale owner rejection, retry deadlines, completion wake-up metadata, concurrent claims and completed-key deduplication.
+- Server integration tests check startup restore after official master readiness, exact contract validation, create/close persistence gates, browser restore authority, session rollover, and durable worker event-driven wiring.
+- Client sync tests check that durable server snapshots replace rather than merge stale browser-local ACTIVE rows.
 
-**Free-tier quota rule:** do not call `claim()` on a fixed 5-second polling loop. At 500,000 commands/month, a 5-second poll alone exceeds the Free quota. Any later integration must use a deliberately bounded wake-up strategy, measure command use, and pause new admissions before quota exhaustion. It must not switch silently to an in-memory production queue.
+### Activation and production boundary
 
-**Test boundary:** the new tests validate input contracts, request construction, fail-closed HTTP behavior, and source-level Lua invariants using a deterministic fake HTTP transport. The deterministic fake-transport tests do not execute Redis Lua. The separate Redis 7 CI integration suite below executes the scripts against a real Redis engine. A real Upstash REST/provider integration test is still required before the adapter can be considered provider-validated.
+- Durable mode requires both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Render. If only one is configured, the server reports invalid configuration and blocks Entry.
+- If neither is configured, the existing browser-restore compatibility path remains available and is explicitly labelled `LEGACY_BROWSER_RESTORE_REQUIRED`; that mode is **not** durable restart recovery.
+- No Upstash account/database has been provisioned, no credentials have been requested or stored, and no payment method or paid resource has been added.
+- Disposable Redis 7 CI proves Lua semantics and a local REST-shim contract only. It does not prove the real Upstash REST gateway, Free-tier quota accounting, provider availability, or Render restart behavior.
+- No production merge, deploy, runtime change, or order enablement has occurred. Orders remain disabled.
 
+### Remaining gates
 
-## 13. Real Redis Lua integration harness (2026-12-03)
+1. Final CI and Verify must both pass on the latest PR head.
+2. Actual Upstash Free provider integration and restart test require the user to create/connect the Free database and configure Render secrets; no paid upgrade.
+3. A Render restart/recovery test must verify server ledger load, current contract validation, exact pins, worker readiness, and SL/Target close persistence.
+4. PR #269 remains open/Draft until separately approved for merge/deploy.
 
-The Lua scripts are now exported for direct engine-level integration tests in `src/autonomous-entry-queue-store.redis.test.js`. The CI workflow starts an ephemeral Redis 7 service and runs the tests with `REDIS_URL=redis://localhost:6379/15`. Tests use `redis-cli EVAL` against the real Redis engine and cover:
-
-- Idempotent enqueue and atomic capacity rejection.
-- Lease acquisition, non-expired lease exclusion, expiry reclaim, and attempt count.
-- Stale lease-owner rejection for completion.
-- Retry deadline enforcement and successful completion.
-- Two separately launched Redis CLI processes competing to claim one candidate; exactly one may win.
-
-The normal Verify workflow runs the same test file but skips these engine-level cases when `REDIS_URL` is not configured. This avoids pretending that a fake HTTP transport executes Lua.
-
-This harness validates Redis Lua behavior, but it does **not** validate Upstash's HTTP REST gateway, account configuration, Free-tier quota accounting, persistence/restore behavior, or provider availability. Those require an approved real Upstash Free database and remain blocked until the user chooses to create/connect one. No credentials are committed.
-
-
-## 14. Worker integration gate after Redis validation
-
-The Redis 7 integration harness now proves the adapter's Lua semantics and the adapter's HTTP request/response contract through a local Redis-backed REST shim. It does not justify connecting the current worker unchanged.
-
-The existing worker invokes its scheduler every 5 seconds. Calling Redis `claim()` on every scheduler tick would consume 518,400 commands in a 30-day month before any queue writes or lifecycle commands, exceeding the candidate Free quota. Therefore the adapter must **not** be wired to the existing 5-second processing loop.
-
-The safe worker integration design must be event-driven:
-
-1. Run scanner discovery at its existing cadence, but issue a durable enqueue only once per newly observed candidate key in each process. Redis remains the cross-restart duplicate authority.
-2. Claim once on startup and when a new candidate is successfully inserted; never poll Redis on the scanner timer.
-3. After a retry result, persist the exact retry deadline and arm a local wake-up for that deadline. When it fires, claim once.
-4. After completion, immediately claim the next item only while the queue has work; if no item is ready, sleep until the returned next due time or a new enqueue.
-5. Persist candidate identity/strategy metadata only. On every claim, re-fetch current FYERS underlying/option ticks, contract metadata, and completed candles; never restore old market evidence as actionable.
-6. If any durable-store command fails or quota is exhausted, pause new Entry admission. Do not fall back to the process-local queue.
-7. Preserve serial FYERS verification, active exact-option pin priority, and the existing fail-closed active-setup restore/pin gate.
-
-**Priority correction:** candidate work can be safely rediscovered by the scanner using fresh data after a restart. The more consequential persistence gap is the server-authoritative active-setup ledger that monitors fixed Entry/SL/Target levels. Worker queue integration must not be treated as solving that separate active-setup persistence requirement.
-
-For these reasons the Redis adapter is engine- and transport-contract tested, but is intentionally not yet wired into `server.js` or the production worker. The next code change must implement and test the event-driven worker contract together with durable active-setup restoration; it must not introduce a 5-second Redis poll or weaken the existing startup gate.
-
-## 14A. Revisioned Active Setup Ledger adapter prototype
-
-A separate revisioned Upstash REST/Lua adapter now exists in `src/active-setup-ledger-store.js`, with unit tests in `src/active-setup-ledger-store.test.js`.
-
-- Session-date-scoped key; load returns the server ledger plus a revision.
-- Replace uses atomic compare-and-swap on the revision, preventing concurrent writers from silently overwriting one another.
-- Validates bounded ledger size (100 rows, matching the current maximum option-feed monitoring ceiling), unique IDs, one active setup per underlying and exact contract, session-date ownership, supported lifecycle states, and positive fixed Entry/SL/Target ordering.
-- Provider/network errors and malformed responses propagate so callers can fail closed.
-- Empty Redis Lua tables are normalized only when exactly empty; non-empty object payloads are rejected.
-- Prototype only: it is not imported by `server.js`; no Upstash account or credentials exist; production does not use it.
-- Server integration remains blocked until a provider is explicitly configured and startup sequencing is implemented/tested: load durable ledger -> validate against current official option master/session -> pin every active exact option contract -> verify pins -> only then arm the worker. Any storage or pin failure must leave autonomous Entry paused.
-- Lifecycle transitions (fresh tick updates and SL/Target closure) must be persisted with revision-aware writes before releasing the corresponding feed pin. A write conflict must reload/reconcile; it must never silently overwrite the server ledger.
-
-## 14B. Fail-closed ledger lifecycle coordinator
-
-A testable coordinator now exists in `src/active-setup-ledger-controller.js` with focused tests in `src/active-setup-ledger-controller.test.js`.
-
-- Restore reads the durable server ledger, validates every row against the caller's current-session/official-contract validator, and refuses partial restore if any row is invalid.
-- Old option tick/quote/candle observations are cleared. Active rows return as `WAITING_FOR_TICK`; current FYERS evidence must be reacquired.
-- Every active exact option contract must be pinned successfully before the coordinator publishes the restored ledger or starts the worker.
-- Lifecycle commits are serialized and use revision compare-and-swap. A write failure or revision conflict moves the controller to `DURABLE_LEDGER_UNAVAILABLE`; it does not publish the transition or authorize pin release.
-- The caller's `onCommit` hook runs only after durable save succeeds. For a terminal SL/Target transition, pin release must happen only inside this post-save hook.
-- No in-memory fallback is offered.
-
-The coordinator is now wired into `server.js` behind the presence of both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
-
-Server integration behavior:
-- Durable restore begins only after the current-session official F&O/option master has loaded.
-- Every stored setup is revalidated against the current NSE session, exact current FYERS option-master contract, underlying mapping, and fixed Entry/SL/Target risk plan.
-- The controller pins every active exact option contract before publishing the restored server ledger or starting the worker.
-- In durable mode, browser localStorage is no longer authoritative and cannot overwrite the server ledger.
-- Candidate discovery and queued candidate processing are both blocked until the durable ledger is READY.
-- New retained setups are persisted before they are published in the server ledger. Option pin readiness is serialized with that write.
-- SL/Target terminal transitions are committed before the server replaces the active row and releases its option pin. If storage or pin update fails, the prior active row remains in memory and pinned, and Entry admission is paused.
-- Durable writes are serialized and contain fixed setup identity/Entry/SL/Target/lifecycle fields only; transient tick/quote/candle observations are never persisted. Ledger compaction keeps every active setup plus the newest terminal outcome per underlying, so repeated same-day closes do not accumulate into a daily entry cap. The 500-row storage bound applies to this compacted snapshot (not daily entries); with the 218-stock equity universe it accommodates active rows plus one close record per underlying.
-- NSE session rollover discards the prior controller and waits for the new session's official master and durable ledger restore.
-- When neither Upstash variable is configured, the existing browser-restore compatibility path remains available and is explicitly reported as `LEGACY_BROWSER_RESTORE_REQUIRED`; this is **not** durable restart recovery. If only one variable is configured, the server reports configuration invalid and blocks Entry.
-
-Durable candidate queue worker integration:
-- With both Upstash variables configured, `startAutonomousEntryWorker()` selects the durable event-driven consumer; it does not start the legacy 5-second process-memory worker.
-- It makes one durable claim on startup. New candidates are enqueued only from completed scanner/warmup events, with a process-local seen-key set plus Redis idempotency. Scanner timer ticks do not poll Redis.
-- A claim always re-resolves the candidate against current cached FYERS scanner output. Only candidate identity/strategy/source-candle metadata is stored in Redis; ticks, quotes, option contract evidence and candles are reacquired and revalidated.
-- Retry deadlines are persisted and wake the worker with a one-shot timer. After completion, the worker claims again only if Redis reports pending work; an empty queue sleeps until a new scanner insertion.
-- A candidate left in the queue across restart is not trusted. The worker waits for a post-restart current-session scanner pass to revalidate its source candle; obsolete candidates are completed as non-actionable. Redis lease expiry permits safe reclaim after a worker crash.
-- Any enqueue/claim/retry/complete storage failure pauses the durable worker. No memory queue fallback is permitted. The worker lease is set to the maximum supported five minutes to reduce duplicate processing risk during long serial FYERS checks. The 200-item default is a **pending/leased backlog bound only**: completed candidate keys remain idempotent for the session TTL but do not consume pending capacity, so this is not a daily signal/entry cap.
-
-Important operational boundary:
-- No Upstash database or credentials have been provisioned by this work. Durable mode remains inactive in production until the user configures both variables in Render. Do not add a payment method or paid resource.
-- The production app remains unchanged until a separately approved merge/deploy.
-- This is server integration covered by unit/static integration tests; it is not yet a live Render + actual Upstash provider end-to-end proof. The Redis adapter's disposable local Redis HTTP shim does not prove the real Upstash REST service or quota/availability.
-
-
-## 15. Current implementation status
-
-- Restart-recovery design and safety invariants: documented.
-- Render no-paid infrastructure audit: completed; no Render Postgres or Key Value instance available.
-- Upstash Free: identified as a POC candidate; no account/database provisioned and no credentials configured.
-- Standalone atomic queue adapter prototype: added; not integrated, not connected, and not production-approved.
-- Deterministic adapter contract tests: added; previous CI/Verify passed for the adapter-only commit.
-- Real Redis Lua integration tests: added for idempotent enqueue, queue capacity, lease expiry/reclaim, stale-owner rejection, retry deadlines, completion, and simultaneous competing claims. CI runs these against a disposable Redis 7 service; local/Verify runs skip them when REDIS_URL is absent.
-- Upstash REST transport and actual Free-tier quota behavior: still pending; the Redis service test validates Lua semantics, not Upstash account availability, REST behavior, or provider quota accounting.
-- Durable server-authoritative active-setup ledger and option-feed pin restoration: pending.
-- Worker startup/lease integration and actual Render restart test: pending.
-- Production runtime, deployment, and order settings: unchanged.
-
-
-## 15. Event-driven worker and active-setup persistence design
-
-A source inspection of the current server and lifecycle code identified two important constraints that must shape any implementation.
-
-### Active setup writes must be transition-based
-
-The server's active-setup monitor calls `updateActiveSetupLifecycle()` on a one-second timer while any setup is ACTIVE. `updateActiveSetupFromTick()` refreshes transient observation fields (`feedStatus`, `lastObservedPrice`, `lastObservedExchangeTime`, and `lastObservedAt`) on every fresh tick, and changes the lifecycle to `STOP_LOSS_HIT` or `TARGET_HIT` only when the corresponding fixed level is crossed.
-
-Do **not** persist the full setup object on every tick. That would create unbounded write amplification and exhaust a small free command quota. The durable ledger should persist only lifecycle transitions:
-
-1. **Create:** persist the fixed, validated setup identity and immutable risk plan (session date, setup ID, underlying, exact option contract, strategy, side/strike/expiry, Entry, SL, Target, RR, entry time, setup candle time, schema version) before reporting the setup as durably retained.
-2. **Observe:** keep last-price, exchange-time, receive-time, and feed-status fields in process memory only. They are diagnostics, not restart authority.
-3. **Close:** when a fresh exact-contract tick crosses SL or Target, atomically persist the terminal status, exit price, and close time. Do not release the exact option pin or declare the setup fully closed until the durable close is acknowledged.
-4. **Restart:** load only current-session ACTIVE records from the server-side ledger. Revalidate the current official contract master, exact option identity, fixed risk plan and RR, then re-pin every exact contract. Reset transient observation fields to WAITING_FOR_TICK; never restore a previous quote or tick as fresh.
-5. **Failure:** if create/close persistence fails, expose a distinct durable-ledger failure and pause new Entry admission. Continue safe monitoring of already-retained exact contracts where possible. Never silently accept browser localStorage as the authoritative durable ledger.
-
-A close-write failure is especially important: the process may have observed a target/SL hit, but a restart could otherwise reload the old ACTIVE record. Keep the monitoring pin and re-evaluate with a fresh tick after recovery; do not admit a replacement setup until the terminal transition is durably committed or an explicit safe reconciliation has completed.
-
-### Event-driven queue wakeups
-
-The current scanner/worker cadence is five seconds. A durable queue must not call Redis `claim()` on every scanner timer tick. The Free-tier command budget makes that unsafe.
-
-Required orchestration:
-
-- Keep a bounded per-session in-process set of candidate keys already submitted by this process. Call durable `enqueue()` only on the first observation of a new key in that process; Redis idempotency remains the cross-restart authority.
-- Trigger one `claim()` attempt after a successful new durable insertion, and once during startup recovery after active setups have been restored and pinned.
-- If a claim returns a candidate, process it serially and re-fetch all current FYERS evidence. After completion, claim the next item only when the durable store reports that work remains.
-- If a claim returns no due item, it must also return the earliest pending retry deadline (or an equivalent next-wakeup value). Schedule one local wakeup for that deadline. When it fires, make one claim attempt; do not poll while waiting.
-- Persist retry deadlines before releasing the lease. Preserve the exact next-completed-5-minute-candle wait.
-- If the process restarts and loses its local timer, startup recovery performs a single claim/recovery call and receives the next due deadline again.
-- If storage fails, cancel further admission/claims and expose DURABLE_QUEUE_UNAVAILABLE. Do not fall back to the current in-memory production queue.
-
-The existing adapter prototype does not yet return the next pending wakeup, does not provide an active-setup ledger, and is not integrated with the worker. Those are explicit implementation gaps—not completed features.
-
-### Required transition and recovery tests
-
-- A fresh active setup is persisted once; one-second fresh-tick updates do not cause durable writes.
-- A stop-loss/target transition is persisted exactly once; a failed close write keeps the option pin and pauses replacement Entry.
-- Restart restores fixed Entry/SL/Target but clears all transient tick/quote fields.
-- An invalid/old-session contract or risk plan is rejected before pins are restored.
-- All active exact-contract pins are ready before the first queue claim.
-- Duplicate scanner observations within one process do not issue repeated durable enqueue calls.
-- A pending retry returns its next wakeup deadline; the worker makes no claim calls until that wakeup.
-- Restart loses the local timer but recovers the same persisted retry deadline with one startup claim.
-- Storage outage at startup or during enqueue/retry/close is visible and fail-closed; no memory fallback.
-
-**Implementation boundary:** until a no-cost durable provider is actually available and approved, keep this work as a design/test gate. Do not wire the adapter into `server.js`, do not claim restart recovery is complete, and do not change production Entry or order behavior.

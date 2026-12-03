@@ -6,6 +6,7 @@ export function createDurableAutonomousEntryWorker({
   getCandidates,
   processCandidate,
   isSessionOpen,
+  isCandidateRediscoveryReady = () => true,
   workerId,
   now = Date.now,
   setTimeoutFn = setTimeout,
@@ -16,7 +17,7 @@ export function createDurableAutonomousEntryWorker({
   if (!store || typeof store.enqueue !== 'function' || typeof store.claim !== 'function' ||
       typeof store.complete !== 'function' || typeof store.retry !== 'function' ||
       typeof getCandidates !== 'function' || typeof processCandidate !== 'function' ||
-      typeof isSessionOpen !== 'function' || !String(workerId || '').trim()) {
+      typeof isSessionOpen !== 'function' || typeof isCandidateRediscoveryReady !== 'function' || !String(workerId || '').trim()) {
     throw new TypeError('Durable Autonomous Entry worker requires store, worker identity and candidate/session callbacks');
   }
 
@@ -38,6 +39,7 @@ export function createDurableAutonomousEntryWorker({
   let retried = 0;
   let rejected = 0;
   let storageErrors = 0;
+  const seenCandidateKeys = new Set();
 
   const emit = (event, details = {}) => {
     try { onEvent({ event, at: new Date(now()).toISOString(), ...details }); } catch {}
@@ -101,10 +103,12 @@ export function createDurableAutonomousEntryWorker({
       let newCandidateInserted = false;
       for (const candidate of Array.isArray(candidates) ? candidates : []) {
         const item = queueIdentity(candidate, timestamp);
-        if (!item) continue;
+        if (!item || seenCandidateKeys.has(item.candidateKey)) continue;
         discovered++;
         const result = await store.enqueue(item);
         if (!result?.ok) throw new Error(result?.reason || 'Durable candidate enqueue failed');
+        seenCandidateKeys.add(item.candidateKey);
+        while (seenCandidateKeys.size > 5_000) seenCandidateKeys.delete(seenCandidateKeys.values().next().value);
         if (result.inserted === true) {
           inserted++;
           newCandidateInserted = true;
@@ -149,7 +153,9 @@ export function createDurableAutonomousEntryWorker({
       const candidate = (Array.isArray(freshCandidates) ? freshCandidates : [])
         .find(row => String(row?.key || '') === key);
       let result;
-      if (!candidate) {
+      if (!candidate && !isCandidateRediscoveryReady(claimed, now())) {
+        result = { status:'WAITING_FOR_CURRENT_FYERS_REDISCOVERY', retryable:true, retryAfterMs:5_000, reason:'Waiting for the current-session scanner to revalidate this candidate after restart' };
+      } else if (!candidate) {
         result = { status:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE', reason:'Current FYERS-backed scanner no longer confirms this candidate key' };
       } else {
         try {

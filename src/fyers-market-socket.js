@@ -11,8 +11,8 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-const DEFAULT_INDEX_SYMBOLS = Object.freeze(['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY-INDEX']);
-let INDEX_SYMBOLS = [...DEFAULT_INDEX_SYMBOLS];
+const DEFAULT_INDEX_SYMBOL_MAP = Object.freeze({NIFTY:'NSE:NIFTY50-INDEX',BANKNIFTY:'NSE:NIFTYBANK-INDEX',FINNIFTY:'NSE:FINNIFTY-INDEX'});
+let INDEX_SYMBOLS = [...Object.values(DEFAULT_INDEX_SYMBOL_MAP)];
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
 // Three indices + twenty rotating F&O symbols + five pinned gainers + selected
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
@@ -522,8 +522,9 @@ function applyFnoRotation(advance = false) {
   }
 }
 export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
-  const officialSymbols=Object.values(indexSpotSymbolMap||{}).filter(symbol=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol));
-  const next=[...new Set([...DEFAULT_INDEX_SYMBOLS,...officialSymbols])];
+  const officialEntries=Object.fromEntries(Object.entries(indexSpotSymbolMap||{}).filter(([,symbol])=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol)));
+  const effectiveMap={...DEFAULT_INDEX_SYMBOL_MAP,...officialEntries};
+  const next=[...new Set(Object.values(effectiveMap))];
   const added=next.filter(symbol=>!INDEX_SYMBOLS.includes(symbol));
   INDEX_SYMBOLS=next;
   pruneSocketSymbolState();
@@ -531,13 +532,13 @@ export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(),'official-index-symbol-master-update'); }
     catch(error) { lastError=safeError(error);socketStatus='SUBSCRIPTION_UPDATE_ERROR'; }
   }
-  const mapped=Object.entries(indexSpotSymbolMap||{}).filter(([,symbol])=>Boolean(symbol));
+  const mapped=Object.entries(effectiveMap);
+  const unmappedUnderlyings=['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'].filter(name=>!effectiveMap[name]);
   console.info('[FYERS_DATA] official six-index spot feed mapping:',JSON.stringify({
-    mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol})),
-    unmappedUnderlyings:['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'].filter(name=>!indexSpotSymbolMap?.[name]),
-    indexSocketSymbols:INDEX_SYMBOLS.length,desiredSubscriptionCount:desiredSocketSubscriptions().length
+    mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol,source:officialEntries[underlying]?'OFFICIAL_MASTER':'VERIFIED_EXISTING_SYMBOL'})),
+    unmappedUnderlyings,indexSocketSymbols:INDEX_SYMBOLS.length,desiredSubscriptionCount:desiredSocketSubscriptions().length
   }));
-  return {status:'OFFICIAL_INDEX_SYMBOL_MAPPING_APPLIED',mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol})),unmappedUnderlyings:['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'].filter(name=>!indexSpotSymbolMap?.[name]),symbols:[...INDEX_SYMBOLS]};
+  return {status:'OFFICIAL_INDEX_SYMBOL_MAPPING_APPLIED',mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol,source:officialEntries[underlying]?'OFFICIAL_MASTER':'VERIFIED_EXISTING_SYMBOL'})),unmappedUnderlyings,symbols:[...INDEX_SYMBOLS]};
 }
 export function setFnoUniverse(items) {
   const unique = new Map();

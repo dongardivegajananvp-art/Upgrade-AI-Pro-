@@ -243,6 +243,19 @@ A separate revisioned Upstash REST/Lua adapter now exists in `src/active-setup-l
 - Server integration remains blocked until a provider is explicitly configured and startup sequencing is implemented/tested: load durable ledger -> validate against current official option master/session -> pin every active exact option contract -> verify pins -> only then arm the worker. Any storage or pin failure must leave autonomous Entry paused.
 - Lifecycle transitions (fresh tick updates and SL/Target closure) must be persisted with revision-aware writes before releasing the corresponding feed pin. A write conflict must reload/reconcile; it must never silently overwrite the server ledger.
 
+## 14B. Fail-closed ledger lifecycle coordinator
+
+A testable coordinator now exists in `src/active-setup-ledger-controller.js` with focused tests in `src/active-setup-ledger-controller.test.js`.
+
+- Restore reads the durable server ledger, validates every row against the caller's current-session/official-contract validator, and refuses partial restore if any row is invalid.
+- Old option tick/quote/candle observations are cleared. Active rows return as `WAITING_FOR_TICK`; current FYERS evidence must be reacquired.
+- Every active exact option contract must be pinned successfully before the coordinator publishes the restored ledger or starts the worker.
+- Lifecycle commits are serialized and use revision compare-and-swap. A write failure or revision conflict moves the controller to `DURABLE_LEDGER_UNAVAILABLE`; it does not publish the transition or authorize pin release.
+- The caller's `onCommit` hook runs only after durable save succeeds. For a terminal SL/Target transition, pin release must happen only inside this post-save hook.
+- No in-memory fallback is offered.
+
+This coordinator is currently a standalone, tested component and is **not yet wired into `server.js`**. Existing server lifecycle and browser restore remain unchanged until the async lifecycle integration is covered end-to-end. Do not claim server-side durable restart recovery is active yet.
+
 ## 15. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.

@@ -276,9 +276,8 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
         now,
         cooldownUntil: socketRateLimitUntil
       })) {
-        // The SDK is deliberately limited to one automatic retry. If that retry
-        // was exhausted while the provider hold was active, make one app-controlled
-        // connect attempt only after the full cooldown has elapsed.
+        // SDK auto-reconnect is disabled. Make one app-controlled connect attempt
+        // only after the full provider cooldown has elapsed.
         socketStatus = 'CONNECTING';
         try {
           console.warn('[FYERS_DATA] 1015 hold elapsed; starting one controlled WebSocket reconnect:', JSON.stringify({
@@ -745,10 +744,10 @@ export function startMarketSocket() {
       }
       const isFirstConnection = !socketHasConnected;
       try {
-        // The FYERS SDK is expected to restore its prior subscriptions on auto-reconnect.
-        // This local set records SDK requests, not exchange-confirmed symbols. Reconcile
-        // only symbols changed while disconnected; freshness remains the proof of feed.
-        syncSocketSubscriptions(subscriptions, isFirstConnection ? 'initial-connect' : 'auto-reconnect-reconcile');
+        // SDK auto-reconnect is disabled; this callback runs only after an app-controlled
+        // connect attempt. The local set records requests, not exchange-confirmed symbols.
+        // Reconcile desired subscriptions; fresh per-symbol ticks remain the proof of feed.
+        syncSocketSubscriptions(subscriptions, isFirstConnection ? 'initial-connect' : 'controlled-reconnect-reconcile');
         socketHasConnected = true;
       } catch (error) {
         lastError = safeError(error);

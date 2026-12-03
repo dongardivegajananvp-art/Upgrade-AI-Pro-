@@ -254,7 +254,25 @@ A testable coordinator now exists in `src/active-setup-ledger-controller.js` wit
 - The caller's `onCommit` hook runs only after durable save succeeds. For a terminal SL/Target transition, pin release must happen only inside this post-save hook.
 - No in-memory fallback is offered.
 
-This coordinator is currently a standalone, tested component and is **not yet wired into `server.js`**. Existing server lifecycle and browser restore remain unchanged until the async lifecycle integration is covered end-to-end. Do not claim server-side durable restart recovery is active yet.
+The coordinator is now wired into `server.js` behind the presence of both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+
+Server integration behavior:
+- Durable restore begins only after the current-session official F&O/option master has loaded.
+- Every stored setup is revalidated against the current NSE session, exact current FYERS option-master contract, underlying mapping, and fixed Entry/SL/Target risk plan.
+- The controller pins every active exact option contract before publishing the restored server ledger or starting the worker.
+- In durable mode, browser localStorage is no longer authoritative and cannot overwrite the server ledger.
+- Candidate discovery and queued candidate processing are both blocked until the durable ledger is READY.
+- New retained setups are persisted before they are published in the server ledger. Option pin readiness is serialized with that write.
+- SL/Target terminal transitions are committed before the server replaces the active row and releases its option pin. If storage or pin update fails, the prior active row remains in memory and pinned, and Entry admission is paused.
+- Durable writes are serialized and contain fixed setup identity/Entry/SL/Target/lifecycle fields only; transient tick/quote/candle observations are never persisted.
+- NSE session rollover discards the prior controller and waits for the new session's official master and durable ledger restore.
+- When neither Upstash variable is configured, the existing browser-restore compatibility path remains available and is explicitly reported as `LEGACY_BROWSER_RESTORE_REQUIRED`; this is **not** durable restart recovery. If only one variable is configured, the server reports configuration invalid and blocks Entry.
+
+Important operational boundary:
+- No Upstash database or credentials have been provisioned by this work. Durable mode remains inactive in production until the user configures both variables in Render. Do not add a payment method or paid resource.
+- The production app remains unchanged until a separately approved merge/deploy.
+- This is server integration covered by unit/static integration tests; it is not yet a live Render + actual Upstash provider end-to-end proof. The Redis adapter's disposable local Redis HTTP shim does not prove the real Upstash REST service or quota/availability.
+
 
 ## 15. Current implementation status
 

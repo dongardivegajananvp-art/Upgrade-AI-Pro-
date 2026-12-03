@@ -52,16 +52,30 @@ for _, row in pairs(state.items or {}) do
     end
   end
 end
-if not selected then
-  redis.call('SET', key, cjson.encode(state), 'EX', 604800)
-  return cjson.encode({ok=true, item=cjson.null, queueDepth=count})
+if selected then
+  selected.status = 'LEASED'
+  selected.attempts = tonumber(selected.attempts or 0) + 1
+  selected.leaseOwner = owner
+  selected.leaseUntil = now + leaseMs
 end
-selected.status = 'LEASED'
-selected.attempts = tonumber(selected.attempts or 0) + 1
-selected.leaseOwner = owner
-selected.leaseUntil = now + leaseMs
+local nextWakeAt = nil
+local hasPending = false
+for _, row in pairs(state.items or {}) do
+  if row.status == 'PENDING' then
+    hasPending = true
+    local due = tonumber(row.nextAttemptAt or now)
+    if not nextWakeAt or due < nextWakeAt then nextWakeAt = due end
+  elseif row.status == 'LEASED' then
+    hasPending = true
+    local due = tonumber(row.leaseUntil or now)
+    if not nextWakeAt or due < nextWakeAt then nextWakeAt = due end
+  end
+end
 redis.call('SET', key, cjson.encode(state), 'EX', 604800)
-return cjson.encode({ok=true, item=selected, queueDepth=count})
+return cjson.encode({
+  ok=true, item=selected or cjson.null, queueDepth=count,
+  hasPending=hasPending, nextWakeAt=nextWakeAt
+})
 `;
 
 export const FINISH_SCRIPT = `

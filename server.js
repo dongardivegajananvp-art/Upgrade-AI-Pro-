@@ -558,7 +558,7 @@ function validateDurableActiveSetup(row) {
 function applyDurableActiveSetupSnapshot(setups, meta={}) {
   const rows=setups.map(row=>({...row}));
   const contracts=[...new Set(rows.filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
-  if (meta.reason !== 'RESTORE') {
+  if (!['RESTORE','SETUP_CREATED'].includes(meta.reason)) {
     const subscription=setActiveTradeOptionSymbols(contracts);
     if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') throw new Error(subscription.reason||'Durable active setup option pins could not be updated');
   }
@@ -575,11 +575,16 @@ function applyDurableActiveSetupSnapshot(setups, meta={}) {
   }
   lastPinnedActiveSetupContractsKey=contracts.join('|');
 }
-function enqueueDurableLedgerMutation(mutator, reason) {
+function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   const run=durableLedgerMutationQueue.then(async()=>{
     if (!activeSetupLedgerController || activeSetupLedgerController.state().status !== 'READY') return {ok:false,reason:'DURABLE_LEDGER_NOT_READY'};
     const current=[...activeSetupLedger.values()].map(serializeActiveSetupForDurableLedger);
-    return activeSetupLedgerController.commit({setups:mutator(current),reason});
+    const next=mutator(current);
+    if (beforeCommit) {
+      const readiness=await beforeCommit(next);
+      if (readiness?.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') return {ok:false,reason:readiness?.reason||'ACTIVE_TRADE_OPTIONS_PIN_FAILED'};
+    }
+    return activeSetupLedgerController.commit({setups:next,reason});
   });
   durableLedgerMutationQueue=run.catch(()=>{});
   return run;
@@ -843,7 +848,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured) {
-    const persisted=await enqueueDurableLedgerMutation(current=>[...current,serializeActiveSetupForDurableLedger(retained)],'SETUP_CREATED');
+    const persisted=await enqueueDurableLedgerMutation(
+      current=>[...current,serializeActiveSetupForDurableLedger(retained)],
+      'SETUP_CREATED',
+      next=>setActiveTradeOptionSymbols([...new Set(next.filter(row=>row.status==='ACTIVE').map(row=>row.contract))])
+    );
     if (!persisted.ok) {
       const previousContracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
       const rollback=setActiveTradeOptionSymbols(previousContracts);

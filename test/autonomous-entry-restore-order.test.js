@@ -51,5 +51,5 @@ test('server boot does not bypass browser active-setup restore by starting Entry
   assert.notEqual(bootEnd, -1, 'ensureFyersMarketStarted must have a top-level closing brace');
   const boot = serverSource.slice(bootStart, bootEnd + 3);
   assert.doesNotMatch(boot, /startAutonomousEntryWorker\(/);
-  assert.match(boot, /Wait until the authenticated browser restores its persisted active-setup ledger before arming Entry/);
+  assert.match(boot, /Wait until the authenticated browser restores its persisted active-setup\\s*\\/\\/ ledger before arming Entry/);
 });

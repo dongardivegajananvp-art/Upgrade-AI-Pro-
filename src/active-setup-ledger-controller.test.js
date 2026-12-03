@@ -12,7 +12,7 @@ const validateSetup = row => ({ ...row, status: row.status, contract: row.contra
 
 function harness({ load = async () => ({ revision: 2, setups: [active] }),
   replace = async ({ expectedRevision, setups }) => ({ ok: true, revision: expectedRevision + 1, setups }),
-  pin = async () => ({ status: 'ACTIVE_TRADE_OPTIONS_PINNED' },
+  pin = async () => ({ status: 'ACTIVE_TRADE_OPTIONS_PINNED' }),
   worker = async () => ({ status: 'RUNNING' }) } = {}) {
   const events = [];
   const store = { load, replace: async args => { events.push(['persist', args]); return replace(args); } };

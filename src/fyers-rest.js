@@ -555,7 +555,7 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
   if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
   return runHistoryRequestOnce('5m-entry:' + symbol, async () => {
     const cached = fiveMinuteEntryCache.get(symbol);
-    if (cached && cached.sessionDate === istDate(now) && now < cached.validUntil) {
+    if (cached && cached.sessionDate === istDate(now) && now <= cached.validUntil) {
       const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now, minCount);
       if (readiness.ok) return { ...cached.value, lastCompletedCandleTime:readiness.lastCompletedCandleTime, ageSeconds:readiness.ageSeconds };
     }

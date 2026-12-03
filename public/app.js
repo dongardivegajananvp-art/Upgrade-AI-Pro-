@@ -565,14 +565,16 @@ async function refresh() {
     if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol && underlyingTick.fresh) {
       chartLiveCandle = underlyingTick.liveCandle || null;
       if (!chartGestureActive) renderChartViewport();
-    } else if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol) {
+    } else if (chartViewMode==='UNDERLYING' && selectedSymbol) {
       // Never leave the last live candle drawn as if it were current after its
-      // exchange tick crosses the freshness gate. Completed history remains
-      // visible, but the live candle is removed until a fresh tick returns.
+      // exchange tick crosses the freshness gate or the selected tick disappears.
+      // Completed history remains visible; live data stays explicitly blocked.
       chartLiveCandle = null;
       if (!chartGestureActive) renderChartViewport();
       const candleStatus = document.querySelector('#chart-candle-status');
-      if (candleStatus) candleStatus.textContent = 'STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE';
+      if (candleStatus) candleStatus.textContent = underlyingTick?.symbol === selectedSymbol
+        ? 'STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE'
+        : 'STOCK HISTORY · WAITING FOR SELECTED FYERS TICK · NO LIVE CANDLE';
     }
     if(chartViewMode==='OPTION'&&chartViewSymbol) updateOptionChartLiveStatus(md,chartViewSymbol);
     else renderLiveCandleSummary(underlyingTick);

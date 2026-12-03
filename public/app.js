@@ -969,7 +969,7 @@ async function ensureResearchContext(symbol) {
 }
 async function selectSymbol(symbol, livePrice = null) {
   if (!symbol) return;
-  if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING') return;
+  if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return;
   chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
   // A persisted chart is display-only. Selecting that same symbol must still
   // fetch current verified FYERS history; never let a cache hit suppress reload.

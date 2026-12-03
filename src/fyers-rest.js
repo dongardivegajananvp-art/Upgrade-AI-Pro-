@@ -563,12 +563,12 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     // current-session tail. Only fall back to the short Entry request when its
     // newest completed candle is stale (the production failure being corrected).
     const shared = fiveMinuteCache.get(symbol);
-    const readiness = getReusableSharedFiveMinuteEntryHistory(shared, now, minCount);
-    if (readiness.ok) {
+    const sharedReadiness = getReusableSharedFiveMinuteEntryHistory(shared, now, minCount);
+    if (sharedReadiness.ok) {
         const value = {
           ...shared.value,
-          lastCompletedCandleTime:readiness.lastCompletedCandleTime,
-          ageSeconds:readiness.ageSeconds,
+          lastCompletedCandleTime:sharedReadiness.lastCompletedCandleTime,
+          ageSeconds:sharedReadiness.ageSeconds,
           source:'FYERS_VERIFIED_ENTRY_5M_HISTORY'
         };
         fiveMinuteEntryCache.set(symbol, { savedAt:now, sessionDate:istDate(now), validUntil:getFiveMinuteEntryCacheValidUntil(value.candles, now), value });

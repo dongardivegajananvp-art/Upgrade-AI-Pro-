@@ -1201,6 +1201,8 @@ const server = http.createServer(async (req,res) => {
       if (url.pathname === '/api/option-history') {
         const symbol=url.searchParams.get('symbol');
         const contract=getVerifiedOptionContract(symbol);
+        if(['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'].includes(contract?.underlying)&&!getIndexEngineState().enabled)
+          return send(res,409,{status:'INDEX_ENGINE_OFF',reason:'Start the Index Engine before requesting Index option chart history'});
         if(!contract||contract.symbol!==symbol||!['CE','PE'].includes(contract.side))
           return send(res,400,{status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'The requested strike is not an exact current-session FYERS option-master contract'});
         const history=await getFiveMinuteSessionHistory(symbol,Date.now(),REST_PRIORITY.CHART,'retained-option-chart-history');

@@ -565,6 +565,16 @@ async function refresh() {
     if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol && underlyingTick.fresh) {
       chartLiveCandle = underlyingTick.liveCandle || null;
       if (!chartGestureActive) renderChartViewport();
+    } else if (chartViewMode==='UNDERLYING' && selectedSymbol) {
+      // Never leave the last live candle drawn as if it were current after its
+      // exchange tick crosses the freshness gate or the selected tick disappears.
+      // Completed history remains visible; live data stays explicitly blocked.
+      chartLiveCandle = null;
+      if (!chartGestureActive) renderChartViewport();
+      const candleStatus = document.querySelector('#chart-candle-status');
+      if (candleStatus) candleStatus.textContent = underlyingTick?.symbol === selectedSymbol
+        ? 'STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE'
+        : 'STOCK HISTORY · WAITING FOR SELECTED FYERS TICK · NO LIVE CANDLE';
     }
     if(chartViewMode==='OPTION'&&chartViewSymbol) updateOptionChartLiveStatus(md,chartViewSymbol);
     else renderLiveCandleSummary(underlyingTick);
@@ -970,6 +980,7 @@ async function ensureResearchContext(symbol) {
 async function selectSymbol(symbol, livePrice = null) {
   if (!symbol) return;
   if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return;
+  const keepCachedChart = chartRestoredFromCache && symbol === selectedSymbol && chartViewMode === 'UNDERLYING' && chartCandles.length > 0;
   chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
   // A persisted chart is display-only. Selecting that same symbol must still
   // fetch current verified FYERS history; never let a cache hit suppress reload.
@@ -1004,29 +1015,38 @@ async function selectSymbol(symbol, livePrice = null) {
   document.querySelector('#strike-select').replaceChildren(new Option('WAITING FOR VERIFIED CONTRACTS',''));
   const title = document.querySelector('#symbol');
   const area = document.querySelector('#chart-area');
-  title.textContent = symbol + ' · LOADING VERIFIED FYERS HISTORY';
-  area.replaceChildren();
-  const loading = document.createElement('div');
-  loading.className = 'chart-empty';
-  loading.textContent = 'Loading completed FYERS 5-minute candles. No synthetic candles are used.';
-  area.append(loading);
+  title.textContent = keepCachedChart
+    ? symbol + ' · CACHED CHART · VERIFYING FRESH FYERS HISTORY'
+    : symbol + ' · LOADING VERIFIED FYERS HISTORY';
+  if (!keepCachedChart) {
+    area.replaceChildren();
+    const loading = document.createElement('div');
+    loading.className = 'chart-empty';
+    loading.textContent = 'Loading completed FYERS 5-minute candles. No synthetic candles are used.';
+    area.append(loading);
+  } else {
+    document.querySelector('#chart-candle-status').textContent =
+      'CACHED HISTORY · VERIFYING FRESH FYERS DATA · NOT ACTIONABLE UNTIL LIVE TICK IS FRESH';
+  }
 
   let data;
   let socketPinError = null;
-  try {
-    const selectionResponse = await fetch('/api/select-underlying',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
-    const selection = await readJsonResponse(selectionResponse, 'FYERS UNDERLYING SELECTION');
-    if (!selectionResponse.ok || !['UNDERLYING_PINNED_TO_SOCKET_SLICE','UNCHANGED'].includes(selection.status)) {
-      throw new Error(selection.reason || 'Underlying socket subscription was not confirmed');
+  // Start live-feed pinning and historical chart retrieval together. A delayed
+  // F&O master/socket pin must not hold up independently verifiable chart data.
+  const socketPinPromise = (async () => {
+    try {
+      const selectionResponse = await fetch('/api/select-underlying',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
+      const selection = await readJsonResponse(selectionResponse, 'FYERS UNDERLYING SELECTION');
+      if (!selectionResponse.ok || !['UNDERLYING_PINNED_TO_SOCKET_SLICE','UNCHANGED'].includes(selection.status)) {
+        throw new Error(selection.reason || 'Underlying socket subscription was not confirmed');
+      }
+    } catch (error) {
+      // Live socket pinning is required for fresh-tick trading gates, not for
+      // independently verified historical candles. Keep the chart available
+      // while clearly marking the live feed as unavailable and NO TRADE.
+      socketPinError = String(error.message || 'Underlying socket subscription was not confirmed');
     }
-    if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
-  } catch (error) {
-    // Live socket pinning is required for fresh-tick trading gates, not for
-    // independently verified historical candles. Keep the chart available
-    // while clearly marking the live feed as unavailable and NO TRADE.
-    socketPinError = String(error.message || 'Underlying socket subscription was not confirmed');
-  }
-  if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+  })();
 
   try {
     data = await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history');
@@ -1037,7 +1057,10 @@ async function selectSymbol(symbol, livePrice = null) {
 
     drawHistoryChart(data.candles);
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);
-    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED 5-MIN CANDLES' + (socketPinError ? ' · LIVE FEED UNAVAILABLE · NO TRADE' : '');
+    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED 5-MIN CANDLES';
+    await socketPinPromise;
+    if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+    if (socketPinError) title.textContent += ' · LIVE FEED UNAVAILABLE · NO TRADE';
   } catch (error) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
     area.replaceChildren();

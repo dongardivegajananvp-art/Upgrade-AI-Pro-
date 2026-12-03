@@ -693,6 +693,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     pending.optionTickSize = Number(result.optionTickSize);
     return { retryable:true,retryAfterMs:1_000,status:result.status,reason:result.reason };
   }
+  // A trigger belongs only to the candle that produced it. Clear it before
+  // scheduling a new option-candle confirmation, otherwise the same-bucket
+  // breakout shortcut can bypass the intended five-minute wait.
+  pending.entryTriggerPrice = null;
+  pending.optionTickSize = null;
   if (result.status !== 'SETUP_CONFIRMED') {
     // Option-candle confirmation is time-dependent. A bearish, incomplete, or
     // not-yet-session-aligned option candle must not permanently finish this
@@ -867,13 +872,14 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     return { retryable:true,retryAfterMs:2_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
   }
   const currentBucket = Math.floor(Number(optionTick.exchangeTime)/300)*300;
-  if (pending.entryTriggerPrice && Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice) &&
+  // Only use the one-second same-candle shortcut after a valid option
+  // breakout trigger has actually been established. A prior trigger must not
+  // leak into a later bearish/incomplete option candle evaluation.
+  if (pending.lastResult==='WAITING_FOR_OPTION_BREAKOUT' &&
+      Number.isFinite(Number(pending.entryTriggerPrice)) &&
+      Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice) &&
       currentBucket===Number(pending.lastOptionBucket)) {
     return { retryable:true,retryAfterMs:1_000,status:'WAITING_FOR_OPTION_BREAKOUT',reason:'Fresh option tick has not crossed the verified completed-candle high plus one official tick' };
-  }
-  if (pending.lastEvaluationAt && currentBucket===Number(pending.lastOptionBucket) &&
-      (!pending.entryTriggerPrice || Number(optionTick.price)+Number(pending.optionTickSize)*1e-7 < Number(pending.entryTriggerPrice))) {
-    return { retryable:true,retryAfterMs:1_000,status:pending.lastResult||'WAITING_FOR_OPTION_BREAKOUT',reason:pending.lastReason||'Waiting for next fresh option tick' };
   }
   const result = await evaluateAutonomousCandidate(pending,optionTick,now);
   if (result.status==='SETUP_CONFIRMED' || !result.retryable) releaseAutonomousCandidate(key);

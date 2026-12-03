@@ -12,6 +12,13 @@
   <div class="head-actions"><div id="feed" class="status">FYERS FEED · NOT CONNECTED</div><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
 </header>
 <main>
+  <section class="panel index-engine-control" aria-label="Index Engine controls">
+    <div class="section-heading">
+      <div><h2>INDEX ENGINE</h2><small id="index-engine-status">OFF · STOCK ENGINE RUNS CONTINUOUSLY</small></div>
+      <button id="index-engine-toggle" type="button" aria-pressed="false">START INDEX ENGINE</button>
+    </div>
+    <p class="safety-note">Index feeds, Index strategy scanning and Index option live subscriptions run only while this engine is ON. Stock scanning, strategies, Entry and charts remain independent.</p>
+  </section>
   <section class="indices" aria-label="Market indices">
     <article data-symbol="NSE:NIFTY50-INDEX" tabindex="0" role="button" aria-label="Open NIFTY 50 five-minute chart"><small>NIFTY 50 · <span id="nifty-feed-age">WAITING</span></small><strong id="nifty">—</strong><span id="nifty-change">—</span></article>
     <article data-symbol="NSE:NIFTYBANK-INDEX" tabindex="0" role="button" aria-label="Open BANK NIFTY five-minute chart"><small>BANK NIFTY · <span id="bank-feed-age">WAITING</span></small><strong id="bank">—</strong><span id="bank-change">—</span></article>

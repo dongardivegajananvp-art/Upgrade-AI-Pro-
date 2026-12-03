@@ -9,7 +9,7 @@ if type(state.items) ~= 'table' or not maxItems or maxItems < 1 then
 end
 local count = 0
 for _, row in pairs(state.items) do
-  count = count + 1
+  if row.status == 'PENDING' or row.status == 'LEASED' then count = count + 1 end
   if row.candidateKey == item.candidateKey then
     return cjson.encode({ok=true, inserted=false, item=row, reason='CANDIDATE_ALREADY_EXISTS'})
   end
@@ -39,7 +39,7 @@ local owner = ARGV[3]
 local selected = nil
 local count = 0
 for _, row in pairs(state.items or {}) do
-  count = count + 1
+  if row.status == 'PENDING' or row.status == 'LEASED' then count = count + 1 end
   if row.status == 'LEASED' and tonumber(row.leaseUntil or 0) <= now then
     row.status = 'PENDING'
     row.leaseOwner = cjson.null
@@ -114,7 +114,7 @@ local count = 0
 local hasPending = false
 local nextWakeAt = nil
 for _, queued in pairs(state.items or {}) do
-  count = count + 1
+  if queued.status == 'PENDING' or queued.status == 'LEASED' then count = count + 1 end
   if queued.status == 'PENDING' then
     hasPending = true
     local due = tonumber(queued.nextAttemptAt or 0)

@@ -1,0 +1,223 @@
+// Event-driven durable Autonomous Entry queue consumer.
+// Redis is the restart/duplicate authority; market evidence is always rediscovered
+// from the current in-memory FYERS cache after a durable candidate is claimed.
+export function createDurableAutonomousEntryWorker({
+  store,
+  getCandidates,
+  processCandidate,
+  isSessionOpen,
+  workerId,
+  now = Date.now,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
+  onEvent = () => {},
+  maxRetryDelayMs = 120_000
+} = {}) {
+  if (!store || typeof store.enqueue !== 'function' || typeof store.claim !== 'function' ||
+      typeof store.complete !== 'function' || typeof store.retry !== 'function' ||
+      typeof getCandidates !== 'function' || typeof processCandidate !== 'function' ||
+      typeof isSessionOpen !== 'function' || !String(workerId || '').trim()) {
+    throw new TypeError('Durable Autonomous Entry worker requires store, worker identity and candidate/session callbacks');
+  }
+
+  let started = false;
+  let paused = false;
+  let pumping = false;
+  let discoveryBusy = false;
+  let wakeTimer = null;
+  let pendingPump = false;
+  let lastResult = 'NOT_STARTED';
+  let lastReason = null;
+  let lastWakeAt = null;
+  let lastClaimAt = null;
+  let lastCandidateKey = null;
+  let discovered = 0;
+  let inserted = 0;
+  let processed = 0;
+  let confirmed = 0;
+  let retried = 0;
+  let rejected = 0;
+  let storageErrors = 0;
+
+  const emit = (event, details = {}) => {
+    try { onEvent({ event, at: new Date(now()).toISOString(), ...details }); } catch {}
+  };
+  const snapshot = () => ({
+    status: paused ? 'DURABLE_QUEUE_PAUSED' : started ? pumping ? 'PROCESSING' : 'RUNNING' : 'STOPPED',
+    durable: true,
+    scheduler: 'EVENT_DRIVEN_NO_POLLING',
+    busy: pumping,
+    discoveryBusy,
+    workerId,
+    lastResult,
+    lastReason,
+    lastWakeAt: lastWakeAt ? new Date(lastWakeAt).toISOString() : null,
+    lastClaimAt: lastClaimAt ? new Date(lastClaimAt).toISOString() : null,
+    lastCandidateKey,
+    discovered, inserted, processed, confirmed, retried, rejected, storageErrors
+  });
+  function clearWake() {
+    if (wakeTimer !== null) clearTimeoutFn(wakeTimer);
+    wakeTimer = null;
+    lastWakeAt = null;
+  }
+  function pause(error, event = 'DURABLE_QUEUE_STORAGE_ERROR') {
+    paused = true;
+    storageErrors++;
+    lastReason = String(error?.message || error || 'Durable queue unavailable').slice(0, 180);
+    lastResult = 'DURABLE_QUEUE_PAUSED';
+    clearWake();
+    emit(event, { reason: lastReason, storageErrors });
+  }
+  function scheduleWake(timestamp) {
+    clearWake();
+    const deadline = Number(timestamp);
+    if (!Number.isFinite(deadline) || deadline <= 0) return;
+    const delay = Math.max(0, deadline - now());
+    lastWakeAt = deadline;
+    wakeTimer = setTimeoutFn(() => {
+      wakeTimer = null;
+      lastWakeAt = null;
+      void pump();
+    }, delay);
+    wakeTimer?.unref?.();
+    emit('DURABLE_QUEUE_WAKE_SCHEDULED', { wakeAt: new Date(deadline).toISOString(), delayMs: delay });
+  }
+  function queueIdentity(candidate, timestamp) {
+    const candidateKey = String(candidate?.key || '').trim();
+    const underlying = String(candidate?.symbol || candidate?.underlying || '').trim();
+    const strategy = String(candidate?.strategy || '').trim();
+    const direction = String(candidate?.side || candidate?.direction || '').trim();
+    const sourceCandleTime = String(candidate?.lastCompletedCandleTime ?? candidate?.sourceCandleTime ?? '').trim();
+    if (!candidateKey || !underlying || !strategy || !direction || !sourceCandleTime) return null;
+    return { candidateKey, underlying, strategy, direction, sourceCandleTime, discoveredAt: timestamp };
+  }
+
+  async function discover(timestamp = now()) {
+    if (!started || paused || !isSessionOpen(timestamp) || discoveryBusy) return snapshot();
+    discoveryBusy = true;
+    try {
+      const candidates = await getCandidates(timestamp);
+      let newCandidateInserted = false;
+      for (const candidate of Array.isArray(candidates) ? candidates : []) {
+        const item = queueIdentity(candidate, timestamp);
+        if (!item) continue;
+        discovered++;
+        const result = await store.enqueue(item);
+        if (!result?.ok) throw new Error(result?.reason || 'Durable candidate enqueue failed');
+        if (result.inserted === true) {
+          inserted++;
+          newCandidateInserted = true;
+          emit('DURABLE_CANDIDATE_ENQUEUED', { key:item.candidateKey, queueDepth:result.queueDepth });
+        }
+      }
+      if (newCandidateInserted) {
+        if (pumping) pendingPump = true;
+        else void pump();
+      }
+      return snapshot();
+    } catch (error) {
+      pause(error, 'DURABLE_QUEUE_ENQUEUE_FAILED');
+      return snapshot();
+    } finally {
+      discoveryBusy = false;
+    }
+  }
+
+  async function pump() {
+    if (!started || paused || !isSessionOpen(now())) return snapshot();
+    if (pumping) { pendingPump = true; return snapshot(); }
+    pumping = true;
+    clearWake();
+    try {
+      lastClaimAt = now();
+      const claim = await store.claim({ now:lastClaimAt, workerId });
+      if (!claim?.ok) throw new Error(claim?.reason || 'Durable queue claim failed');
+      if (!claim.item) {
+        lastResult = claim.hasPending ? 'WAITING_FOR_DURABLE_RETRY_DEADLINE' : 'DURABLE_QUEUE_EMPTY';
+        if (claim.hasPending && claim.nextWakeAt) scheduleWake(claim.nextWakeAt);
+        return snapshot();
+      }
+
+      const claimed = claim.item;
+      const key = String(claimed.candidateKey || '');
+      lastCandidateKey = key;
+      emit('DURABLE_CANDIDATE_CLAIMED', { key, attempt:claimed.attempts, leaseUntil:claimed.leaseUntil });
+      // Re-read only the current cached candidate. Durable storage never restores
+      // old ticks, quotes, candles, option contracts or a pre-restart candidate object.
+      const freshCandidates = await getCandidates(now());
+      const candidate = (Array.isArray(freshCandidates) ? freshCandidates : [])
+        .find(row => String(row?.key || '') === key);
+      let result;
+      if (!candidate) {
+        result = { status:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE', reason:'Current FYERS-backed scanner no longer confirms this candidate key' };
+      } else {
+        try {
+          result = await processCandidate(candidate, {
+            key, attempt:Number(claimed.attempts || 1), enqueuedAt:Number(claimed.discoveredAt || 0),
+            durable:true
+          });
+        } catch (error) {
+          result = { status:'WORKER_ERROR', retryable:true, reason:String(error?.message || error).slice(0,180) };
+        }
+      }
+      processed++;
+      lastResult = String(result?.status || 'UNKNOWN');
+      lastReason = result?.reason || null;
+
+      if (result?.retryable) {
+        const requested = Number(result.retryAfterMs);
+        const retryLimit = result?.status === 'WAITING_FOR_OPTION_CANDLE_CONFIRMATION' ? 302_000 : maxRetryDelayMs;
+        const delay = Number.isFinite(requested) && requested >= 0
+          ? Math.min(retryLimit, requested)
+          : Math.min(maxRetryDelayMs, 5_000 * (2 ** Math.min(5, Math.max(0, Number(claimed.attempts || 1) - 1))));
+        const nextAttemptAt = now() + delay;
+        const retry = await store.retry({
+          candidateKey:key, workerId, nextAttemptAt,
+          reason:String(result.reason || result.status || 'RETRY_REQUESTED').slice(0,180)
+        });
+        if (!retry?.ok) throw new Error(retry?.reason || 'Durable queue retry commit failed');
+        retried++;
+        lastResult = 'RETRY_SCHEDULED_DURABLY';
+        emit('DURABLE_CANDIDATE_RETRY_SCHEDULED', { key, nextAttemptAt, delayMs:delay });
+        if (retry.nextWakeAt) scheduleWake(retry.nextWakeAt);
+      } else {
+        const complete = await store.complete({ candidateKey:key, workerId, completedAt:now() });
+        if (!complete?.ok) throw new Error(complete?.reason || 'Durable queue completion commit failed');
+        if (lastResult === 'SETUP_CONFIRMED') confirmed++;
+        else rejected++;
+        emit('DURABLE_CANDIDATE_COMPLETED', { key, status:lastResult, hasPending:Boolean(complete.hasPending) });
+        if (complete.hasPending && complete.nextWakeAt) {
+          if (Number(complete.nextWakeAt) <= now()) pendingPump = true;
+          else scheduleWake(complete.nextWakeAt);
+        }
+      }
+    } catch (error) {
+      pause(error);
+    } finally {
+      pumping = false;
+      if (pendingPump && started && !paused) {
+        pendingPump = false;
+        queueMicrotask(() => { void pump(); });
+      }
+    }
+    return snapshot();
+  }
+
+  function start() {
+    if (started) return snapshot();
+    started = true;
+    paused = false;
+    emit('DURABLE_WORKER_STARTED', { scheduler:'EVENT_DRIVEN_NO_POLLING' });
+    void pump(); // one startup claim; pending lease/retry is recovered by nextWakeAt
+    return snapshot();
+  }
+  function stop() {
+    started = false;
+    clearWake();
+    emit('DURABLE_WORKER_STOPPED', { note:'Any in-flight lease is reclaimed after its durable expiry' });
+    return snapshot();
+  }
+
+  return Object.freeze({ start, stop, discover, pump, snapshot });
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   ENQUEUE_SCRIPT,
   CLAIM_SCRIPT,
@@ -20,6 +20,20 @@ function redis(...args) {
     throw new Error('redis-cli failed: ' + String(result.stderr || result.stdout).slice(0, 300));
   }
   return result.stdout.trim();
+}
+
+function redisAsync(...args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('redis-cli', ['-u', redisUrl, '--raw', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', status => status === 0
+      ? resolve(stdout.trim())
+      : reject(new Error('redis-cli failed: ' + String(stderr || stdout).slice(0, 300))));
+  });
 }
 
 function evalLua(script, key, ...args) {
@@ -95,10 +109,10 @@ integration('Redis Lua integration: simultaneous workers cannot claim the same c
   redis('DEL', key);
   try {
     evalLua(ENQUEUE_SCRIPT, key, candidate('ABC|EMA|LONG|3'), 10);
-    const claims = await Promise.all([
-      Promise.resolve().then(() => evalLua(CLAIM_SCRIPT, key, 5_000, 10_000, 'worker-A')),
-      Promise.resolve().then(() => evalLua(CLAIM_SCRIPT, key, 5_000, 10_000, 'worker-B'))
-    ]);
+    const claims = await Promise.all(['worker-A', 'worker-B'].map(async workerId => {
+      const raw = await redisAsync('EVAL', CLAIM_SCRIPT, '1', key, '5000', '10000', workerId);
+      return JSON.parse(raw);
+    }));
     const winners = claims.filter(result => result.item !== null);
     assert.equal(winners.length, 1);
     assert.ok(['worker-A', 'worker-B'].includes(winners[0].item.leaseOwner));

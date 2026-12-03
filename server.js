@@ -284,6 +284,15 @@ function startIndexStrategyScanner() {
 function stopIndexStrategyScanner() {
   if (indexStrategyScanTimer) clearInterval(indexStrategyScanTimer);
   indexStrategyScanTimer=null;
+  indexStrategyScanCursor=0;
+  indexStrategyScanRetryAt=0;
+  for(const symbol of INDEX_STRATEGY_SYMBOLS) {
+    const previous=indexStrategyScanStats[symbol]||{};
+    indexStrategyScanStats[symbol]={
+      ...previous,status:'ENGINE_OFF',tradeStatus:'NO_TRADE',tickFresh:false,
+      reason:'Index Engine is OFF; waiting for a new verified scan after manual restart'
+    };
+  }
   indexStrategyScannerStatus=indexStrategyScanBusy?'STOPPING_AFTER_IN_FLIGHT_REQUEST':'OFF';
 }
 

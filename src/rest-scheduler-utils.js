@@ -205,11 +205,17 @@ export function getRestRequestClass(job = {}) {
   const priority = Number(job.priority) || 0;
   if (priority >= REST_PRIORITY.CHART) return 'INTERACTIVE';
   if (priority === REST_PRIORITY.ACCOUNT) return 'ACCOUNT';
-  if (priority === REST_PRIORITY.SCANNER) return 'SCANNER';
+  if (priority === REST_PRIORITY.SCANNER) {
+    const source = String(job.source || '').toLowerCase();
+    if (source.includes('index-nine-strategy')) return 'INDEX_SCANNER';
+    if (source.includes('fno-scanner')) return 'STOCK_SCANNER';
+    return 'SCANNER';
+  }
   return 'RESEARCH';
 }
 
 export const REST_ACCOUNT_AGING_PROMOTION_MS = 45_000;
+export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
 
 export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Date.now(), isEligible = () => true, windowMs = 60_000) {
   const eligible = jobs.map((job, index) => ({ job, index }))
@@ -242,10 +248,14 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return interactive[0].index;
   }
   const stats = new Map();
+  // Retain scanner-lane history longer than the one-minute request throttle.
+  // This lets stock and index scans alternate fairly even though each lane can
+  // consume only one shared background slot per rolling minute.
+  const fairnessWindowMs = Math.max(Number(windowMs) || 60_000, REST_CLASS_FAIRNESS_WINDOW_MS);
   for (const request of recentRequests) {
     const at = Date.parse(request?.at);
-    if (!Number.isFinite(at) || at > current || current - at >= windowMs) continue;
-    const requestClass = getRestRequestClass({ priority: request?.priority });
+    if (!Number.isFinite(at) || at > current || current - at >= fairnessWindowMs) continue;
+    const requestClass = getRestRequestClass({ priority: request?.priority, source: request?.source });
     if (requestClass === 'INTERACTIVE') continue;
     const row = stats.get(requestClass) || { count: 0, lastAt: 0 };
     row.count += 1;

@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDurableAutonomousEntryWorker } from './autonomous-entry-durable-worker.js';
+
+const candidate = {
+  key:'NSE:ABC-EQ|EMA20_EMA50_TREND|LONG|1796287500',
+  symbol:'NSE:ABC-EQ', strategy:'EMA20_EMA50_TREND', side:'LONG',
+  lastCompletedCandleTime:1796287500
+};
+
+function harness(overrides={}) {
+  const events=[];
+  const calls={enqueue:[],claim:[],complete:[],retry:[],process:[]};
+  const pending=[];
+  const store={
+    enqueue:async item=>{calls.enqueue.push(item);pending.push({...item,attempts:0});return {ok:true,inserted:true,queueDepth:pending.length};},
+    claim:async args=>{calls.claim.push(args);const item=pending.shift();return item?{ok:true,item:{...item,status:'LEASED',attempts:(item.attempts||0)+1,leaseOwner:args.workerId,leaseUntil:args.now+30000},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
+    complete:async args=>{calls.complete.push(args);return {ok:true,item:{candidateKey:args.candidateKey,status:'COMPLETED'},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null};},
+    retry:async args=>{calls.retry.push(args);pending.push({candidateKey:args.candidateKey,nextAttemptAt:args.nextAttemptAt,attempts:1});return {ok:true,item:{...args,status:'PENDING'},hasPending:true,nextWakeAt:args.nextAttemptAt};}
+  };
+  const worker=createDurableAutonomousEntryWorker({
+    store:{...store,...overrides.store},
+    getCandidates:async()=>overrides.candidates??[candidate],
+    processCandidate:async(row,ctx)=>{calls.process.push({row,ctx});return overrides.processResult??{status:'SETUP_CONFIRMED'};},
+    isSessionOpen:()=>true,
+    isCandidateRediscoveryReady:overrides.isCandidateRediscoveryReady??(()=>true),
+    workerId:'test-worker',
+    now:overrides.now??(()=>1_796_287_500_000),
+    setTimeoutFn:(fn,delay)=>{const timer={fn,delay,unref(){}};events.push(['timer',timer]);return timer;},
+    clearTimeoutFn:timer=>events.push(['clear',timer]),
+    onEvent:event=>events.push(['event',event])
+  });
+  return {worker,calls,events,pending};
+}
+
+test('startup makes one durable claim and new scanner discovery triggers processing without polling', async()=>{
+  const {worker,calls,events}=harness();
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.claim.length,1);
+  assert.equal(calls.process.length,0);
+  assert.equal(events.some(row=>row[0]==='timer'),false);
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.enqueue.length,1);
+  assert.equal(calls.claim.length,2);
+  assert.equal(calls.process.length,1);
+  assert.equal(calls.complete.length,1);
+  assert.equal(worker.snapshot().scheduler,'EVENT_DRIVEN_NO_POLLING');
+  assert.equal(worker.snapshot().confirmed,1);
+});
+
+test('retry persists exact deadline and wakes only at that deadline', async()=>{
+  const {worker,calls,events}=harness({processResult:{status:'WAITING_FOR_OPTION_CANDLE_CONFIRMATION',retryable:true,retryAfterMs:12_345,reason:'next completed option candle'}});
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.retry.length,1);
+  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_512_345);
+  const timerEvent=events.find(row=>row[0]==='timer');
+  assert.ok(timerEvent);
+  assert.equal(timerEvent[1].delay,12_345);
+  assert.equal(calls.claim.length,2,'no Redis polling occurs before the scheduled retry deadline');
+});
+
+test('storage claim failure pauses durable worker and never falls back to memory processing', async()=>{
+  const {worker,calls}=harness({store:{claim:async()=>{throw new Error('Redis unavailable');}}});
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  assert.equal(worker.snapshot().status,'DURABLE_QUEUE_PAUSED');
+  assert.equal(calls.process.length,0);
+  assert.equal(calls.enqueue.length,0);
+});
+
+test('claimed candidate is retried until current scanner has revalidated it after restart', async()=>{
+  let claimCount=0;
+  const calls={retry:[],complete:[],process:[]};
+  const timers=[];
+  const store={
+    enqueue:async()=>({ok:true,inserted:false}),
+    claim:async args=>{claimCount++;return claimCount===1?{ok:true,item:{candidateKey:candidate.key,underlying:candidate.symbol,strategy:candidate.strategy,direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),discoveredAt:1_796_287_400_000,attempts:1},hasPending:true,nextWakeAt:1_796_287_530_000}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
+    retry:async args=>{calls.retry.push(args);return {ok:true,nextWakeAt:args.nextAttemptAt};},
+    complete:async args=>{calls.complete.push(args);return {ok:true,hasPending:false,nextWakeAt:null};}
+  };
+  const worker=createDurableAutonomousEntryWorker({
+    store,getCandidates:async()=>[],processCandidate:async()=>{calls.process.push(true);return {status:'SETUP_CONFIRMED'};},
+    isSessionOpen:()=>true,isCandidateRediscoveryReady:()=>false,workerId:'restart-worker',
+    now:()=>1_796_287_500_000,setTimeoutFn:(fn,delay)=>{const t={fn,delay,unref(){}};timers.push(t);return t;},clearTimeoutFn:()=>{}
+  });
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.retry.length,1);
+  assert.equal(calls.retry[0].reason,'WAITING_FOR_CURRENT_FYERS_REDISCOVERY');
+  assert.equal(calls.process.length,0);
+  assert.equal(timers[0].delay,5_000);
+});
+
+test('completed queue item does not trigger another claim when Redis reports no pending work',async()=>{
+  const {worker,calls}=harness();
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.claim.length,2);
+  assert.equal(calls.complete.length,1);
+  assert.equal(worker.snapshot().status,'RUNNING');
+});

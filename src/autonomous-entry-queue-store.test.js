@@ -59,6 +59,9 @@ test('queue store requires HTTPS, bounded capacity and a safe lease interval', (
   assert.throws(() => createUpstashAutonomousEntryQueueStore({
     ...base, leaseMs: 100
   }), /leaseMs/);
+  assert.throws(() => createUpstashAutonomousEntryQueueStore({
+    ...base, sessionDate: '2026-13-03'
+  }), /sessionDate/);
 });
 
 test('enqueue uses one atomic EVAL, session-scoped key, normalized identity and no token in command', async () => {
@@ -101,7 +104,7 @@ test('claim, complete and retry are atomic EVAL commands with lease owner and se
   assert.equal(fake.calls[0].command[6], 'worker-A');
   assert.equal(fake.calls[1].command[6], 'complete');
   assert.equal(fake.calls[2].command[6], 'retry');
-  assert.equal(fake.calls[2].command[8], '1796287510000');
+  assert.equal(fake.calls[2].command[7], '1796287510000');
 });
 
 test('invalid candidate and lease arguments are rejected before network calls', async () => {

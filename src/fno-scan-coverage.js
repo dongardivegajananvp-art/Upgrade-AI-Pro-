@@ -1,0 +1,68 @@
+export const LIVE_FNO_STRATEGIES = Object.freeze([
+  'TOP_GAINER_MOMENTUM_BREAKOUT',
+  'DAILY_TREND_5M_PULLBACK',
+  'DAY_HIGH_LOW_BREAK_RETEST',
+  'DAY_LOW_REVERSAL_BREAKOUT',
+  'DOUBLE_TOP_BOTTOM_NECKLINE_RETEST',
+  'BULLISH_CONTINUATION',
+  'BEARISH_CONTINUATION',
+  'FLAG_BREAKOUT_PRICE_STRUCTURE',
+  'OPENING_RANGE_BREAKOUT',
+  'EMA20_EMA50_TREND'
+]);
+
+function istDateKey(value) {
+  const at=Number(value);
+  if(!Number.isFinite(at))return null;
+  return new Date(at+19_800_000).toISOString().slice(0,10);
+}
+function timestampMs(value) {
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)?parsed:null;
+}
+export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now()}={}) {
+  const today=istDateKey(now);
+  const rows=(Array.isArray(universe)?universe:[]).map(item=>{
+    const symbol=String(item?.symbol||'');
+    const prior=ledger instanceof Map?ledger.get(symbol):ledger?.[symbol];
+    const attempts=Math.max(0,Number(prior?.attemptCount)||0);
+    const scannedAt=timestampMs(prior?.scannedAt);
+    const sameSession=Boolean(scannedAt&&istDateKey(scannedAt)===today);
+    const candleTime=Number(prior?.lastCompletedCandleTime);
+    const candleAgeSeconds=scannedAt&&Number.isFinite(candleTime)?scannedAt/1000-candleTime:null;
+    const historyVerified=Boolean(
+      sameSession&&prior?.status!=='SCANNING'&&prior?.tickFresh===true&&
+      Number(prior?.candleCount)>0&&Number.isFinite(candleTime)&&candleTime>0&&
+      candleAgeSeconds>=-3&&candleAgeSeconds<=600&&
+      String(prior?.source||'').toUpperCase().includes('FYERS')
+    );
+    const strategyLedger=Array.isArray(prior?.strategyLedger)?prior.strategyLedger:[];
+    const evaluatedNames=new Set(strategyLedger.map(row=>row?.strategy).filter(Boolean));
+    const evaluatedStrategyCount=LIVE_FNO_STRATEGIES.filter(name=>evaluatedNames.has(name)).length;
+    return {
+      symbol,attempts,scannedAt:prior?.scannedAt||null,
+      historyVerified,historyAgeAtScanSeconds:candleAgeSeconds===null?null:Math.max(0,Math.floor(candleAgeSeconds)),
+      candleCount:Number(prior?.candleCount)||0,tickFreshAtScan:prior?.tickFresh===true,
+      evaluatedStrategyCount,strategyLedger
+    };
+  });
+  const strategyEvaluations=LIVE_FNO_STRATEGIES.map(strategy=>{
+    const entries=rows.filter(row=>row.historyVerified).flatMap(row=>row.strategyLedger.filter(item=>item?.strategy===strategy));
+    return {
+      strategy,evaluatedSymbols:entries.length,
+      detected:entries.filter(item=>item.status==='DETECTED').length,
+      rejected:entries.filter(item=>item.status==='REJECTED').length,
+      blocked:entries.filter(item=>item.status==='BLOCKED').length
+    };
+  });
+  const attemptedCount=rows.filter(row=>row.attempts>0).length;
+  const completedHistoryCount=rows.filter(row=>row.historyVerified).length;
+  const tenStrategyEvaluatedCount=rows.filter(row=>row.historyVerified&&row.evaluatedStrategyCount===LIVE_FNO_STRATEGIES.length).length;
+  return {
+    sessionDate:today,universeCount:rows.length,
+    attemptedCount,scannedCount:completedHistoryCount,
+    completedHistoryCount,missingHistoryCount:Math.max(0,rows.length-completedHistoryCount),
+    tenStrategyEvaluatedCount,tenStrategyTarget:LIVE_FNO_STRATEGIES.length,
+    strategyEvaluations,lastUpdatedAt:new Date(now).toISOString(),simultaneous:false,rows
+  };
+}

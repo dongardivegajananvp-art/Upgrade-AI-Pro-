@@ -91,6 +91,7 @@ document.querySelectorAll('.indices article[data-symbol]').forEach(card => {
   });
 });
 function tickStatusText(md, freshCount) {
+  if (!indexEngineUiEnabled) return 'INDEX ENGINE OFF · START WHEN INDEX DATA IS REQUIRED';
   if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   if (freshCount === 3 && md.socketStatus !== 'CONNECTED') return 'FYERS RECONNECTING · LAST TICKS NOT CONFIRMED';
   if (freshCount > 0) return 'FYERS PARTIAL / STALE · ' + freshCount + '/3 INDEX TICKS FRESH';
@@ -233,9 +234,17 @@ function updateIndexEngineControls(engine={}) {
     :'OFF · STOCK ENGINE RUNS CONTINUOUSLY';
   const indexSearchButton=document.querySelector('#index-option-search-button');
   if(indexSearchButton) indexSearchButton.disabled=!indexEngineUiEnabled;
+  const indexOptionControls=['#index-option-underlying','#index-ce-select','#index-pe-select','#index-option-expiry','#index-option-strike-search','#index-option-contract','#index-option-search-button'];
+  for(const selector of indexOptionControls) {
+    const control=document.querySelector(selector);
+    if(control) control.disabled=!indexEngineUiEnabled;
+  }
   if(!indexEngineUiEnabled) {
+    indexOptionSelectedSymbol=null;
     const quote=document.querySelector('#index-option-ltp');
     if(quote) quote.textContent='INDEX ENGINE OFF';
+    const optionStatus=document.querySelector('#index-option-status');
+    if(optionStatus) optionStatus.textContent='INDEX ENGINE OFF · START TO USE INDEX OPTIONS';
   }
 }
 
@@ -1999,6 +2008,7 @@ const indexOptionContract=document.querySelector('#index-option-contract');
 const indexOptionStatus=document.querySelector('#index-option-status');
 let indexOptionSide='CE',indexOptionSelectedSymbol=null,indexOptionSearchGeneration=0;
 async function searchIndexOptionContracts(){
+ if(!indexEngineUiEnabled)return;
  const generation=++indexOptionSearchGeneration;
  indexOptionStatus.textContent='SEARCHING CURRENT OFFICIAL FYERS MASTER';
  try{
@@ -2037,7 +2047,7 @@ async function searchIndexOptionContracts(){
  }
 }
 async function selectIndexOptionContract(symbol,generation=indexOptionSearchGeneration){
- if(!symbol)return;
+ if(!indexEngineUiEnabled||!symbol)return;
  try{
   const response=await fetch('/api/select-index-option',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
   const payload=await readJsonResponse(response,'INDEX OPTION CONTRACT VERIFICATION');
@@ -2056,7 +2066,7 @@ async function selectIndexOptionContract(symbol,generation=indexOptionSearchGene
  }
 }
 async function refreshIndexOptionQuote(){
- if(!indexOptionSelectedSymbol)return;
+ if(!indexEngineUiEnabled||!indexOptionSelectedSymbol)return;
  try{
   const response=await fetch('/api/index-option-quote?symbol='+encodeURIComponent(indexOptionSelectedSymbol),{cache:'no-store'});
   const payload=await response.json();

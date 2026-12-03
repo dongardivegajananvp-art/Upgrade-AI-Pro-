@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createUpstashAutonomousEntryQueueStore } from './autonomous-entry-queue-store.js';
 import {
   ENQUEUE_SCRIPT,
   CLAIM_SCRIPT,
@@ -120,4 +122,81 @@ integration('Redis Lua integration: simultaneous workers cannot claim the same c
   } finally {
     redis('DEL', key);
   }
+});
+
+integration('Redis-backed REST shim: the production adapter HTTP contract executes against real Redis Lua', async t => {
+  const keyPrefix = 'upgrade-ai-pro:test:adapter-rest:' + process.pid;
+  const server = createServer(async (req, res) => {
+    try {
+      assert.equal(req.method, 'POST');
+      assert.match(String(req.headers.authorization || ''), /^Bearer test-adapter-token$/);
+      let body = '';
+      for await (const chunk of req) body += chunk.toString();
+      const command = JSON.parse(body);
+      assert.equal(command[0], 'EVAL');
+      const raw = await redisAsync(...command.map(String));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ result: raw }));
+    } catch (error) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: String(error?.message || error) }));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const address = server.address();
+  const store = createUpstashAutonomousEntryQueueStore({
+    url: 'http://127.0.0.1:' + address.port,
+    token: 'test-adapter-token',
+    key: keyPrefix,
+    sessionDate: '2026-12-03',
+    leaseMs: 5_000
+  });
+
+  // The public adapter intentionally requires HTTPS. For this local-only test,
+  // pass a fetch wrapper that rewrites only the loopback transport URL.
+  const localStore = createUpstashAutonomousEntryQueueStore({
+    url: 'https://redis-rest-test.invalid',
+    token: 'test-adapter-token',
+    key: keyPrefix,
+    sessionDate: '2026-12-03',
+    leaseMs: 5_000,
+    fetchImpl: (url, init) => fetch('http://127.0.0.1:' + address.port, init)
+  });
+
+  const queued = await localStore.enqueue({
+    candidateKey: 'ABC|EMA|LONG|REST',
+    underlying: 'NSE:ABC-EQ',
+    strategy: 'EMA20_EMA50_TREND',
+    direction: 'LONG',
+    sourceCandleTime: '2026-12-03T09:25:00+05:30',
+    discoveredAt: 1_000
+  });
+  const claimed = await localStore.claim({ now: 1_000, workerId: 'adapter-worker' });
+  const retried = await localStore.retry({
+    candidateKey: 'ABC|EMA|LONG|REST',
+    workerId: 'adapter-worker',
+    nextAttemptAt: 9_000,
+    reason: 'WAITING_FOR_CANDLE'
+  });
+  const beforeDeadline = await localStore.claim({ now: 8_999, workerId: 'adapter-worker-2' });
+  const reclaimed = await localStore.claim({ now: 9_000, workerId: 'adapter-worker-2' });
+  const completed = await localStore.complete({
+    candidateKey: 'ABC|EMA|LONG|REST',
+    workerId: 'adapter-worker-2',
+    completedAt: 9_100
+  });
+
+  assert.equal(queued.inserted, true);
+  assert.equal(claimed.item.leaseOwner, 'adapter-worker');
+  assert.equal(retried.item.status, 'PENDING');
+  assert.equal(beforeDeadline.item, null);
+  assert.equal(reclaimed.item.leaseOwner, 'adapter-worker-2');
+  assert.equal(completed.item.status, 'COMPLETED');
+  assert.equal(store.sessionDate, '2026-12-03');
+  redis('DEL', keyPrefix + ':2026-12-03');
 });

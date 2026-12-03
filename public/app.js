@@ -925,6 +925,11 @@ function renderMovers(fno) {
   });
 }
 async function selectIndexSymbol(symbol) {
+  if(!indexEngineUiEnabled) {
+    const status=document.querySelector('#index-engine-status');
+    if(status) status.textContent='INDEX ENGINE OFF · START IT TO OPEN INDEX CHARTS';
+    return;
+  }
   userSelectedSymbol=true;chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
   if (!['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'].includes(symbol)) return;
   selectedSymbol = symbol; researchContextReadySymbol = null; researchContextRetryAt = 0; resetChartViewport(); selectedUnderlyingPrice = null; selectedContractSymbol = null; chartSetupLevels = null; setupOptionTrigger = null; setupRetryAfter = 0;

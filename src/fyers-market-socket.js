@@ -7,7 +7,6 @@ import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from 
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
-import { areAllIndexFeedsFresh, shouldActivateFnoSliceOnFeedRecovery } from './fno-feed-readiness.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
@@ -79,7 +78,8 @@ let socketCloseCount = 0;
 let socketErrorCount = 0;
 
 function sessionFeedReady(now = Date.now()) {
-  return isNseRegularSession(now) && areAllIndexFeedsFresh(INDEX_SYMBOLS.map(symbol => isFresh(ticks.get(symbol), now)));
+  // Stock F&O rotation is governed by NSE session state, not by unrelated index ticks.
+  return isNseRegularSession(now);
 }
 
 function desiredSocketSubscriptions(now = Date.now()) {
@@ -387,7 +387,6 @@ function accept(item) {
   const receivedAt = Date.now();
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
-  const sessionWasReady = sessionFeedReady(tick.receivedAt);
   ticks.set(symbol, tick);
   if (INDEX_SYMBOLS.includes(symbol)) {
     const bucket = Math.floor(exchangeTime / 300) * 300;
@@ -411,12 +410,7 @@ function accept(item) {
     }
   }
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
-  if (shouldActivateFnoSliceOnFeedRecovery(sessionWasReady, sessionFeedReady(tick.receivedAt), universe.length)) {
-    console.info('[FYERS_DATA] fresh index feed restored; activating first F&O slice immediately');
-    applyFnoRotation(false);
-  }
-  // Index ticks drive the NSE feed-readiness gate. Log them explicitly so a
-  // connected transport with no accepted index data is distinguishable in prod.
+  // Index ticks are observed independently; they never gate the individual-stock F&O rotation.
   if (INDEX_SYMBOLS.includes(symbol) || universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
     const previousLogAt = tickTelemetryLoggedAt.get(symbol) || 0;
     const logIntervalMs = INDEX_SYMBOLS.includes(symbol) ? 15_000 : 60_000;

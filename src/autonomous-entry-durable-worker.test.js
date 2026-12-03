@@ -57,10 +57,10 @@ test('retry persists exact deadline and wakes only at that deadline', async()=>{
   await worker.discover();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.retry.length,1);
-  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_560_000);
+  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_512_345);
   const timerEvent=events.find(row=>row[0]==='timer');
   assert.ok(timerEvent);
-  assert.equal(timerEvent[1].delay,60_000);
+  assert.equal(timerEvent[1].delay,12_345);
   assert.equal(calls.claim.length,2,'no Redis polling occurs before the scheduled retry deadline');
 });
 

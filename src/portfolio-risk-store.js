@@ -147,7 +147,7 @@ export function createUpstashPortfolioRiskStore({
   const secret = String(token || '').trim();
   const baseKey = String(key || '').trim();
   const session = String(sessionDate || '').trim();
-  const redisKey = baseKey && /^\\d{4}-\\d{2}-\\d{2}$/.test(session) ? baseKey + ':' + session : '';
+  const redisKey = baseKey && /^\d{4}-\d{2}-\d{2}$/.test(session) ? baseKey + ':' + session : '';
   const limit = Number(aggregateLimitInr);
   const maxPerUnderlying = Number(maxActiveSetupsPerUnderlying);
 

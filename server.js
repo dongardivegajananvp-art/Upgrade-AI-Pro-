@@ -27,6 +27,7 @@ import { isNseRegularSession, isNseSignalWindow } from './src/nse-session.js';
 import { createSingleFlight } from './src/setup-evaluation-flight.js';
 import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
+import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
@@ -272,15 +273,9 @@ function startFnoStrategyScanner() {
       return;
     }
     const sessionMarket=getMarketData();
-    const freshIndexCount=Object.values(sessionMarket.indices||{}).filter(tick=>tick?.fresh).length;
-    if (freshIndexCount!==3) {
-      fnoStrategyScanStats.status='WAITING_FOR_FRESH_INDEX_FEED';
-      fnoStrategyScanStats.lastReason='Waiting for all three fresh FYERS index ticks before history scanning';
-      return;
-    }
     const snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];
-    if (!active.length) {
+    if (!isFnoStockScannerReady({sessionOpen:true,activeSymbolCount:active.length})) {
       fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE';
       fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
       return;

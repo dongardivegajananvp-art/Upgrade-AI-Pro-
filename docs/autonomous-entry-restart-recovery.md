@@ -204,14 +204,30 @@ This is **adapter-only prototype code**. It is not imported by `server.js`, is n
 
 **Test boundary:** the new tests validate input contracts, request construction, fail-closed HTTP behavior, and source-level Lua invariants using a deterministic fake HTTP transport. They do not execute Redis Lua or prove atomic behavior against a real Redis instance. A real disposable Upstash Free database integration test is still required before the adapter can be considered validated.
 
+
+## 14. Real Redis Lua integration harness (2026-12-03)
+
+The Lua scripts are now exported for direct engine-level integration tests in `src/autonomous-entry-queue-store.redis.test.js`. The CI workflow starts an ephemeral Redis 7 service and runs the tests with `REDIS_URL=redis://localhost:6379/15`. Tests use `redis-cli EVAL` against the real Redis engine and cover:
+
+- Idempotent enqueue and atomic capacity rejection.
+- Lease acquisition, non-expired lease exclusion, expiry reclaim, and attempt count.
+- Stale lease-owner rejection for completion.
+- Retry deadline enforcement and successful completion.
+- Two separately launched Redis CLI processes competing to claim one candidate; exactly one may win.
+
+The normal Verify workflow runs the same test file but skips these engine-level cases when `REDIS_URL` is not configured. This avoids pretending that a fake HTTP transport executes Lua.
+
+This harness validates Redis Lua behavior, but it does **not** validate Upstash's HTTP REST gateway, account configuration, Free-tier quota accounting, persistence/restore behavior, or provider availability. Those require an approved real Upstash Free database and remain blocked until the user chooses to create/connect one. No credentials are committed.
+
 ## 13. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.
 - Render no-paid infrastructure audit: completed; no Render Postgres or Key Value instance available.
 - Upstash Free: identified as a POC candidate; no account/database provisioned and no credentials configured.
 - Standalone atomic queue adapter prototype: added; not integrated, not connected, and not production-approved.
-- Deterministic adapter contract tests: added; CI/Verify pending for latest commit.
-- Real Redis Lua integration and quota behavior: pending.
+- Deterministic adapter contract tests: added; previous CI/Verify passed for the adapter-only commit.
+- Real Redis Lua integration tests: added for idempotent enqueue, queue capacity, lease expiry/reclaim, stale-owner rejection, retry deadlines, completion, and simultaneous competing claims. CI runs these against a disposable Redis 7 service; local/Verify runs skip them when REDIS_URL is absent.
+- Upstash REST transport and actual Free-tier quota behavior: still pending; the Redis service test validates Lua semantics, not Upstash account availability, REST behavior, or provider quota accounting.
 - Durable server-authoritative active-setup ledger and option-feed pin restoration: pending.
 - Worker startup/lease integration and actual Render restart test: pending.
 - Production runtime, deployment, and order settings: unchanged.

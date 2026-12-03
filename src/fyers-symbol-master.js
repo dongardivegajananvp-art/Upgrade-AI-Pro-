@@ -143,7 +143,7 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
 }
 export async function loadFnoEquityUniverse(now = Date.now()) {
   const today = dateKey(now);
-  if (cachedDate === today && cachedUniverse) return { date: today, universe: cachedUniverse, cached: true };
+  if (cachedDate === today && cachedUniverse) return { date: today, universe: cachedUniverse, indexSpotSymbolMap:cachedIndexSpotSymbolMap, cached: true };
   const [foResponse, cmResponse] = await Promise.all([
     fetch(FO_MASTER, { signal: AbortSignal.timeout(15000) }),
     fetch(CM_MASTER, { signal: AbortSignal.timeout(15000) })

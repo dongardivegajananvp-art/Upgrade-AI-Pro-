@@ -110,8 +110,23 @@ elseif action == 'retry' then
 else
   return cjson.encode({ok=false, reason='QUEUE_FINISH_ACTION_INVALID'})
 end
+local count = 0
+local hasPending = false
+local nextWakeAt = nil
+for _, queued in pairs(state.items or {}) do
+  count = count + 1
+  if queued.status == 'PENDING' then
+    hasPending = true
+    local due = tonumber(queued.nextAttemptAt or 0)
+    if not nextWakeAt or due < nextWakeAt then nextWakeAt = due end
+  elseif queued.status == 'LEASED' then
+    hasPending = true
+    local due = tonumber(queued.leaseUntil or 0)
+    if not nextWakeAt or due < nextWakeAt then nextWakeAt = due end
+  end
+end
 redis.call('SET', key, cjson.encode(state), 'EX', 604800)
-return cjson.encode({ok=true, item=row})
+return cjson.encode({ok=true, item=row, queueDepth=count, hasPending=hasPending, nextWakeAt=nextWakeAt})
 `;
 
 function requiredText(value, field) {

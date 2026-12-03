@@ -667,6 +667,17 @@ function updateActiveSetupLifecycle(market) {
   market.activeSetupLedgerDurability={status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null};
   return market;
 }
+function startActiveSetupMonitor() {
+  if (activeSetupMonitorTimer) return;
+  activeSetupMonitorTimer = setInterval(() => {
+    resetActiveSetupSessionIfNeeded();
+    if (!isNseRegularSession(Date.now())) return;
+    if (![...activeSetupLedger.values()].some(row => row.status === 'ACTIVE')) return;
+    // Tick-driven exit monitoring is server-side and independent of browser polling.
+    updateActiveSetupLifecycle(getMarketData());
+  }, 1000);
+  activeSetupMonitorTimer.unref?.();
+}
 function normalizeActiveSetup(input) {
   if (!input || typeof input !== 'object') return null;
   const underlying = String(input.underlying || '');

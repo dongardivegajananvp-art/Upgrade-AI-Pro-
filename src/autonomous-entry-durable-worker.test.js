@@ -92,7 +92,7 @@ test('claimed candidate is retried until current scanner has revalidated it afte
   worker.start();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.retry.length,1);
-  assert.equal(calls.retry[0].reason,'WAITING_FOR_CURRENT_FYERS_REDISCOVERY');
+  assert.equal(calls.retry[0].reason,'Waiting for the current-session scanner to revalidate this candidate after restart');
   assert.equal(calls.process.length,0);
   assert.equal(timers[0].delay,60_000);
 });

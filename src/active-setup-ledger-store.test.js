@@ -34,7 +34,7 @@ test('ledger store requires HTTPS credentials and a valid NSE session date', () 
 test('ledger load is session-scoped and returns revisioned server state', async () => {
   const fake = fakeFetch(async command => {
     assert.equal(command[0], 'EVAL');
-    assert.match(command[1], /ACTIVE_SETUP_LEDGER/);
+    assert.match(command[1], /redis.call\('GET'/);
     assert.equal(command[3], 'upgrade-ai-pro:active-setups:2026-12-03');
     return { ok: true, revision: 4, setups: [active] };
   });

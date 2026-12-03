@@ -264,7 +264,7 @@ Server integration behavior:
 - Candidate discovery and queued candidate processing are both blocked until the durable ledger is READY.
 - New retained setups are persisted before they are published in the server ledger. Option pin readiness is serialized with that write.
 - SL/Target terminal transitions are committed before the server replaces the active row and releases its option pin. If storage or pin update fails, the prior active row remains in memory and pinned, and Entry admission is paused.
-- Durable writes are serialized and contain fixed setup identity/Entry/SL/Target/lifecycle fields only; transient tick/quote/candle observations are never persisted.
+- Durable writes are serialized and contain fixed setup identity/Entry/SL/Target/lifecycle fields only; transient tick/quote/candle observations are never persisted. Ledger compaction keeps every active setup plus the newest terminal outcome per underlying, so repeated same-day closes do not accumulate into a daily entry cap. The 500-row storage bound applies to this compacted snapshot (not daily entries); with the 218-stock equity universe it accommodates active rows plus one close record per underlying.
 - NSE session rollover discards the prior controller and waits for the new session's official master and durable ledger restore.
 - When neither Upstash variable is configured, the existing browser-restore compatibility path remains available and is explicitly reported as `LEGACY_BROWSER_RESTORE_REQUIRED`; this is **not** durable restart recovery. If only one variable is configured, the server reports configuration invalid and blocks Entry.
 

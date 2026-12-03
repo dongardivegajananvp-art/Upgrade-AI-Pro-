@@ -134,7 +134,10 @@ export function createUpstashAutonomousEntryQueueStore({
   const secret = String(token || '').trim();
   const prefix = String(key || '').trim();
   const session = String(sessionDate || '').trim();
-  if (!endpoint || !secret || !prefix || !/^\d{4}-\d{2}-\d{2}$/.test(session)) {
+  const parsedSessionDate = new Date(session + 'T00:00:00Z');
+  const validSessionDate = /^\d{4}-\d{2}-\d{2}$/.test(session) &&
+    !Number.isNaN(parsedSessionDate.getTime()) && parsedSessionDate.toISOString().slice(0, 10) === session;
+  if (!endpoint || !secret || !prefix || !validSessionDate) {
     throw new Error('UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, queue key and NSE sessionDate are required');
   }
   const parsed = new URL(endpoint);

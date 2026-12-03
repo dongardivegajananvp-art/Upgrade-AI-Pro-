@@ -264,8 +264,10 @@ test('paced socket batching combines initial indices and stock slice without add
   const background=Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical}),5);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithIndices:true}),5);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithIndices:true,includeBackgroundWithCritical:true}),25);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...background],indexSymbols:indices,includeBackgroundWithIndices:true}),23);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical}),2);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithCritical:true}),22);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background,indexSymbols:indices,criticalSymbols:critical}),20);
   assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),20);
   assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);

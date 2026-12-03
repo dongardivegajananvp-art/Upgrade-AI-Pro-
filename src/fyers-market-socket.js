@@ -11,11 +11,18 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-const DEFAULT_INDEX_SYMBOL_MAP = Object.freeze({NIFTY:'NSE:NIFTY50-INDEX',BANKNIFTY:'NSE:NIFTYBANK-INDEX',FINNIFTY:'NSE:FINNIFTY-INDEX'});
+const DEFAULT_INDEX_SYMBOL_MAP = Object.freeze({
+  NIFTY:'NSE:NIFTY50-INDEX',
+  BANKNIFTY:'NSE:NIFTYBANK-INDEX',
+  FINNIFTY:'NSE:FINNIFTY-INDEX',
+  MIDCPNIFTY:'NSE:MIDCPNIFTY-INDEX',
+  NIFTYNXT50:'NSE:NIFTYNXT50-INDEX',
+  NIFTYFPI:'NSE:NIFTYFPI150-INDEX'
+});
 let INDEX_SYMBOLS = [...Object.values(DEFAULT_INDEX_SYMBOL_MAP)];
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
-// Three indices + twenty rotating F&O symbols + five pinned gainers + selected
-// underlying/option stay comfortably below the Standard 100-symbol ceiling.
+// Six verified indices + twenty rotating F&O symbols + five pinned gainers +
+// selected underlying/option stay comfortably below the Standard 100-symbol ceiling.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks use one guarded REST slot per minute. Hold the
 // 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
@@ -131,7 +138,8 @@ function scheduleSubscriptionFlush(delay = 0) {
       indexSymbols:INDEX_SYMBOLS,
       criticalSymbols,
       backgroundBatchSize:SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
-      criticalBatchSize:2
+      criticalBatchSize:2,
+      includeBackgroundWithIndices:true
     });
     if (!pendingUnsubscriptionSymbols.length) {
       pendingSubscriptionSymbols = prioritizedSubscriptionQueue;

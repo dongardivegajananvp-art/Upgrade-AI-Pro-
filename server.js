@@ -1309,7 +1309,7 @@ const server = http.createServer(async (req,res) => {
       if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_CONFIGURATION_INVALID') return send(res,503,{status:activeSetupLedgerDurabilityStatus,reason:'Both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required; browser state cannot replace the server ledger'});
       const result=activeSetupLedgerRestorePromise?await activeSetupLedgerRestorePromise:null;
       if (!result || activeSetupLedgerDurabilityStatus!=='DURABLE_LEDGER_READY') return send(res,503,{status:'ACTIVE_SETUP_DURABLE_RESTORE_PENDING',reason:'Server durable ledger has not been restored and exact option pins confirmed; browser restore cannot arm Entry',durability:activeSetupLedgerDurabilityStatus});
-      const worker=autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'};
+      const worker=durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'};
       return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController.state().revision},worker});
     }
     try {
@@ -1541,7 +1541,7 @@ const server = http.createServer(async (req,res) => {
         loadedDate:fnoUniverseLoadedDate, ordersEnabled:tradingEnabled(), authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
-        rest:getRestDiagnostics(), autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
+        rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
       indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -1871,7 +1871,7 @@ runtimeMonitor=createRuntimeMonitor({
       now,marketSessionOpen:isNseSignalWindow(now),authStatus:getAuthStatus(),market,
       indexFreshCount:countFreshIndexTicks(market.indices||{},now),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
       masterCurrent:isFnoMasterCurrent(),scanner:fnoStrategyScanStats,
-      worker:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
+      worker:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
     };
   },
   onAlert:event=>console.warn('[RUNTIME_MONITOR]',JSON.stringify(event)),

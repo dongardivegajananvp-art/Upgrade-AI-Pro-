@@ -3,6 +3,7 @@ const CM_MASTER = 'https://public.fyers.in/sym_details/NSE_CM_sym_master.json';
 let cachedDate = null;
 let cachedUniverse = null;
 let cachedFoRows = null;
+let cachedIndexSpotSymbolMap = Object.freeze({});
 
 function rowsOf(master) {
   if (Array.isArray(master)) return master;
@@ -20,6 +21,7 @@ export function compactOptionMasterRows(master) {
     tickSize: row.tickSize,
     strikePrice: row.strikePrice,
     underSym: row.underSym,
+    underFyTok: row.underFyTok,
     fyToken: row.fyToken
   }));
 }
@@ -49,6 +51,34 @@ function normaliseUnderlying(value) {
     .replace(/-EQ$/, '')
     .replace(/-INDEX$/, '');
 }
+// Join official F&O underFyTok to the official NSE CM master fyToken.
+// This returns exact FYERS index tickers only; no "-INDEX" symbol is guessed.
+export function buildIndexSpotSymbolMap(foMaster, cmMaster) {
+  const foRows=rowsOf(foMaster),cmRows=rowsOf(cmMaster);
+  const tokensByUnderlying=new Map();
+  for(const row of foRows) {
+    const underlying=normaliseUnderlying(row?.underSym);
+    if(!NSE_INDEX_FNO_UNDERLYINGS.has(underlying))continue;
+    if(row?.tradeStatus!==undefined&&Number(row.tradeStatus)!==1)continue;
+    const token=String(row?.underFyTok||'').trim();
+    if(token&&!tokensByUnderlying.has(underlying))tokensByUnderlying.set(underlying,token);
+  }
+  const symbolByToken=new Map();
+  for(const row of cmRows) {
+    if(!row||(row.tradeStatus!==undefined&&Number(row.tradeStatus)!==1))continue;
+    const token=String(row.fyToken||'').trim();
+    const symbol=String(row.symTicker||row.__masterKey||'').trim();
+    if(token&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol)&&!symbolByToken.has(token))symbolByToken.set(token,symbol);
+  }
+  const result={};
+  for(const underlying of NSE_INDEX_FNO_UNDERLYINGS) {
+    const token=tokensByUnderlying.get(underlying),symbol=token?symbolByToken.get(token):null;
+    if(symbol)result[underlying]=symbol;
+  }
+  return Object.freeze(result);
+}
+export function getIndexSpotSymbolMap() { return cachedIndexSpotSymbolMap; }
+
 export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   const today = dateKey(now);
   const foRows = rowsOf(foMaster);
@@ -95,14 +125,17 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   const indexDerivativeSet = new Set(indexDerivativeUnderlyings);
   const unmappedUnderlyings = [...activeUnderlyings]
     .filter(underlying => !mappedUnderlyings.has(underlying) && !indexDerivativeSet.has(underlying)).sort();
+  const indexSpotSymbolMap=buildIndexSpotSymbolMap(foRows,cmRows);
   return {
-    date: today, universe,
+    date: today, universe, indexSpotSymbolMap,
     diagnostics: {
       foMasterRows: foRows.length, cmMasterRows: cmRows.length,
       activeOptionContracts, activeUnderlyingCount: activeUnderlyings.size,
       mappedUnderlyingCount: universe.length,
       indexDerivativeUnderlyingCount: indexDerivativeUnderlyings.length,
       indexDerivativeUnderlyings,
+      indexSpotSymbolMapCount:Object.keys(indexSpotSymbolMap).length,
+      unmappedIndexSpotFeedUnderlyings:[...NSE_INDEX_FNO_UNDERLYINGS].filter(underlying=>!indexSpotSymbolMap[underlying]),
       unmappedUnderlyingCount: unmappedUnderlyings.length,
       unmappedUnderlyings
     }
@@ -126,6 +159,7 @@ export async function loadFnoEquityUniverse(now = Date.now()) {
   cachedDate = today;
   cachedUniverse = result.universe;
   cachedFoRows = compactOptionMasterRows(foMaster);
+  cachedIndexSpotSymbolMap = result.indexSpotSymbolMap || Object.freeze({});
   return { ...result, cached: false };
 }
 export function verifyOptionContractRow(row, symbol, now = Date.now()) {

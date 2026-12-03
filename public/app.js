@@ -318,7 +318,7 @@ async function refreshUniverseScan() {
     }
     container.replaceChildren();
     const lastScanAt=data.scanner?.lastScanAt?new Date(data.scanner.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'WAITING';
-    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.scanPerSlice||2)+' BUDGET · SOCKET SLICE '+(data.sliceSize||20)+' · UNIVERSE CHECKED '+(data.coverageSummary?.scannedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · STRATEGY CHECKS '+(data.strategyChecksThisSlice||0)+' · EST. FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
+    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.scanPerSlice||1)+' BUDGET · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · EST. FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
     const note=document.createElement('div');note.className='empty-inline';
     note.textContent=(data.marketSession==='CLOSED'?'NSE MARKET CLOSED · LIVE SCANNER AND RESEARCH WARMUPS ARE PAUSED UNTIL THE NEXT REGULAR SESSION. ':'')+(Number(data.strategyChecksThisSlice||0)===0?'NO TRADE - DATA NAHI · Waiting for this slice’s verified history checks; Top 3 stays suppressed until a completed check is available. ':'')+'Twenty F&O symbols rotate into the live socket each minute; the REST governor currently permits '+(data.scanPerSlice||2)+' history scans per slice. Fresh Top-5 gainers are prioritized inside the active 20-symbol history slice; off-slice gainers remain observation-only until their rotation. The estimated full pass is '+(data.fullCycleMinutes??'—')+' minutes. Coverage is rolling, not simultaneous. Underlying candidates remain non-actionable until the selected option has its own fresh tick, completed 5m candle and premium breakout. Current candidates: '+(data.candidateCount||0)+'.';
     if(availableSlots===0) note.textContent+=' SETUP CAPACITY IS CURRENTLY FULL · NEXT CANDIDATES REMAIN IN THE SCANNER QUEUE.';
@@ -398,11 +398,24 @@ async function refreshUniverseScan() {
     const coverage=data.coverageSummary||{};
     const coverageAudit=document.createElement('details');
     const coverageTitle=document.createElement('summary');
-    coverageTitle.textContent='F&O COVERAGE · '+(coverage.scannedCount||0)+'/'+(coverage.universeCount||0)+' SCANNED · '+(coverage.freshTickCount||0)+' FRESH · '+(coverage.staleTickCount||0)+' STALE · '+(coverage.noTickCount||0)+' NO TICK';
+    coverageTitle.textContent='F&O COVERAGE · '+(coverage.completedHistoryCount||0)+'/'+(coverage.universeCount||0)+' VERIFIED HISTORY · '+(coverage.attemptedCount||0)+' ATTEMPTS · TEN STRATEGIES '+(coverage.tenStrategyEvaluatedCount||0)+'/'+(coverage.universeCount||0)+' · LIVE TICKS '+(coverage.freshTickCount||0)+' FRESH / '+(coverage.staleTickCount||0)+' STALE / '+(coverage.noTickCount||0)+' MISSING';
     coverageAudit.append(coverageTitle);
     const coverageNote=document.createElement('small');coverageNote.className='empty-inline';
-    coverageNote.textContent='Rolling coverage, not simultaneous. Per-symbol history is intentionally hidden here to keep the live workstation responsive.';
+    coverageNote.textContent='VERIFIED HISTORY = same-session FYERS 5m history + fresh underlying tick at scan time + completed candle no older than 10 minutes. Attempts are not counted as completed scans. Ten-strategy count requires all ten named strategy ledger entries; rolling coverage is not simultaneous.';
     coverageAudit.append(coverageNote);
+    if(Array.isArray(coverage.strategyEvaluations)) {
+      const strategyAudit=document.createElement('details');
+      const strategyTitle=document.createElement('summary');
+      strategyTitle.textContent='TEN-STRATEGY EVALUATION AUDIT';
+      strategyAudit.append(strategyTitle);
+      for(const item of coverage.strategyEvaluations) {
+        const line=document.createElement('small');line.className='empty-inline';
+        line.textContent=item.strategy+' · '+item.evaluatedSymbols+'/'+(coverage.completedHistoryCount||0)+' verified symbols · DETECTED '+item.detected+' · REJECTED '+item.rejected+' · BLOCKED '+item.blocked;
+        strategyAudit.append(line);
+      }
+      coverageAudit.append(strategyAudit);
+    }
+
     container.append(coverageAudit);
     if(!isNseRegularSession(Date.now())) {
       const historicalHeading=document.createElement('div');historicalHeading.className='empty-inline';

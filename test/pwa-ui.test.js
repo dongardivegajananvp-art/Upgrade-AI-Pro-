@@ -114,7 +114,10 @@ test('verified chart history is fetched even when live socket pinning is unavail
   const pinAttempt = selectionFlow.indexOf("fetch('/api/select-underlying'");
   const historyRequest = selectionFlow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='");
   assert.ok(pinAttempt >= 0 && historyRequest > pinAttempt,
-    'socket pin is attempted before independent history retrieval');
+    'socket pin is started before independent history retrieval');
+  const pinWait = selectionFlow.indexOf('await socketPinPromise');
+  assert.ok(pinWait > historyRequest,
+    'history retrieval starts before the socket pin result is awaited');
   assert.match(selectionFlow, /socketPinError = String\(error\.message/);
   assert.match(selectionFlow, /LIVE FEED UNAVAILABLE · NO TRADE/);
   assert.ok(selectionFlow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history')"),

@@ -75,6 +75,19 @@ test('bearish option-candle confirmation waits for the next exchange 5-minute bo
 });
 
 
+test('bearish option-candle confirmation waits for the next five-minute candle without a one-second worker loop', async () => {
+  const server = await read('../server.js');
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  const breakoutGuard = processor.indexOf("pending.lastResult==='WAITING_FOR_OPTION_BREAKOUT'");
+  const triggerReset = processor.indexOf('pending.entryTriggerPrice = null');
+  const retrySchedule = processor.indexOf('waitingForNextOptionCandle?optionCandleRetryMs:5_000');
+  assert.ok(breakoutGuard >= 0, 'one-second shortcut is restricted to a confirmed option breakout wait');
+  assert.ok(triggerReset > breakoutGuard, 'old breakout trigger is cleared after every non-breakout evaluation');
+  assert.ok(!processor.includes("pending.lastEvaluationAt && currentBucket===Number(pending.lastOptionBucket)"),
+    'same-bucket generic shortcut must not bypass a scheduled option-candle wait');
+  assert.ok(retrySchedule >= 0, 'the five-minute retry delay remains owned by the evaluator result');
+});
+
 test('stalled autonomous option-feed pins expire only after four minutes without fresh exchange ticks', async () => {
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));

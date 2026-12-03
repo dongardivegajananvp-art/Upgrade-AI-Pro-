@@ -3,7 +3,7 @@
 // configured and startup restore/pin ordering is covered by integration tests.
 
 const VALID_STATUSES = new Set(['ACTIVE', 'STOP_LOSS_HIT', 'TARGET_HIT']);
-const MAX_LEDGER_ROWS = 100;
+const MAX_LEDGER_ROWS = 500;
 
 export const LOAD_ACTIVE_SETUP_LEDGER_SCRIPT = `
 local raw = redis.call('GET', KEYS[1])
@@ -46,7 +46,7 @@ function validateLedger(setups, sessionDate) {
     setups = [];
   }
   if (!Array.isArray(setups) || setups.length > MAX_LEDGER_ROWS) {
-    throw new TypeError('Active setup ledger must be an array of at most ' + MAX_LEDGER_ROWS + ' rows');
+    throw new TypeError('Active setup ledger must be an array of at most ' + MAX_LEDGER_ROWS + ' compacted rows');
   }
   const ids = new Set(), activeUnderlyings = new Set(), activeContracts = new Set();
   return setups.map((row, index) => {

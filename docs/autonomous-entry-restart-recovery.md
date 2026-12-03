@@ -209,6 +209,27 @@ The normal Verify workflow runs the same test file but skips these engine-level 
 
 This harness validates Redis Lua behavior, but it does **not** validate Upstash's HTTP REST gateway, account configuration, Free-tier quota accounting, persistence/restore behavior, or provider availability. Those require an approved real Upstash Free database and remain blocked until the user chooses to create/connect one. No credentials are committed.
 
+
+## 15. Worker integration gate after Redis validation
+
+The Redis 7 integration harness now proves the adapter's Lua semantics and the adapter's HTTP request/response contract through a local Redis-backed REST shim. It does not justify connecting the current worker unchanged.
+
+The existing worker invokes its scheduler every 5 seconds. Calling Redis `claim()` on every scheduler tick would consume 518,400 commands in a 30-day month before any queue writes or lifecycle commands, exceeding the candidate Free quota. Therefore the adapter must **not** be wired to the existing 5-second processing loop.
+
+The safe worker integration design must be event-driven:
+
+1. Run scanner discovery at its existing cadence, but issue a durable enqueue only once per newly observed candidate key in each process. Redis remains the cross-restart duplicate authority.
+2. Claim once on startup and when a new candidate is successfully inserted; never poll Redis on the scanner timer.
+3. After a retry result, persist the exact retry deadline and arm a local wake-up for that deadline. When it fires, claim once.
+4. After completion, immediately claim the next item only while the queue has work; if no item is ready, sleep until the returned next due time or a new enqueue.
+5. Persist candidate identity/strategy metadata only. On every claim, re-fetch current FYERS underlying/option ticks, contract metadata, and completed candles; never restore old market evidence as actionable.
+6. If any durable-store command fails or quota is exhausted, pause new Entry admission. Do not fall back to the process-local queue.
+7. Preserve serial FYERS verification, active exact-option pin priority, and the existing fail-closed active-setup restore/pin gate.
+
+**Priority correction:** candidate work can be safely rediscovered by the scanner using fresh data after a restart. The more consequential persistence gap is the server-authoritative active-setup ledger that monitors fixed Entry/SL/Target levels. Worker queue integration must not be treated as solving that separate active-setup persistence requirement.
+
+For these reasons the Redis adapter is engine- and transport-contract tested, but is intentionally not yet wired into `server.js` or the production worker. The next code change must implement and test the event-driven worker contract together with durable active-setup restoration; it must not introduce a 5-second Redis poll or weaken the existing startup gate.
+
 ## 14. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.

@@ -73,7 +73,7 @@ export function buildIndexSpotSymbolMap(foMaster, cmMaster) {
   const result={};
   for(const underlying of NSE_INDEX_FNO_UNDERLYINGS) {
     const token=tokensByUnderlying.get(underlying),symbol=token?symbolByToken.get(token):null;
-    if(symbol)result[underlying]=symbol;
+    result[underlying]=symbol||null;
   }
   return Object.freeze(result);
 }

@@ -128,3 +128,28 @@ Use a session-scoped key namespace and TTL with retention sufficient for operati
 - Changes to strategy definitions, scanner universe, signal limits, or risk limits.
 - Paid database provisioning or secret creation without explicit approval.
 - Treating a restored candidate as a valid trade setup without fresh market-data verification.
+
+## 10. Verified no-paid infrastructure audit (2026-12-03)
+
+The connected Render workspace was inspected read-only:
+
+- The `upgrade-ai-pro` production service is a single-instance **Free** Node web service on the `main` branch.
+- No Render Postgres instances were found.
+- No Render Key Value instances were found.
+- No existing paid or free managed datastore was identified in this workspace.
+- No infrastructure was created, upgraded, or modified during this audit.
+
+**Decision under the user's no-paid constraint:** do not provision Upstash, Render Postgres, Render Key Value, a paid disk, or any other paid resource. Do not use the Free service's ephemeral filesystem as if it were durable. Do not use GitHub repository contents or workflow artifacts as a live queue: they do not provide the required low-latency atomic claim/lease semantics and would couple market-time Entry orchestration to CI/API rate limits.
+
+Until an already-available, no-cost store with atomic operations is identified and verified, durable queue integration is **BLOCKED**. The production worker remains process-local and its restart-loss diagnostic must remain explicit. No code change in this PR should silently claim restart recovery or switch production Entry to a non-durable workaround.
+
+The safe work that can continue without storage is limited to deterministic adapter-contract tests, worker/recovery orchestration tests, mocked end-to-end Entry-gate tests, and clearer readiness diagnostics. These tests can prove fail-closed behavior, but they do not turn process memory into durable storage.
+
+## 11. Current implementation status
+
+- Design and safety invariants: documented.
+- Render no-paid storage audit: completed; no eligible datastore found.
+- Durable storage adapter: blocked pending an already-available no-cost atomic store.
+- Production worker restart recovery: not implemented.
+- Server-authoritative durable active-setup ledger: not implemented; current browser-mediated restore remains.
+- Runtime behavior, production deployment, and order settings: unchanged.

@@ -75,6 +75,27 @@ integration('Redis Lua integration: enqueue is idempotent and capacity is enforc
   }
 });
 
+integration('Redis Lua integration: completed candidates release pending capacity without losing idempotency', async () => {
+  const key = 'upgrade-ai-pro:test:queue:capacity:' + process.pid;
+  redis('DEL', key);
+  try {
+    const first = evalLua(ENQUEUE_SCRIPT, key, candidate('ABC|EMA|LONG|CAPACITY'), 1);
+    const claim = evalLua(CLAIM_SCRIPT, key, 1_000, 5_000, 'capacity-worker');
+    const completed = evalLua(FINISH_SCRIPT, key, 'ABC|EMA|LONG|CAPACITY', 'capacity-worker', 'complete', 0, '', 1_100);
+    const next = evalLua(ENQUEUE_SCRIPT, key, candidate('XYZ|EMA|LONG|CAPACITY', 1_200), 1);
+    const duplicateCompleted = evalLua(ENQUEUE_SCRIPT, key, candidate('ABC|EMA|LONG|CAPACITY'), 1);
+    assert.equal(first.inserted, true);
+    assert.equal(claim.item.status, 'LEASED');
+    assert.equal(completed.item.status, 'COMPLETED');
+    assert.equal(completed.queueDepth, 0);
+    assert.equal(next.inserted, true, 'completed rows must not consume pending backlog capacity');
+    assert.equal(next.queueDepth, 1);
+    assert.equal(duplicateCompleted.inserted, false, 'completed candidate identity remains idempotent');
+  } finally {
+    redis('DEL', key);
+  }
+});
+
 integration('Redis Lua integration: leases recover after expiry and reject stale worker ownership', async () => {
   const key = 'upgrade-ai-pro:test:queue:lease:' + process.pid;
   redis('DEL', key);

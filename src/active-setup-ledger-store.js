@@ -40,6 +40,11 @@ function normalizeSessionDate(value) {
 }
 
 function validateLedger(setups, sessionDate) {
+  // Redis Lua cjson may encode an empty Lua table as {} rather than [].
+  // Accept only that exact empty representation; non-empty objects remain invalid.
+  if (!Array.isArray(setups) && setups && typeof setups === 'object' && Object.keys(setups).length === 0) {
+    setups = [];
+  }
   if (!Array.isArray(setups) || setups.length > MAX_LEDGER_ROWS) {
     throw new TypeError('Active setup ledger must be an array of at most ' + MAX_LEDGER_ROWS + ' rows');
   }

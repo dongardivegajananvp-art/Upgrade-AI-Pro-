@@ -171,15 +171,11 @@ async function drainRestQueue() {
           break;
         }
       }
-      // A Cloudflare 1015 was observed after bursts of /data/history calls. Keep the
-      // history endpoint's absolute ceiling below the observed edge threshold, while allowing
-      // higher/lower-priority non-history REST work to proceed independently.
-      // Cloudflare 1015 was observed on mixed traffic (history, option-chain,
-      // positions and orderbook) at eight upstream requests/minute. Guard the
-      // entire FYERS REST origin, while reserving half the conservative budget
-      // for selected chart/option/Entry work. Scanner, research and warmup are
-      // capped as background traffic; Account Feed is exempt from that cap but
-      // remains below selected chart/option/Entry priorities.
+      // Cloudflare 1015 was observed after ten mixed FYERS REST requests in
+      // five minutes (history, option-chain, positions and orderbook). The
+      // shared governor therefore enforces both 2/minute and 8/five-minute
+      // ceilings across every endpoint. Priority orders queued work but never
+      // bypasses either rolling limit; 8/5m is defensive headroom, not a broker quota.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),8));

@@ -1192,7 +1192,11 @@ const server = http.createServer(async (req,res) => {
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
     try {
-      if (url.pathname === '/api/history') return send(res,200,await getFiveMinuteSessionHistory(url.searchParams.get('symbol'),Date.now(),REST_PRIORITY.CHART,'chart-history'));
+      if (url.pathname === '/api/history') {
+        const symbol=String(url.searchParams.get('symbol')||'');
+        if(/-INDEX$/.test(symbol)&&!getIndexEngineState().enabled) return send(res,409,{status:'INDEX_ENGINE_OFF',reason:'Start the Index Engine before requesting Index chart history'});
+        return send(res,200,await getFiveMinuteSessionHistory(symbol,Date.now(),REST_PRIORITY.CHART,'chart-history'));
+      }
       if (url.pathname === '/api/backtest/historical-fno') return send(res,410,{status:'BACKTEST_ISOLATED',reason:'Historical backtests are not available inside the live trading process'});
       if (url.pathname === '/api/option-history') {
         const symbol=url.searchParams.get('symbol');

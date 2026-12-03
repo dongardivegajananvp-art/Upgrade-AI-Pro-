@@ -29,6 +29,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
+import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
@@ -1183,19 +1184,28 @@ const server = http.createServer(async (req,res) => {
           return {symbol:item.symbol,name:item.name||item.underlying||item.symbol,
             scanStatus:prior?.status||'NOT_SCANNED',lastScanAt:prior?.scannedAt||null,
             scanAttempts:prior?.attemptCount||0,scanReason:prior?.reason||'Awaiting its rotation slot',
+            tickFreshAtScan:prior?.tickFresh===true,historySource:prior?.source||null,
             tickStatus:!tick?'NO_TICK':tickFresh?'FRESH':'STALE',
             tickExchangeTime:tick?.exchangeTime||null,tickAgeSeconds:tickAgeMs===null?null:Math.max(0,Math.floor(tickAgeMs/1000)),
             candleCount:prior?.candleCount||0,lastCompletedCandleTime:prior?.lastCompletedCandleTime||null,
             strategyLedger:prior?.strategyLedger||[]};
         });
+        const coverageAudit=buildFnoCoverageAudit({universe:snapshot.universe||[],ledger:fnoSymbolScanLedger,now});
         const coverageSummary={
-          universeCount:symbolCoverage.length,
-          scannedCount:symbolCoverage.filter(x=>x.scanAttempts>0).length,
-          notScannedCount:symbolCoverage.filter(x=>x.scanAttempts===0).length,
+          universeCount:coverageAudit.universeCount,
+          scannedCount:coverageAudit.completedHistoryCount,
+          completedHistoryCount:coverageAudit.completedHistoryCount,
+          attemptedCount:coverageAudit.attemptedCount,
+          notScannedCount:coverageAudit.missingHistoryCount,
+          missingHistoryCount:coverageAudit.missingHistoryCount,
+          tenStrategyEvaluatedCount:coverageAudit.tenStrategyEvaluatedCount,
+          tenStrategyTarget:coverageAudit.tenStrategyTarget,
+          strategyEvaluations:coverageAudit.strategyEvaluations,
           freshTickCount:symbolCoverage.filter(x=>x.tickStatus==='FRESH').length,
           staleTickCount:symbolCoverage.filter(x=>x.tickStatus==='STALE').length,
           noTickCount:symbolCoverage.filter(x=>x.tickStatus==='NO_TICK').length,
-          lastUpdatedAt:new Date(now).toISOString(),
+          lastUpdatedAt:coverageAudit.lastUpdatedAt,
+          sessionDate:coverageAudit.sessionDate,
           simultaneous:false
         };
         const strategyChecksThisSlice=Number(fnoStrategyScanStats.sliceStrategyCheckCount||0);
@@ -1208,7 +1218,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,200,{...result,status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:snapshot.scanPerSlice,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
           scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},coverageSummary,symbolCoverage,
-          note:'Twenty-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; one new history-backed strategy scan is attempted per minute. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Counters report actual completed checks only. Per-symbol scan/tick coverage is observational only. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
+          note:'Twenty-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; one new history-backed strategy scan is attempted per minute. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Coverage scannedCount means a same-session FYERS history response with a fresh underlying tick and a completed candle no older than 10 minutes at scan time; attempts are reported separately. Ten-strategy coverage counts only symbols with all ten ledger entries. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Current IST session official FYERS NSE F&O master is not verified'});

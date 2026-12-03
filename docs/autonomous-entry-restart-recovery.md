@@ -230,6 +230,19 @@ The safe worker integration design must be event-driven:
 
 For these reasons the Redis adapter is engine- and transport-contract tested, but is intentionally not yet wired into `server.js` or the production worker. The next code change must implement and test the event-driven worker contract together with durable active-setup restoration; it must not introduce a 5-second Redis poll or weaken the existing startup gate.
 
+## 14A. Revisioned Active Setup Ledger adapter prototype
+
+A separate revisioned Upstash REST/Lua adapter now exists in `src/active-setup-ledger-store.js`, with unit tests in `src/active-setup-ledger-store.test.js`.
+
+- Session-date-scoped key; load returns the server ledger plus a revision.
+- Replace uses atomic compare-and-swap on the revision, preventing concurrent writers from silently overwriting one another.
+- Validates bounded ledger size (100 rows, matching the current maximum option-feed monitoring ceiling), unique IDs, one active setup per underlying and exact contract, session-date ownership, supported lifecycle states, and positive fixed Entry/SL/Target ordering.
+- Provider/network errors and malformed responses propagate so callers can fail closed.
+- Empty Redis Lua tables are normalized only when exactly empty; non-empty object payloads are rejected.
+- Prototype only: it is not imported by `server.js`; no Upstash account or credentials exist; production does not use it.
+- Server integration remains blocked until a provider is explicitly configured and startup sequencing is implemented/tested: load durable ledger -> validate against current official option master/session -> pin every active exact option contract -> verify pins -> only then arm the worker. Any storage or pin failure must leave autonomous Entry paused.
+- Lifecycle transitions (fresh tick updates and SL/Target closure) must be persisted with revision-aware writes before releasing the corresponding feed pin. A write conflict must reload/reconcile; it must never silently overwrite the server ledger.
+
 ## 15. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.

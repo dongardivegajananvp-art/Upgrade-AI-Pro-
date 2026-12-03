@@ -41,7 +41,7 @@ test('reserve sends an atomic Redis EVAL and never exposes the bearer token in c
   const fake = fakeFetch(async command => {
     assert.equal(command[0], 'EVAL');
     assert.equal(command[2], '1');
-    assert.equal(command[3], 'upgrade-ai-pro:risk');
+    assert.equal(command[3], 'upgrade-ai-pro:risk:2026-12-03');
     return { ok: true, reservation: JSON.parse(command[4]), reservedRiskInr: 500 };
   });
   const store = createUpstashPortfolioRiskStore({
@@ -95,7 +95,7 @@ test('snapshot reports aggregate reservation total from shared storage', async (
     return { ok: true };
   });
   const store = createUpstashPortfolioRiskStore({
-    url: 'https://example.upstash.io', token: 'secret', key: 'risk',
+    url: 'https://example.upstash.io', token: 'secret', key: 'risk', sessionDate: '2026-12-03',
     aggregateLimitInr: 5000, fetchImpl: fake.fetchImpl
   });
   const snapshot = await store.snapshot();

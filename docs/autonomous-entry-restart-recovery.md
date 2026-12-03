@@ -268,6 +268,14 @@ Server integration behavior:
 - NSE session rollover discards the prior controller and waits for the new session's official master and durable ledger restore.
 - When neither Upstash variable is configured, the existing browser-restore compatibility path remains available and is explicitly reported as `LEGACY_BROWSER_RESTORE_REQUIRED`; this is **not** durable restart recovery. If only one variable is configured, the server reports configuration invalid and blocks Entry.
 
+Durable candidate queue worker integration:
+- With both Upstash variables configured, `startAutonomousEntryWorker()` selects the durable event-driven consumer; it does not start the legacy 5-second process-memory worker.
+- It makes one durable claim on startup. New candidates are enqueued only from completed scanner/warmup events, with a process-local seen-key set plus Redis idempotency. Scanner timer ticks do not poll Redis.
+- A claim always re-resolves the candidate against current cached FYERS scanner output. Only candidate identity/strategy/source-candle metadata is stored in Redis; ticks, quotes, option contract evidence and candles are reacquired and revalidated.
+- Retry deadlines are persisted and wake the worker with a one-shot timer. After completion, the worker claims again only if Redis reports pending work; an empty queue sleeps until a new scanner insertion.
+- A candidate left in the queue across restart is not trusted. The worker waits for a post-restart current-session scanner pass to revalidate its source candle; obsolete candidates are completed as non-actionable. Redis lease expiry permits safe reclaim after a worker crash.
+- Any enqueue/claim/retry/complete storage failure pauses the durable worker. No memory queue fallback is permitted. The worker lease is set to the maximum supported five minutes to reduce duplicate processing risk during long serial FYERS checks.
+
 Important operational boundary:
 - No Upstash database or credentials have been provisioned by this work. Durable mode remains inactive in production until the user configures both variables in Render. Do not add a payment method or paid resource.
 - The production app remains unchanged until a separately approved merge/deploy.

@@ -139,7 +139,8 @@ function scheduleSubscriptionFlush(delay = 0) {
       criticalSymbols,
       backgroundBatchSize:SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
       criticalBatchSize:2,
-      includeBackgroundWithIndices:true
+      includeBackgroundWithIndices:true,
+      includeBackgroundWithCritical:true
     });
     if (!pendingUnsubscriptionSymbols.length) {
       pendingSubscriptionSymbols = prioritizedSubscriptionQueue;

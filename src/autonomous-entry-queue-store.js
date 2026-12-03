@@ -74,7 +74,7 @@ end
 redis.call('SET', key, cjson.encode(state), 'EX', 604800)
 return cjson.encode({
   ok=true, item=selected or cjson.null, queueDepth=count,
-  hasPending=hasPending, nextWakeAt=nextWakeAt
+  hasPending=hasPending, nextWakeAt=nextWakeAt or cjson.null
 })
 `;
 
@@ -126,7 +126,7 @@ for _, queued in pairs(state.items or {}) do
   end
 end
 redis.call('SET', key, cjson.encode(state), 'EX', 604800)
-return cjson.encode({ok=true, item=row, queueDepth=count, hasPending=hasPending, nextWakeAt=nextWakeAt})
+return cjson.encode({ok=true, item=row, queueDepth=count, hasPending=hasPending, nextWakeAt=nextWakeAt or cjson.null})
 `;
 
 function requiredText(value, field) {

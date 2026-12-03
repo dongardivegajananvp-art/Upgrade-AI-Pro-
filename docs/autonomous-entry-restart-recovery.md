@@ -210,7 +210,7 @@ The normal Verify workflow runs the same test file but skips these engine-level 
 This harness validates Redis Lua behavior, but it does **not** validate Upstash's HTTP REST gateway, account configuration, Free-tier quota accounting, persistence/restore behavior, or provider availability. Those require an approved real Upstash Free database and remain blocked until the user chooses to create/connect one. No credentials are committed.
 
 
-## 15. Worker integration gate after Redis validation
+## 14. Worker integration gate after Redis validation
 
 The Redis 7 integration harness now proves the adapter's Lua semantics and the adapter's HTTP request/response contract through a local Redis-backed REST shim. It does not justify connecting the current worker unchanged.
 
@@ -230,7 +230,7 @@ The safe worker integration design must be event-driven:
 
 For these reasons the Redis adapter is engine- and transport-contract tested, but is intentionally not yet wired into `server.js` or the production worker. The next code change must implement and test the event-driven worker contract together with durable active-setup restoration; it must not introduce a 5-second Redis poll or weaken the existing startup gate.
 
-## 14. Current implementation status
+## 15. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.
 - Render no-paid infrastructure audit: completed; no Render Postgres or Key Value instance available.

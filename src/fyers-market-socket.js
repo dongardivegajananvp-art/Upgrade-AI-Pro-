@@ -31,6 +31,7 @@ let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
 let selectedOptionSymbol = null;
+let indexOptionWatchSymbol = null;
 let activeTradeOptionSymbols = [];
 const setupEvaluationPins = new Map();
 let optionSubscriptionStatus = 'NOT_SELECTED';
@@ -85,10 +86,10 @@ function sessionFeedReady(now = Date.now()) {
 function desiredSocketSubscriptions(now = Date.now()) {
   const sessionOpen=isNseRegularSession(now);
   const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
-  return [...new Set([...buildSessionSocketSubscriptions(INDEX_SYMBOLS, [...activeFnoSymbols, ...pinnedTopGainerSymbols, selectedUnderlyingSymbol, ...setupSymbols], selectedOptionSymbol, sessionOpen), ...(sessionOpen ? activeTradeOptionSymbols : [])])];
+  return [...new Set([...buildSessionSocketSubscriptions(INDEX_SYMBOLS, [...activeFnoSymbols, ...pinnedTopGainerSymbols, selectedUnderlyingSymbol, indexOptionWatchSymbol, ...setupSymbols], selectedOptionSymbol, sessionOpen), ...(sessionOpen ? activeTradeOptionSymbols : [])])];
 }
 function pruneSocketSymbolState() {
-  const allowed = [...INDEX_SYMBOLS, ...universe.map(item => item.symbol), selectedOptionSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
+  const allowed = [...INDEX_SYMBOLS, ...universe.map(item => item.symbol), selectedOptionSymbol, indexOptionWatchSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
   pruneSymbolMap(ticks, allowed, 300);
   pruneSymbolMap(tickTelemetryLoggedAt, allowed, 300);
 }
@@ -652,6 +653,20 @@ export function setSelectedOptionSymbol(symbol) {
   optionSubscriptionStatus = !next ? 'NOT_SELECTED' : !isNseRegularSession() ? 'QUEUED_UNTIL_FRESH_NSE_SESSION' : socketStatus === 'CONNECTED' ? 'SUBSCRIPTION_QUEUED' : 'QUEUED_UNTIL_SOCKET_CONNECT';
   console.info('[FYERS_DATA] option subscription state:', optionSubscriptionStatus, next || 'cleared');
   return { status: optionSubscriptionStatus, symbol: next };
+}
+export function setIndexOptionWatchSymbol(symbol) {
+  const next=symbol&&/^NSE:[A-Z0-9&._-]+$/.test(symbol)?symbol:null;
+  const previous=indexOptionWatchSymbol;
+  indexOptionWatchSymbol=next;
+  const desiredCount=desiredSocketSubscriptions().length;
+  if(desiredCount>100){indexOptionWatchSymbol=previous;return{status:'REJECTED',reason:'FYERS 100-symbol socket capacity would be exceeded',desiredCount};}
+  pruneSocketSymbolState();
+  if(socket&&socketStatus==='CONNECTED'){
+    try{syncSocketSubscriptions(desiredSocketSubscriptions(),'index-option-watch-change');}
+    catch(error){indexOptionWatchSymbol=previous;lastError=safeError(error);return{status:'SUBSCRIPTION_UPDATE_ERROR',reason:lastError};}
+  }
+  console.info('[FYERS_DATA] independent index option watch:',JSON.stringify({symbol:next,desiredSubscriptionCount:desiredCount,providerLimit:100}));
+  return{status:next?'INDEX_OPTION_WATCH_QUEUED':'INDEX_OPTION_WATCH_CLEARED',symbol:next,desiredSubscriptionCount:desiredCount};
 }
 export function getSocketRateLimitState(now = Date.now()) {
   return {

@@ -212,7 +212,7 @@ export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 20;
 export function getPacedSubscriptionBatchSize({
   pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], indexSymbols = [],
   criticalSymbols = [], backgroundBatchSize = SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
-  criticalBatchSize = 2
+  criticalBatchSize = 2, includeBackgroundWithIndices = false
 } = {}) {
   const clean = values => [...new Set((Array.isArray(values) ? values : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];
@@ -233,9 +233,20 @@ export function getPacedSubscriptionBatchSize({
   };
   const indices = new Set(clean(indexSymbols));
   const indexCount = countLeading(pending, indices, Math.max(1, indices.size));
-  if (indexCount) return indexCount;
-
   const critical = new Set(clean(criticalSymbols));
+  if (indexCount) {
+    // During startup/recovery, send the active 20-symbol stock slice with the
+    // six always-on indices in one existing SDK operation. This reduces stock
+    // feed recovery lag without increasing operation frequency or symbol cap.
+    const following = pending.slice(indexCount);
+    const criticalCount = countLeading(following, critical, criticalLimit);
+    if (criticalCount) return indexCount + criticalCount;
+    if (includeBackgroundWithIndices) {
+      return indexCount + Math.min(backgroundLimit, following.length);
+    }
+    return indexCount;
+  }
+
   const criticalCount = countLeading(pending, critical, criticalLimit);
   if (criticalCount) return criticalCount;
 

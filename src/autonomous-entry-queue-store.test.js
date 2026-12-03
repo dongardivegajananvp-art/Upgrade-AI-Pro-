@@ -99,9 +99,9 @@ test('claim, complete and retry are atomic EVAL commands with lease owner and se
   assert.equal(fake.calls[0].command[3], 'upgrade-ai-pro:entry-queue:2026-12-03');
   assert.equal(fake.calls[0].command[4], '1796287500000');
   assert.equal(fake.calls[0].command[6], 'worker-A');
-  assert.equal(fake.calls[1].command[5], 'complete');
-  assert.equal(fake.calls[2].command[5], 'retry');
-  assert.equal(fake.calls[2].command[7], '1796287510000');
+  assert.equal(fake.calls[1].command[6], 'complete');
+  assert.equal(fake.calls[2].command[6], 'retry');
+  assert.equal(fake.calls[2].command[8], '1796287510000');
 });
 
 test('invalid candidate and lease arguments are rejected before network calls', async () => {

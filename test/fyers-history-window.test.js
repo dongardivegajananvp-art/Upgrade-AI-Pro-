@@ -99,11 +99,25 @@ test('Entry history freshness accepts current completed candles and rejects prev
   assert.equal(getFiveMinuteEntryHistoryFreshness(stale,now).ok,false);
 });
 
-test('Entry cache remains reusable through its verified 10-minute candle freshness window', () => {
+test('Entry cache expires when the next completed five-minute candle is due', () => {
   const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;
   const candles = [{time:last,open:100,high:101,low:99,close:100.5,volume:1000,completed:true}];
-  assert.equal(getFiveMinuteEntryCacheValidUntil(candles), (last + 300 + 600) * 1000);
+  assert.equal(getFiveMinuteEntryCacheValidUntil(candles), (last + 600) * 1000);
+  assert.equal(getFiveMinuteEntryCacheValidUntil(candles, 12345, 120), (last + 420) * 1000);
   assert.equal(getFiveMinuteEntryCacheValidUntil([{...candles[0],completed:false}], 12345), 12345);
+});
+
+test('Entry freshness rejects an otherwise age-valid history tail that missed the newest completed five-minute candle', () => {
+  const now = Date.parse('2026-11-20T04:15:00.000Z');
+  const expected = Date.parse('2026-11-20T04:10:00.000Z') / 1000;
+  const prior = Array.from({length:50}, (_,i) => ({
+    time:expected-300-(49-i)*300,open:100,high:101,low:99,close:100.5,volume:1000,completed:true
+  }));
+  const current = [...prior.slice(1),{time:expected,open:100,high:101,low:99,close:100.5,volume:1000,completed:true}];
+  assert.equal(getFiveMinuteEntryHistoryFreshness(current,now).ok,true);
+  const staleButAgeValid = getFiveMinuteEntryHistoryFreshness(prior,now);
+  assert.equal(staleButAgeValid.ok,false);
+  assert.equal(staleButAgeValid.expectedLastCompletedCandleTime,expected);
 });
 
 test('Entry can reuse same-session shared history after chart display TTL expires', () => {

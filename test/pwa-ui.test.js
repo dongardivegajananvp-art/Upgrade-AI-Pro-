@@ -38,7 +38,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v23/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v24/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -56,7 +56,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v24/);
 });
 
 test('top five gainers use distinct rank-based card colors', () => {
@@ -74,7 +74,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v24/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -218,7 +218,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v24/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -232,6 +232,27 @@ test('restored cached chart never suppresses a fresh verified history request fo
   assert.match(flow, /chartCandles\.length>0\) return/);
   assert.ok(app.includes('chartRestoredFromCache && selectedSymbol === underlyingTick?.symbol'));
   assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
+});
+
+
+
+test('restored chart remains visible while fresh verified FYERS history is requested', () => {
+  const start = app.indexOf('async function selectSymbol(');
+  const end = app.indexOf('\\nfunction drawHistoryChart', start);
+  assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
+  const flow = app.slice(start, end);
+  assert.match(flow, /const keepCachedChart = chartRestoredFromCache[\\s\\S]*?chartCandles\\.length > 0/);
+  assert.match(flow, /CACHED CHART · VERIFYING FRESH FYERS HISTORY/);
+  assert.match(flow, /if \\(!keepCachedChart\\) \\{[\\s\\S]*?area\\.replaceChildren\\(\\)/);
+  assert.ok(flow.indexOf('CACHED CHART · VERIFYING FRESH FYERS HISTORY') < flow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
+});
+
+test('stock chart removes the last live candle when its selected FYERS tick becomes stale', () => {
+  const start = app.indexOf('async function refresh()');
+  const end = app.indexOf('\\nfunction ', start + 1);
+  assert.ok(start >= 0 && end > start, 'refresh implementation is present');
+  const flow = app.slice(start, end);
+  assert.match(flow, /else if \\(chartViewMode==='UNDERLYING'[\\s\\S]*?chartLiveCandle = null;[\\s\\S]*?STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE/);
 });
 
 test('scanner UI reports twenty-symbol rotation and actual strategy checks', () => {
@@ -277,7 +298,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v23/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v24/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {

@@ -134,7 +134,7 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
       mappedUnderlyingCount: universe.length,
       indexDerivativeUnderlyingCount: indexDerivativeUnderlyings.length,
       indexDerivativeUnderlyings,
-      indexSpotSymbolMapCount:Object.keys(indexSpotSymbolMap).length,
+      indexSpotSymbolMapCount:Object.values(indexSpotSymbolMap).filter(Boolean).length,
       unmappedIndexSpotFeedUnderlyings:[...NSE_INDEX_FNO_UNDERLYINGS].filter(underlying=>!indexSpotSymbolMap[underlying]),
       unmappedUnderlyingCount: unmappedUnderlyings.length,
       unmappedUnderlyings

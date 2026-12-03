@@ -49,10 +49,13 @@ test('reserve sends an atomic Redis EVAL and never exposes the bearer token in c
     aggregateLimitInr: 10000, fetchImpl: fake.fetchImpl
   });
   const result = await store.reserve({
-    id: 'setup-1', underlying: 'nse:abc-eq', contract: 'nse:abc26ce', riskInr: 500
+    id: 'setup-1', underlying: 'nse:abc-eq', contract: 'nse:abc26ce', riskInr: 500,
+    metadata: { entry: 42.5, stopLoss: 40, target: 47.5, strategy: 'EMA20_EMA50_TREND', sessionDate: '2026-12-03' }
   });
   assert.equal(result.ok, true);
   assert.equal(result.reservation.underlying, 'NSE:ABC-EQ');
+  assert.equal(result.reservation.metadata.entry, 42.5);
+  assert.equal(JSON.parse(fake.calls[0].command[4]).metadata.strategy, 'EMA20_EMA50_TREND');
   assert.equal(fake.calls[0].init.headers.authorization, 'Bearer private-token');
   assert.equal(fake.calls[0].command.includes('private-token'), false);
 });

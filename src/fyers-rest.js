@@ -573,7 +573,6 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
         };
         fiveMinuteEntryCache.set(symbol, { savedAt:now, sessionDate:istDate(now), validUntil:getFiveMinuteEntryCacheValidUntil(value.candles, now), value });
         return value;
-      }
     }
     const range = getFiveMinuteEntryHistoryRange(now);
     const body = await fyersGet(DATA_BASE, '/history', {

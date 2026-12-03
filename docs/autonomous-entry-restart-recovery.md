@@ -1,0 +1,130 @@
+# Autonomous Entry Restart-Recovery Design
+
+Status: design proposal only. This document does not change runtime behavior, enable orders, provision infrastructure, or claim durable recovery is implemented.
+
+## 1. Verified current behavior
+
+The current `src/autonomous-entry-worker.js` owns its queue, queued/processing/finished key sets, retry deadlines, and counters in process memory. Its diagnostics explicitly report:
+
+`queuePersistence: PROCESS_MEMORY_ONLY_RESTART_LOSS`
+
+A process restart therefore loses pending candidates, retry attempts, retry deadlines, and in-memory finished-key deduplication.
+
+Active setup recovery is a separate path. The server accepts the browser's POST to `/api/active-setups`, validates/restores active setup records, restores exact option-feed pins, and only then starts the worker. If the option pins are not ready, the route returns `503 ACTIVE_SETUP_RESTORE_PENDING` and does not arm the worker. This fail-closed gate is intentional and must be preserved.
+
+The browser currently owns the persisted active-setup copy and sends it to the server. This is not a durable server-side candidate queue and must not be treated as one.
+
+## 2. Safety invariants (non-negotiable)
+
+1. No candidate may be processed until the current NSE session, current official F&O master, fresh underlying data, verified exact option contract, and required live option-feed pin are independently revalidated.
+2. A restored queue record is only a work hint. It is never proof that market data, an option contract, a candle, a trigger, or a setup remains valid.
+3. Existing ACTIVE setups and their exact option monitoring pins are restored before new candidate admission.
+4. If durable storage is unavailable, corrupt, stale, or cannot establish ownership, pause new Entry candidate processing. Continue existing safe market monitoring where possible. Never silently fall back to a process-local queue and label it durable.
+5. Never restore an in-flight processing lease as immediately runnable until its lease expiry/ownership is resolved. Revalidate it from the beginning.
+6. Exact duplicate candidates and already-retained underlying/contract conflicts remain blocked. Preserve one active setup per underlying unless a separately approved aggregate-risk/concurrency policy is implemented.
+7. No daily entry cap is introduced. No forced trades are introduced. Existing global safety gates remain mandatory.
+8. Orders remain disabled; this work concerns candidate orchestration and setup monitoring only.
+
+## 3. Proposed durable record model
+
+Use a server-side durable store with atomic operations (the existing portfolio-risk workstream's Redis/Upstash adapter is a possible implementation dependency, but it is not configured or approved as a paid service).
+
+Each candidate record should contain only bounded, serializable orchestration metadata:
+
+- `candidateKey` (unique idempotency key)
+- `sessionDate` (NSE/IST session date)
+- `underlying`, `strategy`, `direction`
+- `sourceCandleTime` and `discoveredAt`
+- `status`: QUEUED, LEASED, RETRY_WAIT, COMPLETED, REJECTED, EXPIRED
+- `attempts`, `nextAttemptAt`, `leaseOwner`, `leaseUntil`
+- `lastStatus`, bounded `lastReason`, `updatedAt`
+- schema version
+
+Do not persist live ticks as reusable evidence, option quotes as current quotes, or a previously computed Entry/SL/Target as executable instructions. The worker must fetch and validate current evidence again after recovery.
+
+Use a session-scoped key namespace and TTL with retention sufficient for operational diagnosis, but expire actionable QUEUED/RETRY_WAIT records at the end of their NSE session. A later session must rediscover candidates from current market data and completed candles.
+
+## 4. Atomic lifecycle
+
+### Enqueue / idempotency
+
+- Insert candidate by `candidateKey` only if absent.
+- Duplicate discovery updates safe diagnostic metadata only; it must not reset attempts or move an existing retry deadline earlier.
+- Queue capacity is bounded. Capacity rejection is observable and candidates may be rediscovered on a later scanner cycle.
+
+### Claim / lease
+
+- Claim one due record atomically using a unique worker/process identifier and a short lease.
+- A second worker must not claim the same record while the lease is valid.
+- Lease renewal is allowed only for the current owner.
+- A crashed worker's lease becomes eligible only after expiry. The recovered candidate returns to full verification; no old tick or candle evidence is reused.
+
+### Retry / completion
+
+- Persist retry status, attempt count, and retry deadline before releasing the lease.
+- Preserve the existing explicit next-5-minute-candle wait semantics; do not truncate it to generic retry backoff.
+- Persist terminal completion/rejection idempotently.
+- Keep a bounded terminal dedup record for the current session so scanner rediscovery does not re-run a completed same-candle candidate.
+
+## 5. Startup and restore order
+
+1. Start FYERS connection and load today's official NSE F&O and option contract masters.
+2. Load server-durable ACTIVE setup ledger and re-establish all exact active option-feed pins.
+3. If any active setup cannot be safely restored/pinned, keep Entry paused and expose a clear diagnostic.
+4. Validate durable queue schema, session date, TTL, and leases.
+5. Reclaim only expired leases; mark prior in-flight records for full revalidation.
+6. Start candidate discovery and serial processing.
+7. Expose readiness diagnostics that distinguish:
+   - ACTIVE_SETUP_RESTORE_PENDING
+   - DURABLE_QUEUE_UNAVAILABLE
+   - QUEUE_RECOVERY_PENDING
+   - READY
+   - PAUSED_STALE_SESSION
+8. Browser sync may remain a UI reconciliation path, but it must not be the sole prerequisite for server worker startup once server-side durable active setup storage exists.
+
+## 6. Failure behavior
+
+| Failure | Required behavior |
+|---|---|
+| Durable store unavailable at startup | Entry admission paused; no in-memory fallback advertised as durable |
+| Invalid/corrupt record | Quarantine/reject record, log bounded reason, continue only if remaining state is safe |
+| Old session candidate | Expire; require fresh scanner discovery |
+| Lease owned by live worker | Do not duplicate processing |
+| Lease expired after crash | Requeue for full current-data verification |
+| Active option pin unavailable | Keep affected setup in restore-pending state; do not start Entry |
+| Queue at capacity | Reject new enqueue visibly; never drop ACTIVE setup monitoring pins |
+| Duplicate exact candidate | Idempotent no-op |
+
+## 7. Required tests before runtime integration
+
+- Worker restart with QUEUED and RETRY_WAIT candidates.
+- Restart with an expired LEASED candidate; assert full revalidation and no evidence reuse.
+- Two worker instances racing to claim one candidate; exactly one wins.
+- Duplicate enqueue preserves attempts and retry deadline.
+- Session rollover expires actionable candidates.
+- Store unavailable/corrupt causes fail-closed readiness, not memory fallback.
+- Active setup pin restore failure prevents worker start.
+- Active setup pins restore before queue claims.
+- Retry persistence survives restart, including next-candle wait.
+- Queue capacity and terminal dedup behavior remain bounded.
+- Existing worker tests remain green.
+- Mocked end-to-end FYERS → verified contract → fresh option feed → completed option candle → Entry/SL/Target → retained setup test, with orders explicitly disabled.
+
+## 8. Implementation gates and dependencies
+
+**Gate A — storage decision:** Reuse a configured, approved durable store. The existing draft portfolio-risk/Upstash workstream is only a possible adapter reference; no DB credentials or paid resource are assumed to exist.
+
+**Gate B — adapter:** Implement atomic enqueue, claim/lease, retry, completion, recovery, and session expiry operations. Unit-test against a deterministic fake and integration-test against the selected real store.
+
+**Gate C — worker integration:** Replace process-local queue ownership with the durable adapter while retaining serial FYERS processing and exact option pin priority. Keep the in-memory implementation only for isolated unit tests, never as a production silent fallback.
+
+**Gate D — startup orchestration:** Make server-side active setup restore and pin readiness authoritative. Browser state may reconcile UI state, but must not be the only mechanism that arms Entry.
+
+**Gate E — proof:** CI, restart integration tests, Render staging verification, and observable readiness diagnostics. No production merge/deploy or order enablement until all gates pass.
+
+## 9. Out of scope
+
+- Broker order placement or order enablement.
+- Changes to strategy definitions, scanner universe, signal limits, or risk limits.
+- Paid database provisioning or secret creation without explicit approval.
+- Treating a restored candidate as a valid trade setup without fresh market-data verification.

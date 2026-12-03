@@ -31,7 +31,7 @@ return cjson.encode({ok=true, inserted=true, item=item, queueDepth=count+1})
 export const CLAIM_SCRIPT = `
 local key = KEYS[1]
 local stateRaw = redis.call('GET', key)
-if not stateRaw then return cjson.encode({ok=true, item=cjson.null, queueDepth=0}) end
+if not stateRaw then return cjson.encode({ok=true, item=cjson.null, queueDepth=0, hasPending=false, nextWakeAt=cjson.null}) end
 local state = cjson.decode(stateRaw)
 local now = tonumber(ARGV[1])
 local leaseMs = tonumber(ARGV[2])

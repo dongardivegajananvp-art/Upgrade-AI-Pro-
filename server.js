@@ -138,6 +138,7 @@ let indexStrategyScanTimer=null;
 let indexStrategyScanBusy=false;
 let indexStrategyScanCursor=0;
 let indexStrategyScanRetryAt=0;
+let indexStrategyScanGeneration=0;
 
 const fnoStrategyScanStats = { status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0, candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0, lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null, warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0, warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0, warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null };
 
@@ -150,6 +151,7 @@ function startIndexStrategyScanner() {
   indexStrategyScannerStatus='RUNNING';
   indexStrategyScanTimer=setInterval(async () => {
     if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
+    const scanGeneration=indexStrategyScanGeneration;
     if (indexStrategyScanBusy || Date.now()<indexStrategyScanRetryAt) return;
     const now=Date.now();
     if (!isNseSignalWindow(now)) {
@@ -184,7 +186,10 @@ function startIndexStrategyScanner() {
     indexStrategyScannerStatus='RUNNING';
     try {
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'index-nine-strategy-5m');
-      if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
+      if (!getIndexEngineState().enabled || scanGeneration!==indexStrategyScanGeneration) {
+        indexStrategyScannerStatus=getIndexEngineState().enabled?'RUNNING':'OFF';
+        return;
+      }
       // A completed upstream request consumes this index's turn, whether its
       // candles are new or unchanged. Failed/held requests retain the turn.
       indexStrategyScanCursor=(indexStrategyScanCursor+1)%INDEX_STRATEGY_SYMBOLS.length;
@@ -219,14 +224,20 @@ function startIndexStrategyScanner() {
       let dailyHistory={candles:[]};
       let dailyHistoryError=null;
       if(needsDailyTrendPullbackHistory(history.candles,latestTick.exchangeTime)) {
-        if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
+        if (!getIndexEngineState().enabled || scanGeneration!==indexStrategyScanGeneration) {
+          indexStrategyScannerStatus=getIndexEngineState().enabled?'RUNNING':'OFF';
+          return;
+        }
         try {
           dailyHistory=await getDailyHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'index-nine-strategy-daily');
         } catch(error) {
           dailyHistoryError=String(error?.message||'Daily index context unavailable').slice(0,160);
         }
       }
-      if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
+      if (!getIndexEngineState().enabled || scanGeneration!==indexStrategyScanGeneration) {
+        indexStrategyScannerStatus=getIndexEngineState().enabled?'RUNNING':'OFF';
+        return;
+      }
       const evaluationAt=Date.now();
       const evaluationMarket=getMarketData(evaluationAt);
       const evaluationTick=evaluationMarket.indices?.[symbol]||null;
@@ -282,6 +293,7 @@ function startIndexStrategyScanner() {
 }
 
 function stopIndexStrategyScanner() {
+  indexStrategyScanGeneration += 1;
   if (indexStrategyScanTimer) clearInterval(indexStrategyScanTimer);
   indexStrategyScanTimer=null;
   indexStrategyScanCursor=0;

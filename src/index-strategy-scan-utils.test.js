@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INDEX_STRATEGY_SYMBOLS,
+  setIndexStrategySymbols,
   isFreshIndexTick,
   countFreshIndexTicks,
   isVerifiedIndexHistory,
@@ -63,4 +64,20 @@ test('underlying index setup is never represented as an actionable trade', () =>
   assert.equal(record.actionable, false);
   assert.equal(record.orders, 'DISABLED');
   assert.equal(record.strategyCheckCount, 1);
+});
+
+
+test('configures six official index feeds and counts each fresh tick independently',()=>{
+ const map={
+  NIFTY:'NSE:NIFTY50-INDEX',BANKNIFTY:'NSE:NIFTYBANK-INDEX',FINNIFTY:'NSE:FINNIFTY-INDEX',
+  MIDCPNIFTY:'NSE:MIDCPNIFTY-INDEX',NIFTYNXT50:'NSE:NIFTYNXT50-INDEX',NIFTYFPI:'NSE:NIFTYFPI-INDEX'
+ };
+ const configured=setIndexStrategySymbols(map);
+ assert.equal(configured.symbols.length,6);
+ assert.equal(INDEX_STRATEGY_SYMBOLS.length,6);
+ const ticks=Object.fromEntries(INDEX_STRATEGY_SYMBOLS.slice(0,5).map(symbol=>[symbol,freshTick]));
+ assert.equal(countFreshIndexTicks(ticks,now),5);
+ assert.equal(isFreshIndexTick(ticks['NSE:NIFTYFPI-INDEX'],now),false);
+ setIndexStrategySymbols({});
+ assert.equal(INDEX_STRATEGY_SYMBOLS.length,3);
 });

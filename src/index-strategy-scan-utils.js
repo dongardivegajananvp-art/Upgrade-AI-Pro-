@@ -1,14 +1,20 @@
-export const INDEX_STRATEGY_SYMBOLS = Object.freeze([
-  'NSE:NIFTY50-INDEX',
-  'NSE:NIFTYBANK-INDEX',
-  'NSE:FINNIFTY-INDEX'
-]);
-
-export const INDEX_STRATEGY_LABELS = Object.freeze({
-  'NSE:NIFTY50-INDEX': 'NIFTY 50',
-  'NSE:NIFTYBANK-INDEX': 'BANK NIFTY',
-  'NSE:FINNIFTY-INDEX': 'FIN NIFTY'
+const DEFAULT_INDEX_STRATEGY_MAP = Object.freeze({
+  NIFTY:'NSE:NIFTY50-INDEX',
+  BANKNIFTY:'NSE:NIFTYBANK-INDEX',
+  FINNIFTY:'NSE:FINNIFTY-INDEX'
 });
+const INDEX_LABELS = Object.freeze({
+  NIFTY:'NIFTY 50',BANKNIFTY:'BANK NIFTY',FINNIFTY:'FIN NIFTY',
+  MIDCPNIFTY:'MIDCPNIFTY',NIFTYNXT50:'NIFTY NEXT 50',NIFTYFPI:'NIFTY FPI 150'
+});
+export let INDEX_STRATEGY_SYMBOLS = Object.freeze(Object.values(DEFAULT_INDEX_STRATEGY_MAP));
+export let INDEX_STRATEGY_LABELS = Object.freeze(Object.fromEntries(Object.entries(DEFAULT_INDEX_STRATEGY_MAP).map(([name,symbol])=>[symbol,INDEX_LABELS[name]])));
+export function setIndexStrategySymbols(indexSpotSymbolMap={}) {
+  const merged={...DEFAULT_INDEX_STRATEGY_MAP,...Object.fromEntries(Object.entries(indexSpotSymbolMap||{}).filter(([name,symbol])=>INDEX_LABELS[name]&&typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol)))};
+  INDEX_STRATEGY_SYMBOLS=Object.freeze([...new Set(Object.values(merged))]);
+  INDEX_STRATEGY_LABELS=Object.freeze(Object.fromEntries(Object.entries(merged).map(([name,symbol])=>[symbol,INDEX_LABELS[name]])));
+  return {symbols:[...INDEX_STRATEGY_SYMBOLS],mappedUnderlyings:Object.keys(merged)};
+}
 
 export function isFreshIndexTick(tick, now = Date.now()) {
   if (!tick) return false;

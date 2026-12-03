@@ -4,8 +4,8 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
-import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getNseSessionDate } from './src/fyers-symbol-master.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
+import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
@@ -26,7 +26,7 @@ import { requiresFyersSession } from './src/api-access.js';
 import { isNseRegularSession, isNseSignalWindow } from './src/nse-session.js';
 import { createSingleFlight } from './src/setup-evaluation-flight.js';
 import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
-import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
+import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, setIndexStrategySymbols, countFreshIndexTicks, isFreshIndexTick, isVerifiedIndexHistory, buildIndexStrategyScanRecord } from './src/index-strategy-scan-utils.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
@@ -125,7 +125,7 @@ const indexStrategyScanStats = Object.fromEntries(INDEX_STRATEGY_SYMBOLS.map(sym
   symbol, label:INDEX_STRATEGY_LABELS[symbol], status:'NOT_STARTED',
   tradeStatus:'NO_TRADE', tickFresh:false, candleCount:0, strategyCheckCount:0,
   attemptCount:0, lastScanAt:null, lastCompletedCandleTime:null,
-  reason:'Waiting for three fresh FYERS index ticks'
+  reason:'Waiting for all configured official FYERS index ticks'
 }]));
 let runtimeMonitor = null;
 let indexStrategyScannerStatus='NOT_STARTED';
@@ -147,11 +147,9 @@ function startIndexStrategyScanner() {
       return;
     }
     const market=getMarketData(now);
-    const freshCount=countFreshIndexTicks(market.indices||{},now);
-    if (freshCount!==3) {
-      indexStrategyScannerStatus='WAITING_FOR_3_OF_3_FRESH_INDEX_TICKS';
-      return;
-    }
+    // Index feeds are independent: skip only this index when its own tick is stale.
+    // A missing tick for another index must not block this index's strategy scan.
+    if(!INDEX_STRATEGY_SYMBOLS.length) { indexStrategyScannerStatus='NO_VERIFIED_INDEX_SYMBOLS'; return; }
     const rest=getRestDiagnostics();
     if (rest.cooldownActive || rest.recoveryProbeRequired) {
       indexStrategyScannerStatus=rest.cooldownActive?'FYERS_REST_COOLDOWN_WAIT':'FYERS_REST_RECOVERY_PROBE_WAIT';
@@ -173,8 +171,8 @@ function startIndexStrategyScanner() {
       const scanAt=Date.now();
       const latestMarket=getMarketData(scanAt);
       const latestTick=latestMarket.indices?.[symbol]||null;
-      if (countFreshIndexTicks(latestMarket.indices||{},scanAt)!==3 || !isFreshIndexTick(latestTick,scanAt)) {
-        indexStrategyScannerStatus='WAITING_FOR_3_OF_3_FRESH_INDEX_TICKS';
+      if (!isFreshIndexTick(latestTick,scanAt)) {
+        indexStrategyScannerStatus='WAITING_FOR_THIS_INDEX_TICK';
         return;
       }
       if (!isVerifiedIndexHistory(history,scanAt)) {
@@ -210,8 +208,8 @@ function startIndexStrategyScanner() {
       const evaluationAt=Date.now();
       const evaluationMarket=getMarketData(evaluationAt);
       const evaluationTick=evaluationMarket.indices?.[symbol]||null;
-      if (countFreshIndexTicks(evaluationMarket.indices||{},evaluationAt)!==3 || !isFreshIndexTick(evaluationTick,evaluationAt)) {
-        indexStrategyScannerStatus='WAITING_FOR_3_OF_3_FRESH_INDEX_TICKS';
+      if (!isFreshIndexTick(evaluationTick,evaluationAt)) {
+        indexStrategyScannerStatus='WAITING_FOR_THIS_INDEX_TICK';
         return;
       }
       const result=detectNineStrategySetup({
@@ -938,8 +936,20 @@ function ensureFyersMarketStarted() {
       Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
-    fnoUniverseLoadPromise = loadFnoEquityUniverse().then(({ date, universe, diagnostics }) => {
+    fnoUniverseLoadPromise = loadFnoEquityUniverse().then(({ date, universe, diagnostics, indexSpotSymbolMap }) => {
       if (date !== getNseSessionDate()) throw new Error('Official symbol master completed for a different IST session; current-session ranking remains blocked');
+      const officialIndexSpotMap=indexSpotSymbolMap||getIndexSpotSymbolMap();
+      const indexSocketConfig=setVerifiedIndexSymbols(officialIndexSpotMap);
+      const indexStrategyConfig=setIndexStrategySymbols(officialIndexSpotMap);
+      for(const symbol of INDEX_STRATEGY_SYMBOLS) {
+        if(!indexStrategyScanStats[symbol]) indexStrategyScanStats[symbol]={
+          symbol,label:INDEX_STRATEGY_LABELS[symbol]||symbol,status:'NOT_STARTED',
+          tradeStatus:'NO_TRADE',tickFresh:false,candleCount:0,strategyCheckCount:0,
+          attemptCount:0,lastScanAt:null,lastCompletedCandleTime:null,
+          reason:'Waiting for its own fresh official FYERS index tick'
+        };
+      }
+      indexStrategyScanCursor=0;
       const coverage = setFnoUniverse(universe);
       // A new official NSE session starts a new audit ledger; yesterday's scan
       // results must never appear as today's coverage.
@@ -957,7 +967,7 @@ function ensureFyersMarketStarted() {
       fnoUniverseLoadRetryAt = 0;
       fnoUniverseLoadAttempt = 0;
       startFnoStrategyScanner();
-      console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify(diagnostics), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
+      console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify({...diagnostics,indexSocketConfig,indexStrategyConfig}), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
       return true;
     }).catch(error => {
       fnoUniverseLoadAttempt += 1;
@@ -1058,7 +1068,7 @@ const server = http.createServer(async (req,res) => {
       const candleAgeSeconds=candleTime>0?now/1000-(candleTime+300):null;
       const expectedLatestCompletedCandleTime=Math.floor(now/300_000)*300-300;
       const scanCurrent=Number.isFinite(candleAgeSeconds)&&candleAgeSeconds>=0&&candleAgeSeconds<=600&&candleTime===expectedLatestCompletedCandleTime;
-      const tradeStatus=inSession&&freshIndexCount===3&&tickFresh&&scanCurrent&&prior.status==='UNDERLYING_SETUP_CONFIRMED'
+      const tradeStatus=inSession&&tickFresh&&scanCurrent&&prior.status==='UNDERLYING_SETUP_CONFIRMED'
         ?'OPTION_CONFIRMATION_REQUIRED_NO_TRADE':'NO_TRADE';
       return {
         ...prior,tickFresh,tickPrice:tickFresh?tick.price:null,
@@ -1073,9 +1083,10 @@ const server = http.createServer(async (req,res) => {
       marketSession:inSession?'OPEN':'CLOSED',
       scannerStatus:indexStrategyScannerStatus,
       freshIndexCount,totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
-      scanReady:inSession&&freshIndexCount===3,
-      scans,restBudget:'SHARED_BACKGROUND_MAX_2_PER_MINUTE',
-      note:'Three fresh FYERS index ticks and recent completed FYERS 5-minute candles are required. Ten independent NSE strategies; any detected setup still requires independent fresh CE/PE tick and completed option-candle confirmation. No Entry/SL/Target or orders are produced by this index scan.'
+      scanReady:inSession&&freshIndexCount>0,
+      indexFeedMapping:getIndexSpotSymbolMap(),
+      scans:scans.map(row=>({...row,scanReady:inSession&&Boolean(row.tickFresh)})),restBudget:'SHARED_BACKGROUND_MAX_2_PER_MINUTE',
+      note:'Each index strategy scan requires only its own fresh official FYERS index tick and recent completed FYERS 5-minute candles. Other index feeds are monitored independently and do not block this index. Ten independent NSE strategies; any detected setup still requires independent fresh CE/PE tick and completed option-candle confirmation. No Entry/SL/Target or orders are produced by this index scan.'
     });
   }
 
@@ -1348,7 +1359,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'THREE_INDEX_TEN_STRATEGY_UNDERLYING_ONLY',status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {
@@ -1433,8 +1444,7 @@ const server = http.createServer(async (req,res) => {
         reason:'This underlying or option contract already has an active retained setup.',
         activeSetupCount:activeRows.length,availableSetupSlots:null,orders:'DISABLED'
       });
-      const freshIndexCount=Object.values(market.indices||{}).filter(tick=>tick?.fresh).length;
-      if(freshIndexCount!==3) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'All three FYERS indices (NIFTY 50, BANK NIFTY and FIN NIFTY) must be fresh; one stale index blocks the setup'});
+      // Individual stock setup validation is independent of all index feeds.
       const underlying = market.selectedUnderlying;
       const option = market.selectedOption;
       if (!underlying?.fresh || underlying.symbol !== body.underlying) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Selected underlying tick is not fresh'});

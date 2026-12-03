@@ -11,7 +11,8 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-const INDEX_SYMBOLS = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'NSE:FINNIFTY-INDEX'];
+const DEFAULT_INDEX_SYMBOL_MAP = Object.freeze({NIFTY:'NSE:NIFTY50-INDEX',BANKNIFTY:'NSE:NIFTYBANK-INDEX',FINNIFTY:'NSE:FINNIFTY-INDEX'});
+let INDEX_SYMBOLS = [...Object.values(DEFAULT_INDEX_SYMBOL_MAP)];
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
 // Three indices + twenty rotating F&O symbols + five pinned gainers + selected
 // underlying/option stay comfortably below the Standard 100-symbol ceiling.
@@ -275,9 +276,8 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
         now,
         cooldownUntil: socketRateLimitUntil
       })) {
-        // The SDK is deliberately limited to one automatic retry. If that retry
-        // was exhausted while the provider hold was active, make one app-controlled
-        // connect attempt only after the full cooldown has elapsed.
+        // SDK auto-reconnect is disabled. Make one app-controlled connect attempt
+        // only after the full provider cooldown has elapsed.
         socketStatus = 'CONNECTING';
         try {
           console.warn('[FYERS_DATA] 1015 hold elapsed; starting one controlled WebSocket reconnect:', JSON.stringify({
@@ -520,6 +520,25 @@ function applyFnoRotation(advance = false) {
     optionSubscriptionError = null;
   }
 }
+export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
+  const officialEntries=Object.fromEntries(Object.entries(indexSpotSymbolMap||{}).filter(([,symbol])=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol)));
+  const effectiveMap={...DEFAULT_INDEX_SYMBOL_MAP,...officialEntries};
+  const next=[...new Set(Object.values(effectiveMap))];
+  const added=next.filter(symbol=>!INDEX_SYMBOLS.includes(symbol));
+  INDEX_SYMBOLS=next;
+  pruneSocketSymbolState();
+  if(socket&&socketStatus==='CONNECTED'&&added.length) {
+    try { syncSocketSubscriptions(desiredSocketSubscriptions(),'official-index-symbol-master-update'); }
+    catch(error) { lastError=safeError(error);socketStatus='SUBSCRIPTION_UPDATE_ERROR'; }
+  }
+  const mapped=Object.entries(effectiveMap);
+  const unmappedUnderlyings=['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTYNXT50','NIFTYFPI'].filter(name=>!effectiveMap[name]);
+  console.info('[FYERS_DATA] official six-index spot feed mapping:',JSON.stringify({
+    mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol,source:officialEntries[underlying]?'OFFICIAL_MASTER':'VERIFIED_EXISTING_SYMBOL'})),
+    unmappedUnderlyings,indexSocketSymbols:INDEX_SYMBOLS.length,desiredSubscriptionCount:desiredSocketSubscriptions().length
+  }));
+  return {status:'OFFICIAL_INDEX_SYMBOL_MAPPING_APPLIED',mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol,source:officialEntries[underlying]?'OFFICIAL_MASTER':'VERIFIED_EXISTING_SYMBOL'})),unmappedUnderlyings,symbols:[...INDEX_SYMBOLS]};
+}
 export function setFnoUniverse(items) {
   const unique = new Map();
   for (const item of Array.isArray(items) ? items : []) {
@@ -725,10 +744,10 @@ export function startMarketSocket() {
       }
       const isFirstConnection = !socketHasConnected;
       try {
-        // The FYERS SDK is expected to restore its prior subscriptions on auto-reconnect.
-        // This local set records SDK requests, not exchange-confirmed symbols. Reconcile
-        // only symbols changed while disconnected; freshness remains the proof of feed.
-        syncSocketSubscriptions(subscriptions, isFirstConnection ? 'initial-connect' : 'auto-reconnect-reconcile');
+        // SDK auto-reconnect is disabled; this callback runs only after an app-controlled
+        // connect attempt. The local set records requests, not exchange-confirmed symbols.
+        // Reconcile desired subscriptions; fresh per-symbol ticks remain the proof of feed.
+        syncSocketSubscriptions(subscriptions, isFirstConnection ? 'initial-connect' : 'controlled-reconnect-reconcile');
         socketHasConnected = true;
       } catch (error) {
         lastError = safeError(error);

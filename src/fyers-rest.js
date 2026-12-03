@@ -1,6 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const API_BASE = 'https://api-t1.fyers.in/api/v3';
@@ -171,18 +171,14 @@ async function drainRestQueue() {
           break;
         }
       }
-      // A Cloudflare 1015 was observed after bursts of /data/history calls. Keep the
-      // history endpoint's absolute ceiling below the observed edge threshold, while allowing
-      // higher/lower-priority non-history REST work to proceed independently.
-      // Cloudflare 1015 was observed on mixed traffic (history, option-chain,
-      // positions and orderbook) at eight upstream requests/minute. Guard the
-      // entire FYERS REST origin, while reserving half the conservative budget
-      // for selected chart/option/Entry work. Scanner, research and warmup are
-      // capped as background traffic; Account Feed is exempt from that cap but
-      // remains below selected chart/option/Entry priorities.
+      // Cloudflare 1015 was observed after ten mixed FYERS REST requests in
+      // five minutes (history, option-chain, positions and orderbook). The
+      // shared governor therefore enforces both 2/minute and 8/five-minute
+      // ceilings across every endpoint. Priority orders queued work but never
+      // bypasses either rolling limit; 8/5m is defensive headroom, not a broker quota.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
-        const totalWindowWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
+        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),8));
         const backgroundWindowWait = isRestBackgroundPriority(job.priority)
           ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
           : 0;
@@ -203,7 +199,7 @@ async function drainRestQueue() {
       });
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
-          const totalWait = getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority));
+          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),8));
           const backgroundWait = isRestBackgroundPriority(job.priority)
             ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
             : 0;
@@ -704,7 +700,7 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     queueAdmissionAllowed: Number(priority) === REST_PRIORITY.SCANNER && isFyersHistoryPath(path),
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
-    totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
+    totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,8)),
     backgroundWindowWaitMs: background
       ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
       : 0,
@@ -771,6 +767,8 @@ export function getRestDiagnostics(now = Date.now()) {
     lastRateLimitAt,
     minGapMs: MIN_REST_GAP_MS,
     rollingWindowLimitPerMinute: 2,
+    rollingWindowLimitPerFiveMinutes: 8,
+    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,8),
     nonEntryRollingWindowLimitPerMinute: 2,
     entryReservedSlotsPerMinute: 0,
     backgroundRollingWindowLimitPerMinute: 1,

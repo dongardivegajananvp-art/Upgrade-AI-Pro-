@@ -1,4 +1,4 @@
-const ENQUEUE_SCRIPT = `
+export const ENQUEUE_SCRIPT = `
 local key = KEYS[1]
 local stateRaw = redis.call('GET', key)
 local state = stateRaw and cjson.decode(stateRaw) or { items = {} }
@@ -28,7 +28,7 @@ redis.call('SET', key, cjson.encode(state), 'EX', 604800)
 return cjson.encode({ok=true, inserted=true, item=item, queueDepth=count+1})
 `;
 
-const CLAIM_SCRIPT = `
+export const CLAIM_SCRIPT = `
 local key = KEYS[1]
 local stateRaw = redis.call('GET', key)
 if not stateRaw then return cjson.encode({ok=true, item=cjson.null, queueDepth=0}) end
@@ -64,7 +64,7 @@ redis.call('SET', key, cjson.encode(state), 'EX', 604800)
 return cjson.encode({ok=true, item=selected, queueDepth=count})
 `;
 
-const FINISH_SCRIPT = `
+export const FINISH_SCRIPT = `
 local key = KEYS[1]
 local stateRaw = redis.call('GET', key)
 if not stateRaw then return cjson.encode({ok=false, reason='QUEUE_ITEM_NOT_FOUND'}) end

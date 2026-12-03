@@ -25,15 +25,15 @@ test('environment configuration remains inactive until shared storage and explic
   assert.equal(createPortfolioRiskStoreFromEnv({
     UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
     UPSTASH_REDIS_REST_TOKEN: 'secret'
-  }).configured, false);
+  }, { sessionDate: '2026-12-03' }).configured, false);
 });
 
 test('store refuses non-HTTPS endpoints and missing explicit risk limit', () => {
   assert.throws(() => createUpstashPortfolioRiskStore({
-    url: 'http://example.test', token: 'secret', key: 'risk', aggregateLimitInr: 1000
+    url: 'http://example.test', token: 'secret', key: 'risk', sessionDate: '2026-12-03', aggregateLimitInr: 1000
   }), /requires HTTPS/);
   assert.throws(() => createUpstashPortfolioRiskStore({
-    url: 'https://example.test', token: 'secret', key: 'risk'
+    url: 'https://example.test', token: 'secret', key: 'risk', sessionDate: '2026-12-03'
   }), /explicit positive aggregate INR risk limit/);
 });
 
@@ -45,7 +45,7 @@ test('reserve sends an atomic Redis EVAL and never exposes the bearer token in c
     return { ok: true, reservation: JSON.parse(command[4]), reservedRiskInr: 500 };
   });
   const store = createUpstashPortfolioRiskStore({
-    url: 'https://example.upstash.io', token: 'private-token', key: 'upgrade-ai-pro:risk',
+    url: 'https://example.upstash.io', token: 'private-token', key: 'upgrade-ai-pro:risk', sessionDate: '2026-12-03',
     aggregateLimitInr: 10000, fetchImpl: fake.fetchImpl
   });
   const result = await store.reserve({
@@ -60,10 +60,10 @@ test('reserve sends an atomic Redis EVAL and never exposes the bearer token in c
 test('restore validates rows before sending a single atomic script command', async () => {
   const fake = fakeFetch(async command => ({ ok: true, reservedRiskInr: JSON.parse(command[4]).reduce((s, r) => s + r.riskInr, 0) }));
   const store = createUpstashPortfolioRiskStore({
-    url: 'https://example.upstash.io', token: 'secret', key: 'risk',
+    url: 'https://example.upstash.io', token: 'secret', key: 'risk', sessionDate: '2026-12-03',
     aggregateLimitInr: 5000, fetchImpl: fake.fetchImpl
   });
-  assert.throws(() => store.restore([{ id: 'bad', underlying: 'NSE:ABC-EQ', contract: 'NSE:A26CE', riskInr: 0 }]),
+  await assert.rejects(store.restore([{ id: 'bad', underlying: 'NSE:ABC-EQ', contract: 'NSE:A26CE', riskInr: 0 }]),
     /positive riskInr/);
   assert.equal(fake.calls.length, 0);
   const result = await store.restore([{ id: 'one', underlying: 'NSE:ABC-EQ', contract: 'NSE:A26CE', riskInr: 1000 }]);
@@ -74,7 +74,7 @@ test('restore validates rows before sending a single atomic script command', asy
 
 test('storage errors propagate so callers can fail closed instead of assuming a reservation', async () => {
   const store = createUpstashPortfolioRiskStore({
-    url: 'https://example.upstash.io', token: 'secret', key: 'risk',
+    url: 'https://example.upstash.io', token: 'secret', key: 'risk', sessionDate: '2026-12-03',
     aggregateLimitInr: 5000,
     fetchImpl: async () => ({ ok: false, status: 503, async json() { return {}; } })
   });

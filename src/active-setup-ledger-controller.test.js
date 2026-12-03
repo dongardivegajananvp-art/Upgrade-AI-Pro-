@@ -89,6 +89,10 @@ test('revision conflict pauses controller and does not publish terminal state', 
   assert.equal(controller.state().status, 'DURABLE_LEDGER_UNAVAILABLE');
   assert.deepEqual(events.map(row => row[0]), ['persist']);
   assert.equal(events.some(row => row[0] === 'commit'), false);
+  const blocked = await controller.commit({ setups: [active], reason: 'FOLLOW_UP_AFTER_CONFLICT' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'DURABLE_LEDGER_NOT_READY');
+  assert.equal(events.length, 1, 'degraded controller must not attempt a memory-only follow-up write');
 });
 
 test('commits serialize and do not race revision numbers', async () => {

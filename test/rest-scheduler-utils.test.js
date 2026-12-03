@@ -6,13 +6,20 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
   assert.equal(getRestWaitMs(1000, 5000), 4000);
   assert.equal(getRestWaitMs(6000, 5000), 0);
   assert.equal(getRestWaitMs(10000, 5000), 0);
+});
+
+test('mixed FYERS REST traffic is held below eight requests per rolling five minutes',()=>{
+  const now=Date.parse('2026-12-03T04:00:00Z');
+  const requests=Array.from({length:8},(_,index)=>({at:new Date(now-(240_000-index*30_000)).toISOString(),priority:20}));
+  assert.equal(getRestFiveMinuteWindowWaitMs(requests,now,8),60_000);
+  assert.equal(getRestFiveMinuteWindowWaitMs(requests.slice(1),now,8),0);
 });
 
 test('cooldown remains active at the post-wait boundary until its deadline', () => {

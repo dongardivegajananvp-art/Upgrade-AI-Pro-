@@ -149,14 +149,6 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
   t.after(() => new Promise(resolve => server.close(resolve)));
 
   const address = server.address();
-  const store = createUpstashAutonomousEntryQueueStore({
-    url: 'http://127.0.0.1:' + address.port,
-    token: 'test-adapter-token',
-    key: keyPrefix,
-    sessionDate: '2026-12-03',
-    leaseMs: 5_000
-  });
-
   // The public adapter intentionally requires HTTPS. For this local-only test,
   // pass a fetch wrapper that rewrites only the loopback transport URL.
   const localStore = createUpstashAutonomousEntryQueueStore({
@@ -197,6 +189,6 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
   assert.equal(beforeDeadline.item, null);
   assert.equal(reclaimed.item.leaseOwner, 'adapter-worker-2');
   assert.equal(completed.item.status, 'COMPLETED');
-  assert.equal(store.sessionDate, '2026-12-03');
+  assert.equal(localStore.sessionDate, '2026-12-03');
   redis('DEL', keyPrefix + ':2026-12-03');
 });

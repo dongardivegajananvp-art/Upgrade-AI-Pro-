@@ -1037,7 +1037,7 @@ function startAutonomousEntryWorker() {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured) {
     if (durableAutonomousEntryWorker) return durableAutonomousEntryWorker.snapshot();
-    const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate()});
+    const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate(),leaseMs:300_000});
     if (!queueConfig.configured || !queueConfig.store) throw new Error(queueConfig.reason||'Durable Autonomous Entry queue storage is unavailable');
     durableWorkerStartedAtMs=Date.now();
     durableAutonomousEntryWorker=createDurableAutonomousEntryWorker({

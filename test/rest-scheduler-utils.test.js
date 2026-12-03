@@ -227,6 +227,21 @@ test('interactive Entry and Chart work retain priority over fair background clas
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'chart');
 });
 
+test('aged chart requests get the next eligible REST slot without bypassing rate limits', () => {
+  const now=Date.UTC(2026,11,3,5,55,0);
+  const jobs=[
+    {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:1,enqueuedAt:now-20000},
+    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:2,enqueuedAt:now-25000},
+    {id:'chart',priority:REST_PRIORITY.CHART,sequence:3,enqueuedAt:now-15000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'chart');
+  const beforeThreshold=jobs.map(job=>({...job,enqueuedAt:now-14999}));
+  assert.equal(beforeThreshold[findFairRestQueueIndex(beforeThreshold,[],now,()=>true)].id,'entry');
+  // If the chart is not eligible under the rolling rate window, it cannot be
+  // promoted and another eligible high-priority job may use the next slot.
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='chart')].id,'entry');
+});
+
 test('all REST priorities share a two-request rolling-minute ceiling', () => {
   assert.equal(getRestTotalWindowLimit(100),2);
   for (const priority of [90,80,60,40,30,20,10,-20]) assert.equal(getRestTotalWindowLimit(priority),2);
@@ -244,7 +259,7 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(90),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),75000);
-  assert.equal(getRestQueueMaxAgeMs(80),30000);
+  assert.equal(getRestQueueMaxAgeMs(80),90000);
   assert.equal(getRestQueueMaxAgeMs(20),180000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);

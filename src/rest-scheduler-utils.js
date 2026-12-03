@@ -215,6 +215,7 @@ export function getRestRequestClass(job = {}) {
 }
 
 export const REST_ACCOUNT_AGING_PROMOTION_MS = 45_000;
+export const REST_CHART_AGING_PROMOTION_MS = 15_000;
 export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
 
 export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Date.now(), isEligible = () => true, windowMs = 60_000) {
@@ -222,9 +223,22 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     .filter(({ job }) => Boolean(isEligible(job)));
   if (!eligible.length) return -1;
   const current = Number(now);
-  // Entry verification remains the highest-priority class. Account reads are
-  // promoted only after waiting 45s, ahead of chart/option-chain refreshes, so
-  // a busy interactive UI cannot starve Positions and Order Status indefinitely.
+  // A user-requested chart is display-critical. Once it has waited 15s, promote
+  // the oldest chart request ahead of Entry/option-chain work for the next
+  // already-eligible REST slot. This never bypasses the shared rate governor.
+  const agedCharts = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.CHART &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
+  );
+  if (agedCharts.length) {
+    agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedCharts[0].index;
+  }
+  // Entry verification remains the highest-priority class until a chart has
+  // crossed its bounded 15-second interactive aging threshold. Account reads
+  // are promoted after 45s so Positions and Order Status cannot starve forever.
   const entry = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.ENTRY);
   if (entry.length) {
     entry.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
@@ -314,7 +328,10 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // behind one in-flight request and a prior rolling-window slot. Keep one
   // pending request coalesced rather than expiring it and causing a retry storm.
   if (value >= REST_PRIORITY.OPTION_CHAIN) return 90_000;
-  if (value >= REST_PRIORITY.CHART) return 30_000;
+  // Chart requests can legitimately wait for the next slot under the
+  // shared two-request/minute and six-request/five-minute governors. The UI
+  // keeps its display-only cached chart visible while this request is queued.
+  if (value >= REST_PRIORITY.CHART) return 90_000;
   // CONTEXT and RESEARCH (priorities 30/40) often need two sequential
   // history requests. They must not inherit the shorter ACCOUNT queue TTL.
   // Positions and orderbook are read-only and limited to one combined Account

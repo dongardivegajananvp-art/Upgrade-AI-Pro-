@@ -91,7 +91,7 @@ test('snapshot reports aggregate reservation total from shared storage', async (
     const script = command[1];
     if (script.includes('HGETALL')) {
       return { ok: true, reservations: [
-        { id: 'a', underlying: 'NSE:A-EQ', contract: 'NSE:A26CE', riskInr: 1000 },
+        { id: 'a', underlying: 'NSE:A-EQ', contract: 'NSE:A26CE', riskInr: 1000, metadata: { entry: 50, stopLoss: 45, target: 60 } },
         { id: 'b', underlying: 'NSE:B-EQ', contract: 'NSE:B26PE', riskInr: 1500 }
       ] };
     }
@@ -105,4 +105,5 @@ test('snapshot reports aggregate reservation total from shared storage', async (
   assert.equal(snapshot.reservedRiskInr, 2500);
   assert.equal(snapshot.availableRiskInr, 2500);
   assert.equal(snapshot.reservationCount, 2);
+  assert.equal(snapshot.reservations[0].metadata.entry, 50);
 });

@@ -53,13 +53,14 @@ function normaliseUnderlying(value) {
 }
 // Join official F&O underFyTok to the official NSE CM master fyToken.
 // This returns exact FYERS index tickers only; no "-INDEX" symbol is guessed.
-export function buildIndexSpotSymbolMap(foMaster, cmMaster) {
-  const foRows=rowsOf(foMaster),cmRows=rowsOf(cmMaster);
+export function buildIndexSpotSymbolMap(foMaster, cmMaster, now = Date.now()) {
+  const foRows=rowsOf(foMaster),cmRows=rowsOf(cmMaster),today=dateKey(now);
   const tokensByUnderlying=new Map();
   for(const row of foRows) {
     const underlying=normaliseUnderlying(row?.underSym);
     if(!NSE_INDEX_FNO_UNDERLYINGS.has(underlying))continue;
     if(row?.tradeStatus!==undefined&&Number(row.tradeStatus)!==1)continue;
+    if(!expiryDay(row?.expiryDate)||expiryDay(row.expiryDate)<today)continue;
     const token=String(row?.underFyTok||'').trim();
     if(token&&!tokensByUnderlying.has(underlying))tokensByUnderlying.set(underlying,token);
   }
@@ -125,7 +126,7 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   const indexDerivativeSet = new Set(indexDerivativeUnderlyings);
   const unmappedUnderlyings = [...activeUnderlyings]
     .filter(underlying => !mappedUnderlyings.has(underlying) && !indexDerivativeSet.has(underlying)).sort();
-  const indexSpotSymbolMap=buildIndexSpotSymbolMap(foRows,cmRows);
+  const indexSpotSymbolMap=buildIndexSpotSymbolMap(foRows,cmRows,now);
   return {
     date: today, universe, indexSpotSymbolMap,
     diagnostics: {

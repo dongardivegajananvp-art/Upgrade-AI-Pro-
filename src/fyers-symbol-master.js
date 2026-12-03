@@ -156,3 +156,28 @@ export function getVerifiedOptionContract(symbol, now = Date.now()) {
   const row = cachedFoRows.find(item => String(item?.symTicker || item?.__masterKey || '') === String(symbol || ''));
   return verifyOptionContractRow(row, symbol, now);
 }
+
+
+export function filterIndexOptionContracts(rows, { underlying, expiry = '', side = '', strikeQuery = '', now = Date.now(), limit = 300 } = {}) {
+  const selected=String(underlying||'').trim().toUpperCase();
+  if(!NSE_INDEX_FNO_UNDERLYINGS.has(selected))throw new Error('Select one of the six official NSE index F&O underlyings');
+  const selectedSide=String(side||'').trim().toUpperCase();
+  if(selectedSide&&!['CE','PE'].includes(selectedSide))throw new Error('Option side must be CE or PE');
+  const selectedExpiry=String(expiry||'').trim(),strikeText=String(strikeQuery||'').trim();
+  const maxRows=Math.min(1000,Math.max(1,Math.floor(Number(limit)||300))),matches=[];
+  for(const row of Array.isArray(rows)?rows:[]){
+    if(normaliseUnderlying(row?.underSym)!==selected)continue;
+    if(selectedSide&&String(row?.optType||'').toUpperCase()!==selectedSide)continue;
+    const expiryDate=expiryDay(row?.expiryDate);
+    if(!expiryDate||expiryDate<dateKey(now)||(selectedExpiry&&expiryDate!==selectedExpiry))continue;
+    const strike=Number(row?.strikePrice);
+    if(!(strike>0)||(strikeText&&!String(strike).includes(strikeText)))continue;
+    try{const contract=verifyOptionContractRow(row,row.symTicker||row.__masterKey,now);matches.push({...contract,expiryDate});}catch{}
+  }
+  matches.sort((a,b)=>a.expiry-b.expiry||a.strike-b.strike||a.side.localeCompare(b.side));
+  return matches.slice(0,maxRows);
+}
+export function getIndexOptionContracts(filters={},now=Date.now()){
+  if(!cachedFoRows)throw new Error('Official FYERS NSE F&O symbol master is not loaded');
+  return filterIndexOptionContracts(cachedFoRows,{...filters,now});
+}

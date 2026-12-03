@@ -1304,6 +1304,8 @@ const server = http.createServer(async (req,res) => {
     resetActiveSetupSessionIfNeeded();
     const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
     if (durableConfigured) {
+      // Drain but never trust the browser-local payload when server durability is enabled.
+      await readJson(req,256*1024);
       ensureFyersMarketStarted();
       if (!activeSetupLedgerRestorePromise && fnoUniverseLoadPromise) await fnoUniverseLoadPromise;
       if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_CONFIGURATION_INVALID') return send(res,503,{status:activeSetupLedgerDurabilityStatus,reason:'Both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required; browser state cannot replace the server ledger'});

@@ -514,12 +514,16 @@ export function getFiveMinuteEntryHistoryFreshness(candles, now = Date.now(), mi
   if (last?.completed !== true || !Number.isFinite(candleTime) || candleTime <= 0) {
     return { ok:false, reason:'Latest Entry 5-minute candle is not a verified completed FYERS candle' };
   }
+  const currentBucket = Math.floor((Number(now) / 1000) / 300) * 300;
+  const expectedLastCompletedCandleTime = currentBucket - 300;
   const ageSeconds = Number(now) / 1000 - (candleTime + 300);
-  if (!Number.isFinite(ageSeconds) || ageSeconds < -3 || ageSeconds > maxAgeSeconds) {
+  if (!Number.isFinite(ageSeconds) || ageSeconds < -3 || ageSeconds > maxAgeSeconds ||
+      candleTime !== expectedLastCompletedCandleTime) {
     return {
       ok:false,
       reason:'Latest completed FYERS Entry 5-minute candle is stale or out of sequence',
       lastCompletedCandleTime:candleTime,
+      expectedLastCompletedCandleTime,
       ageSeconds:Number.isFinite(ageSeconds) ? Math.round(ageSeconds) : null,
       maxAgeSeconds
     };
@@ -530,16 +534,15 @@ export function getFiveMinuteEntryHistoryFreshness(candles, now = Date.now(), mi
     ageSeconds:Math.max(0, Math.floor(ageSeconds))
   };
 }
-// Entry may reuse a verified completed candle for up to the same 10-minute
-// freshness window enforced by getFiveMinuteEntryHistoryFreshness. The chart
-// cache intentionally expires at the next 5m boundary to refresh its display;
-// that shorter display TTL must not force a duplicate rate-limited Entry read.
+// Entry history must advance when the next completed 5m candle is available.
+// A candle can remain within the broad 10-minute transport freshness limit while
+// already being one full bar behind; do not let a freshness TTL hide a new bar.
 export function getFiveMinuteEntryCacheValidUntil(candles, now = Date.now(), maxAgeSeconds = 600) {
   const last = Array.isArray(candles) ? candles.at(-1) : null;
   const candleTime = Number(last?.time);
   const maxAge = Math.max(0, Number(maxAgeSeconds) || 0);
   if (last?.completed !== true || !Number.isFinite(candleTime) || candleTime <= 0) return Number(now);
-  return (candleTime + 300 + maxAge) * 1000;
+  return Math.min(candleTime + 600, candleTime + 300 + maxAge) * 1000;
 }
 export function getReusableSharedFiveMinuteEntryHistory(shared, now = Date.now(), minCount = 50) {
   if (!shared || shared.sessionDate !== istDate(now) || !Array.isArray(shared.value?.candles)) {
@@ -555,7 +558,7 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
   if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
   return runHistoryRequestOnce('5m-entry:' + symbol, async () => {
     const cached = fiveMinuteEntryCache.get(symbol);
-    if (cached && cached.sessionDate === istDate(now) && now <= cached.validUntil) {
+    if (cached && cached.sessionDate === istDate(now) && now < cached.validUntil) {
       const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now, minCount);
       if (readiness.ok) return { ...cached.value, lastCompletedCandleTime:readiness.lastCompletedCandleTime, ageSeconds:readiness.ageSeconds };
     }

@@ -75,6 +75,26 @@
     <p class="safety-note">Verified FYERS contract and official lot quantity · Entry/SL/Target shown only after strategy and live-data checks · Orders disabled during verification</p>
   </section>
 
+  <section class="panel options" id="index-option-search">
+    <div class="section-heading"><h2>INDEX OPTION STRIKE SEARCH</h2><small id="index-option-status">OFFICIAL FYERS F&amp;O MASTER · SIX INDEX UNDERLYINGS</small></div>
+    <div class="option-row">
+      <div class="option-field"><small>INDEX</small><select id="index-option-underlying">
+        <option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="FINNIFTY">FINNIFTY</option><option value="MIDCPNIFTY">MIDCPNIFTY</option><option value="NIFTYNXT50">NIFTYNXT50</option><option value="NIFTYFPI">NIFTYFPI</option>
+      </select></div>
+      <div class="option-choice"><button id="index-ce-select" class="option-pill active" type="button">CE</button><button id="index-pe-select" class="option-pill" type="button">PE</button></div>
+      <div class="option-field"><small>EXPIRY</small><select id="index-option-expiry"><option value="">ALL ACTIVE</option></select></div>
+      <div class="option-field"><small>STRIKE SEARCH</small><input id="index-option-strike-search" type="search" inputmode="decimal" placeholder="e.g. 25000"></div>
+      <button id="index-option-search-button" type="button">SEARCH STRIKES</button>
+    </div>
+    <div class="option-row">
+      <div class="option-field"><small>OFFICIAL CONTRACT</small><select id="index-option-contract" style="min-width:240px"><option value="">SELECT A CONTRACT</option></select></div>
+      <div class="option-field"><small>LOT SIZE</small><strong id="index-option-lot">—</strong></div>
+      <div class="option-field"><small>TICK SIZE</small><strong id="index-option-tick">—</strong></div>
+      <div class="option-field"><small>LIVE OPTION LTP</small><strong id="index-option-ltp">—</strong></div>
+    </div>
+    <p class="safety-note">Separate from Stock Option Search · active official contracts only · live quote appears only after FYERS confirms a fresh exchange tick · no synthetic data · Orders disabled</p>
+  </section>
+
   <section class="panel bottom">
     <div class="section-heading"><h2>POSITIONS · P&amp;L · ORDER STATUS</h2><small id="account-feed-status">CHECKING FYERS ACCOUNT FEED</small></div>
     <div class="account-grid">

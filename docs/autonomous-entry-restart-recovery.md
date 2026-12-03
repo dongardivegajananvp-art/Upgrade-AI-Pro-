@@ -170,16 +170,6 @@ Provider references:
 
 No Upstash account/database has been created, no credentials have been requested or stored, and no external service has been connected. User-side account creation and explicit approval are required before integration can be activated.
 
-## 12. Current implementation status
-
-- Design and safety invariants: documented.
-- Render no-paid storage audit: completed; no Render Postgres or Key Value instance available.
-- Upstash Free: identified as a no-cost POC candidate; not provisioned, connected, or production-approved.
-- Durable storage adapter: blocked pending user-provided/approved free endpoint and credentials.
-- Production worker restart recovery: not implemented.
-- Server-authoritative durable active-setup ledger: not implemented; current browser-mediated restore remains.
-- Runtime behavior, production deployment, and order settings: unchanged.
-
 ## 12. Durable queue adapter proof-of-concept (2026-12-03)
 
 A standalone Upstash Redis REST queue adapter prototype has been added:
@@ -202,10 +192,10 @@ This is **adapter-only prototype code**. It is not imported by `server.js`, is n
 
 **Free-tier quota rule:** do not call `claim()` on a fixed 5-second polling loop. At 500,000 commands/month, a 5-second poll alone exceeds the Free quota. Any later integration must use a deliberately bounded wake-up strategy, measure command use, and pause new admissions before quota exhaustion. It must not switch silently to an in-memory production queue.
 
-**Test boundary:** the new tests validate input contracts, request construction, fail-closed HTTP behavior, and source-level Lua invariants using a deterministic fake HTTP transport. They do not execute Redis Lua or prove atomic behavior against a real Redis instance. A real disposable Upstash Free database integration test is still required before the adapter can be considered validated.
+**Test boundary:** the new tests validate input contracts, request construction, fail-closed HTTP behavior, and source-level Lua invariants using a deterministic fake HTTP transport. The deterministic fake-transport tests do not execute Redis Lua. The separate Redis 7 CI integration suite below executes the scripts against a real Redis engine. A real Upstash REST/provider integration test is still required before the adapter can be considered provider-validated.
 
 
-## 14. Real Redis Lua integration harness (2026-12-03)
+## 13. Real Redis Lua integration harness (2026-12-03)
 
 The Lua scripts are now exported for direct engine-level integration tests in `src/autonomous-entry-queue-store.redis.test.js`. The CI workflow starts an ephemeral Redis 7 service and runs the tests with `REDIS_URL=redis://localhost:6379/15`. Tests use `redis-cli EVAL` against the real Redis engine and cover:
 
@@ -219,7 +209,7 @@ The normal Verify workflow runs the same test file but skips these engine-level 
 
 This harness validates Redis Lua behavior, but it does **not** validate Upstash's HTTP REST gateway, account configuration, Free-tier quota accounting, persistence/restore behavior, or provider availability. Those require an approved real Upstash Free database and remain blocked until the user chooses to create/connect one. No credentials are committed.
 
-## 13. Current implementation status
+## 14. Current implementation status
 
 - Restart-recovery design and safety invariants: documented.
 - Render no-paid infrastructure audit: completed; no Render Postgres or Key Value instance available.

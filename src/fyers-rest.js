@@ -530,12 +530,32 @@ export function getFiveMinuteEntryHistoryFreshness(candles, now = Date.now(), mi
     ageSeconds:Math.max(0, Math.floor(ageSeconds))
   };
 }
+// Entry may reuse a verified completed candle for up to the same 10-minute
+// freshness window enforced by getFiveMinuteEntryHistoryFreshness. The chart
+// cache intentionally expires at the next 5m boundary to refresh its display;
+// that shorter display TTL must not force a duplicate rate-limited Entry read.
+export function getFiveMinuteEntryCacheValidUntil(candles, now = Date.now(), maxAgeSeconds = 600) {
+  const last = Array.isArray(candles) ? candles.at(-1) : null;
+  const candleTime = Number(last?.time);
+  const maxAge = Math.max(0, Number(maxAgeSeconds) || 0);
+  if (last?.completed !== true || !Number.isFinite(candleTime) || candleTime <= 0) return Number(now);
+  return (candleTime + 300 + maxAge) * 1000;
+}
+export function getReusableSharedFiveMinuteEntryHistory(shared, now = Date.now(), minCount = 50) {
+  if (!shared || shared.sessionDate !== istDate(now) || !Array.isArray(shared.value?.candles)) {
+    return { ok:false, reason:'Shared 5-minute history is not from the current NSE session' };
+  }
+  // Do not require the chart cache's display TTL here. Entry has its own
+  // stricter completed-candle freshness check and must avoid a duplicate REST
+  // read when the same verified payload is still actionable.
+  return getFiveMinuteEntryHistoryFreshness(shared.value.candles, now, minCount);
+}
 const fiveMinuteEntryCache = new Map();
 export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priority = REST_PRIORITY.ENTRY, source = 'setup-entry-5m', minCount = 50) {
   if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
   return runHistoryRequestOnce('5m-entry:' + symbol, async () => {
     const cached = fiveMinuteEntryCache.get(symbol);
-    if (cached && now < cached.validUntil) {
+    if (cached && cached.sessionDate === istDate(now) && now <= cached.validUntil) {
       const readiness = getFiveMinuteEntryHistoryFreshness(cached.value.candles, now, minCount);
       if (readiness.ok) return { ...cached.value, lastCompletedCandleTime:readiness.lastCompletedCandleTime, ageSeconds:readiness.ageSeconds };
     }
@@ -543,18 +563,16 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     // current-session tail. Only fall back to the short Entry request when its
     // newest completed candle is stale (the production failure being corrected).
     const shared = fiveMinuteCache.get(symbol);
-    if (shared && shared.sessionDate === istDate(now) && now < shared.validUntil) {
-      const readiness = getFiveMinuteEntryHistoryFreshness(shared.value.candles, now, minCount);
-      if (readiness.ok) {
+    const sharedReadiness = getReusableSharedFiveMinuteEntryHistory(shared, now, minCount);
+    if (sharedReadiness.ok) {
         const value = {
           ...shared.value,
-          lastCompletedCandleTime:readiness.lastCompletedCandleTime,
-          ageSeconds:readiness.ageSeconds,
+          lastCompletedCandleTime:sharedReadiness.lastCompletedCandleTime,
+          ageSeconds:sharedReadiness.ageSeconds,
           source:'FYERS_VERIFIED_ENTRY_5M_HISTORY'
         };
-        fiveMinuteEntryCache.set(symbol, { savedAt:now, validUntil:shared.validUntil, value });
+        fiveMinuteEntryCache.set(symbol, { savedAt:now, sessionDate:istDate(now), validUntil:getFiveMinuteEntryCacheValidUntil(value.candles, now), value });
         return value;
-      }
     }
     const range = getFiveMinuteEntryHistoryRange(now);
     const body = await fyersGet(DATA_BASE, '/history', {
@@ -583,7 +601,8 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     };
     fiveMinuteEntryCache.set(symbol, {
       savedAt:now,
-      validUntil:getFiveMinuteCacheValidUntil(now),
+      sessionDate:istDate(now),
+      validUntil:getFiveMinuteEntryCacheValidUntil(candles, now),
       value
     });
     return value;

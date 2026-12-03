@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFiveMinuteHistoryRange, getFiveMinuteEntryHistoryRange, getFiveMinuteEntryHistoryFreshness, normalizeFiveMinuteCandles, filterFiveMinuteCandlesToNseSession, filterLastNseTradingSessions } from '../src/fyers-rest.js';
+import { getFiveMinuteHistoryRange, getFiveMinuteEntryHistoryRange, getFiveMinuteEntryHistoryFreshness, getFiveMinuteEntryCacheValidUntil, getReusableSharedFiveMinuteEntryHistory, normalizeFiveMinuteCandles, filterFiveMinuteCandlesToNseSession, filterLastNseTradingSessions } from '../src/fyers-rest.js';
 
 test('five-minute history requests a multi-session FYERS epoch window ending at the last completed bar', () => {
   const now = Date.parse('2026-11-20T04:10:00.000Z'); // 09:40 IST
@@ -97,4 +97,24 @@ test('Entry history freshness accepts current completed candles and rejects prev
   assert.equal(getFiveMinuteEntryHistoryFreshness(current,now).ok,true);
   const stale = current.map(c => ({...c,time:c.time-86400}));
   assert.equal(getFiveMinuteEntryHistoryFreshness(stale,now).ok,false);
+});
+
+test('Entry cache remains reusable through its verified 10-minute candle freshness window', () => {
+  const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;
+  const candles = [{time:last,open:100,high:101,low:99,close:100.5,volume:1000,completed:true}];
+  assert.equal(getFiveMinuteEntryCacheValidUntil(candles), (last + 300 + 600) * 1000);
+  assert.equal(getFiveMinuteEntryCacheValidUntil([{...candles[0],completed:false}], 12345), 12345);
+});
+
+test('Entry can reuse same-session shared history after chart display TTL expires', () => {
+  const now = Date.parse('2026-11-20T04:10:00.000Z');
+  const last = Date.parse('2026-11-20T04:05:00.000Z') / 1000;
+  const candles = Array.from({length:50}, (_,i) => ({
+    time:last-(49-i)*300,open:100,high:101,low:99,close:100.5,volume:1000,completed:true
+  }));
+  const shared = {sessionDate:'2026-11-20',validUntil:now-1,value:{candles}};
+  assert.equal(getReusableSharedFiveMinuteEntryHistory(shared,now).ok,true);
+  assert.equal(getReusableSharedFiveMinuteEntryHistory({...shared,sessionDate:'2026-11-19'},now).ok,false);
+  const stale = {...shared,value:{candles:candles.map(c=>({...c,time:c.time-1800}))}};
+  assert.equal(getReusableSharedFiveMinuteEntryHistory(stale,now).ok,false);
 });

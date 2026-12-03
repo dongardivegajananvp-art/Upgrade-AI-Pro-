@@ -691,7 +691,7 @@ function normalizeActiveSetup(input) {
 
 function getAutonomousEntryCandidates(now = Date.now()) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
-  if (durableConfigured && activeSetupLedgerController?.state().status !== 'READY') return [];
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
   // Stock candidates are gated by their own fresh tick and completed candles;
@@ -874,6 +874,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) {
+    return {status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; Entry admission remains paused'};
+  }
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
   const pendingAtStart = autonomousEntryPending.get(key);

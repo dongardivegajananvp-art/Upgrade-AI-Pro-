@@ -179,3 +179,39 @@ No Upstash account/database has been created, no credentials have been requested
 - Production worker restart recovery: not implemented.
 - Server-authoritative durable active-setup ledger: not implemented; current browser-mediated restore remains.
 - Runtime behavior, production deployment, and order settings: unchanged.
+
+## 12. Durable queue adapter proof-of-concept (2026-12-03)
+
+A standalone Upstash Redis REST queue adapter prototype has been added:
+
+- `src/autonomous-entry-queue-store.js`
+- `src/autonomous-entry-queue-store.test.js`
+
+The adapter uses one Redis Lua `EVAL` operation per enqueue, claim, complete, or retry. Its intended atomic invariants are:
+
+- Session-date-scoped queue key; candidate records cannot silently cross NSE sessions.
+- Idempotent candidate enqueue by `candidateKey`.
+- Bounded queue capacity (default 200, hard maximum 1,000).
+- Single atomic claim with a worker lease and attempt counter.
+- Expired leases become claimable again.
+- Only the current lease owner can complete or retry a claimed candidate.
+- Storage HTTP errors, malformed responses, quota errors, and configuration errors propagate; callers must fail closed.
+- Seven-day Redis TTL is cleanup only, not a substitute for explicit session expiry or active-setup lifecycle handling.
+
+This is **adapter-only prototype code**. It is not imported by `server.js`, is not connected to the existing worker, and is not enabled in production. The current worker's process-memory queue and `PROCESS_MEMORY_ONLY_RESTART_LOSS` diagnostic remain unchanged.
+
+**Free-tier quota rule:** do not call `claim()` on a fixed 5-second polling loop. At 500,000 commands/month, a 5-second poll alone exceeds the Free quota. Any later integration must use a deliberately bounded wake-up strategy, measure command use, and pause new admissions before quota exhaustion. It must not switch silently to an in-memory production queue.
+
+**Test boundary:** the new tests validate input contracts, request construction, fail-closed HTTP behavior, and source-level Lua invariants using a deterministic fake HTTP transport. They do not execute Redis Lua or prove atomic behavior against a real Redis instance. A real disposable Upstash Free database integration test is still required before the adapter can be considered validated.
+
+## 13. Current implementation status
+
+- Restart-recovery design and safety invariants: documented.
+- Render no-paid infrastructure audit: completed; no Render Postgres or Key Value instance available.
+- Upstash Free: identified as a POC candidate; no account/database provisioned and no credentials configured.
+- Standalone atomic queue adapter prototype: added; not integrated, not connected, and not production-approved.
+- Deterministic adapter contract tests: added; CI/Verify pending for latest commit.
+- Real Redis Lua integration and quota behavior: pending.
+- Durable server-authoritative active-setup ledger and option-feed pin restoration: pending.
+- Worker startup/lease integration and actual Render restart test: pending.
+- Production runtime, deployment, and order settings: unchanged.

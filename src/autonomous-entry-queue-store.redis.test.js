@@ -92,7 +92,11 @@ integration('Redis Lua integration: leases recover after expiry and reject stale
     assert.equal(firstClaim.item.status, 'LEASED');
     assert.equal(firstClaim.item.leaseOwner, 'worker-A');
     assert.equal(prematureClaim.item, null);
+    assert.equal(prematureClaim.hasPending, true);
+    assert.equal(prematureClaim.nextWakeAt, 6_000);
     assert.equal(recoveredClaim.item.status, 'LEASED');
+    assert.equal(recoveredClaim.hasPending, true);
+    assert.equal(recoveredClaim.nextWakeAt, 11_001);
     assert.equal(recoveredClaim.item.leaseOwner, 'worker-B');
     assert.equal(recoveredClaim.item.attempts, 2);
     assert.deepEqual(staleComplete, { ok: false, reason: 'QUEUE_LEASE_OWNERSHIP_MISMATCH' });
@@ -187,7 +191,11 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
   assert.equal(claimed.item.leaseOwner, 'adapter-worker');
   assert.equal(retried.item.status, 'PENDING');
   assert.equal(beforeDeadline.item, null);
+  assert.equal(beforeDeadline.hasPending, true);
+  assert.equal(beforeDeadline.nextWakeAt, 9_000);
   assert.equal(reclaimed.item.leaseOwner, 'adapter-worker-2');
+  assert.equal(reclaimed.hasPending, true);
+  assert.equal(reclaimed.nextWakeAt, 14_000);
   assert.equal(completed.item.status, 'COMPLETED');
   assert.equal(localStore.sessionDate, '2026-12-03');
   redis('DEL', keyPrefix + ':2026-12-03');

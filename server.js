@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -133,7 +133,7 @@ const indexStrategyScanStats = Object.fromEntries(INDEX_STRATEGY_SYMBOLS.map(sym
   reason:'Waiting for all configured official FYERS index ticks'
 }]));
 let runtimeMonitor = null;
-let indexStrategyScannerStatus='NOT_STARTED';
+let indexStrategyScannerStatus='OFF_BY_DEFAULT';
 let indexStrategyScanTimer=null;
 let indexStrategyScanBusy=false;
 let indexStrategyScanCursor=0;
@@ -142,9 +142,14 @@ let indexStrategyScanRetryAt=0;
 const fnoStrategyScanStats = { status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0, candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0, lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null, warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0, warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0, warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null };
 
 function startIndexStrategyScanner() {
+  if (!getIndexEngineState().enabled) {
+    indexStrategyScannerStatus='OFF';
+    return;
+  }
   if (indexStrategyScanTimer) return;
   indexStrategyScannerStatus='RUNNING';
   indexStrategyScanTimer=setInterval(async () => {
+    if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
     if (indexStrategyScanBusy || Date.now()<indexStrategyScanRetryAt) return;
     const now=Date.now();
     if (!isNseSignalWindow(now)) {
@@ -179,6 +184,7 @@ function startIndexStrategyScanner() {
     indexStrategyScannerStatus='RUNNING';
     try {
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'index-nine-strategy-5m');
+      if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
       // A completed upstream request consumes this index's turn, whether its
       // candles are new or unchanged. Failed/held requests retain the turn.
       indexStrategyScanCursor=(indexStrategyScanCursor+1)%INDEX_STRATEGY_SYMBOLS.length;
@@ -213,12 +219,14 @@ function startIndexStrategyScanner() {
       let dailyHistory={candles:[]};
       let dailyHistoryError=null;
       if(needsDailyTrendPullbackHistory(history.candles,latestTick.exchangeTime)) {
+        if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
         try {
           dailyHistory=await getDailyHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'index-nine-strategy-daily');
         } catch(error) {
           dailyHistoryError=String(error?.message||'Daily index context unavailable').slice(0,160);
         }
       }
+      if (!getIndexEngineState().enabled) { indexStrategyScannerStatus='OFF'; return; }
       const evaluationAt=Date.now();
       const evaluationMarket=getMarketData(evaluationAt);
       const evaluationTick=evaluationMarket.indices?.[symbol]||null;
@@ -271,6 +279,12 @@ function startIndexStrategyScanner() {
     }
   },5_000);
   indexStrategyScanTimer.unref?.();
+}
+
+function stopIndexStrategyScanner() {
+  if (indexStrategyScanTimer) clearInterval(indexStrategyScanTimer);
+  indexStrategyScanTimer=null;
+  indexStrategyScannerStatus=indexStrategyScanBusy?'STOPPING_AFTER_IN_FLIGHT_REQUEST':'OFF';
 }
 
 function startFnoStrategyScanner() {
@@ -937,7 +951,7 @@ function startFyersRefreshMonitor() {
 function ensureFyersMarketStarted() {
   startFyersRefreshMonitor();
   const market = startMarketSocket();
-  startIndexStrategyScanner();
+  // Stock Engine is continuous. Index Engine is explicitly opt-in per user request.
   startActiveSetupMonitor();
   // Wait until the authenticated browser restores its persisted active-setup
   // ledger before arming Entry. This prevents post-restart duplicate candidates
@@ -1083,7 +1097,37 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{status:'OFFICIAL_FNO_MASTER_MATCHES',query,universeCount:snapshot.universe?.length||0,resultCount:results.length,results});
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/index-engine') {
+    try {
+      const body=await readJson(req);
+      if(typeof body.enabled!=='boolean') return send(res,400,{status:'INVALID_REQUEST',reason:'enabled must be a boolean'});
+      if(body.enabled) {
+        const engine=setIndexEngineEnabled(true);
+        startIndexStrategyScanner();
+        return send(res,200,{status:'INDEX_ENGINE_ON',indexEngine:engine,scannerStatus:indexStrategyScannerStatus,orders:'DISABLED'});
+      }
+      stopIndexStrategyScanner();
+      const engine=setIndexEngineEnabled(false);
+      return send(res,200,{status:'INDEX_ENGINE_OFF',indexEngine:engine,scannerStatus:indexStrategyScannerStatus,orders:'DISABLED'});
+    } catch(error) {
+      return send(res,503,{status:'INDEX_ENGINE_CONTROL_FAILED',reason:String(error.message||error).slice(0,180)});
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/research/indices') {
+    if (!getIndexEngineState().enabled) {
+      const scans=INDEX_STRATEGY_SYMBOLS.map(symbol=>({
+        ...indexStrategyScanStats[symbol],tickFresh:false,tickPrice:null,feedStatus:'ENGINE_OFF',
+        scanCurrent:false,tradeStatus:'NO_TRADE',actionable:false,orders:'DISABLED',
+        reason:'Index Engine is OFF; no Index subscriptions or background scans are running'
+      }));
+      return send(res,200,{
+        status:'INDEX_ENGINE_OFF',marketSession:isNseSignalWindow(Date.now())?'OPEN':'CLOSED',
+        scannerStatus:'OFF',indexEngineEnabled:false,freshIndexCount:0,
+        totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scanReady:false,
+        indexFeedMapping:getIndexSpotSymbolMap(),scans,restBudget:'SHARED_BACKGROUND_MAX_2_PER_MINUTE'
+      });
+    }
     const now=Date.now();
     const market=getMarketData(now);
     const freshIndexCount=countFreshIndexTicks(market.indices||{},now);
@@ -1329,6 +1373,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,200,{status:contracts.length?'OK':'NO_ACTIVE_CONTRACTS',underlying:String(url.searchParams.get('underlying')||'').toUpperCase(),count:contracts.length,contracts,source:'OFFICIAL_FYERS_NSE_FO_MASTER'});
       }
       if (url.pathname === '/api/index-option-quote') {
+        if(!getIndexEngineState().enabled) return send(res,409,{status:'INDEX_ENGINE_OFF',reason:'Start the Index Engine to request live Index option quotes'});
         const symbol=String(url.searchParams.get('symbol')||'');
         const contract=getVerifiedOptionContract(symbol);
         if(!['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'].includes(contract.underlying))return send(res,400,{status:'CONTRACT_NOT_VERIFIED',reason:'Not one of the six official index F&O underlyings'});
@@ -1377,7 +1422,7 @@ const server = http.createServer(async (req,res) => {
     }
     const market = getSessionMarketData();
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed:assessFeed(market.selectedUnderlying), auth:getAuthStatus(), marketData:market, rest:getRestDiagnostics(),
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed:assessFeed(market.selectedUnderlying), auth:getAuthStatus(), marketData:market, rest:getRestDiagnostics(), indexEngine:getIndexEngineState(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),
@@ -1622,6 +1667,7 @@ const server = http.createServer(async (req,res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/select-index-option') {
     try {
+      if(!getIndexEngineState().enabled) return send(res,409,{status:'INDEX_ENGINE_OFF',reason:'Start the Index Engine before subscribing to an Index option'});
       if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'CONTRACT_NOT_VERIFIED',reason:'Current IST session official FYERS NSE F&O master is not verified'});
       const body=await readJson(req),contract=getVerifiedOptionContract(body.symbol);
       if(!['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'].includes(contract.underlying))return send(res,409,{status:'CONTRACT_NOT_VERIFIED',reason:'Only the six official NSE index F&O underlyings are accepted here'});

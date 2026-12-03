@@ -212,7 +212,8 @@ export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 20;
 export function getPacedSubscriptionBatchSize({
   pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], indexSymbols = [],
   criticalSymbols = [], backgroundBatchSize = SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
-  criticalBatchSize = 2, includeBackgroundWithIndices = false
+  criticalBatchSize = 2, includeBackgroundWithIndices = false,
+  includeBackgroundWithCritical = false
 } = {}) {
   const clean = values => [...new Set((Array.isArray(values) ? values : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];
@@ -235,12 +236,15 @@ export function getPacedSubscriptionBatchSize({
   const indexCount = countLeading(pending, indices, Math.max(1, indices.size));
   const critical = new Set(clean(criticalSymbols));
   if (indexCount) {
-    // During startup/recovery, send the active 20-symbol stock slice with the
-    // six always-on indices in one existing SDK operation. This reduces stock
-    // feed recovery lag without increasing operation frequency or symbol cap.
+    // During startup/recovery, send the active stock slice with the six always-on
+    // indices in one existing SDK operation. Critical Entry pairs stay first.
     const following = pending.slice(indexCount);
     const criticalCount = countLeading(following, critical, criticalLimit);
-    if (criticalCount) return indexCount + criticalCount;
+    if (criticalCount) {
+      const backgroundAfterCritical = following.slice(criticalCount);
+      return indexCount + criticalCount + (includeBackgroundWithCritical
+        ? Math.min(backgroundLimit, backgroundAfterCritical.length) : 0);
+    }
     if (includeBackgroundWithIndices) {
       return indexCount + Math.min(backgroundLimit, following.length);
     }
@@ -248,7 +252,11 @@ export function getPacedSubscriptionBatchSize({
   }
 
   const criticalCount = countLeading(pending, critical, criticalLimit);
-  if (criticalCount) return criticalCount;
+  if (criticalCount) {
+    const backgroundAfterCritical = pending.slice(criticalCount);
+    return criticalCount + (includeBackgroundWithCritical
+      ? Math.min(backgroundLimit, backgroundAfterCritical.length) : 0);
+  }
 
   return Math.min(backgroundLimit, pending.length);
 }

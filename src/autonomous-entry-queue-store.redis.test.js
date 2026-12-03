@@ -101,10 +101,14 @@ integration('Redis Lua integration: leases recover after expiry and reject stale
     assert.equal(recoveredClaim.item.attempts, 2);
     assert.deepEqual(staleComplete, { ok: false, reason: 'QUEUE_LEASE_OWNERSHIP_MISMATCH' });
     assert.equal(retry.item.status, 'PENDING');
+    assert.equal(retry.hasPending, true);
+    assert.equal(retry.nextWakeAt, 9_000);
     assert.equal(earlyClaim.item, null);
     assert.equal(finalClaim.item.leaseOwner, 'worker-C');
     assert.equal(finalClaim.item.attempts, 3);
     assert.equal(complete.item.status, 'COMPLETED');
+    assert.equal(complete.hasPending, false);
+    assert.equal(complete.nextWakeAt, null);
   } finally {
     redis('DEL', key);
   }

@@ -137,6 +137,7 @@ export function createUpstashPortfolioRiskStore({
   url,
   token,
   key,
+  sessionDate,
   aggregateLimitInr,
   maxActiveSetupsPerUnderlying = 1,
   fetchImpl = globalThis.fetch,
@@ -144,12 +145,14 @@ export function createUpstashPortfolioRiskStore({
 } = {}) {
   const endpoint = String(url || '').trim();
   const secret = String(token || '').trim();
-  const redisKey = String(key || '').trim();
+  const baseKey = String(key || '').trim();
+  const session = String(sessionDate || '').trim();
+  const redisKey = baseKey && /^\\d{4}-\\d{2}-\\d{2}$/.test(session) ? baseKey + ':' + session : '';
   const limit = Number(aggregateLimitInr);
   const maxPerUnderlying = Number(maxActiveSetupsPerUnderlying);
 
-  if (!endpoint || !secret || !redisKey) {
-    throw new Error('UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN and reservation key are required');
+  if (!endpoint || !secret || !baseKey || !redisKey) {
+    throw new Error('UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, reservation key and NSE sessionDate are required');
   }
   const parsed = new URL(endpoint);
   if (parsed.protocol !== 'https:') throw new Error('Portfolio risk REST storage requires HTTPS');
@@ -221,7 +224,7 @@ export function createPortfolioRiskStoreFromEnv(env = process.env, options = {})
   const url = env.UPSTASH_REDIS_REST_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN;
   const limit = env.UPGRADE_MAX_AGGREGATE_OPEN_RISK_INR;
-  if (!url || !token || !limit) {
+  if (!url || !token || !limit || !options.sessionDate) {
     return {
       configured: false,
       reason: 'SHARED_PORTFOLIO_RISK_STORAGE_OR_AGGREGATE_LIMIT_NOT_CONFIGURED',
@@ -236,6 +239,7 @@ export function createPortfolioRiskStoreFromEnv(env = process.env, options = {})
         url,
         token,
         key: env.UPGRADE_PORTFOLIO_RISK_REDIS_KEY || 'upgrade-ai-pro:portfolio-risk:v1:nse',
+        sessionDate: options.sessionDate,
         aggregateLimitInr: limit,
         maxActiveSetupsPerUnderlying: env.UPGRADE_MAX_ACTIVE_SETUPS_PER_UNDERLYING || 1,
         ...options

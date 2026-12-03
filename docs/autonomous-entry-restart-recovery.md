@@ -145,11 +145,37 @@ Until an already-available, no-cost store with atomic operations is identified a
 
 The safe work that can continue without storage is limited to deterministic adapter-contract tests, worker/recovery orchestration tests, mocked end-to-end Entry-gate tests, and clearer readiness diagnostics. These tests can prove fail-closed behavior, but they do not turn process memory into durable storage.
 
-## 11. Current implementation status
+## 11. No-cost provider candidate assessment (2026-12-03)
+
+Upstash Redis Free is a possible external no-cost atomic store candidate, but it is **not yet connected to this workspace or approved for production Entry recovery**.
+
+Official provider documentation currently states:
+
+- Free tier: one database, 250 MB data, 500,000 commands/month, and 10 GB monthly bandwidth.
+- Upstash states writes are persisted to disk by default, including on the Free tier.
+- Free databases are archived after at least 30 days of inactivity; data is backed up for restoration.
+- Commands beyond the Free monthly quota return an exception.
+- The Free tier does not include the production SLA, Multi-Zone HA, or the Prod Pack security/observability features; Prod Pack is an additional paid add-on.
+- Adding a payment method upgrades free resources to the paid plan. Do not add a payment method or configure pay-as-you-go under the user's no-paid constraint.
+
+Provider references:
+- https://upstash.com/pricing/redis
+- https://upstash.com/docs/redis/help/faq
+- https://upstash.com/docs/redis/features/durability
+- https://upstash.com/docs/redis/howto/upgrade-database
+
+**Important command-budget calculation:** one Redis command every 5 seconds for a 30-day month would consume 518,400 commands, already above the 500,000 Free quota before enqueue, retry, claim, completion, or diagnostics. Therefore the worker must not poll Redis at its existing 5-second cadence. Any Free-tier design must use bounded/event-driven atomic operations, measure real command consumption, expose quota/storage exhaustion, and fail closed when the store rejects commands.
+
+**Assessment:** Upstash Free is suitable for a limited integration proof-of-concept and restart/failure testing, not a production reliability guarantee for live trading. The Free tier has no production uptime SLA or Multi-Zone HA. If unavailable or quota-exhausted, new Entry admission must pause; active setup monitoring must not silently fall back to volatile memory. A stronger production guarantee would require a provider/plan with explicit availability guarantees, which is outside the user's current no-paid constraint.
+
+No Upstash account/database has been created, no credentials have been requested or stored, and no external service has been connected. User-side account creation and explicit approval are required before integration can be activated.
+
+## 12. Current implementation status
 
 - Design and safety invariants: documented.
-- Render no-paid storage audit: completed; no eligible datastore found.
-- Durable storage adapter: blocked pending an already-available no-cost atomic store.
+- Render no-paid storage audit: completed; no Render Postgres or Key Value instance available.
+- Upstash Free: identified as a no-cost POC candidate; not provisioned, connected, or production-approved.
+- Durable storage adapter: blocked pending user-provided/approved free endpoint and credentials.
 - Production worker restart recovery: not implemented.
 - Server-authoritative durable active-setup ledger: not implemented; current browser-mediated restore remains.
 - Runtime behavior, production deployment, and order settings: unchanged.

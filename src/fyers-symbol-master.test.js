@@ -1,7 +1,7 @@
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './fno-master-retry.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFnoEquityUniverse, verifyOptionContractRow } from './fyers-symbol-master.js';
+import { buildFnoEquityUniverse, verifyOptionContractRow, filterIndexOptionContracts } from './fyers-symbol-master.js';
 
 test('maps active F&O underlyings using official NSE cash ticker', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
@@ -112,4 +112,20 @@ test('reports active F&O underlyings excluded from the NSE cash-equity universe'
   assert.deepEqual(result.diagnostics.indexDerivativeUnderlyings, ['NIFTY']);
   assert.equal(result.diagnostics.unmappedUnderlyingCount, 0);
   assert.deepEqual(result.diagnostics.unmappedUnderlyings, []);
+});
+
+
+test('filters active six-index option strikes from official master rows only',()=>{
+ const now=Date.UTC(2026,11,3,4,0),future=String(Math.floor((now+7*86400000)/1000)),past=String(Math.floor((now-7*86400000)/1000));
+ const rows=[
+  {symTicker:'NSE:NIFTY26DEC25000CE',optType:'CE',expiryDate:future,minLotSize:65,tickSize:0.05,strikePrice:25000,underSym:'NIFTY',fyToken:'1',tradeStatus:1},
+  {symTicker:'NSE:NIFTY26DEC25100PE',optType:'PE',expiryDate:future,minLotSize:65,tickSize:0.05,strikePrice:25100,underSym:'NIFTY',fyToken:'2',tradeStatus:1},
+  {symTicker:'NSE:NIFTY26NOV25000CE',optType:'CE',expiryDate:past,minLotSize:65,tickSize:0.05,strikePrice:25000,underSym:'NIFTY',fyToken:'3',tradeStatus:1},
+  {symTicker:'NSE:BANKNIFTY26DEC25000CE',optType:'CE',expiryDate:future,minLotSize:30,tickSize:0.05,strikePrice:25000,underSym:'BANKNIFTY',fyToken:'4',tradeStatus:1},
+  {symTicker:'NSE:NIFTY26DEC25000PE',optType:'PE',expiryDate:future,minLotSize:65,tickSize:0.05,strikePrice:25000,underSym:'NIFTY',fyToken:'5',tradeStatus:0}
+ ];
+ const found=filterIndexOptionContracts(rows,{underlying:'NIFTY',side:'CE',strikeQuery:'250',now});
+ assert.equal(found.length,1);assert.equal(found[0].symbol,'NSE:NIFTY26DEC25000CE');
+ assert.equal(found[0].lotSize,65);assert.equal(found[0].tickSize,0.05);
+ assert.throws(()=>filterIndexOptionContracts(rows,{underlying:'SBIN',now}),/six official NSE index F&O underlyings/);
 });

@@ -4,7 +4,7 @@ import {
   getRestWaitMs, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
-  getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery,
+  getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
   isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
@@ -64,6 +64,13 @@ test('unknown 429 uses bounded backoff without assuming a FYERS daily quota brea
   assert.equal(getUnknownRateLimitCooldownUntil(now, null, 1), now + 60_000);
   assert.equal(getUnknownRateLimitCooldownUntil(now, null, 2), now + 120_000);
   assert.equal(getUnknownRateLimitCooldownUntil(now, null, 99), now + 15*60_000);
+});
+
+test('application-owned socket reconnect retries use bounded exponential delay',()=>{
+  assert.equal(getRecoveryProbeRetryDelayMs(1,2_000,60_000),2_000);
+  assert.equal(getRecoveryProbeRetryDelayMs(2,2_000,60_000),4_000);
+  assert.equal(getRecoveryProbeRetryDelayMs(3,2_000,60_000),8_000);
+  assert.equal(getRecoveryProbeRetryDelayMs(99,2_000,60_000),60_000);
 });
 
 test('WebSocket 1015 backoff grows exponentially and remains bounded', () => {

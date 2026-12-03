@@ -150,6 +150,15 @@ export function connectWithAutoReconnect(socket, retryCount = 1) {
 }
 // A rate-limited socket may reconnect only after its provider hold expires.
 // This gate is intentionally strict: no duplicate connect while CONNECTING/CONNECTED.
+// Do not enable the SDK's hidden retry loop. The market-socket module owns
+// reconnect scheduling so FYERS 1015 cooldowns cannot be bypassed.
+export function connectWithoutSdkAutoReconnect(socket) {
+  if (!socket || typeof socket.connect !== 'function') {
+    throw new TypeError('FYERS DataSocket must expose connect()');
+  }
+  socket.connect();
+  return true;
+}
 export function canAttemptSocketRateLimitReconnect({ socketExists, transportConnected, socketStatus, now, cooldownUntil } = {}) {
   return Boolean(socketExists) && !Boolean(transportConnected) &&
     socketStatus === 'DISCONNECTED' && Number(now) >= Number(cooldownUntil);

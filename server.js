@@ -4,8 +4,8 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
-import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
+import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
@@ -576,7 +576,8 @@ function normalizeActiveSetup(input) {
 function getAutonomousEntryCandidates(now = Date.now()) {
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
-  if (countFreshIndexTicks(market.indices || {}, now) !== 3) return [];
+  // Stock candidates are gated by their own fresh tick and completed candles;
+  // index-feed readiness is reserved for index-dependent strategy workflows.
   const rest = getRestDiagnostics();
   if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
   const snapshot = getFnoUniverseSnapshot();
@@ -612,11 +613,8 @@ function releaseAutonomousCandidate(key) {
 
 async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()) {
   const underlyingTick = getMarketTick(pending.underlying, now);
-  const freshIndexCount = countFreshIndexTicks(getMarketData(now).indices || {}, now);
-  if (freshIndexCount !== 3) {
-    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
-      reason:'All three FYERS index feeds must remain fresh before autonomous Entry evaluation' };
-  }
+  // Stock Entry validation depends on this stock and its exact option contract,
+  // never on unrelated spot-index ticks.
   if (!isFreshFnoTick(underlyingTick,now) || !isFreshFnoTick(optionTick,now)) {
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
@@ -636,8 +634,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const evaluationAt = Date.now();
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
-  if (countFreshIndexTicks(getMarketData(evaluationAt).indices || {},evaluationAt) !== 3 ||
-      !isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
+  if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
     return { retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'FYERS data became stale while verified history was loading; no Entry was created' };
   }
@@ -786,10 +783,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
-  const marketAtStart = getMarketData(now);
-  if (countFreshIndexTicks(marketAtStart.indices || {},now) !== 3) {
-    return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'All three FYERS index feeds must be fresh before option-chain work begins' };
-  }
+  // Stock option-chain work is admitted on the stock's own fresh exchange tick.
+  // Index-only workflows retain their separate index freshness gate.
   const latestUnderlying = getMarketTick(candidate.symbol,now);
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
@@ -1279,6 +1274,18 @@ const server = http.createServer(async (req,res) => {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Current IST session official FYERS NSE F&O master is not verified'});
         return send(res,200,await getFyersOptionChain(url.searchParams.get('symbol'),url.searchParams.get('strikecount') || 10,url.searchParams.get('timestamp') || '','option-chain-panel'));
       }
+      if (url.pathname === '/api/index-option-contracts') {
+        if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Current IST session official FYERS NSE F&O master is not verified'});
+        const contracts=getIndexOptionContracts({underlying:String(url.searchParams.get('underlying')||'').toUpperCase(),expiry:url.searchParams.get('expiry')||'',side:url.searchParams.get('side')||'',strikeQuery:url.searchParams.get('strike')||'',limit:300});
+        return send(res,200,{status:contracts.length?'OK':'NO_ACTIVE_CONTRACTS',underlying:String(url.searchParams.get('underlying')||'').toUpperCase(),count:contracts.length,contracts,source:'OFFICIAL_FYERS_NSE_FO_MASTER'});
+      }
+      if (url.pathname === '/api/index-option-quote') {
+        const symbol=String(url.searchParams.get('symbol')||'');
+        const contract=getVerifiedOptionContract(symbol);
+        if(!['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'].includes(contract.underlying))return send(res,400,{status:'CONTRACT_NOT_VERIFIED',reason:'Not one of the six official index F&O underlyings'});
+        const tick=getMarketTick(symbol,Date.now());
+        return send(res,200,{status:tick?.fresh?'FRESH':tick?'STALE':'WAITING_FOR_TICK',contract:{symbol:contract.symbol,underlying:contract.underlying,side:contract.side,expiry:contract.expiry,strike:contract.strike,lotSize:contract.lotSize,tickSize:contract.tickSize},tick:tick?{price:tick.price,exchangeTime:tick.exchangeTime,receivedAt:tick.receivedAt,fresh:tick.fresh}:null});
+      }
       if (url.pathname === '/api/positions') return send(res,200,await getFyersPositions());
       if (url.pathname === '/api/orderbook') return send(res,200,await getFyersOrderbook());
     } catch (error) {
@@ -1564,6 +1571,16 @@ const server = http.createServer(async (req,res) => {
       const rateLimited=/429|cooldown/i.test(String(error.message));
       return send(res,rateLimited?429:503,{status:'AUTO_OPTION_UNAVAILABLE',reason:String(error.message||'Automatic option selection failed').slice(0,180)});
     }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/select-index-option') {
+    try {
+      if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'CONTRACT_NOT_VERIFIED',reason:'Current IST session official FYERS NSE F&O master is not verified'});
+      const body=await readJson(req),contract=getVerifiedOptionContract(body.symbol);
+      if(!['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50'].includes(contract.underlying))return send(res,409,{status:'CONTRACT_NOT_VERIFIED',reason:'Only the six official NSE index F&O underlyings are accepted here'});
+      const subscription=setIndexOptionWatchSymbol(contract.symbol);
+      if(subscription?.status==='SUBSCRIPTION_FAILED')return send(res,503,{status:'OPTION_SUBSCRIPTION_FAILED',reason:subscription.reason||'FYERS index-option subscription failed'});
+      return send(res,200,{status:'INDEX_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED',contract,subscription,tradeEligible:false,liveTickRequired:true,orders:'DISABLED'});
+    }catch(error){return send(res,400,{status:'CONTRACT_NOT_VERIFIED',reason:String(error.message||'Index option contract verification failed').slice(0,180)});}
   }
   if (req.method === 'POST' && url.pathname === '/api/select-option') {
     try {

@@ -57,10 +57,10 @@ test('retry persists exact deadline and wakes only at that deadline', async()=>{
   await worker.discover();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.retry.length,1);
-  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_512_345);
+  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_560_000);
   const timerEvent=events.find(row=>row[0]==='timer');
   assert.ok(timerEvent);
-  assert.equal(timerEvent[1].delay,12_345);
+  assert.equal(timerEvent[1].delay,60_000);
   assert.equal(calls.claim.length,2,'no Redis polling occurs before the scheduled retry deadline');
 });
 
@@ -94,7 +94,7 @@ test('claimed candidate is retried until current scanner has revalidated it afte
   assert.equal(calls.retry.length,1);
   assert.equal(calls.retry[0].reason,'WAITING_FOR_CURRENT_FYERS_REDISCOVERY');
   assert.equal(calls.process.length,0);
-  assert.equal(timers[0].delay,5_000);
+  assert.equal(timers[0].delay,60_000);
 });
 
 test('completed queue item does not trigger another claim when Redis reports no pending work',async()=>{

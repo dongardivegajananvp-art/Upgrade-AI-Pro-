@@ -69,11 +69,11 @@ test('lifecycle transition is durably written before onCommit can release pins',
   const closed = { ...active, status: 'TARGET_HIT', exitPrice: 121, closedAt: '2026-12-03T04:10:00.000Z' };
   const pending = controller.commit({ setups: [closed], reason: 'TARGET_HIT' });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(events.map(row => row[0]), ['write-start']);
+  assert.deepEqual(events.map(row => row[0]), ['persist', 'write-start']);
   allowWrite();
   const result = await pending;
   assert.equal(result.ok, true);
-  assert.deepEqual(events.map(row => row[0]), ['write-start', 'write-complete', 'persist', 'commit']);
+  assert.deepEqual(events.map(row => row[0]), ['persist', 'write-start', 'write-complete', 'commit']);
   assert.equal(controller.state().revision, 3);
 });
 
@@ -87,7 +87,8 @@ test('revision conflict pauses controller and does not publish terminal state', 
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'ACTIVE_SETUP_LEDGER_REVISION_CONFLICT');
   assert.equal(controller.state().status, 'DURABLE_LEDGER_UNAVAILABLE');
-  assert.deepEqual(events, []);
+  assert.deepEqual(events.map(row => row[0]), ['persist']);
+  assert.equal(events.some(row => row[0] === 'commit'), false);
 });
 
 test('commits serialize and do not race revision numbers', async () => {

@@ -107,6 +107,18 @@ test('claim, complete and retry are atomic EVAL commands with lease owner and se
   assert.equal(fake.calls[2].command[7], '1796287510000');
 });
 
+test('claim exposes the next durable wake-up and pending-work state unchanged', async () => {
+  const fake = fakeFetch(async () => ({
+    ok: true, item: null, queueDepth: 2, hasPending: true, nextWakeAt: 1_796_287_510_000
+  }));
+  const store = createUpstashAutonomousEntryQueueStore({ ...base, fetchImpl: fake.fetchImpl });
+  const result = await store.claim({ now: 1_796_287_500_000, workerId: 'wake-worker' });
+  assert.equal(result.item, null);
+  assert.equal(result.hasPending, true);
+  assert.equal(result.nextWakeAt, 1_796_287_510_000);
+  assert.equal(result.queueDepth, 2);
+});
+
 test('invalid candidate and lease arguments are rejected before network calls', async () => {
   const fake = fakeFetch(async () => ({ ok: true }));
   const store = createUpstashAutonomousEntryQueueStore({ ...base, fetchImpl: fake.fetchImpl });

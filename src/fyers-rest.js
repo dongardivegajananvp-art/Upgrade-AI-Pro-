@@ -541,6 +541,15 @@ export function getFiveMinuteEntryCacheValidUntil(candles, now = Date.now(), max
   if (last?.completed !== true || !Number.isFinite(candleTime) || candleTime <= 0) return Number(now);
   return (candleTime + 300 + maxAge) * 1000;
 }
+export function getReusableSharedFiveMinuteEntryHistory(shared, now = Date.now(), minCount = 50) {
+  if (!shared || shared.sessionDate !== istDate(now) || !Array.isArray(shared.value?.candles)) {
+    return { ok:false, reason:'Shared 5-minute history is not from the current NSE session' };
+  }
+  // Do not require the chart cache's display TTL here. Entry has its own
+  // stricter completed-candle freshness check and must avoid a duplicate REST
+  // read when the same verified payload is still actionable.
+  return getFiveMinuteEntryHistoryFreshness(shared.value.candles, now, minCount);
+}
 const fiveMinuteEntryCache = new Map();
 export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priority = REST_PRIORITY.ENTRY, source = 'setup-entry-5m', minCount = 50) {
   if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE/BSE index or NSE symbol is required');
@@ -554,9 +563,8 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     // current-session tail. Only fall back to the short Entry request when its
     // newest completed candle is stale (the production failure being corrected).
     const shared = fiveMinuteCache.get(symbol);
-    if (shared && shared.sessionDate === istDate(now)) {
-      const readiness = getFiveMinuteEntryHistoryFreshness(shared.value.candles, now, minCount);
-      if (readiness.ok) {
+    const readiness = getReusableSharedFiveMinuteEntryHistory(shared, now, minCount);
+    if (readiness.ok) {
         const value = {
           ...shared.value,
           lastCompletedCandleTime:readiness.lastCompletedCandleTime,

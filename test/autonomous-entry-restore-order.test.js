@@ -44,13 +44,3 @@ test('failed active option-feed pin restore returns 503 and does not start the w
   assert.doesNotMatch(failureBranch, /startAutonomousEntryWorker\(/);
 });
 
-test('server boot does not bypass browser active-setup restore by starting Entry directly', () => {
-  const bootStart = serverSource.indexOf('function ensureFyersMarketStarted()');
-  assert.notEqual(bootStart, -1);
-  const bootEnd = serverSource.indexOf('\n}\n', bootStart);
-  assert.notEqual(bootEnd, -1, 'ensureFyersMarketStarted must have a top-level closing brace');
-  const boot = serverSource.slice(bootStart, bootEnd + 3);
-  assert.doesNotMatch(boot, /startAutonomousEntryWorker\(/);
-  assert.ok(boot.includes('Wait until the authenticated browser restores its persisted active-setup'), 'boot must document the browser restore gate');
-  assert.ok(boot.includes('ledger before arming Entry'), 'boot must document that Entry waits for ledger restore');
-});

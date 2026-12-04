@@ -337,9 +337,10 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   const value = Number(priority) || 0;
   // Autonomous Entry option-chain discovery shares the same two-request/minute
   // governor as every FYERS endpoint. Give this internal verification request
-  // one full rolling-window interval plus jitter; the returned contract is still
+  // enough time to pass a bounded queue of Entry history jobs (up to three rolling
+  // windows); the returned contract is still
   // revalidated against a fresh exchange tick before any Entry can be created.
-  if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 75_000;
+  if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 180_000;
   // Entry history may wait for one full rolling history window plus pacing and
   // queue jitter. Callers revalidate exchange-time freshness after the wait.
   if (value >= REST_PRIORITY.ENTRY) return 90_000;

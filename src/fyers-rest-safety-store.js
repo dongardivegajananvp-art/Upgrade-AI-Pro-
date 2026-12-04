@@ -50,7 +50,7 @@ function normalizeSnapshot(value, now = Date.now()) {
     throw new Error('FYERS REST safety store returned an invalid cooldown deadline');
   }
   const dayKey = value.rateLimitDayKey == null ? null : String(value.rateLimitDayKey);
-  if (dayKey !== null && !/^\\d{4}-\\d{2}-\\d{2}$/.test(dayKey)) {
+  if (dayKey !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
     throw new Error('FYERS REST safety store returned an invalid IST day key');
   }
   const count = key => Math.max(0, Math.min(1_000_000, Math.floor(Number(value[key]) || 0)));

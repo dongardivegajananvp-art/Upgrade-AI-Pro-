@@ -330,6 +330,11 @@ test('fair REST selector never chooses a request rejected by the budget gate', (
 
 test('queued REST work has strict freshness deadlines by request class', () => {
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY), 90_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m'), 180_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'autonomous-entry-option-5m'), 180_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'autonomous-entry-daily'), 180_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'setup-option-entry-5m'), 180_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'setup-underlying-daily'), 180_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.OPTION_CHAIN), 90_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CHART), 90_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ACCOUNT), 180_000);

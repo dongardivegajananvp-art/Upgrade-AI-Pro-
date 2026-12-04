@@ -19,8 +19,10 @@ local oldSocketDeadline = tonumber(current.socketCooldownUntil or 0) or 0
 local newSocketDeadline = tonumber(incoming.socketCooldownUntil or 0) or 0
 current.socketCooldownUntil = math.max(oldSocketDeadline, newSocketDeadline)
 current.socketRateLimitAttempt = math.max(tonumber(current.socketRateLimitAttempt or 0) or 0, tonumber(incoming.socketRateLimitAttempt or 0) or 0)
-local oldDay = tostring(current.rateLimitDayKey or '')
-local newDay = tostring(incoming.rateLimitDayKey or '')
+local oldDayValue = current.rateLimitDayKey
+local newDayValue = incoming.rateLimitDayKey
+local oldDay = (oldDayValue == nil or oldDayValue == cjson.null) and '' or tostring(oldDayValue)
+local newDay = (newDayValue == nil or newDayValue == cjson.null) and '' or tostring(newDayValue)
 if newDay > oldDay then
   current.rateLimitDayKey = newDay
   current.rateLimitCountToday = tonumber(incoming.rateLimitCountToday or 0) or 0
@@ -36,8 +38,11 @@ elseif oldDay == '' then
   current.cloudflareRateLimitCountToday = tonumber(incoming.cloudflareRateLimitCountToday or 0) or 0
   current.unknownRateLimitCountToday = tonumber(incoming.unknownRateLimitCountToday or 0) or 0
 end
-if tostring(incoming.lastRateLimitAt or '') > tostring(current.lastRateLimitAt or '') then
-  current.lastRateLimitAt = incoming.lastRateLimitAt
+local incomingLastRateLimitAt = incoming.lastRateLimitAt
+local currentLastRateLimitAt = current.lastRateLimitAt
+if incomingLastRateLimitAt ~= nil and incomingLastRateLimitAt ~= cjson.null and
+   (currentLastRateLimitAt == nil or currentLastRateLimitAt == cjson.null or tostring(incomingLastRateLimitAt) > tostring(currentLastRateLimitAt)) then
+  current.lastRateLimitAt = incomingLastRateLimitAt
   current.lastRateLimitKind = incoming.lastRateLimitKind
 end
 current.version = 1

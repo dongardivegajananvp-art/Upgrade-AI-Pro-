@@ -373,8 +373,9 @@ async function refreshUniverseScan() {
     const activeCount=activeSetups.filter(row=>row.status==='ACTIVE').length;
     const availableSlots=resolveAvailableSetupSlots(data.availableSetupSlots);
     if(data.marketSession==='OPEN'&&availableSlots>0&&!userSelectedSymbol&&Array.isArray(data.top3)&&data.top3.length) {
-      const activeUnderlyings=new Set(activeSetups.filter(row=>row.status==='ACTIVE').map(row=>row.underlying));
-      const nextCandidate=data.top3.find(item=>item?.symbol&&!activeUnderlyings.has(item.symbol));
+      // Active setups do not suppress other independent strategy opportunities
+      // on the same underlying; exact option-contract duplicates are blocked server-side.
+      const nextCandidate=data.top3.find(item=>item?.symbol);
       if(nextCandidate&&['LONG','SHORT'].includes(nextCandidate.side)) {
         // PRICE_SETUP is intentionally unscored. It may be handed to the option
         // verifier, but cannot become a trade until fresh option confirmation,

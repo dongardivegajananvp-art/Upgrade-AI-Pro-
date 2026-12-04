@@ -45,12 +45,29 @@ export function calculateBollinger(rows, period=20, deviations=2) {
   return{status:'COMPLETE',period,deviations,values:out};
 }
 export function calculateAdx(rows, period=14) {
-  const error=validateCandles(rows,period*2+1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!Number.isInteger(period)||period<2)throw new RangeError('ADX period must be an integer >= 2');
+  const error=validateCandles(rows,period*2);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
   const tr=[],plus=[],minus=[];
-  for(let i=1;i<rows.length;i++){const c=rows[i],p=rows[i-1],up=Number(c.high)-Number(p.high),down=Number(p.low)-Number(c.low);tr.push(Math.max(Number(c.high)-Number(c.low),Math.abs(Number(c.high)-Number(p.close)),Math.abs(Number(c.low)-Number(p.close))));plus.push(up>down&&up>0?up:0);minus.push(down>up&&down>0?down:0);}
-  let atr=tr.slice(0,period).reduce((a,b)=>a+b,0),pdm=plus.slice(0,period).reduce((a,b)=>a+b,0),mdm=minus.slice(0,period).reduce((a,b)=>a+b,0);
-  const dx=[];let out=Array(rows.length).fill(null);
-  for(let i=period;i<tr.length;i++){if(i>period-1){atr=atr-atr/period+tr[i];pdm=pdm-pdm/period+plus[i];mdm=mdm-mdm/period+minus[i];}const pdi=atr?100*pdm/atr:0,mdi=atr?100*mdm/atr:0,diSum=pdi+mdi, value=diSum?100*Math.abs(pdi-mdi)/diSum:0;dx.push(value);if(dx.length===period){let adx=dx.reduce((a,b)=>a+b,0)/period;out[i+1]= {adx,pdi,mdi};for(let j=i+1;j<tr.length;j++){if(j>i+1){const k=j-period;const nextTr=tr[j],nextP=plus[j],nextM=minus[j];atr=atr-atr/period+nextTr;pdm=pdm-pdm/period+nextP;mdm=mdm-mdm/period+nextM;}const pp=atr?100*pdm/atr:0,mm=atr?100*mdm/atr:0,ss=pp+mm,dd=ss?100*Math.abs(pp-mm)/ss:0;adx=(adx*(period-1)+dd)/period;out[j+1]={adx,pdi:pp,mdi:mm};}break;}}
+  for(let i=1;i<rows.length;i++){
+    const c=rows[i],p=rows[i-1],up=Number(c.high)-Number(p.high),down=Number(p.low)-Number(c.low);
+    tr.push(Math.max(Number(c.high)-Number(c.low),Math.abs(Number(c.high)-Number(p.close)),Math.abs(Number(c.low)-Number(p.close))));
+    plus.push(up>down&&up>0?up:0);minus.push(down>up&&down>0?down:0);
+  }
+  let atr=tr.slice(0,period).reduce((a,b)=>a+b,0);
+  let plusSmoothed=plus.slice(0,period).reduce((a,b)=>a+b,0);
+  let minusSmoothed=minus.slice(0,period).reduce((a,b)=>a+b,0);
+  const out=Array(rows.length).fill(null),dx=[];
+  let adx=null;
+  for(let i=period-1;i<tr.length;i++){
+    if(i>=period){atr=atr-atr/period+tr[i];plusSmoothed=plusSmoothed-plusSmoothed/period+plus[i];minusSmoothed=minusSmoothed-minusSmoothed/period+minus[i];}
+    const plusDi=atr?100*plusSmoothed/atr:0,minusDi=atr?100*minusSmoothed/atr:0;
+    const total=plusDi+minusDi,currentDx=total?100*Math.abs(plusDi-minusDi)/total:0;
+    dx.push(currentDx);
+    const candleIndex=i+1;
+    if(dx.length===period)adx=dx.reduce((a,b)=>a+b,0)/period;
+    else if(dx.length>period)adx=((adx*(period-1))+currentDx)/period;
+    out[candleIndex]={adx,plusDi,minusDi,dx:currentDx};
+  }
   return{status:'COMPLETE',period,values:out};
 }
 export function calculateParabolicSar(rows, step=0.02, maximum=0.2) {

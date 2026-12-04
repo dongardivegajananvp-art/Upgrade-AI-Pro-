@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, buildIndexEngineSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, buildIndexEngineSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('Index Engine OFF removes Index subscriptions but preserves the continuous Stock Engine feed', () => {
   const stockSymbols=['NSE:RELIANCE-EQ','NSE:INFY-EQ'];
@@ -293,4 +293,25 @@ test('paced socket batching combines initial indices and stock slice without add
   assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),20);
   assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...background,'NSE:EXTRA-EQ']}),20);
+});
+
+
+test('critical Stock/F&O option pair can bypass rotation removals only with verified socket headroom', () => {
+  const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
+  const pending=[...critical,'NSE:BACKGROUND-EQ'];
+  assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
+    pendingSubscribeSymbols:pending,criticalSymbols:critical,currentCount:98,providerLimit:100,maxBatchSize:2
+  }),critical);
+  assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
+    pendingSubscribeSymbols:pending,criticalSymbols:critical,currentCount:99,providerLimit:100,maxBatchSize:2
+  }),[]);
+  assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
+    pendingSubscribeSymbols:pending,criticalSymbols:critical,currentCount:100,providerLimit:100,maxBatchSize:2
+  }),[]);
+  assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
+    pendingSubscribeSymbols:['NSE:ENTRY-OPTION','NSE:BACKGROUND-EQ'],criticalSymbols:critical,currentCount:99,providerLimit:100,maxBatchSize:2
+  }),['NSE:ENTRY-OPTION']);
+  assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
+    pendingSubscribeSymbols:['NSE:BACKGROUND-EQ'],criticalSymbols:critical,currentCount:90,providerLimit:100,maxBatchSize:2
+  }),[]);
 });

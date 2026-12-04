@@ -1,7 +1,7 @@
 name: Verify
 on:
   push:
-    branches: [main, "integration/**"]
+    branches: [main, "integration/**", "fix/fyers-rest-cooldown-durability"]
   pull_request:
     branches: [main, "integration/**"]
 permissions:

@@ -25,6 +25,7 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
 test('NSE-session keepalive uses only the minimal public liveness endpoint', async () => {
   const workflow = await read('../.github/workflows/live-workstation-keepalive.yml');
   assert.match(workflow, /LIVE_URL\/healthz/);
+  assert.match(workflow, /cron: ["']?2-57\/5 3-10 \* \* 1-5["']?/);
   assert.doesNotMatch(workflow, /LIVE_URL\/health["']/);
   assert.match(workflow, /health\.status !== "ok"/);
   assert.match(workflow, /health\.service !== "upgrade-ai-pro"/);
@@ -33,7 +34,7 @@ test('NSE-session keepalive uses only the minimal public liveness endpoint', asy
 
 test('Render Free keepalive runs on a ten-minute schedule without secrets or trading actions', async () => {
   const workflow = await read('../.github/workflows/render-free-keepalive.yml');
-  assert.match(workflow, /cron: ["']?\*\/10 \* \* \* \*["']?/);
+  assert.match(workflow, /cron: ["']?3,13,23,33,43,53 \* \* \* \*["']?/);
   assert.match(workflow, /https:\/\/upgrade-ai-pro\.onrender\.com\/healthz/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /FYERS|token|secret|orders|trade/i);

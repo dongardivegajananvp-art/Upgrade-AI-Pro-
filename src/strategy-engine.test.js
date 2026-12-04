@@ -843,6 +843,15 @@ test('end-to-end evaluator selects the confirmed strategy matching the verified 
   assert.equal(result.underlyingSide,'SHORT');
   assert.equal(result.optionSide,'PE');
   assert.ok(result.rr>=2);
+
+  // The autonomous worker pins a strategy/contract pair. Revalidation must
+  // preserve that strategy identity rather than silently switching strategies.
+  const pinnedShort=evaluateNineStrategies({...input,requiredStrategy:'EMA20_EMA50_TREND'});
+  assert.equal(pinnedShort.status,'SETUP_CONFIRMED');
+  assert.equal(pinnedShort.strategy,'EMA20_EMA50_TREND');
+  const wrongPinnedLong=evaluateNineStrategies({...input,requiredStrategy:'TOP_GAINER_MOMENTUM_BREAKOUT'});
+  assert.equal(wrongPinnedLong.status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.match(wrongPinnedLong.reason,/does not match any confirmed underlying strategy direction/);
 });
 
 test('end-to-end Top Gainer pipeline waits below premium trigger and blocks chasing beyond 0.5R',()=>{

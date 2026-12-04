@@ -809,6 +809,51 @@ test('end-to-end Top Gainer pipeline rejects wrong option direction and incomple
   assert.match(missingCandle.reason,/latest completed candle is stale/);
 });
 
+test('end-to-end evaluator selects the confirmed strategy matching the verified PE contract when both directions trigger',()=>{
+  const start=Date.parse('2026-11-19T03:45:00Z')/1000;
+  const now=(start+50*300)*1000;
+  const underlyingCandles=Array.from({length:50},(_,i)=>{
+    const close=200-i*1.5;
+    return {time:start+i*300,open:close+0.3,high:close+0.5,low:close-0.2,close,volume:100};
+  });
+  const previous=underlyingCandles[48];
+  const last=underlyingCandles[49];
+  last.close=previous.high+0.2;
+  last.open=last.close-0.1;
+  last.high=last.close+0.1;
+  last.low=last.open-0.2;
+  const contract={
+    symbol:'NSE:ABC26NOV150PE',underlying:'ABC',side:'PE',tickSize:0.05,
+    expiry:Date.parse('2026-11-26T00:00:00Z')/1000,strike:150,lotSize:1,fyToken:'ABC-PE-150'
+  };
+  const input={
+    now,underlyingCandles,isTopGainer:true,researchEnabled:false,contract,
+    underlyingTick:{symbol:'NSE:ABC-EQ',price:last.close,exchangeTime:now/1000,receivedAt:now},
+    optionCandles:[{time:last.time,open:105,high:106,low:104,close:105.5,volume:520}],
+    optionTick:{symbol:contract.symbol,price:106.05,exchangeTime:now/1000,receivedAt:now}
+  };
+  const detected=detectNineStrategySetup({
+    underlyingCandles,underlyingTick:input.underlyingTick,isTopGainer:true,now,researchEnabled:false
+  });
+  assert.ok(detected.strategyCandidates.some(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'&&item.side==='LONG'));
+  assert.ok(detected.strategyCandidates.some(item=>item.strategy==='EMA20_EMA50_TREND'&&item.side==='SHORT'));
+  const result=evaluateNineStrategies(input);
+  assert.equal(result.status,'SETUP_CONFIRMED');
+  assert.equal(result.strategy,'EMA20_EMA50_TREND');
+  assert.equal(result.underlyingSide,'SHORT');
+  assert.equal(result.optionSide,'PE');
+  assert.ok(result.rr>=2);
+
+  // The autonomous worker pins a strategy/contract pair. Revalidation must
+  // preserve that strategy identity rather than silently switching strategies.
+  const pinnedShort=evaluateNineStrategies({...input,requiredStrategy:'EMA20_EMA50_TREND'});
+  assert.equal(pinnedShort.status,'SETUP_CONFIRMED');
+  assert.equal(pinnedShort.strategy,'EMA20_EMA50_TREND');
+  const wrongPinnedLong=evaluateNineStrategies({...input,requiredStrategy:'TOP_GAINER_MOMENTUM_BREAKOUT'});
+  assert.equal(wrongPinnedLong.status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.match(wrongPinnedLong.reason,/does not match any confirmed underlying strategy direction/);
+});
+
 test('end-to-end Top Gainer pipeline waits below premium trigger and blocks chasing beyond 0.5R',()=>{
   const input=makeTopGainerEndToEndCase();
   const waiting=evaluateNineStrategies({...input,optionTick:{...input.optionTick,price:106.0}});

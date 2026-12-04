@@ -208,7 +208,7 @@ Files:
 - A queued candidate from a prior process is not trusted: it must be rediscovered by a current-session scanner pass; candidates whose source candle is obsolete are completed as non-actionable.
 - Redis leases support crash recovery; the server uses the maximum supported five-minute lease.
 - Any enqueue/claim/retry/complete failure pauses the durable worker. There is no memory-queue fallback.
-- The default 200-item limit bounds only PENDING/LEASED backlog. Completed candidate keys remain idempotent for the session TTL but do not consume pending capacity. This is not a daily signal/entry limit. If a discovery batch reaches capacity, the worker now treats it as backpressure—not a storage outage—drains already accepted candidates, and leaves the unqueued candidates eligible for a later scanner event.
+- The default 200-item limit bounds the serialized queue state to PENDING/LEASED work only. Completion removes the row from that bounded state; a separate SHA-256 candidate-dedupe key preserves idempotency for the seven-day session TTL without retaining completed rows in the queue blob. This avoids unbounded completed-row growth and repeated O(n) Lua scans over the full day's history. The bound is not a daily signal/entry limit. If a discovery batch reaches capacity, the worker treats it as backpressure—not a storage outage—drains already accepted candidates, and leaves unqueued candidates eligible for a later scanner event.
 
 ### Verification coverage
 

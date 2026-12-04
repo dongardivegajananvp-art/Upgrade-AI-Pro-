@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAutonomousEntryWorker } from '../src/autonomous-entry-worker.js';
 
-// The production worker is intentionally process-local until an approved,
-// no-cost atomic store exists. These tests make the restart boundary explicit:
-// a new process may only work on a candidate rediscovered from current data.
+// These tests cover the explicit no-provider legacy compatibility worker.
+// When durable provider settings are configured, server.js selects the separate
+// Redis-backed worker; this legacy queue is intentionally process-local and
+// must never restore stale market evidence across a process restart.
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const noTimer = {
   setIntervalFn: () => ({ unref() {} }),

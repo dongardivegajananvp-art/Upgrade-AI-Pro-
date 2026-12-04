@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -152,16 +152,36 @@ function scheduleSubscriptionFlush(delay = 0) {
       includeBackgroundWithIndices:true,
       includeBackgroundWithCritical:true
     });
-    if (!pendingUnsubscriptionSymbols.length) {
-      pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
-    }
-    const nextOperation = buildNextSocketSubscriptionOperation(
-      pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, subscriptionBatchSize
-    );
+    pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
+    // When Index Engine is OFF, allow one critical Stock/F&O Entry pair to
+    // subscribe ahead of rotation removals only if the SDK-requested count plus
+    // the pair stays within the actual 100-symbol provider cap. If there is no
+    // headroom, preserve unsubscribe-first behavior to free slots safely.
+    const criticalBeforeUnsubscribe = !indexEngineEnabled
+      ? getCriticalSubscriptionBatchBeforeUnsubscribe({
+          pendingSubscribeSymbols:pendingSubscriptionSymbols,
+          criticalSymbols,
+          currentCount:socketSdkRequestedSymbols.size,
+          providerLimit:100,
+          maxBatchSize:2
+        })
+      : [];
+    const nextOperation = criticalBeforeUnsubscribe.length && pendingUnsubscriptionSymbols.length
+      ? {type:'subscribe',symbols:criticalBeforeUnsubscribe}
+      : buildNextSocketSubscriptionOperation(
+          pendingUnsubscriptionSymbols, pendingSubscriptionSymbols, subscriptionBatchSize
+        );
     if (!nextOperation) return;
     const { type: operation, symbols: batch } = nextOperation;
     const queue = operation === 'unsubscribe' ? pendingUnsubscriptionSymbols : pendingSubscriptionSymbols;
-    queue.splice(0, batch.length);
+    if (operation === 'subscribe' && criticalBeforeUnsubscribe.length) {
+      for (const symbol of batch) {
+        const index = queue.indexOf(symbol);
+        if (index >= 0) queue.splice(index, 1);
+      }
+    } else {
+      queue.splice(0, batch.length);
+    }
     const pendingSet = operation === 'unsubscribe' ? pendingUnsubscriptionSet : pendingSubscriptionSet;
     for (const symbol of batch) pendingSet.delete(symbol);
 

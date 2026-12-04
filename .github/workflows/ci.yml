@@ -40,5 +40,25 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run tests including Redis Lua integration
         run: npm test
+      - name: Verify Redis 7 AOF survives an actual container restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="upgrade-ai-pro:ci:restart-proof:${GITHUB_RUN_ID}"
+          expected="persisted-${GITHUB_RUN_ID}"
+          container="$(docker ps --filter ancestor=redis:7-alpine --format '{{.ID}}' | head -n 1)"
+          test -n "$container"
+          redis-cli CONFIG SET appendonly yes
+          redis-cli SET "$key" "$expected"
+          docker restart "$container" >/dev/null
+          for attempt in $(seq 1 30); do
+            if redis-cli ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(redis-cli GET "$key")" = "$expected"
+          redis-cli DEL "$key" >/dev/null
+          echo "PASS: Redis 7 AOF data survived an actual container restart"
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

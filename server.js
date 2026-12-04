@@ -11,7 +11,7 @@ import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-m
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -778,6 +778,17 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) {
     return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
+  }
+  const underlyingHistoryFreshness = getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
+  const optionHistoryFreshness = getFiveMinuteEntryHistoryFreshness(optionHistory.candles,evaluationAt,1);
+  if (!underlyingHistoryFreshness.ok || !optionHistoryFreshness.ok) {
+    console.warn('[AUTONOMOUS_ENTRY] verified history became stale while queued:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract.symbol,
+      underlyingHistory:underlyingHistoryFreshness,optionHistory:optionHistoryFreshness,
+      evaluationAt:new Date(evaluationAt).toISOString()
+    }));
+    return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
@@ -1747,10 +1758,20 @@ const server = http.createServer(async (req,res) => {
           strategyContext:'DAILY_TREND_PLUS_5M_PULLBACK_RESUME',
           sources:[underlyingHistory.source,dailyHistory.source,optionHistory.source]
         }));
-        // Re-read after REST work: never let history latency silently weaken the
-        // strict 10-second underlying/option WebSocket freshness gates.
-        const latestMarket=getMarketData();
-        const latestUnderlying=getMarketTick(body.underlying),latestOption=getMarketTick(body.contract);
+        // Revalidate both completed-candle windows at the final evaluation time:
+        // queued FYERS REST history can be one bar stale by the time it returns.
+        const evaluationAt=Date.now();
+        const underlyingFreshness=getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
+        const optionFreshness=getFiveMinuteEntryHistoryFreshness(optionHistory.candles,evaluationAt,1);
+        if(!underlyingFreshness.ok||!optionFreshness.ok){
+          console.warn('[SETUP_EVAL] blocked stale queued history:',JSON.stringify({
+            underlying:body.underlying,contract:body.contract,underlyingFreshness,optionFreshness,
+            evaluationAt:new Date(evaluationAt).toISOString()
+          }));
+          return {status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Verified 5-minute history became stale while FYERS REST was queued; retry after the next completed candle'};
+        }
+        const latestMarket=getMarketData(evaluationAt);
+        const latestUnderlying=getMarketTick(body.underlying,evaluationAt),latestOption=getMarketTick(body.contract,evaluationAt);
         if(!latestUnderlying?.fresh||latestUnderlying.symbol!==body.underlying)
           return {status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Underlying tick became stale while verified research history was loading'};
         if(!latestOption?.fresh||latestOption.symbol!==body.contract)
@@ -1760,7 +1781,7 @@ const server = http.createServer(async (req,res) => {
           underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
           optionCandles:optionHistory.candles,optionTick:latestOption,contract,
           dailyCandles:dailyHistory.candles,fifteenMinuteCandles:[],
-          isTopGainer,researchEnabled:false,now:Date.now()
+          isTopGainer,researchEnabled:false,now:evaluationAt
         });
         console.info('[SETUP_EVAL] completed:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,status:result.status,

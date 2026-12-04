@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto';
+
+const COOLDOWN_TTL_SECONDS = 30 * 24 * 60 * 60;
+const MAX_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+// Redis performs a monotonic merge so a stale process cannot shorten a newer
+// cooldown written by another process. Counters merge by max because the current
+// FYERS governor is single-writer per Render instance; the stored cooldown itself
+// remains authoritative across restarts.
+export const MERGE_FYERS_REST_SAFETY_SCRIPT = `
+local key = KEYS[1]
+local incoming = cjson.decode(ARGV[1])
+local raw = redis.call('GET', key)
+local current = raw and cjson.decode(raw) or {}
+local oldDeadline = tonumber(current.cooldownUntil or 0) or 0
+local newDeadline = tonumber(incoming.cooldownUntil or 0) or 0
+current.cooldownUntil = math.max(oldDeadline, newDeadline)
+local oldDay = tostring(current.rateLimitDayKey or '')
+local newDay = tostring(incoming.rateLimitDayKey or '')
+if newDay > oldDay then
+  current.rateLimitDayKey = newDay
+  current.rateLimitCountToday = tonumber(incoming.rateLimitCountToday or 0) or 0
+  current.cloudflareRateLimitCountToday = tonumber(incoming.cloudflareRateLimitCountToday or 0) or 0
+  current.unknownRateLimitCountToday = tonumber(incoming.unknownRateLimitCountToday or 0) or 0
+elseif newDay == oldDay then
+  current.rateLimitCountToday = math.max(tonumber(current.rateLimitCountToday or 0) or 0, tonumber(incoming.rateLimitCountToday or 0) or 0)
+  current.cloudflareRateLimitCountToday = math.max(tonumber(current.cloudflareRateLimitCountToday or 0) or 0, tonumber(incoming.cloudflareRateLimitCountToday or 0) or 0)
+  current.unknownRateLimitCountToday = math.max(tonumber(current.unknownRateLimitCountToday or 0) or 0, tonumber(incoming.unknownRateLimitCountToday or 0) or 0)
+elseif oldDay == '' then
+  current.rateLimitDayKey = newDay
+  current.rateLimitCountToday = tonumber(incoming.rateLimitCountToday or 0) or 0
+  current.cloudflareRateLimitCountToday = tonumber(incoming.cloudflareRateLimitCountToday or 0) or 0
+  current.unknownRateLimitCountToday = tonumber(incoming.unknownRateLimitCountToday or 0) or 0
+end
+if tostring(incoming.lastRateLimitAt or '') > tostring(current.lastRateLimitAt or '') then
+  current.lastRateLimitAt = incoming.lastRateLimitAt
+  current.lastRateLimitKind = incoming.lastRateLimitKind
+end
+current.version = 1
+redis.call('SET', key, cjson.encode(current), 'EX', tonumber(ARGV[2]))
+return redis.call('GET', key)
+`;
+
+function normalizeSnapshot(value, now = Date.now()) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('FYERS REST safety store returned an invalid state');
+  }
+  const deadline = Number(value.cooldownUntil);
+  if (!Number.isFinite(deadline) || deadline < 0 || deadline > now + MAX_COOLDOWN_MS) {
+    throw new Error('FYERS REST safety store returned an invalid cooldown deadline');
+  }
+  const dayKey = value.rateLimitDayKey == null ? null : String(value.rateLimitDayKey);
+  if (dayKey !== null && !/^\\d{4}-\\d{2}-\\d{2}$/.test(dayKey)) {
+    throw new Error('FYERS REST safety store returned an invalid IST day key');
+  }
+  const count = key => Math.max(0, Math.min(1_000_000, Math.floor(Number(value[key]) || 0)));
+  return {
+    cooldownUntil: deadline > now ? deadline : null,
+    rateLimitDayKey: dayKey,
+    rateLimitCountToday: count('rateLimitCountToday'),
+    cloudflareRateLimitCountToday: count('cloudflareRateLimitCountToday'),
+    unknownRateLimitCountToday: count('unknownRateLimitCountToday'),
+    lastRateLimitAt: typeof value.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(value.lastRateLimitAt)) ? value.lastRateLimitAt : null,
+    lastRateLimitKind: typeof value.lastRateLimitKind === 'string' ? value.lastRateLimitKind.slice(0, 40) : null
+  };
+}
+
+export function createUpstashFyersRestSafetyStore({
+  url, token, appId, keyPrefix = 'upgrade-ai-pro:fyers-rest-safety:v1',
+  fetchImpl = globalThis.fetch, timeoutMs = 5_000
+} = {}) {
+  const endpoint = String(url || '').trim();
+  const secret = String(token || '').trim();
+  const applicationId = String(appId || '').trim();
+  if (!endpoint || !secret || !applicationId) {
+    throw new Error('UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN and FYERS_APP_ID are required for durable FYERS cooldown storage');
+  }
+  const parsed = new URL(endpoint);
+  if (parsed.protocol !== 'https:') throw new Error('FYERS cooldown storage requires an HTTPS Upstash endpoint');
+  if (typeof fetchImpl !== 'function') throw new TypeError('FYERS cooldown storage requires fetch');
+  const appKey = createHash('sha256').update(applicationId).digest('hex').slice(0, 24);
+  const redisKey = String(keyPrefix).trim() + ':' + appKey;
+  if (!/^upgrade-ai-pro:[a-z0-9:_-]{1,100}$/.test(redisKey)) throw new Error('FYERS cooldown Redis key prefix is invalid');
+
+  async function command(args) {
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok) throw new Error('FYERS cooldown storage HTTP ' + response.status);
+    const payload = await response.json();
+    if (payload?.error) throw new Error('FYERS cooldown storage command failed');
+    return payload?.result;
+  }
+
+  return Object.freeze({
+    async read({ now = Date.now() } = {}) {
+      const result = await command(['GET', redisKey]);
+      if (result == null || result === '') return null;
+      let decoded;
+      try { decoded = typeof result === 'string' ? JSON.parse(result) : result; }
+      catch { throw new Error('FYERS cooldown storage returned malformed JSON'); }
+      return normalizeSnapshot(decoded, now);
+    },
+    async persist(state, { now = Date.now() } = {}) {
+      const snapshot = normalizeSnapshot(state, now);
+      const result = await command(['EVAL', MERGE_FYERS_REST_SAFETY_SCRIPT, '1', redisKey, JSON.stringify(snapshot), String(COOLDOWN_TTL_SECONDS)]);
+      if (typeof result !== 'string') throw new Error('FYERS cooldown storage returned an invalid merge result');
+      let decoded;
+      try { decoded = JSON.parse(result); }
+      catch { throw new Error('FYERS cooldown storage returned malformed merge JSON'); }
+      return normalizeSnapshot(decoded, now);
+    }
+  });
+}
+
+export function createFyersRestSafetyStoreFromEnv(env = process.env, options = {}) {
+  const hasUrl = Boolean(String(env.UPSTASH_REDIS_REST_URL || '').trim());
+  const hasToken = Boolean(String(env.UPSTASH_REDIS_REST_TOKEN || '').trim());
+  if (!hasUrl && !hasToken) {
+    return { configured: false, configurationError: null, store: null, mode: 'LEGACY_COOKIE_FALLBACK' };
+  }
+  if (!hasUrl || !hasToken || !String(options.appId || env.FYERS_APP_ID || '').trim()) {
+    return { configured: false, configurationError: 'DURABLE_FYERS_COOLDOWN_CONFIGURATION_INCOMPLETE', store: null, mode: 'FAIL_CLOSED' };
+  }
+  try {
+    return {
+      configured: true,
+      configurationError: null,
+      mode: 'UPSTASH_SHARED_DURABLE',
+      store: createUpstashFyersRestSafetyStore({
+        url: env.UPSTASH_REDIS_REST_URL,
+        token: env.UPSTASH_REDIS_REST_TOKEN,
+        appId: options.appId || env.FYERS_APP_ID,
+        keyPrefix: env.UPGRADE_FYERS_REST_SAFETY_REDIS_KEY || undefined,
+        ...options
+      })
+    };
+  } catch {
+    return { configured: false, configurationError: 'DURABLE_FYERS_COOLDOWN_CONFIGURATION_INVALID', store: null, mode: 'FAIL_CLOSED' };
+  }
+}

@@ -333,3 +333,16 @@ A later Render log query corrected the earlier short-window observation:
 ### Pending integration status after rebase
 - PR #284 (durable Active Setup Ledger + event-driven Entry queue + shared FYERS cooldown) is rebased to current main and both CI/Verify checks pass. CI: 708 pass, 0 fail, 1 skip (real Upstash provider contract test); Verify: 697 pass, 0 fail, 12 skips (Redis integration tests run in the dedicated Redis 7 job). The dedicated Redis 7 job passed. Real Upstash and controlled Render restart proof remain pending.
 - PR #285 (isolated portfolio risk design) is rebased to current main and CI/Verify each pass 632/632 with no skips. It remains inactive until the user explicitly supplies an INR cap, lots basis, and fees/slippage reserve.
+
+### Second retained setup / opportunity-cycle proof — 2026-12-04 14:12 IST
+- After ADANIENT closed at SL and its slot/pin were released, the worker retained a new ABB setup at 08:37:56 UTC / 14:07:56 IST.
+- Contract `NSE:ABB26DEC7500CE` (CE, strike 7500, expiry 2026-12-29, lot 125, tick ₹0.05); strategy `DAY_HIGH_LOW_BREAK_RETEST`; Entry ₹220.90; SL ₹211.65; Target ₹239.40; RR 2.0.
+- First exact-option tick after retention: 08:37:59 UTC / 14:07:59 IST at ₹221.00, fresh. Further fresh ticks: 14:08:59 ₹221.00, 14:09:59 ₹221.00, 14:11:00 ₹216.00, 14:12:00 ₹216.00.
+- At the 14:12:31 IST clock check, the latest tick was about 30 seconds old, exceeding the 10-second freshness threshold. The setup had not logged SL/Target closure; ₹216 was above SL and below target. It must therefore remain WAITING_FOR_FRESH_TICK / NO TRADE until a fresh exact-option tick arrives, not be treated as a current actionable quote.
+- Several other strategies independently confirmed on the same ABB underlying and exact 7500 CE contract. Exact-contract deduplication correctly retained one active monitor instead of creating duplicate monitors for the same option. This is not a daily cap.
+
+### PR #286 completion
+- PR #286 merged as `b32a2c86f0fd47a53003af173dafb0765a699f3f`.
+- It raises only autonomous/manual setup Entry-history queue age from 90s to 180s; generic Entry remains 90s. It does not raise the shared REST rate limit.
+- CI and Verify each passed 616/616 tests, zero failures, zero skips; production dependency audit 0 vulnerabilities.
+- The 180s Entry-history and option-chain TTL corrections (#286 and #281) are main-branch changes only and remain pending Render deployment/post-deploy checks.

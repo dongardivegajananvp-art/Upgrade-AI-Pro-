@@ -727,8 +727,41 @@ async function refresh() {
 }
 restorePersistedChart();
 let refreshTimer = null;
+let backgroundHeartbeatTimer = null;
+let backgroundHeartbeatRunning = false;
+async function backgroundHeartbeat() {
+  if (!document.hidden || backgroundHeartbeatRunning || refreshRunning) return;
+  backgroundHeartbeatRunning = true;
+  try {
+    // The browser owns the FYERS session cookie. This authenticated lightweight
+    // status request re-arms the server worker after a Render restart while the
+    // workstation tab remains open but hidden; it does not refresh UI panels.
+    const response = await fetch('/api/status', { cache: 'no-store' });
+    if (!response.ok) {
+      if (response.status === 401) stopBackgroundHeartbeat();
+      return;
+    }
+    const status = await response.json();
+    if (!status.auth?.tokenStored) stopBackgroundHeartbeat();
+  } catch {
+    // Retry on the next heartbeat; never synthesize readiness from a failed ping.
+  } finally {
+    backgroundHeartbeatRunning = false;
+  }
+}
+function startBackgroundHeartbeat() {
+  if (backgroundHeartbeatTimer) return;
+  void backgroundHeartbeat();
+  backgroundHeartbeatTimer = setInterval(backgroundHeartbeat, 5 * 60 * 1000);
+}
+function stopBackgroundHeartbeat() {
+  if (!backgroundHeartbeatTimer) return;
+  clearInterval(backgroundHeartbeatTimer);
+  backgroundHeartbeatTimer = null;
+}
 function startStatusPolling() {
   if (refreshTimer || document.hidden) return;
+  stopBackgroundHeartbeat();
   void refresh();
   refreshTimer = setInterval(refresh, 2000);
 }
@@ -738,10 +771,16 @@ function stopStatusPolling() {
   refreshTimer = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopStatusPolling();
-  else startStatusPolling();
+  if (document.hidden) {
+    stopStatusPolling();
+    startBackgroundHeartbeat();
+  } else {
+    stopBackgroundHeartbeat();
+    startStatusPolling();
+  }
 });
-startStatusPolling();
+if (document.hidden) startBackgroundHeartbeat();
+else startStatusPolling();
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 
 function appendLine(container, text) {

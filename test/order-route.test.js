@@ -31,12 +31,12 @@ test('POST /api/orders rejects unauthenticated requests before broker order hand
     while (Date.now() < deadline) {
       if (child.exitCode !== null) throw new Error('Server exited before readiness: ' + output);
       try {
-        response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(500) });
+        response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(500) });
         if (response.ok) break;
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    assert.ok(response?.ok, 'server must become healthy before order-route assertion: ' + output);
+    assert.ok(response?.ok, 'server must pass public liveness before order-route assertion: ' + output);
 
     const order = await fetch(`http://127.0.0.1:${port}/api/orders`, {
       method: 'POST',

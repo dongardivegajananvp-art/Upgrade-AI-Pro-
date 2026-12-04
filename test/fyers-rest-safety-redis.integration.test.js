@@ -76,7 +76,7 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
   try {
     const firstRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(first),'2592000']);
     assert.equal(typeof firstRaw,'string');
-    assert.deepEqual(JSON.parse(firstRaw),first);
+    assert.deepEqual(JSON.parse(firstRaw),{...first,version:1});
 
     const stale={
       ...first,

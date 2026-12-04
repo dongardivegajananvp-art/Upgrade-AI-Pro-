@@ -135,3 +135,23 @@ The recovered unprotected manual documents define these additional studies. They
 These calculations are source-document adaptations, not proof of exact protected QRY5 parity or trading performance. No new common volume/pressure gate is added to the user's live strategies.
 
 The constrained Technical Query allowlist now recognizes the corresponding scalar projections (`ulcerIndex`, `keltnerUpper`, `keltnerMiddle`, `keltnerLower`, `disparityIndex`, `marketFacilitationIndex`, `mfiEfficiency`, `pain`, `aroonUp`, `aroonDown`, `aroonOscillator`, `chaikinOscillator`, and `adl`). These remain subject to the existing verified-completed-FYERS-candle provenance guard and research-only/non-actionable result.
+
+## Full Spider pattern-ratio catalogue — research-only candidate detection
+
+The unprotected Spider manual files define 19 harmonic pattern rows (IDs 0–18) and 17 chart-pattern rows (IDs 31–47). Their four ratio columns map to XAB = AB/XA, ABC = BC/AB, BCD = CD/BC, and XACD = AD/XA.
+
+The candidate layer now loads all 19 harmonic and all 17 chart-pattern ratio specifications as explicit, testable tables. It evaluates five alternating, confirmed swing pivots; it requires the right-side confirmation bars before returning a candidate and never marks a candidate actionable. Harmonic and chart-pattern candidate functions are separate.
+
+The manual's comparison codes are implemented as documented:
+- `B`: ratio must fall between Min and Max (an optional caller-supplied tolerance can widen the range; default is exact).
+- `A`: ratio must be within 0.010 of Min or Max.
+- `I`: ignore that ratio column. The Shark XAB ratio is intentionally ignored; chart-pattern ignored fields are also preserved.
+
+The chart-pattern detector reports ratio-qualified candidates and preserves each row's pattern type, X orientation, other-line definitions and swing-line definitions. It does not yet reproduce Spider's chart drawing, in-progress price-range shading, full swing-reversal scanner, or proprietary ranking/confirmation logic. Thus these are source-documented ratio candidates, not a claim of visual or executable Spider parity.
+
+### Catalogue coverage and safety boundary
+- Harmonic ratio definitions: 19/19 loaded; all IDs 0–18 represented.
+- Chart-pattern ratio definitions: 17/17 loaded; all IDs 31–47 represented.
+- Candidate tests cover Max Gartley and Range Bound synthetic pivots, exact catalogue counts, ignored fields, and right-bar pivot confirmation.
+- All outputs remain `RESEARCH_ONLY` and `actionable:false`; no live scanner, strategy, Entry, FYERS, socket, or order integration.
+- The 22 AES-256 protected QRY5 files remain unreadable without the legitimate password/export; no cracking or bypass attempted.

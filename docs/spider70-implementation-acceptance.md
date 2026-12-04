@@ -1,0 +1,50 @@
+# Spider70 safe adaptation — implementation acceptance
+
+## Scope and activation boundary
+
+This change introduces a reusable **research-only** technical studies library and a constrained AND/OR query evaluator. It does not import Spider70 source, EXE/DLL/BAT files, protected QRY5 formulas, proprietary DF/DF9 records, or Spider network endpoints. It does not connect to FYERS, subscribe to feeds, alter the rolling scanner, add live Entry candidates, change risk gates, enable orders, or change production.
+
+## Implemented in this PR
+
+- Deterministic RSI (Wilder smoothing), MACD, Bollinger Bands, ADX, Parabolic SAR.
+- NSE IST session-anchored VWAP and previous-session pivot levels.
+- A conservative harmonic candidate detector using pivots confirmed only after the configured right-side bars; candidate status is research-only and never actionable.
+- A bounded technical-query AST with AND/OR groups, allowlisted fields/operators, maximum nesting depth, and completed-FYERS-candle provenance guard.
+- Unit tests for core output invariants and fail-closed query evaluation.
+
+## Existing capabilities reused rather than duplicated
+
+- Ten existing strategy detectors remain the live strategy authority.
+- Existing offline historical signal replay and batch/offline workers remain the backtest/research foundation.
+- Existing strategy-specific volume logic remains scoped to the strategy that owns it.
+- Existing global freshness, completed-candle, official contract, fresh option quote/candle, structural stop and minimum 2R safety gates remain unchanged.
+- No fixed daily entry/signal cap is introduced.
+
+## Explicitly not implemented / blocked
+
+1. Exact Spider QRY5 translation: 22 files are AES-256 protected; exact formula periods, thresholds and logical relationships cannot be claimed without the owner's password or unprotected export.
+2. UI integration: no query-builder or indicator/harmonic panel is wired into the production workstation in this backend foundation PR.
+3. Live multi-timeframe research: current rolling scanner passes research disabled; no silent common 15m/5m gate is added.
+4. Scanner coverage optimization: 20-minute socket rotation is an explicit rate-budget design. Full 218-symbol coverage must be measured under real FYERS quotas before changing cadence.
+5. Option-chain OI/PCR: no validated provider/source path has been established; do not infer or synthesize it.
+6. Full options backtest: current offline replay is underlying-signal research, not historical option fills/P&L. A proper options backtest requires verified historical contracts, option candles/quotes, execution assumptions and costs.
+7. Harmonic patterns: this initial candidate detector supports conservative Gartley/Bat ratio candidates only. It is not a production signal or a validated trading edge.
+
+## Required follow-up gates
+
+- CI and unit tests pass on this branch.
+- Independent formula review for indicator edge cases (ADX/PSAR initialization and market-session boundaries).
+- Deterministic fixtures from verified FYERS completed candles, including gaps, flat series, zero volume and session rollover.
+- UI wiring behind research-only labels, with no Entry path.
+- Scanner coverage report for all official F&O underlyings without increasing FYERS request pressure or breaking the 100-symbol socket cap.
+- Historical option-data feasibility study before claiming win rate, profit factor or P&L.
+- QRY5 owner password/unprotected export before formula parity work.
+
+## User trading constraints preserved
+
+- No daily entry cap, no forced trades and no artificial signal cap.
+- Multiple independent valid setups remain allowed by the existing architecture.
+- No common volume/buying-pressure gate is introduced.
+- Strategy-specific timing remains strategy-specific.
+- Orders remain disabled during verification.
+- No production merge, deploy, paid resource, provider provisioning or secret change is part of this PR.

@@ -1,0 +1,85 @@
+import { isValidOhlcvCandle } from './candle-validation.js';
+
+const finite = value => Number.isFinite(Number(value));
+const values = rows => rows.map(row => Number(row.close));
+function validateCandles(rows, minimum = 2) {
+  if (!Array.isArray(rows) || rows.length < minimum) return 'INSUFFICIENT_CANDLES';
+  if (rows.some(row => !isValidOhlcvCandle(row) || !finite(row.volume) || Number(row.volume) < 0)) return 'INVALID_OHLCV';
+  for (let i = 1; i < rows.length; i += 1) if (Number(rows[i].time) <= Number(rows[i - 1].time)) return 'NON_MONOTONIC_TIME';
+  return null;
+}
+function emaSeries(input, period) {
+  if (!Number.isInteger(period) || period < 1) throw new RangeError('period must be a positive integer');
+  const out = Array(input.length).fill(null);
+  if (input.length < period) return out;
+  let current = input.slice(0, period).reduce((a,b)=>a+b,0)/period;
+  out[period - 1] = current;
+  const alpha = 2 / (period + 1);
+  for (let i = period; i < input.length; i += 1) { current = input[i] * alpha + current * (1-alpha); out[i] = current; }
+  return out;
+}
+export function calculateRsi(rows, period = 14) {
+  const error = validateCandles(rows, period + 1); if (error) return { status:'UNAVAILABLE', reason:error, values:[] };
+  const close = values(rows), out = Array(close.length).fill(null);
+  let gain=0, loss=0;
+  for(let i=1;i<=period;i++){const d=close[i]-close[i-1];gain+=Math.max(0,d);loss+=Math.max(0,-d);}
+  let avgGain=gain/period, avgLoss=loss/period;
+  const rsi=()=>avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss));
+  out[period]=rsi();
+  for(let i=period+1;i<close.length;i++){const d=close[i]-close[i-1];avgGain=(avgGain*(period-1)+Math.max(0,d))/period;avgLoss=(avgLoss*(period-1)+Math.max(0,-d))/period;out[i]=rsi();}
+  return {status:'COMPLETE',period,values:out};
+}
+export function calculateMacd(rows, fast=12, slow=26, signal=9) {
+  const error=validateCandles(rows,slow+signal); if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!(fast>0&&fast<slow&&signal>0))throw new RangeError('MACD periods must satisfy 0 < fast < slow and signal > 0');
+  const close=values(rows), f=emaSeries(close,fast), s=emaSeries(close,slow);
+  const line=close.map((_,i)=>f[i]===null||s[i]===null?null:f[i]-s[i]);
+  const valid=line.filter(v=>v!==null), sigValid=emaSeries(valid,signal);
+  let cursor=0; const signalLine=line.map(v=>v===null?null:sigValid[cursor++]);
+  return {status:'COMPLETE',fast,slow,signal,values:line.map((v,i)=>({macd:v,signal:signalLine[i],histogram:v===null||signalLine[i]===null?null:v-signalLine[i]}))};
+}
+export function calculateBollinger(rows, period=20, deviations=2) {
+  const error=validateCandles(rows,period);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!(period>1&&deviations>0))throw new RangeError('invalid Bollinger parameters');
+  const close=values(rows), out=close.map((_,i)=>{if(i+1<period)return null;const window=close.slice(i+1-period,i+1),mean=window.reduce((a,b)=>a+b,0)/period,variance=window.reduce((a,b)=>a+(b-mean)**2,0)/period,sd=Math.sqrt(variance);return{middle:mean,upper:mean+deviations*sd,lower:mean-deviations*sd,width:mean===0?null:(2*deviations*sd)/Math.abs(mean)};});
+  return{status:'COMPLETE',period,deviations,values:out};
+}
+export function calculateAdx(rows, period=14) {
+  const error=validateCandles(rows,period*2+1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  const tr=[],plus=[],minus=[];
+  for(let i=1;i<rows.length;i++){const c=rows[i],p=rows[i-1],up=Number(c.high)-Number(p.high),down=Number(p.low)-Number(c.low);tr.push(Math.max(Number(c.high)-Number(c.low),Math.abs(Number(c.high)-Number(p.close)),Math.abs(Number(c.low)-Number(p.close))));plus.push(up>down&&up>0?up:0);minus.push(down>up&&down>0?down:0);}
+  let atr=tr.slice(0,period).reduce((a,b)=>a+b,0),pdm=plus.slice(0,period).reduce((a,b)=>a+b,0),mdm=minus.slice(0,period).reduce((a,b)=>a+b,0);
+  const dx=[];let out=Array(rows.length).fill(null);
+  for(let i=period;i<tr.length;i++){if(i>period-1){atr=atr-atr/period+tr[i];pdm=pdm-pdm/period+plus[i];mdm=mdm-mdm/period+minus[i];}const pdi=atr?100*pdm/atr:0,mdi=atr?100*mdm/atr:0,diSum=pdi+mdi, value=diSum?100*Math.abs(pdi-mdi)/diSum:0;dx.push(value);if(dx.length===period){let adx=dx.reduce((a,b)=>a+b,0)/period;out[i+1]= {adx,pdi,mdi};for(let j=i+1;j<tr.length;j++){if(j>i+1){const k=j-period;const nextTr=tr[j],nextP=plus[j],nextM=minus[j];atr=atr-atr/period+nextTr;pdm=pdm-pdm/period+nextP;mdm=mdm-mdm/period+nextM;}const pp=atr?100*pdm/atr:0,mm=atr?100*mdm/atr:0,ss=pp+mm,dd=ss?100*Math.abs(pp-mm)/ss:0;adx=(adx*(period-1)+dd)/period;out[j+1]={adx,pdi:pp,mdi:mm};}break;}}
+  return{status:'COMPLETE',period,values:out};
+}
+export function calculateParabolicSar(rows, step=0.02, maximum=0.2) {
+  const error=validateCandles(rows,3);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!(step>0&&maximum>=step))throw new RangeError('invalid PSAR parameters');
+  let bull=Number(rows[1].close)>=Number(rows[0].close),sar=bull?Number(rows[0].low):Number(rows[0].high),ep=bull?Number(rows[1].high):Number(rows[1].low),af=step;
+  const out=Array(rows.length).fill(null);out[1]={sar,trend:bull?'UP':'DOWN'};
+  for(let i=2;i<rows.length;i++){const prev=rows[i-1],prev2=rows[i-2];sar=sar+af*(ep-sar);if(bull){sar=Math.min(sar,Number(prev.low),Number(prev2.low));if(Number(rows[i].low)<sar){bull=false;sar=ep;ep=Number(rows[i].low);af=step;}else if(Number(rows[i].high)>ep){ep=Number(rows[i].high);af=Math.min(maximum,af+step);}}else{sar=Math.max(sar,Number(prev.high),Number(prev2.high));if(Number(rows[i].high)>sar){bull=true;sar=ep;ep=Number(rows[i].high);af=step;}else if(Number(rows[i].low)<ep){ep=Number(rows[i].low);af=Math.min(maximum,af+step);}}out[i]={sar,trend:bull?'UP':'DOWN'};}
+  return{status:'COMPLETE',step,maximum,values:out};
+}
+export function calculateSessionVwap(rows) {
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  let day=null,pv=0,volume=0;
+  const out=rows.map(row=>{const d=new Date((Number(row.time)+19800)*1000).toISOString().slice(0,10);if(d!==day){day=d;pv=0;volume=0;}const typical=(Number(row.high)+Number(row.low)+Number(row.close))/3;const v=Number(row.volume);pv+=typical*v;volume+=v;return volume>0?pv/volume:null;});
+  return{status:'COMPLETE',anchor:'NSE_IST_SESSION',values:out};
+}
+export function calculatePreviousSessionPivots(rows) {
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,pivots:null};
+  const byDay=new Map();for(const row of rows){const day=new Date((Number(row.time)+19800)*1000).toISOString().slice(0,10);const v=byDay.get(day)||{high:-Infinity,low:Infinity,close:null};v.high=Math.max(v.high,Number(row.high));v.low=Math.min(v.low,Number(row.low));v.close=Number(row.close);byDay.set(day,v);}
+  const days=[...byDay.keys()].sort();if(days.length<2)return{status:'UNAVAILABLE',reason:'PREVIOUS_SESSION_MISSING',pivots:null};
+  const p=byDay.get(days.at(-2)),pivot=(p.high+p.low+p.close)/3;
+  return{status:'COMPLETE',sourceSession:days.at(-2),pivots:{pivot,r1:2*pivot-p.low,s1:2*pivot-p.high,r2:pivot+(p.high-p.low),s2:pivot-(p.high-p.low)}};
+}
+function confirmedPivots(rows,left,right){const out=[];for(let i=left;i<rows.length-right;i++){const h=Number(rows[i].high),l=Number(rows[i].low),window=rows.slice(i-left,i+right+1);if(window.every((r,j)=>j===left||h>Number(r.high)))out.push({index:i,time:Number(rows[i].time),price:h,type:'H'});if(window.every((r,j)=>j===left||l<Number(r.low)))out.push({index:i,time:Number(rows[i].time),price:l,type:'L'});}return out.sort((a,b)=>a.index-b.index||a.type.localeCompare(b.type));}
+export function detectHarmonicCandidates(rows,{left=3,right=3,tolerance=0.08}={}) {
+  const error=validateCandles(rows,left+right+5);if(error)return{status:'UNAVAILABLE',reason:error,candidates:[]};
+  if(!(left>=1&&right>=1&&tolerance>0&&tolerance<0.5))throw new RangeError('invalid harmonic pivot parameters');
+  const pivots=confirmedPivots(rows,left,right),candidates=[];
+  for(let i=4;i<pivots.length;i++){const [x,a,b,c,d]=pivots.slice(i-4,i+1);if(new Set([x.type,a.type,b.type,c.type,d.type]).size!==2||x.type!==b.type||b.type!==d.type||a.type!==c.type)continue;const xa=Math.abs(a.price-x.price),ab=Math.abs(b.price-a.price),bc=Math.abs(c.price-b.price),cd=Math.abs(d.price-c.price);if(!xa||!ab||!bc)continue;const ratios={ab_xa:ab/xa,bc_ab:bc/ab,cd_bc:cd/bc,ad_xa:Math.abs(d.price-a.price)/xa};const near=(v,target)=>Math.abs(v-target)<=tolerance;const pattern=near(ratios.ab_xa,.618)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.272)?'GARTLEY_CANDIDATE':near(ratios.ab_xa,.5)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.618)?'BAT_CANDIDATE':null;if(pattern)candidates.push({pattern,direction:d.type==='L'?'BULLISH':'BEARISH',confirmedAt:Number(rows.at(-1).time),pivotDTime:d.time,ratios,confirmation:'PIVOT_CONFIRMED_AFTER_RIGHT_BARS',actionable:false});}
+  return{status:'RESEARCH_ONLY',candidates,pivotCount:pivots.length,actionable:false};
+}
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES']);

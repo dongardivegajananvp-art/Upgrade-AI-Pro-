@@ -15,7 +15,7 @@ export function createDurableAutonomousEntryWorker({
   maxRetryDelayMs = 120_000
 } = {}) {
   if (!store || typeof store.enqueue !== 'function' || typeof store.claim !== 'function' ||
-      typeof store.complete !== 'function' || typeof store.retry !== 'function' ||
+      typeof store.complete !== 'function' || typeof store.retry !== 'function' || typeof store.renewLease !== 'function' ||
       typeof getCandidates !== 'function' || typeof processCandidate !== 'function' ||
       typeof isSessionOpen !== 'function' || typeof isCandidateRediscoveryReady !== 'function' || !String(workerId || '').trim()) {
     throw new TypeError('Durable Autonomous Entry worker requires store, worker identity and candidate/session callbacks');
@@ -27,6 +27,8 @@ export function createDurableAutonomousEntryWorker({
   let discoveryBusy = false;
   let discoveryRequested = false;
   let wakeTimer = null;
+  let leaseTimer = null;
+  let activeLease = null;
   let pendingPump = false;
   let lastResult = 'NOT_STARTED';
   let lastReason = null;
@@ -71,6 +73,28 @@ export function createDurableAutonomousEntryWorker({
     lastResult = 'DURABLE_QUEUE_PAUSED';
     clearWake();
     emit(event, { reason: lastReason, storageErrors });
+  }
+  function clearLeaseRenewal() {
+    if (leaseTimer !== null) clearTimeoutFn(leaseTimer);
+    leaseTimer = null;
+    activeLease = null;
+  }
+  function scheduleLeaseRenewal() {
+    if (!activeLease || !started || paused) return;
+    leaseTimer = setTimeoutFn(async () => {
+      leaseTimer = null;
+      const lease = activeLease;
+      if (!lease || !started || paused) return;
+      try {
+        const renewed = await store.renewLease({candidateKey:lease.key,workerId,now:now()});
+        if (!renewed?.ok) throw new Error(renewed?.reason || 'Durable candidate lease renewal failed');
+        emit('DURABLE_CANDIDATE_LEASE_RENEWED', {key:lease.key,leaseUntil:renewed.leaseUntil});
+        if (activeLease?.key === lease.key) scheduleLeaseRenewal();
+      } catch (error) {
+        pause(error, 'DURABLE_QUEUE_LEASE_RENEWAL_FAILED');
+      }
+    }, 60_000);
+    leaseTimer?.unref?.();
   }
   function scheduleWake(timestamp) {
     clearWake();
@@ -172,6 +196,8 @@ export function createDurableAutonomousEntryWorker({
 
       const claimed = claim.item;
       const key = String(claimed.candidateKey || '');
+      activeLease = {key};
+      scheduleLeaseRenewal();
       lastCandidateKey = key;
       emit('DURABLE_CANDIDATE_CLAIMED', { key, attempt:claimed.attempts, leaseUntil:claimed.leaseUntil });
       // Re-read only the current cached candidate. Durable storage never restores
@@ -228,6 +254,7 @@ export function createDurableAutonomousEntryWorker({
     } catch (error) {
       pause(error);
     } finally {
+      clearLeaseRenewal();
       pumping = false;
       if (pendingPump && started && !paused) {
         pendingPump = false;
@@ -248,6 +275,7 @@ export function createDurableAutonomousEntryWorker({
   function stop() {
     started = false;
     clearWake();
+    clearLeaseRenewal();
     emit('DURABLE_WORKER_STOPPED', { note:'Any in-flight lease is reclaimed after its durable expiry' });
     return snapshot();
   }

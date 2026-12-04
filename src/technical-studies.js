@@ -193,8 +193,34 @@ export function calculateSeriesTrend(series,period=7) {
   if(!Number.isInteger(period)||period<1)return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
   const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
   const average=Array(series.length).fill(null),direction=Array(series.length).fill(null);
-  for(let i=period-1;i<series.length;i++){const mean=series.slice(i-period+1,i+1).reduce((a,b)=>a+Number(b),0)/period;average[i]=mean;direction[i]=Number(series[i])>mean?1:Number(series[i])<mean?-1:0;}
+  for(let i=period-1;i<series.length;i++){const mean=emaSeries(series.slice(0,i+1).map(Number),period).at(-1);average[i]=mean;direction[i]=Number(series[i])>mean?1:Number(series[i])<mean?-1:0;}
   return{status:'RESEARCH_ONLY',period,average,direction,actionable:false};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND']);
+
+export function combineNumericSeries(seriesList,{operation='sum'}={}) {
+  if(!Array.isArray(seriesList)||seriesList.length<2||seriesList.length>4||!['sum','product'].includes(operation))return{status:'UNAVAILABLE',reason:'INVALID_SERIES_COMBINATION',values:[]};
+  const length=seriesList[0]?.length;if(!Number.isInteger(length)||length===0||seriesList.some(s=>!Array.isArray(s)||s.length!==length))return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  for(const series of seriesList){const error=validateNumericSeries(series,'INPUT_SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};}
+  return{status:'RESEARCH_ONLY',operation,inputs:seriesList.length,values:Array.from({length},(_,i)=>seriesList.reduce((acc,series)=>operation==='sum'?acc+Number(series[i]):acc*Number(series[i]),operation==='sum'?0:1)),actionable:false};
+}
+export function calculateRollingAggregate(series,period=5,operation='sum') {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!Number.isInteger(period)||period<1||!['sum','average'].includes(operation))return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  const valuesOut=series.map((_,i)=>{if(i+1<period)return null;const window=series.slice(i+1-period,i+1).map(Number),sum=window.reduce((a,b)=>a+b,0);return operation==='sum'?sum:sum/period;});
+  return{status:'RESEARCH_ONLY',period,operation,values:valuesOut,actionable:false};
+}
+export function calculateLaggedSeries(series,barsBack=1) {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!Number.isInteger(barsBack)||barsBack<0)return{status:'UNAVAILABLE',reason:'INVALID_LAG',values:[]};
+  return{status:'RESEARCH_ONLY',barsBack,values:series.map((_,i)=>i<barsBack?null:Number(series[i-barsBack])),usesPastValuesOnly:true,actionable:false};
+}
+export function calculateRunningExtremes(series) {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,highs:[],lows:[]};
+  let high=-Infinity,low=Infinity;
+  const highs=[],lows=[];
+  for(const value of series){high=Math.max(high,Number(value));low=Math.min(low,Number(value));highs.push(high);lows.push(low);}
+  return{status:'RESEARCH_ONLY',highs,lows,actionable:false};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES']);

@@ -25,6 +25,8 @@ jobs:
           --health-retries 10
     env:
       REDIS_URL: redis://localhost:6379/15
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
     steps:
       - name: Checkout
         uses: actions/checkout@v4

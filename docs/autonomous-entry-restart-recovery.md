@@ -260,3 +260,7 @@ The durable ledger and candidate queue persist setup lifecycle and candidate wor
 ### Main reconciliation after archive audit — 2026-12-04
 - Current main ZIP/production audit was merged into this integration branch; the only reconciled main-side change was documentation.
 - This branch remains draft until real Upstash provider and controlled Render restart tests run. CI/Redis results are recorded in PR #284.
+
+
+### Main reconciliation — 2026-12-04
+- Current main Entry queue TTL correction (#286) and latest ZIP/production audit are included; no changes to this PR's activation boundaries.

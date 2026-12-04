@@ -151,4 +151,50 @@ export function calculateCumulativeSeries(series,resetKeys=null) {
   return{status:'RESEARCH_ONLY',values:out,resetOnKeyChange:resetKeys!==null,actionable:false};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES']);
+
+export function calculateRelativeDifference(left,right,{denominator='right',factor=100}={}) {
+  if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length||left.length===0)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  if(!['left','right'].includes(denominator)||!finite(factor))return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  const error=validateNumericSeries(left,'LEFT_SERIES')||validateNumericSeries(right,'RIGHT_SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  return{status:'RESEARCH_ONLY',denominator,factor:Number(factor),values:left.map((v,i)=>{const base=denominator==='left'?Number(v):Number(right[i]);return base===0?null:(Number(factor)*(Number(v)-Number(right[i]))/base);}),actionable:false};
+}
+export function transformNumericSeries(series,{operation='identity',factor=1,constant=0}={}) {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!finite(factor)||!finite(constant))return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  const f=Number(factor),c=Number(constant);
+  const allowed=['identity','multiply','subtractConstant','positive','negative','positiveOnly','negativeOnly','naturalLog'];
+  if(!allowed.includes(operation))return{status:'UNAVAILABLE',reason:'UNSUPPORTED_OPERATION',values:[]};
+  if(operation==='naturalLog'&&series.some(v=>Number(v)<=0))return{status:'UNAVAILABLE',reason:'LOG_REQUIRES_POSITIVE_VALUES',values:[]};
+  const valuesOut=series.map(v=>{const n=Number(v);switch(operation){case'multiply':return n*f;case'subtractConstant':return n-c;case'positive':return Math.abs(n);case'negative':return -Math.abs(n);case'positiveOnly':return Math.max(0,n);case'negativeOnly':return Math.min(0,n);case'naturalLog':return Math.log(n);default:return n;}});
+  return{status:'RESEARCH_ONLY',operation,values:valuesOut,actionable:false};
+}
+export function evaluateSeriesThreshold(series,{operation='above',level=0,low=null,high=null,tolerance=0.01}={}) {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!['above','below','inside','outside','equal'].includes(operation)||!finite(tolerance)||Number(tolerance)<0)return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  if(operation==='inside'||operation==='outside'){if(!finite(low)||!finite(high)||Number(low)>Number(high))return{status:'UNAVAILABLE',reason:'INVALID_RANGE',values:[]};}
+  else if(!finite(level))return{status:'UNAVAILABLE',reason:'INVALID_LEVEL',values:[]};
+  return{status:'RESEARCH_ONLY',operation,values:series.map(v=>{const n=Number(v);switch(operation){case'above':return n>Number(level)?1:0;case'below':return n<Number(level)?1:0;case'inside':return n>=Number(low)&&n<=Number(high)?1:0;case'outside':return n<Number(low)||n>Number(high)?1:0;case'equal':return Math.abs(n-Number(level))<=Number(tolerance)?1:0;}}),actionable:false};
+}
+export function calculateSeriesCrossover(left,right) {
+  if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length||left.length===0)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  const error=validateNumericSeries(left,'LEFT_SERIES')||validateNumericSeries(right,'RIGHT_SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  const state=left.map((v,i)=>Number(v)>Number(right[i])?1:Number(v)<Number(right[i])?-1:0);
+  const valuesOut=state.map((v,i)=>i===0||v===0||state[i-1]===0?0:v!==state[i-1]?v:0);
+  return{status:'RESEARCH_ONLY',state,crossovers:valuesOut,actionable:false};
+}
+export function calculateSeriesRangePosition(highs,lows,values,lookback=10) {
+  if(!Number.isInteger(lookback)||lookback<1)return{status:'UNAVAILABLE',reason:'INVALID_LOOKBACK',values:[]};
+  if(!Array.isArray(highs)||!Array.isArray(lows)||!Array.isArray(values)||highs.length!==lows.length||highs.length!==values.length||values.length<lookback+1)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  const error=validateNumericSeries(highs,'HIGH_SERIES')||validateNumericSeries(lows,'LOW_SERIES')||validateNumericSeries(values,'VALUE_SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  const out=values.map((v,i)=>{if(i<lookback)return null;const h=Math.max(...highs.slice(i-lookback,i).map(Number)),l=Math.min(...lows.slice(i-lookback,i).map(Number));return h===l?null:100*(Number(v)-l)/(h-l);});
+  return{status:'RESEARCH_ONLY',lookback,excludesCurrentBarFromRange:true,values:out,actionable:false};
+}
+export function calculateSeriesTrend(series,period=7) {
+  if(!Number.isInteger(period)||period<1)return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  const average=Array(series.length).fill(null),direction=Array(series.length).fill(null);
+  for(let i=period-1;i<series.length;i++){const mean=series.slice(i-period+1,i+1).reduce((a,b)=>a+Number(b),0)/period;average[i]=mean;direction[i]=Number(series[i])>mean?1:Number(series[i])<mean?-1:0;}
+  return{status:'RESEARCH_ONLY',period,average,direction,actionable:false};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND']);

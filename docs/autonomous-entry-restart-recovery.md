@@ -248,3 +248,11 @@ The durable ledger and candidate queue persist setup lifecycle and candidate wor
 - Do not place FYERS access or refresh tokens in GitHub Actions secrets. Any server-side token persistence requires explicit user approval, encryption/key-management review, provider availability review, and dedicated expiry/revocation tests.
 
 **Consequence:** PR #269 can restore durable setup/queue state only after the authenticated market worker has been re-armed. It is not, by itself, unattended FYERS session recovery or guaranteed background scanning after a Render restart.
+
+## Current integration PR checkpoint — 2026-12-04
+
+- The consolidated implementation branch was reconciled with current main `1584e2e27a1d5c31d19b014bf2a992de79011cfd`; the only main-side changes since its prior base were the ZIP/production audit document updates.
+- The durable Active Setup Ledger, event-driven candidate queue, and shared FYERS cooldown store remain provider-configuration gated.
+- CI/Verify on the prior integrated head reported 707 passed / 0 failed / 1 skipped and 696 passed / 0 failed / 12 skipped respectively. Redis 7 Lua integration ran; the actual Upstash provider test was skipped because GitHub Actions Upstash URL/token secrets are not configured.
+- This branch has not been activated on Render. It must remain draft until the real Upstash provider contract test and controlled Render restart test are executed. A green skipped test is not provider verification.
+- Orders remain disabled; Index Engine remains opt-in; no daily signal or entry cap is introduced.

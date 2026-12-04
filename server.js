@@ -106,6 +106,10 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   const sessionDate=getNseSessionDate(now);
   if(sessionDate===activeSetupSessionDate)return false;
   const previousSession=activeSetupSessionDate;
+  // Candidate option-feed pins are process-local and session-scoped too.
+  // Release every old candidate pin before clearing the retained trade pins,
+  // otherwise stale subscriptions can survive the NSE session rollover.
+  for (const key of [...autonomousEntryPending.keys()]) releaseAutonomousCandidate(key);
   activeSetupLedger.clear();
   recentlyClosedSetupByUnderlying.clear();
   setActiveTradeOptionSymbols([]);

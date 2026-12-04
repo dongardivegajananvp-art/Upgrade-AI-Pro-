@@ -40,6 +40,8 @@ test('HTTP 429 cooldown is persisted before pending queue work is released',()=>
 test('WebSocket 1015 cooldown is persisted and restored before socket startup',()=>{
   assert.match(server,/configureSocketRateLimitStore\(fyersRestSafetyStoreConfiguration\.store\)/);
   assert.match(server,/restoreSocketRateLimitState\(sharedSafety\)/);
+  assert.match(server,/localRestDeadline > sharedRestDeadline \|\| localSocketDeadline > sharedSocketDeadline/);
+  assert.match(server,/fyersRestSafetyStoreConfiguration\.store\.persist\(localSafety\)/);
   assert.match(server,/if \(sharedSafetyReady\) ensureFyersMarketStarted\(\)/);
   assert.match(server,/if \(!sharedFyersSafetyStateReady\) return/);
   assert.match(socket,/configureSocketRateLimitStore/);

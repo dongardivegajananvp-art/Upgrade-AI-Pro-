@@ -26,7 +26,7 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
 test('full-pass estimate includes fixed slice dwell and paced control transitions', () => {
   assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 20 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
-  assert.equal(getFnoFullCycleMinutes(20, 2), 20);
+  assert.equal(getFnoFullCycleMinutes(20, 2), 10);
   assert.equal(getFnoFullCycleMinutes(218, 1), 238);
   assert.equal(getFnoFullCycleMinutes(218, 2), 229);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);

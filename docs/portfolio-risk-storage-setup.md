@@ -2,7 +2,7 @@
 
 ## Current state
 
-The portfolio-risk modules are isolated and tested. They are **not connected to the production Entry path**. Independent option contracts on the same underlying are allowed; only exact option-contract duplicates are blocked. Do not enable same-underlying concurrency based on the presence of these modules alone.
+The portfolio-risk modules are isolated and tested. They are **not connected to the production Entry path**. Independent option contracts on the same underlying are allowed; only exact option-contract duplicates are blocked. Do not enable this in production until the full active-setup lifecycle, option pins, aggregate INR budget, and single-worker ownership are integrated and verified.
 
 The Render service definition currently uses the Free web-service plan and does not provision a Redis/Key Value service. This PR does not create an external database, Redis instance, or paid resource.
 

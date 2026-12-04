@@ -119,7 +119,7 @@ function mergeActiveSetups(rows=[]) {
   saveActiveSetups();renderActiveSetups();
 }
 function applyServerActiveSetups(rows=[], durabilityStatus='') {
-  if (String(durabilityStatus).startsWith('DURABLE_LEDGER_') && ) {
+  if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
     activeSetups=retainSetupHistory(Array.isArray(rows)?rows:[]);

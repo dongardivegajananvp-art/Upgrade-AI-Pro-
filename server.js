@@ -816,7 +816,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   // history slot on an unused 15-minute request for every Entry candidate.
   const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
-  if (getNseSessionDate(evaluationAt)!==sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
+  if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
   // Revalidate completed-candle windows after queued REST work. A request can
   // be fresh when enqueued but one bar stale when its response arrives.
   const underlyingHistoryFreshness = getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
@@ -915,8 +915,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const duplicate = [...activeSetupLedger.values()].some(row =>
     row.status === 'ACTIVE' && row.contract === pending.contract.symbol);
   if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Exact option contract already has an active retained setup' };
-  const commitGateAt=Date.now();
-  if (getNseSessionDate(commitGateAt)!==sessionDateAtStart || !isNseSignalWindow(commitGateAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over before the verified setup could be retained'};
+  const commitGateAt = Date.now();
+  if (getNseSessionDate(commitGateAt) !== sessionDateAtStart || !isNseSignalWindow(commitGateAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over before the verified setup could be retained'};
   const commitUnderlyingTick=getMarketTick(pending.underlying,commitGateAt);
   const commitOptionTick=getMarketTick(pending.contract.symbol,commitGateAt);
   if (!isFreshFnoTick(commitUnderlyingTick,commitGateAt) || !isFreshFnoTick(commitOptionTick,commitGateAt)) return {retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Underlying or exact option tick became stale before setup retention; no Entry was committed'};
@@ -1037,7 +1037,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!pending) {
     const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
       getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain'));
-    if (getNseSessionDate()!==sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
+    if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
     const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;
     if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {

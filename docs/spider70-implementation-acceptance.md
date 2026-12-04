@@ -133,3 +133,5 @@ The recovered unprotected manual documents define these additional studies. They
 - Chaikin Oscillator: EMA(3)-EMA(10) of cumulative money-flow-volume Accumulation/Distribution Line by default.
 
 These calculations are source-document adaptations, not proof of exact protected QRY5 parity or trading performance. No new common volume/pressure gate is added to the user's live strategies.
+
+The constrained Technical Query allowlist now recognizes the corresponding scalar projections (`ulcerIndex`, `keltnerUpper`, `keltnerMiddle`, `keltnerLower`, `disparityIndex`, `marketFacilitationIndex`, `mfiEfficiency`, `pain`, `aroonUp`, `aroonDown`, `aroonOscillator`, `chaikinOscillator`, and `adl`). These remain subject to the existing verified-completed-FYERS-candle provenance guard and research-only/non-actionable result.

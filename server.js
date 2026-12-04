@@ -42,6 +42,7 @@ const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(proc
 });
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
+let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
 
 
 
@@ -944,6 +945,7 @@ function startFyersRefreshMonitor() {
 }
 
 function ensureFyersMarketStarted() {
+  if (!sharedFyersSafetyStateReady) return {status:'COOLDOWN_STORE_UNAVAILABLE',reason:'Shared FYERS cooldown state has not been verified'};
   startFyersRefreshMonitor();
   const market = startMarketSocket();
   startIndexStrategyScanner();
@@ -1075,12 +1077,15 @@ const server = http.createServer(async (req,res) => {
           restoreRestSafetyState(sharedSafety);
           restoreSocketRateLimitState(sharedSafety);
         }
+        sharedFyersSafetyStateReady = true;
       } catch (error) {
         sharedSafetyReady = false;
+        sharedFyersSafetyStateReady = false;
         console.error('[FYERS_DATA] shared cooldown state unavailable; WebSocket startup held:', String(error?.message || error).slice(0, 180));
       }
     }
     if (sharedSafetyReady) ensureFyersMarketStarted();
+    else sharedFyersSafetyStateReady = false;
     else console.warn('[FYERS_DATA] market startup held until durable cooldown state can be verified');
   }
   // Public, data-minimal liveness endpoint for the free-host keepalive monitor.

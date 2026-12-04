@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { MERGE_FYERS_REST_SAFETY_SCRIPT } from '../src/fyers-rest-safety-store.js';
+import { createUpstashFyersRestSafetyStore, MERGE_FYERS_REST_SAFETY_SCRIPT } from '../src/fyers-rest-safety-store.js';
 
 function encodeResp(args) {
   const parts=[Buffer.from('*'+args.length+'\r\n')];
@@ -57,6 +57,46 @@ function redisCommand(args) {
     });
   });
 }
+
+
+test('Upstash REST adapter GET and EVAL commands round-trip through the Redis 7 shim',async t=>{
+  if (!process.env.REDIS_HOST) return t.skip('REDIS_HOST is not configured; run through the dedicated Redis Lua workflow');
+  const suffix=String(Date.now())+'-'+process.pid;
+  const appId='test-app-'+suffix;
+  const key='upgrade-ai-pro:test:fyers-rest-safety:'+suffix;
+  const fetchImpl=async(_url,options)=>{
+    assert.equal(options.method,'POST');
+    assert.equal(options.headers.authorization,'Bearer test-token');
+    const command=JSON.parse(options.body);
+    const result=await redisCommand(command);
+    return {ok:true,status:200,json:async()=>({result})};
+  };
+  const store=createUpstashFyersRestSafetyStore({
+    url:'https://test-upstash.invalid',
+    token:'test-token',
+    appId,
+    keyPrefix:key,
+    fetchImpl
+  });
+  const now=Date.UTC(2026,11,4,5,0);
+  const state={
+    cooldownUntil:now+20*60_000,
+    socketCooldownUntil:now+10*60_000,
+    socketRateLimitAttempt:3,
+    rateLimitDayKey:'2026-12-04',
+    rateLimitCountToday:2,
+    cloudflareRateLimitCountToday:3,
+    unknownRateLimitCountToday:0,
+    lastRateLimitAt:'2026-12-04T05:00:00.000Z',
+    lastRateLimitKind:'CLOUDFLARE_1015'
+  };
+  try {
+    assert.deepEqual(await store.persist(state,{now}),state);
+    assert.deepEqual(await store.read({now}),state);
+  } finally {
+    // Test-only key prefix is unique to this job and expires automatically.
+  }
+});
 
 test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically',async t=>{
   if (!process.env.REDIS_HOST) return t.skip('REDIS_HOST is not configured; run through the dedicated Redis Lua workflow');

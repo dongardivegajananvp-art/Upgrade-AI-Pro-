@@ -223,9 +223,20 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     .filter(({ job }) => Boolean(isEligible(job)));
   if (!eligible.length) return -1;
   const current = Number(now);
-  // A user-requested chart is display-critical. Once it has waited 15s, promote
-  // the oldest chart request ahead of Entry/option-chain work for the next
-  // already-eligible REST slot. This never bypasses the shared rate governor.
+  // Entry and official option-chain verification are actionable work.
+  // They always take the next eligible slot before a display-only chart, even
+  // when that chart has aged. This preserves the shared provider rate limits
+  // while preventing chart refreshes from expiring an Entry history request.
+  const entryWork = eligible.filter(({ job }) =>
+    Number(job.priority || 0) >= REST_PRIORITY.OPTION_CHAIN
+  );
+  if (entryWork.length) {
+    entryWork.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return entryWork[0].index;
+  }
+  // Once no Entry/option-chain work is waiting, promote the oldest chart that
+  // has waited 15s ahead of lower-priority research/scanner traffic.
   const agedCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
     Number.isFinite(Number(job.enqueuedAt)) &&
@@ -235,15 +246,6 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedCharts[0].index;
-  }
-  // Entry verification remains the highest-priority class until a chart has
-  // crossed its bounded 15-second interactive aging threshold. Account reads
-  // are promoted after 45s so Positions and Order Status cannot starve forever.
-  const entry = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.ENTRY);
-  if (entry.length) {
-    entry.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return entry[0].index;
   }
   const agedAccount = eligible.filter(({ job }) =>
     getRestRequestClass(job) === 'ACCOUNT' &&

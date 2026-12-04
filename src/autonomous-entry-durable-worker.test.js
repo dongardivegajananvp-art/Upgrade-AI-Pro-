@@ -144,6 +144,49 @@ test('queue capacity is backpressure: accepted candidates are drained and worker
   assert.ok(events.some(event=>event.event==='DURABLE_QUEUE_CAPACITY_BACKPRESSURE'));
 });
 
+
+test('scanner events arriving during discovery are coalesced into a follow-up pass', async()=>{
+  let releaseFirst;
+  const firstRead=new Promise(resolve=>{releaseFirst=resolve;});
+  const second={...candidate,key:candidate.key+'|FOLLOWUP',strategy:'FOLLOWUP_STRATEGY'};
+  let reads=0;
+  const enqueued=[];
+  const store={
+    enqueue:async item=>{enqueued.push(item.candidateKey);return {ok:true,inserted:true,queueDepth:enqueued.length};},
+    claim:async()=>({ok:true,item:null,hasPending:false,nextWakeAt:null}),
+    complete:async()=>({ok:true,hasPending:false,nextWakeAt:null}),
+    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null})
+  };
+  const worker=createDurableAutonomousEntryWorker({
+    store,
+    getCandidates:async()=>{
+      reads++;
+      if(reads===1)return firstRead;
+      return [second];
+    },
+    processCandidate:async()=>({status:'SETUP_CONFIRMED'}),
+    isSessionOpen:()=>true,
+    workerId:'discovery-coalesce-worker',
+    now:()=>1_796_287_500_000,
+    setTimeoutFn:(fn,delay)=>({fn,delay,unref(){}}),
+    clearTimeoutFn:()=>{}
+  });
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  const firstPass=worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,1);
+  await worker.discover();
+  assert.equal(reads,1,'overlapping scanner event is coalesced, not run concurrently');
+  releaseFirst([candidate]);
+  await firstPass;
+  await new Promise(resolve=>setImmediate(resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,2,'one follow-up discovery reads the latest scanner snapshot');
+  assert.deepEqual(enqueued,[candidate.key,second.key]);
+  worker.stop();
+});
+
 test('completed queue item does not trigger another claim when Redis reports no pending work',async()=>{
   const {worker,calls}=harness();
   worker.start();

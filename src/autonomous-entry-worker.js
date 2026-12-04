@@ -160,7 +160,7 @@ export function createAutonomousEntryWorker({
         // Some safe intermediate waits (e.g. breakout confirmation or index refresh)
         // do not repeat feedPinned in their result object.
         item.feedPinned = result?.feedPinned === true || item.feedPinned === true;
-        item.yieldToUnpinned = item.feedPinned && result?.status === 'WAITING_FOR_OPTION_BREAKOUT';
+        item.yieldToUnpinned = item.feedPinned && ['WAITING_FOR_OPTION_BREAKOUT','WAITING_FOR_FRESH_OPTION_TICK'].includes(result?.status);
         if (item.feedPinned) {
           // Round-robin pinned candidates among themselves, but keep all of
           // them ahead of candidates that have not consumed a live feed pin.

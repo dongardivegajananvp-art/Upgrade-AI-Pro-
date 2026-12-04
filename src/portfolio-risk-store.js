@@ -2,8 +2,7 @@ const RESERVE_SCRIPT = `
 local key = KEYS[1]
 local candidate = cjson.decode(ARGV[1])
 local limit = tonumber(ARGV[2])
-local maxPerUnderlying = tonumber(ARGV[3])
-if not limit or limit <= 0 or not maxPerUnderlying or maxPerUnderlying < 1 then
+if not limit or limit <= 0 then
   return cjson.encode({ok=false, reason='RISK_CONFIGURATION_INVALID'})
 end
 if type(candidate.id) ~= 'string' or candidate.id == '' or
@@ -14,7 +13,6 @@ if type(candidate.id) ~= 'string' or candidate.id == '' or
 end
 local rows = redis.call('HGETALL', key)
 local total = 0
-local sameUnderlying = 0
 for i=1,#rows,2 do
   local ok, row = pcall(cjson.decode, rows[i+1])
   if not ok or type(row) ~= 'table' or type(row.riskInr) ~= 'number' then
@@ -27,12 +25,6 @@ for i=1,#rows,2 do
   if string.upper(row.contract or '') == string.upper(candidate.contract) then
     return cjson.encode({ok=false, reason='DUPLICATE_OPTION_CONTRACT_ALREADY_RESERVED'})
   end
-  if string.upper(row.underlying or '') == string.upper(candidate.underlying) then
-    sameUnderlying = sameUnderlying + 1
-  end
-end
-if sameUnderlying >= maxPerUnderlying then
-  return cjson.encode({ok=false, reason='MAX_ACTIVE_SETUPS_PER_UNDERLYING_REACHED'})
 end
 if total + candidate.riskInr > limit + 0.000000001 then
   return cjson.encode({ok=false, reason='AGGREGATE_OPEN_RISK_LIMIT_EXCEEDED'})
@@ -68,13 +60,11 @@ const RESTORE_SCRIPT = `
 local key = KEYS[1]
 local rows = cjson.decode(ARGV[1])
 local limit = tonumber(ARGV[2])
-local maxPerUnderlying = tonumber(ARGV[3])
-if type(rows) ~= 'table' or not maxPerUnderlying or maxPerUnderlying < 1 then
+if type(rows) ~= 'table' then
   return cjson.encode({ok=false, reason='RESTORE_INPUT_INVALID'})
 end
 local ids = {}
 local contracts = {}
-local underlyings = {}
 local total = 0
 for _, row in ipairs(rows) do
   if type(row.id) ~= 'string' or row.id == '' or
@@ -85,18 +75,12 @@ for _, row in ipairs(rows) do
   end
   local id = row.id
   local contract = string.upper(row.contract)
-  local underlying = string.upper(row.underlying)
   if ids[id] or contracts[contract] then
     return cjson.encode({ok=false, reason='RESTORED_SETUP_DUPLICATE_ID_OR_CONTRACT'})
   end
   ids[id] = true
   contracts[contract] = true
-  underlyings[underlying] = (underlyings[underlying] or 0) + 1
   total = total + row.riskInr
-end
-local perUnderlyingExceeded = false
-for _, count in pairs(underlyings) do
-  if count > maxPerUnderlying then perUnderlyingExceeded = true end
 end
 -- Validate the complete replacement before mutating the existing hash.
 redis.call('DEL', key)
@@ -104,9 +88,6 @@ for _, row in ipairs(rows) do
   redis.call('HSET', key, row.id, cjson.encode(row))
 end
 if #rows > 0 then redis.call('EXPIRE', key, 604800) end
-if perUnderlyingExceeded then
-  return cjson.encode({ok=false, monitoringOnly=true, reason='RESTORED_UNDERLYING_CONCURRENCY_EXCEEDS_LIMIT', reservedRiskInr=total})
-end
 if limit and limit > 0 and total > limit + 0.000000001 then
   return cjson.encode({ok=false, monitoringOnly=true, reason='RESTORED_RISK_EXCEEDS_CONFIGURED_LIMIT', reservedRiskInr=total})
 end
@@ -151,7 +132,6 @@ export function createUpstashPortfolioRiskStore({
   key,
   sessionDate,
   aggregateLimitInr,
-  maxActiveSetupsPerUnderlying = 1,
   fetchImpl = globalThis.fetch,
   timeoutMs = 8000
 } = {}) {
@@ -161,7 +141,6 @@ export function createUpstashPortfolioRiskStore({
   const session = String(sessionDate || '').trim();
   const redisKey = baseKey && /^\d{4}-\d{2}-\d{2}$/.test(session) ? baseKey + ':' + session : '';
   const limit = Number(aggregateLimitInr);
-  const maxPerUnderlying = Number(maxActiveSetupsPerUnderlying);
 
   if (!endpoint || !secret || !baseKey || !redisKey) {
     throw new Error('UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, reservation key and NSE sessionDate are required');
@@ -170,9 +149,6 @@ export function createUpstashPortfolioRiskStore({
   if (parsed.protocol !== 'https:') throw new Error('Portfolio risk REST storage requires HTTPS');
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required');
   if (!positiveFinite(limit)) throw new TypeError('An explicit positive aggregate INR risk limit is required');
-  if (!Number.isInteger(maxPerUnderlying) || maxPerUnderlying < 1) {
-    throw new TypeError('maxActiveSetupsPerUnderlying must be a positive integer');
-  }
 
   async function command(script, args = []) {
     const response = await fetchImpl(endpoint, {
@@ -200,7 +176,7 @@ export function createUpstashPortfolioRiskStore({
   return Object.freeze({
     async reserve(input) {
       const candidate = normalizeReservation(input);
-      return command(RESERVE_SCRIPT, [JSON.stringify(candidate), limit, maxPerUnderlying]);
+      return command(RESERVE_SCRIPT, [JSON.stringify(candidate), limit]);
     },
     async release(id) {
       const value = String(id ?? '').trim();
@@ -215,7 +191,7 @@ export function createUpstashPortfolioRiskStore({
     async restore(items) {
       if (!Array.isArray(items)) return { ok: false, reason: 'RESTORE_REQUIRES_ARRAY' };
       const rows = items.map(normalizeReservation);
-      return command(RESTORE_SCRIPT, [JSON.stringify(rows), limit, maxPerUnderlying]);
+      return command(RESTORE_SCRIPT, [JSON.stringify(rows), limit]);
     },
     async snapshot() {
       const reservations = await this.list();
@@ -253,7 +229,6 @@ export function createPortfolioRiskStoreFromEnv(env = process.env, options = {})
         key: env.UPGRADE_PORTFOLIO_RISK_REDIS_KEY || 'upgrade-ai-pro:portfolio-risk:v1:nse',
         sessionDate: options.sessionDate,
         aggregateLimitInr: limit,
-        maxActiveSetupsPerUnderlying: env.UPGRADE_MAX_ACTIVE_SETUPS_PER_UNDERLYING || 1,
         ...options
       })
     };

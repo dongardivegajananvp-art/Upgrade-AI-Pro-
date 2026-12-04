@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, "integration/**"]
   push:
-    branches: [main, "feat/**", "integration/**"]
+    branches: [main, "feat/**", "integration/**", "fix/fyers-rest-cooldown-durability"]
 
 permissions:
   contents: read

@@ -256,3 +256,7 @@ The durable ledger and candidate queue persist setup lifecycle and candidate wor
 - CI/Verify on the prior integrated head reported 707 passed / 0 failed / 1 skipped and 696 passed / 0 failed / 12 skipped respectively. Redis 7 Lua integration ran; the actual Upstash provider test was skipped because GitHub Actions Upstash URL/token secrets are not configured.
 - This branch has not been activated on Render. It must remain draft until the real Upstash provider contract test and controlled Render restart test are executed. A green skipped test is not provider verification.
 - Orders remain disabled; Index Engine remains opt-in; no daily signal or entry cap is introduced.
+
+### Main reconciliation after archive audit — 2026-12-04
+- Current main ZIP/production audit was merged into this integration branch; the only reconciled main-side change was documentation.
+- This branch remains draft until real Upstash provider and controlled Render restart tests run. CI/Redis results are recorded in PR #284.

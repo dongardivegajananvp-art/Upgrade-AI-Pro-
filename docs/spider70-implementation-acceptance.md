@@ -155,3 +155,7 @@ The chart-pattern detector reports ratio-qualified candidates and preserves each
 - Candidate tests cover Max Gartley and Range Bound synthetic pivots, exact catalogue counts, ignored fields, and right-bar pivot confirmation.
 - All outputs remain `RESEARCH_ONLY` and `actionable:false`; no live scanner, strategy, Entry, FYERS, socket, or order integration.
 - The 22 AES-256 protected QRY5 files remain unreadable without the legitimate password/export; no cracking or bypass attempted.
+
+## Standalone Accumulation/Distribution Line
+
+The recovered `Spider/Manual/study/adline.txt` specifies Close Location Value (CLV) as `((C-L)-(H-C))/(H-L)`, ranging from -1 to +1, and the Accumulation/Distribution Line as cumulative `CLV * Volume`. A standalone research-only calculation now returns both CLV and cumulative ADL, handles a zero-range candle as CLV 0, and exposes `closeLocationValue` and `adl` to the safe Technical Query allowlist. The Chaikin Oscillator implementation already returns the underlying ADL series alongside its EMA difference.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateUlcerIndex,calculateKeltnerChannels,calculateDisparityIndex,calculateMarketFacilitationIndex,calculatePainIndicator,calculateAroon,calculateChaikinOscillator,calculateRsi,calculateMacd,calculateBollinger,calculateAdx,calculateParabolicSar,calculateSessionVwap,calculatePreviousSessionPivots,detectHarmonicCandidates,calculatePreviousRangeBreakout,calculateCandleBreakup,calculateCumulativeSessionVolume,calculateVolumeVsPreviousAverage,calculateSeriesSpread,calculateSeriesRatio,calculateCumulativeSeries,calculateRelativeDifference,transformNumericSeries,evaluateSeriesThreshold,calculateSeriesCrossover,calculateSeriesRangePosition,calculateSeriesTrend,combineNumericSeries,calculateRollingAggregate,calculateLaggedSeries,calculateRunningExtremes,createConstantSeries,calculateVolumeAsPercentOfPreviousBars} from './technical-studies.js';
+import {calculateUlcerIndex,calculateKeltnerChannels,calculateDisparityIndex,calculateMarketFacilitationIndex,calculatePainIndicator,calculateAroon,calculateChaikinOscillator,calculateRsi,calculateMacd,calculateBollinger,calculateAdx,calculateParabolicSar,calculateSessionVwap,calculatePreviousSessionPivots,detectHarmonicCandidates,detectChartPatternCandidates,SPIDER_HARMONIC_PATTERN_SPECS,SPIDER_CHART_PATTERN_SPECS,calculatePreviousRangeBreakout,calculateCandleBreakup,calculateCumulativeSessionVolume,calculateVolumeVsPreviousAverage,calculateSeriesSpread,calculateSeriesRatio,calculateCumulativeSeries,calculateRelativeDifference,transformNumericSeries,evaluateSeriesThreshold,calculateSeriesCrossover,calculateSeriesRangePosition,calculateSeriesTrend,combineNumericSeries,calculateRollingAggregate,calculateLaggedSeries,calculateRunningExtremes,createConstantSeries,calculateVolumeAsPercentOfPreviousBars} from './technical-studies.js';
 const emaExpected=(values,period)=>{let current=values.slice(0,period).reduce((a,b)=>a+b,0)/period;const alpha=2/(period+1);for(let i=period;i<values.length;i++)current=values[i]*alpha+current*(1-alpha);return current;};
 const candles=Array.from({length:80},(_,i)=>{const close=100+i*.4+Math.sin(i/3);return{time:1790000000+i*300,open:close-.2,high:close+.8,low:close-.8,close,volume:1000+i*10};});
 test('RSI returns bounded Wilder values and rejects malformed candles',()=>{const r=calculateRsi(candles);assert.equal(r.status,'COMPLETE');assert.ok(r.values.at(-1)>=0&&r.values.at(-1)<=100);assert.equal(calculateRsi([{...candles[0],close:NaN}]).status,'UNAVAILABLE');});
@@ -43,3 +43,34 @@ test('Market Facilitation Index is range per volume and marks efficiency changes
 test('PAIN indicator follows the documented OHLC formula',()=>{const r=calculatePainIndicator([{...candles[0],open:10,high:15,low:8,close:13},candles[1]]);assert.equal(r.values[0],(3-2+5)/2);});
 test('Aroon uses closing-price extremes over the documented lookback',()=>{const rows=[15,14,13,12,11].map((close,i)=>({time:1800000000+i*300,open:close,high:close+1,low:close-1,close,volume:100}));const r=calculateAroon(rows,4);assert.deepEqual(r.values.at(-1),{up:0,down:100,oscillator:-100});});
 test('Chaikin oscillator is EMA(fast)-EMA(slow) of cumulative money flow volume',()=>{const rows=candles.slice(0,20).map(r=>({...r}));const r=calculateChaikinOscillator(rows,3,5);assert.equal(r.status,'RESEARCH_ONLY');assert.ok(Number.isFinite(r.values.at(-1).chaikin));assert.equal(r.actionable,false);const flat=rows.map(r=>({...r,open:100,high:100,low:100,close:100}));assert.equal(calculateChaikinOscillator(flat,3,5).values.at(-1).chaikin,0);});
+
+function makeFivePivotRows(prices){
+  const sequence=[(prices[0]+prices[1])/2,prices[0],(prices[0]+prices[1])/2,prices[1],(prices[1]+prices[2])/2,prices[2],(prices[2]+prices[3])/2,prices[3],(prices[3]+prices[4])/2,prices[4],(prices[4]+prices[3])/2];
+  return sequence.map((close,i)=>({time:1800000000+i*300,open:close,high:close+.1,low:close-.1,close,volume:100}));
+}
+test('Spider harmonic ratio catalogue covers all 19 documented IDs and confirms a Max Gartley candidate',()=>{
+  assert.equal(SPIDER_HARMONIC_PATTERN_SPECS.length,19);
+  assert.deepEqual(SPIDER_HARMONIC_PATTERN_SPECS.map(x=>x.id),Array.from({length:19},(_,i)=>i));
+  assert.equal(SPIDER_HARMONIC_PATTERN_SPECS.find(x=>x.name==='Shark').xab[0],'I');
+  const rows=makeFivePivotRows([100,200,150,175,137.5]);
+  const result=detectHarmonicCandidates(rows,{left:1,right:1});
+  assert.equal(result.status,'RESEARCH_ONLY');
+  assert.ok(result.candidates.some(x=>x.patternId===15&&x.pattern==='Max Gartley'&&x.direction==='BULLISH'));
+  assert.equal(result.actionable,false);
+});
+test('Spider chart-pattern ratio catalogue covers all 17 documented IDs and returns range-bound candidates',()=>{
+  assert.equal(SPIDER_CHART_PATTERN_SPECS.length,17);
+  assert.deepEqual(SPIDER_CHART_PATTERN_SPECS.map(x=>x.id),Array.from({length:17},(_,i)=>i+31));
+  const rows=makeFivePivotRows([100,200,100,200,100]);
+  const result=detectChartPatternCandidates(rows,{left:1,right:1});
+  assert.equal(result.status,'RESEARCH_ONLY');
+  assert.ok(result.candidates.some(x=>x.patternId===39&&x.pattern==='Range Bound'));
+  assert.equal(result.actionable,false);
+});
+test('Spider pattern candidates require completed alternating pivots and do not include future candles',()=>{
+  const rows=makeFivePivotRows([100,200,150,175,137.5]);
+  const result=detectHarmonicCandidates(rows,{left:1,right:1});
+  assert.ok(result.candidates.every(x=>x.pivotTimes.d<=result.confirmedAt||x.confirmedAt===undefined));
+  const short=detectHarmonicCandidates(rows.slice(0,8),{left:1,right:1});
+  assert.equal(short.status,'UNAVAILABLE');
+});

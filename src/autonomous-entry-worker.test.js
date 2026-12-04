@@ -195,8 +195,9 @@ test('candidate discovery continues and fills vacant queue slots while one Entry
 });
 
 
-test('a candidate waiting on its pinned exact option feed is retried before unpinned discoveries', async () => {
+test('a pinned candidate waiting for its first exact option tick yields the serial worker to other candidates', async () => {
   const calls = [];
+  let pinnedAttempts = 0;
   const worker = createAutonomousEntryWorker({
     getCandidates: async () => [
       { key: 'PINNED|EMA|LONG|300' },
@@ -204,9 +205,10 @@ test('a candidate waiting on its pinned exact option feed is retried before unpi
     ],
     processCandidate: async candidate => {
       calls.push(candidate.key);
-      return candidate.key.startsWith('PINNED|') && calls.filter(key => key.startsWith('PINNED|')).length === 1
-        ? { status: 'WAITING_FOR_FRESH_OPTION_TICK', retryable: true, retryAfterMs: 0, feedPinned: true }
-        : { status: 'NO_TRADE' };
+      if (candidate.key.startsWith('PINNED|') && pinnedAttempts++ === 0) {
+        return { status: 'WAITING_FOR_FRESH_OPTION_TICK', retryable: true, retryAfterMs: 0, feedPinned: true };
+      }
+      return { status: 'NO_TRADE' };
     },
     isSessionOpen: () => true,
     setIntervalFn: () => ({ unref() {} }),
@@ -217,13 +219,13 @@ test('a candidate waiting on its pinned exact option feed is retried before unpi
   await worker.runCycle();
   assert.deepEqual(calls, [
     'PINNED|EMA|LONG|300',
-    'PINNED|EMA|LONG|300'
-  ], 'the live-feed-pinned candidate must get its next verification before an unpinned candidate');
+    'UNPINNED|MOMENTUM|LONG|300'
+  ], 'socket ticks arrive independently, so waiting for the first tick must not monopolize serial verification');
   await worker.runCycle();
-  assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300');
+  assert.equal(calls.at(-1), 'PINNED|EMA|LONG|300',
+    'the pinned candidate remains queued and is rechecked after other work gets a turn');
   worker.stop();
 });
-
 
 test('pinned candidate waiting for the next completed option candle yields the worker until its retry deadline', async () => {
   let clock = 1_000;
@@ -296,10 +298,10 @@ test('pinned candidate keeps priority when an intermediate retry omits feedPinne
   await worker.runCycle();
   assert.deepEqual(calls, [
     'PINNED|EMA|LONG|300',
-    'PINNED|EMA|LONG|300'
-  ], 'an intermediate retry must retain the exact option feed pin');
+    'UNPINNED|MOMENTUM|LONG|300'
+  ], 'waiting for the first socket tick yields the serial worker while the exact feed pin stays active');
   await worker.runCycle();
-  assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300',
-    'after entering breakout-wait, the pinned candidate must yield the worker while retaining its socket pin');
+  assert.equal(calls.at(-1), 'PINNED|EMA|LONG|300',
+    'the pinned candidate remains queued and is rechecked after the unpinned candidate gets a turn');
   worker.stop();
 });

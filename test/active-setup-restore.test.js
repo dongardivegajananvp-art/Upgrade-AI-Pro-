@@ -24,7 +24,7 @@ test('restore cannot overwrite a server-retained active Entry/SL/Target or lifec
   assert.deepEqual(result.setups[0],prior);
 });
 
-test('restore rejects duplicate underlying or contract under different IDs atomically',()=>{
+test('restore accepts independent option contracts on the same underlying',()=>{
   const result=planActiveSetupRestore({
     incomingSetups:[
       {id:'a',underlying:'NSE:AAA-EQ',contract:'NSE:AAA26DEC100CE',entry:100,stopLoss:90,target:120},
@@ -32,11 +32,23 @@ test('restore rejects duplicate underlying or contract under different IDs atomi
     ],
     normalizeSetup:normalize
   });
-  assert.equal(result.ok,false);
-  assert.match(result.reason,/Duplicate active underlying/i);
-  assert.equal(result.setups,undefined);
+  assert.equal(result.ok,true);
+  assert.equal(result.setups.length,2);
+  assert.deepEqual(result.setups.map(row=>row.contract),['NSE:AAA26DEC100CE','NSE:AAA26DEC105CE']);
 });
 
+test('restore rejects the same exact active option contract under different IDs atomically',()=>{
+  const result=planActiveSetupRestore({
+    incomingSetups:[
+      {id:'a',underlying:'NSE:AAA-EQ',contract:'NSE:AAA26DEC100CE',entry:100,stopLoss:90,target:120},
+      {id:'b',underlying:'NSE:AAA-EQ',contract:'NSE:AAA26DEC100CE',entry:100,stopLoss:90,target:120}
+    ],
+    normalizeSetup:normalize
+  });
+  assert.equal(result.ok,false);
+  assert.match(result.reason,/Duplicate active exact option contract/i);
+  assert.equal(result.setups,undefined);
+});
 test('restore accepts more than two independent verified setups without an artificial count cap',()=>{
   const incomingSetups=Array.from({length:25},(_,i)=>({
     id:'setup-'+i,underlying:'NSE:STOCK'+i+'-EQ',contract:'NSE:STOCK'+i+'26DEC100CE',

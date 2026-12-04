@@ -1,13 +1,10 @@
-// Active setup deduplication is based on trade identity, never strategy/time coincidence.
-// One retained setup per underlying is intentional; a different underlying remains eligible.
+// An underlying may have multiple independent verified option opportunities.
+// This helper protects only an exact active option contract; before contract
+// discovery there is no trade identity to deduplicate.
 export function hasActiveSetupConflict(activeSetups = [], candidate = {}) {
-  const underlying = String(candidate?.underlying || '').trim();
   const contract = String(candidate?.contract || '').trim();
-  if (!underlying && !contract) return true;
+  if (!contract) return false;
   return (Array.isArray(activeSetups) ? activeSetups : []).some(row =>
-    row?.status === 'ACTIVE' && (
-      (underlying && row.underlying === underlying) ||
-      (contract && row.contract === contract)
-    )
+    row?.status === 'ACTIVE' && row.contract === contract
   );
 }

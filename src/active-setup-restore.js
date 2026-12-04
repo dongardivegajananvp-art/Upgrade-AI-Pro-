@@ -29,8 +29,8 @@ export function planActiveSetupRestore({
     }
 
     const activeRows = [...next.values()].filter(row => row.status === 'ACTIVE');
-    if (activeRows.some(row => row.underlying === normalized.underlying || row.contract === normalized.contract)) {
-      return { ok:false, reason:'Duplicate active underlying or option contract is not allowed' };
+    if (activeRows.some(row => row.contract === normalized.contract)) {
+      return { ok:false, reason:'Duplicate active exact option contract is not allowed' };
     }
     next.set(normalized.id, normalized);
   }

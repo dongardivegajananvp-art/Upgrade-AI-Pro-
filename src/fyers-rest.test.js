@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
-import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
   assert.equal(validateNseSymbol('NSE:SBIN-EQ'), true);
@@ -31,6 +31,20 @@ test('history normalization returns only valid completed NSE-session candles', (
   const candles = normalizeFiveMinuteCandles(rows, now);
   assert.deepEqual(candles.map(c => c.time), [first, first + 300]);
   assert.ok(candles.every(c => c.completed && c.source === 'FYERS_HISTORY'));
+});
+
+test('Entry history is rejected when REST queue delay makes it one completed 5-minute bar stale',()=>{
+  const dispatchAt=Date.UTC(2026,11,4,6,29,20);
+  const responseAt=Date.UTC(2026,11,4,6,30,20);
+  const dispatchBucket=Math.floor(dispatchAt/300_000)*300;
+  const responseBucket=Math.floor(responseAt/300_000)*300;
+  const candle=time=>({time,open:100,high:102,low:99,close:101,volume:1000,completed:true,source:'FYERS_HISTORY'});
+  const latestAtDispatch=candle(dispatchBucket-300);
+  assert.equal(getFiveMinuteEntryHistoryFreshness([latestAtDispatch],dispatchAt,1).ok,true);
+  const afterQueue=getFiveMinuteEntryHistoryFreshness([latestAtDispatch],responseAt,1);
+  assert.equal(afterQueue.ok,false);
+  assert.equal(afterQueue.expectedLastCompletedCandleTime,responseBucket-300);
+  assert.equal(getFiveMinuteEntryHistoryFreshness([candle(responseBucket-300)],responseAt,1).ok,true);
 });
 
 test('intraday history requests use epoch range ending before the current incomplete candle', () => {
@@ -270,6 +284,26 @@ test('stock and index scanner REST jobs alternate fairly across the five-minute 
     {at:new Date(now-60_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'index-nine-strategy-5m'}
   ];
   assert.equal(jobs[findFairRestQueueIndex(jobs,afterBoth,now,()=>true)].id,'stock');
+});
+
+test('aged Stock/F&O scanner work gets a dispatch before chart refreshes but never preempts Entry or option-chain', () => {
+  const now = Date.UTC(2026, 10, 23, 5, 0, 0);
+  const scanner = {id:'stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS};
+  const chart = {id:'chart',priority:REST_PRIORITY.CHART,sequence:2,enqueuedAt:now-60_000};
+  const research = {id:'research',priority:REST_PRIORITY.RESEARCH,sequence:3,enqueuedAt:now-90_000};
+  const jobs = [chart,research,scanner];
+  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, () => true)].id,'stock-scan');
+
+  const entry = {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:4,enqueuedAt:now-5_000};
+  assert.equal(jobs.concat(entry)[findFairRestQueueIndex(jobs.concat(entry), [], now, () => true)].id,'entry');
+
+  const optionChain = {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:5,enqueuedAt:now-5_000};
+  assert.equal(jobs.concat(optionChain)[findFairRestQueueIndex(jobs.concat(optionChain), [], now, () => true)].id,'option-chain');
+
+  const freshScanner = {...scanner,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS+1};
+  const freshJobs = [chart,research,freshScanner];
+  assert.equal(freshJobs[findFairRestQueueIndex(freshJobs, [], now, () => true)].id,'chart',
+    'scanner aging promotion must not bypass its 30-second wait threshold');
 });
 
 test('interactive REST jobs keep priority over fair background classes', () => {

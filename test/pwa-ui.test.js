@@ -262,6 +262,12 @@ test('scanner UI reports twenty-symbol rotation and actual strategy checks', () 
   assert.ok(app.includes('data.sliceSize||20'));
   assert.ok(app.includes('data.strategyChecksThisSlice||0'));
   assert.ok(app.includes('NO TRADE - DATA NAHI'));
+  assert.ok(app.includes('The 20-symbol WebSocket slice is held for 20 minutes'));
+  assert.ok(app.includes('actual throughput can be lower while Entry/account requests use the shared budget'));
+  assert.ok(app.includes('background history scan per minute'));
+  assert.ok(app.includes('BEST-CASE FULL PASS'));
+  assert.ok(app.includes('actual coverage can take longer under shared REST-budget contention'));
+  assert.ok(!app.includes('Twenty F&O symbols rotate into the live socket each minute'));
 });
 
 
@@ -434,6 +440,9 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   const retainEnd=app.indexOf('\nasync function viewActiveOptionChart',retainStart);
   const retainFlow=app.slice(retainStart,retainEnd);
   assert.match(retainFlow,/const duplicate=activeSetups\.find/);
+  assert.match(retainFlow,/row\.status==='ACTIVE'&&row\.contract===contract/);
+  assert.doesNotMatch(retainFlow,/row\.underlying===underlying/,'same-underlying independent contracts must not be suppressed');
+  assert.doesNotMatch(app,/activeUnderlyings\.has\(item\.symbol\)/,'active setups must not suppress independent same-underlying candidate discovery');
   assert.doesNotMatch(retainFlow,/length\s*>=\s*2|Two verified setups are already active/,'verified setups must not be capped at two');
   assert.match(server,/Ten independent NSE strategies/);
   assert.doesNotMatch(server,/Nine underlying strategies only/);

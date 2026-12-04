@@ -61,6 +61,21 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
 });
 
 
+test('autonomous and manual Entry revalidate completed 5m history at final evaluation time after REST queue delay',async()=>{
+  const server=await read('../server.js');
+  const evaluator=server.slice(server.indexOf('async function evaluateAutonomousCandidate'),server.indexOf('async function processAutonomousEntryCandidate'));
+  assert.match(evaluator,/const evaluationAt = Date\.now\(\)/);
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(optionHistory\.candles,evaluationAt,1\)/);
+  assert.ok(evaluator.indexOf('optionHistoryFreshness')<evaluator.indexOf('evaluateNineStrategies('));
+  const setupStart=server.indexOf("setup-underlying-entry-5m");
+  const setupEnd=server.indexOf("url.pathname === '/api/auto-select-option'",setupStart);
+  const setupRoute=server.slice(setupStart,setupEnd);
+  assert.match(setupRoute,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
+  assert.match(setupRoute,/getFiveMinuteEntryHistoryFreshness\(optionHistory\.candles,evaluationAt,1\)/);
+  assert.ok(setupRoute.indexOf('optionFreshness')<setupRoute.indexOf('evaluateNineStrategies('));
+});
+
 test('bearish option-candle confirmation waits for the next exchange 5-minute boundary without releasing its pin', async () => {
   const server = await read('../server.js');
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
@@ -152,6 +167,12 @@ test('same underlying and exact option contract share one socket pin across inde
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(server, /getSetupEvaluationPinKey\(candidate\.symbol,contract\.symbol\)/);
+  assert.doesNotMatch(server,/hasActiveSetupConflict\(\[\.\.\.activeSetupLedger\.values\(\)\],\{underlying:candidate\.symbol\}\)/,'an existing setup on the underlying must not block independent option-contract discovery');
+  const guardStart=server.indexOf('const duplicate = [...activeSetupLedger.values()]');
+  const guardEnd=server.indexOf('const retained = normalizeActiveSetup',guardStart);
+  const retainedGuard=server.slice(guardStart,guardEnd);
+  assert.match(retainedGuard,/row\.status === 'ACTIVE' && row\.contract === pending\.contract\.symbol/);
+  assert.doesNotMatch(retainedGuard,/row\.underlying === pending\.underlying/,'same-underlying independent contracts must remain eligible');
   assert.match(processor, /pinSetupEvaluationSymbols\(pending\.pinKey,\[pending\.underlying,pending\.contract\.symbol\]\)/);
   assert.match(server, /releaseSetupEvaluationSymbols\(pending\.pinKey\)/);
 });

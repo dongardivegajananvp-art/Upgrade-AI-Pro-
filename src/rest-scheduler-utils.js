@@ -215,6 +215,7 @@ export function getRestRequestClass(job = {}) {
 }
 
 export const REST_ACCOUNT_AGING_PROMOTION_MS = 45_000;
+export const REST_SCANNER_AGING_PROMOTION_MS = 30_000;
 export const REST_CHART_AGING_PROMOTION_MS = 15_000;
 export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
 
@@ -248,8 +249,21 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     optionChain.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return optionChain[0].index;
   }
-  // Once no Entry, aged Account Feed, or option-chain work is waiting, promote
-  // the oldest chart that has waited 15s ahead of lower-priority research/scanner traffic.
+  // Keep Stock/F&O coverage moving when a continuous stream of display-only
+  // chart refreshes is queued. Entry, aged Account Feed and option-chain work
+  // remain ahead; scanner jobs are still subject to every shared REST budget.
+  const agedStockScans = eligible.filter(({ job }) =>
+    getRestRequestClass(job) === 'STOCK_SCANNER' &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_SCANNER_AGING_PROMOTION_MS
+  );
+  if (agedStockScans.length) {
+    agedStockScans.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedStockScans[0].index;
+  }
+  // Once no Entry, aged Account Feed, option-chain or aged Stock/F&O scan is
+  // waiting, promote the oldest chart that has waited 15s ahead of research.
   const agedCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
     Number.isFinite(Number(job.enqueuedAt)) &&

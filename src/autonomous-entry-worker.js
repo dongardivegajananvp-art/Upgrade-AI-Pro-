@@ -71,10 +71,10 @@ export function createAutonomousEntryWorker({
     const readyPinned = queue.findIndex(item => item.feedPinned && !item.yieldToUnpinned && item.nextAttemptAt <= timestamp);
     if (readyPinned >= 0) return readyPinned;
 
-    // A pinned candidate waiting for its premium breakout does not need to
-    // monopolize the single REST/verification worker: its socket feed continues
-    // updating independently. Use remaining setup-pin capacity for the next
-    // unpinned candidate, but never exceed the two-pin safety budget.
+    // A pinned candidate waiting for its first option tick or premium breakout
+    // does not need to monopolize the single REST/verification worker: its socket
+    // feed continues updating independently. Use remaining setup-pin capacity
+    // for the next unpinned candidate, but never exceed the two-pin safety budget.
     const pinnedCount = queue.filter(item => item.feedPinned).length;
     if (pinnedCount < Math.max(1, Number(maxConcurrentFeedPins) || 2)) {
       const unpinned = queue.findIndex(item => !item.feedPinned && item.nextAttemptAt <= timestamp);
@@ -160,7 +160,7 @@ export function createAutonomousEntryWorker({
         // Some safe intermediate waits (e.g. breakout confirmation or index refresh)
         // do not repeat feedPinned in their result object.
         item.feedPinned = result?.feedPinned === true || item.feedPinned === true;
-        item.yieldToUnpinned = item.feedPinned && result?.status === 'WAITING_FOR_OPTION_BREAKOUT';
+        item.yieldToUnpinned = item.feedPinned && ['WAITING_FOR_OPTION_BREAKOUT','WAITING_FOR_FRESH_OPTION_TICK'].includes(result?.status);
         if (item.feedPinned) {
           // Round-robin pinned candidates among themselves, but keep all of
           // them ahead of candidates that have not consumed a live feed pin.

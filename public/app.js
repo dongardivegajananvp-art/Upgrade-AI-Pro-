@@ -129,7 +129,9 @@ function registerTriggeredSetup(setup,underlying,contract) {
   const id=contract+'|'+String(setup.optionCandleTime||setup.confirmedAt||entryAt);
   const sameTrigger=activeSetups.find(row=>row.id===id);
   if(sameTrigger)return {ok:true,existing:true,row:sameTrigger};
-  const duplicate=activeSetups.find(row=>row.status==='ACTIVE'&&(row.contract===contract||row.underlying===underlying));
+  // A different verified option contract is independent even on the same underlying.
+  // Only an already-active exact contract is deduplicated here.
+  const duplicate=activeSetups.find(row=>row.status==='ACTIVE'&&row.contract===contract);
   if(duplicate)return {ok:true,existing:true,row:duplicate};
   // No daily or concurrent active-setup cap: retain every independent verified opportunity.
   const entry=Number(setup.entry),stopLoss=Number(setup.stopLoss),target=Number(setup.target),risk=entry-stopLoss,reward=target-entry;
@@ -371,8 +373,9 @@ async function refreshUniverseScan() {
     const activeCount=activeSetups.filter(row=>row.status==='ACTIVE').length;
     const availableSlots=resolveAvailableSetupSlots(data.availableSetupSlots);
     if(data.marketSession==='OPEN'&&availableSlots>0&&!userSelectedSymbol&&Array.isArray(data.top3)&&data.top3.length) {
-      const activeUnderlyings=new Set(activeSetups.filter(row=>row.status==='ACTIVE').map(row=>row.underlying));
-      const nextCandidate=data.top3.find(item=>item?.symbol&&!activeUnderlyings.has(item.symbol));
+      // Active setups do not suppress other independent strategy opportunities
+      // on the same underlying; exact option-contract duplicates are blocked server-side.
+      const nextCandidate=data.top3.find(item=>item?.symbol);
       if(nextCandidate&&['LONG','SHORT'].includes(nextCandidate.side)) {
         // PRICE_SETUP is intentionally unscored. It may be handed to the option
         // verifier, but cannot become a trade until fresh option confirmation,
@@ -386,9 +389,9 @@ async function refreshUniverseScan() {
     }
     container.replaceChildren();
     const lastScanAt=data.scanner?.lastScanAt?new Date(data.scanner.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'WAITING';
-    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.scanPerSlice||1)+' BUDGET · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · EST. FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
+    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.scanPerSlice||1)+' BUDGET · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · BEST-CASE FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
     const note=document.createElement('div');note.className='empty-inline';
-    note.textContent=(data.marketSession==='CLOSED'?'NSE MARKET CLOSED · LIVE SCANNER AND RESEARCH WARMUPS ARE PAUSED UNTIL THE NEXT REGULAR SESSION. ':'')+(Number(data.strategyChecksThisSlice||0)===0?'NO TRADE - DATA NAHI · Waiting for this slice’s verified history checks; Top 3 stays suppressed until a completed check is available. ':'')+'Twenty F&O symbols rotate into the live socket each minute; the REST governor currently permits '+(data.scanPerSlice||2)+' history scans per slice. Fresh Top-5 gainers are prioritized inside the active 20-symbol history slice; off-slice gainers remain observation-only until their rotation. The estimated full pass is '+(data.fullCycleMinutes??'—')+' minutes. Coverage is rolling, not simultaneous. Underlying candidates remain non-actionable until the selected option has its own fresh tick, completed 5m candle and premium breakout. Current candidates: '+(data.candidateCount||0)+'.';
+    note.textContent=(data.marketSession==='CLOSED'?'NSE MARKET CLOSED · LIVE SCANNER AND RESEARCH WARMUPS ARE PAUSED UNTIL THE NEXT REGULAR SESSION. ':'')+(Number(data.strategyChecksThisSlice||0)===0?'NO TRADE - DATA NAHI · Waiting for this slice’s verified history checks; Top 3 stays suppressed until a completed check is available. ':'')+'The 20-symbol WebSocket slice is held for 20 minutes. The REST governor allows at most '+(data.scanPerSlice||1)+' background history scan per minute; actual throughput can be lower while Entry/account requests use the shared budget. Fresh Top-5 gainers are prioritized inside the active 20-symbol socket slice; off-slice gainers remain observation-only until their rotation. Best-case full pass is '+(data.fullCycleMinutes??'—')+' minutes at one history scan per minute; actual coverage can take longer under shared REST-budget contention. Coverage is rolling, not simultaneous. Underlying candidates remain non-actionable until the selected option has its own fresh tick, completed 5m candle and premium breakout. Current candidates: '+(data.candidateCount||0)+'.';
     if(availableSlots===0) note.textContent+=' SETUP CAPACITY IS CURRENTLY FULL · NEXT CANDIDATES REMAIN IN THE SCANNER QUEUE.';
     container.append(note);
     const cycle=document.createElement('small');cycle.className='empty-inline';

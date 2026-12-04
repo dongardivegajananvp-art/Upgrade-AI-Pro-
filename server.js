@@ -10,7 +10,7 @@ import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-m
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -32,7 +32,6 @@ import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
-import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
 
@@ -680,6 +679,19 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   // history slot on an unused 15-minute request for every Entry candidate.
   const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
+  // Revalidate completed-candle windows after queued REST work. A request can
+  // be fresh when enqueued but one bar stale when its response arrives.
+  const underlyingHistoryFreshness = getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
+  const optionHistoryFreshness = getFiveMinuteEntryHistoryFreshness(optionHistory.candles,evaluationAt,1);
+  if (!underlyingHistoryFreshness.ok || !optionHistoryFreshness.ok) {
+    console.warn('[AUTONOMOUS_ENTRY] verified history became stale while queued:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract.symbol,
+      underlyingHistory:underlyingHistoryFreshness,optionHistory:optionHistoryFreshness,
+      evaluationAt:new Date(evaluationAt).toISOString()
+    }));
+    return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
+  }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
   if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
@@ -760,9 +772,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     };
   }
 
+  // Different verified option contracts on one underlying are independent setups.
+  // Deduplicate only the exact active contract; global socket capacity is enforced below.
   const duplicate = [...activeSetupLedger.values()].some(row =>
-    row.status === 'ACTIVE' && (row.underlying === pending.underlying || row.contract === pending.contract.symbol));
-  if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Underlying or exact option contract already has an active retained setup' };
+    row.status === 'ACTIVE' && row.contract === pending.contract.symbol);
+  if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Exact option contract already has an active retained setup' };
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
@@ -842,11 +856,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
   }
-  const active = hasActiveSetupConflict([...activeSetupLedger.values()],{underlying:candidate.symbol});
-  if (active) {
-    releaseAutonomousCandidate(key);
-    return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };
-  }
+  // Do not reject a candidate solely because this underlying already has an
+  // active setup. The official option contract is not known until discovery;
+  // exact-contract deduplication happens after verification below.
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
@@ -1600,8 +1612,18 @@ const server = http.createServer(async (req,res) => {
         }));
         // Re-read after REST work: never let history latency silently weaken the
         // strict 10-second underlying/option WebSocket freshness gates.
-        const latestMarket=getMarketData();
-        const latestUnderlying=getMarketTick(body.underlying),latestOption=getMarketTick(body.contract);
+        const evaluationAt=Date.now();
+        const underlyingFreshness=getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
+        const optionFreshness=getFiveMinuteEntryHistoryFreshness(optionHistory.candles,evaluationAt,1);
+        if(!underlyingFreshness.ok||!optionFreshness.ok){
+          console.warn('[SETUP_EVAL] blocked stale queued history:',JSON.stringify({
+            underlying:body.underlying,contract:body.contract,underlyingFreshness,optionFreshness,
+            evaluationAt:new Date(evaluationAt).toISOString()
+          }));
+          return {status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Verified 5-minute history became stale while FYERS REST was queued; retry after the next completed candle'};
+        }
+        const latestMarket=getMarketData(evaluationAt);
+        const latestUnderlying=getMarketTick(body.underlying,evaluationAt),latestOption=getMarketTick(body.contract,evaluationAt);
         if(!latestUnderlying?.fresh||latestUnderlying.symbol!==body.underlying)
           return {status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Underlying tick became stale while verified research history was loading'};
         if(!latestOption?.fresh||latestOption.symbol!==body.contract)
@@ -1611,7 +1633,7 @@ const server = http.createServer(async (req,res) => {
           underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
           optionCandles:optionHistory.candles,optionTick:latestOption,contract,
           dailyCandles:dailyHistory.candles,fifteenMinuteCandles:[],
-          isTopGainer,researchEnabled:false,now:Date.now()
+          isTopGainer,researchEnabled:false,now:evaluationAt
         });
         console.info('[SETUP_EVAL] completed:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,status:result.status,

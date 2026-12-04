@@ -101,12 +101,27 @@ export function createDurableAutonomousEntryWorker({
     try {
       const candidates = await getCandidates(timestamp);
       let newCandidateInserted = false;
+      let capacityReached = false;
       for (const candidate of Array.isArray(candidates) ? candidates : []) {
         const item = queueIdentity(candidate, timestamp);
         if (!item || seenCandidateKeys.has(item.candidateKey)) continue;
         discovered++;
         const result = await store.enqueue(item);
-        if (!result?.ok) throw new Error(result?.reason || 'Durable candidate enqueue failed');
+        if (!result?.ok) {
+          // Queue capacity is backpressure, not a storage outage. Leave this and
+          // later candidates undiscovered so a later scanner event can retry them.
+          // Most importantly, drain the candidates already accepted instead of
+          // pausing the worker with a full queue.
+          if (result.reason === 'DURABLE_QUEUE_CAPACITY_REACHED') {
+            capacityReached = true;
+            emit('DURABLE_QUEUE_CAPACITY_BACKPRESSURE', {
+              key:item.candidateKey,
+              queueDepth:result.queueDepth ?? null
+            });
+            break;
+          }
+          throw new Error(result?.reason || 'Durable candidate enqueue failed');
+        }
         seenCandidateKeys.add(item.candidateKey);
         while (seenCandidateKeys.size > 5_000) seenCandidateKeys.delete(seenCandidateKeys.values().next().value);
         if (result.inserted === true) {
@@ -115,7 +130,7 @@ export function createDurableAutonomousEntryWorker({
           emit('DURABLE_CANDIDATE_ENQUEUED', { key:item.candidateKey, queueDepth:result.queueDepth });
         }
       }
-      if (newCandidateInserted) {
+      if (newCandidateInserted || capacityReached) {
         if (pumping) pendingPump = true;
         else void pump();
       }

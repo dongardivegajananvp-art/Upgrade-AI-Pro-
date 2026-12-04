@@ -101,3 +101,7 @@ The current normalized active setup record does not persist verified lot size, c
 
 ### Main reconciliation — 2026-12-04
 - Reconciled the latest main-side archive audit documentation; portfolio risk modules remain isolated and unactivated.
+
+
+### Main reconciliation — 2026-12-04
+- Current main Entry queue TTL correction (#286) and latest ZIP/production audit are included; no changes to this PR's activation boundaries.

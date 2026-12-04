@@ -314,3 +314,22 @@ A later Render log query corrected the earlier short-window observation:
 - Re-listed both OneDrive subfolders. `New folder (2)` contains the 13,879,857-byte `ezyZip.zip`; `New folder (3)` contains the seven split parts for the large `1129_Spider_Setup.zip`.
 - Retried raw fetch of the small `ezyZip.zip`; Graph returned HTTP 403 `Database Is Read Only`. Its contents are still unverified in this session and it must not be equated with `1001A_Spider70Trial1.zip`.
 - The separate 1001A archive hash/CRC manifest is recorded in PR #284's `docs/spider70-archive-integrity-and-safe-use.md`; that manifest says it contains only the trial EXE. No executable was run.
+
+## Full live setup lifecycle proof and REST queue root-cause — 2026-12-04 14:08 IST
+
+### ADANIENT setup lifecycle
+- `SETUP_CONFIRMED` at 08:27:41 UTC / 13:57:41 IST for `NSE:ADANIENT26DEC2600CE`, strategy `EMA20_EMA50_TREND`, Entry ₹107.05, SL ₹104.95, Target ₹111.25, RR 2.0.
+- Exact option ticks arrived at 08:28:31 (₹107.00), 08:29:36 (₹107.00), and 08:30:39 UTC (₹106.00), each marked fresh on receipt.
+- At 08:31:51.845 UTC / 14:01:51.845 IST the server logged `STOP_LOSS_HIT`, active setup count 0, and the opportunity slot was released. At 08:31:52 UTC the active option pin count was 0 and a paced unsubscribe was issued.
+- The exact stop-loss exit price is not present in the inspected closure log; do not infer it. No broker order was placed (orders disabled).
+- This proves one full server-side setup lifecycle through SL closure and pin release, not trade execution or continuous 218-symbol coverage.
+
+### REST queue saturation evidence and follow-up
+- The same production session showed `autonomous-entry-option-chain` expiring at 75,001 ms (08:30:31 UTC); PR #281 extends that specific queue deadline to 180s.
+- At 08:35:29 UTC, priority-100 `setup-option-entry-5m` history expired at 90,000 ms. Other chart/research context jobs also expired while the shared budget was busy. No 1015/429 event was found in this inspected window.
+- PR #286 is a source-specific queue-age correction: autonomous and manual setup history jobs receive 180s; generic Entry jobs remain 90s. It does not increase the REST budget or bypass cooldown. Fresh exchange ticks and the exact latest completed candle are revalidated after dispatch, so expired/stale evidence still yields NO TRADE.
+- PR #286 CI/Verify was still running at the time of this audit update; do not claim it passed until the completed run results are read.
+
+### Pending integration status after rebase
+- PR #284 (durable Active Setup Ledger + event-driven Entry queue + shared FYERS cooldown) is rebased to current main and both CI/Verify checks pass. CI: 708 pass, 0 fail, 1 skip (real Upstash provider contract test); Verify: 697 pass, 0 fail, 12 skips (Redis integration tests run in the dedicated Redis 7 job). The dedicated Redis 7 job passed. Real Upstash and controlled Render restart proof remain pending.
+- PR #285 (isolated portfolio risk design) is rebased to current main and CI/Verify each pass 632/632 with no skips. It remains inactive until the user explicitly supplies an INR cap, lots basis, and fees/slippage reserve.

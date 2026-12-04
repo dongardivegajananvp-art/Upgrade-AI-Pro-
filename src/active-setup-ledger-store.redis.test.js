@@ -122,3 +122,43 @@ integration('Active Setup Ledger Redis Lua: independent session keys never cross
     redis('DEL', keyA, keyB);
   }
 });
+
+
+integration('Active Setup Ledger Redis Lua: a fresh adapter instance restores committed state', async () => {
+  const key = 'upgrade-ai-pro:test:active-ledger:restart-restore:' + process.pid;
+  redis('DEL', key + ':' + sessionDate);
+  try {
+    const firstProcessStore = createUpstashActiveSetupLedgerStore({
+      url: 'https://ledger-rest-test.invalid',
+      token: 'ledger-test-token',
+      key,
+      sessionDate,
+      fetchImpl: async (url, init) => {
+        const command = JSON.parse(init.body);
+        const raw = redis(...command.map(String));
+        return { ok: true, status: 200, async json() { return { result: raw }; } };
+      }
+    });
+    const saved = await firstProcessStore.replace({ expectedRevision: 0, setups: [active] });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.revision, 1);
+
+    // Recreate the adapter as a restarted application process would; Redis remains the authority.
+    const restartedProcessStore = createUpstashActiveSetupLedgerStore({
+      url: 'https://ledger-rest-test.invalid',
+      token: 'ledger-test-token',
+      key,
+      sessionDate,
+      fetchImpl: async (url, init) => {
+        const command = JSON.parse(init.body);
+        const raw = redis(...command.map(String));
+        return { ok: true, status: 200, async json() { return { result: raw }; } };
+      }
+    });
+    const restored = await restartedProcessStore.load();
+    assert.equal(restored.revision, 1);
+    assert.deepEqual(restored.setups, [active]);
+  } finally {
+    redis('DEL', key + ':' + sessionDate);
+  }
+});

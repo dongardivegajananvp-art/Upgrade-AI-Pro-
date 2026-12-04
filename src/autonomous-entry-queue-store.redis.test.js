@@ -82,9 +82,9 @@ integration('Redis Lua integration: enqueue is idempotent and capacity is enforc
     assert.equal(duplicate.ok, true);
     assert.equal(duplicate.inserted, false);
     assert.equal(second.inserted, true);
-    assert.deepEqual(overflow, { ok: false, reason: 'DURABLE_QUEUE_CAPACITY_REACHED' });
+    assert.deepEqual(overflow, { ok: false, reason: 'DURABLE_QUEUE_CAPACITY_REACHED', queueDepth: 2 });
   } finally {
-    redis('DEL', key);
+    cleanup(key, 'ABC|EMA|LONG|1', 'XYZ|EMA|LONG|1', 'PQR|EMA|LONG|1');
   }
 });
 
@@ -107,7 +107,7 @@ integration('Redis Lua integration: completed candidates release pending capacit
     assert.equal(next.queueDepth, 1);
     assert.equal(duplicateCompleted.inserted, false, 'completed candidate identity remains idempotent');
   } finally {
-    redis('DEL', key);
+    cleanup(key, 'ABC|EMA|LONG|CAPACITY', 'XYZ|EMA|LONG|CAPACITY');
   }
 });
 
@@ -146,7 +146,7 @@ integration('Redis Lua integration: leases recover after expiry and reject stale
     assert.equal(complete.hasPending, false);
     assert.equal(complete.nextWakeAt, null);
   } finally {
-    redis('DEL', key);
+    cleanup(key, 'ABC|EMA|LONG|2');
   }
 });
 
@@ -164,7 +164,7 @@ integration('Redis Lua integration: simultaneous workers cannot claim the same c
     assert.ok(['worker-A', 'worker-B'].includes(winners[0].item.leaseOwner));
     assert.equal(winners[0].item.attempts, 1);
   } finally {
-    redis('DEL', key);
+    cleanup(key, 'ABC|EMA|LONG|3');
   }
 });
 

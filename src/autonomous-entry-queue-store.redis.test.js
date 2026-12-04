@@ -158,15 +158,15 @@ integration('Redis Lua integration: active candidate lease can be renewed atomic
     evalLua(ENQUEUE_SCRIPT, key, candidate('ABC|EMA|LONG|RENEW'), 10);
     const claim = evalLua(CLAIM_SCRIPT, key, 1_000, 5_000, 'worker-A');
     const renewed = evalLua(RENEW_LEASE_SCRIPT, key, 'ABC|EMA|LONG|RENEW', 'worker-A', 4_000, 5_000);
-    const beforeRenewedDeadline = evalLua(CLAIM_SCRIPT, key, 9_000, 5_000, 'worker-B');
-    const staleRenew = evalLua(RENEW_LEASE_SCRIPT, key, 'ABC|EMA|LONG|RENEW', 'worker-A', 10_000, 5_000);
-    const reclaimed = evalLua(CLAIM_SCRIPT, key, 10_001, 5_000, 'worker-B');
+    const beforeRenewedDeadline = evalLua(CLAIM_SCRIPT, key, 8_999, 5_000, 'worker-B');
+    const reclaimed = evalLua(CLAIM_SCRIPT, key, 9_000, 5_000, 'worker-B');
+    const staleRenew = evalLua(RENEW_LEASE_SCRIPT, key, 'ABC|EMA|LONG|RENEW', 'worker-A', 9_001, 5_000);
     assert.equal(claim.item.leaseOwner, 'worker-A');
     assert.deepEqual(renewed, {ok:true,leaseUntil:9_000});
     assert.equal(beforeRenewedDeadline.item, null);
+    assert.equal(reclaimed.item.leaseOwner, 'worker-B');
     assert.equal(staleRenew.ok, false);
     assert.equal(staleRenew.reason, 'QUEUE_LEASE_OWNERSHIP_MISMATCH');
-    assert.equal(reclaimed.item.leaseOwner, 'worker-B');
   } finally {
     cleanup(key, 'ABC|EMA|LONG|RENEW');
   }

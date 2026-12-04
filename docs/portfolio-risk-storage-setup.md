@@ -2,7 +2,7 @@
 
 ## Current state
 
-The portfolio-risk modules are isolated and tested. They are **not connected to the production Entry path**. The existing one-active-setup-per-underlying rule remains in force. Do not enable same-underlying concurrency based on the presence of these modules alone.
+The portfolio-risk modules are isolated and tested. They are **not connected to the production Entry path**. Independent option contracts on the same underlying are allowed; only exact option-contract duplicates are blocked. Do not enable same-underlying concurrency based on the presence of these modules alone.
 
 The Render service definition currently uses the Free web-service plan and does not provision a Redis/Key Value service. This PR does not create an external database, Redis instance, or paid resource.
 
@@ -17,7 +17,6 @@ Required environment configuration:
 | `UPSTASH_REDIS_REST_URL` | Yes | HTTPS REST endpoint for the shared Redis database |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes | Secret bearer token; configure as a secret |
 | `UPGRADE_MAX_AGGREGATE_OPEN_RISK_INR` | Yes | Explicit positive INR ceiling; never guess or silently default |
-| `UPGRADE_MAX_ACTIVE_SETUPS_PER_UNDERLYING` | No | Positive integer; defaults to 1 |
 | `UPGRADE_PORTFOLIO_RISK_REDIS_KEY` | No | Key prefix; defaults to `upgrade-ai-pro:portfolio-risk:v1:nse` |
 
 The caller must provide the current NSE session date in `YYYY-MM-DD` format when constructing the store. The adapter appends that date to the Redis key, so one session's reservations cannot block the next session. Keys expire after seven days as a final cleanup guard; active setup lifecycle must still explicitly release closed reservations.
@@ -25,10 +24,10 @@ The caller must provide the current NSE session date in `YYYY-MM-DD` format when
 ## Safety behavior
 
 - Missing endpoint, token, or explicit INR cap means the environment factory returns `configured: false`; it does not silently create a local-only risk manager.
-- Invalid HTTPS URL, session date, limit, or concurrency setting prevents store construction.
+- Invalid HTTPS URL, session date, or aggregate risk limit prevents store construction.
 - A failed or malformed Redis response throws. The future Entry integration must catch that failure and reject new admission; it must never assume a reservation succeeded.
 - Duplicate setup IDs and exact option contracts are rejected.
-- Aggregate risk and same-underlying limits are checked inside one Redis Lua script.
+- Aggregate risk and exact-contract duplicate checks are checked inside one Redis Lua script.
 - Restore validates the complete replacement set before mutation. Existing reservations are retained for monitoring when restored risk exceeds the configured cap; new admissions must remain blocked.
 - This adapter stores risk reservations only. Production integration must also persist and restore the complete active setup record (Entry, SL, target, strategy, contract metadata, session date, and exit-monitor state) before enabling restart recovery.
 - A shared Redis store alone does not make multiple Render web instances safe. A single active monitoring/worker owner or a separately designed distributed ownership lease is required before multi-instance deployment.
@@ -49,5 +48,5 @@ The caller must provide the current NSE session date in `YYYY-MM-DD` format when
 - No Render service or Upstash database creation.
 - No secrets or INR risk budget.
 - No production Entry-flow integration.
-- No same-underlying concurrency enablement.
+- No artificial per-underlying concurrency cap; aggregate INR risk and exact-contract deduplication remain mandatory.
 - No merge or deployment.

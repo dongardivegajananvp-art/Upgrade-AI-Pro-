@@ -215,3 +215,56 @@ This update supersedes earlier references to PR #278/#279 being draft-only or wa
 - These merges do not by themselves deploy to Render. Deployment is deliberately scheduled after the live market session to avoid interrupting the existing FYERS WebSocket/session. Orders remain disabled.
 - PR #272 and #269 remain unmerged: their branch bases are stale and provider/restart evidence must be re-run against current main. In particular, #272's prior green Upstash job had empty URL/token and explicitly skipped the real provider test.
 - PR #267 remains design-only until the user provides an explicit positive INR aggregate-risk budget and lot assumptions. Do not guess.
+
+## Consolidated ZIP-to-project audit — 2026-12-04 (main `eee4cb6ebd9f9ccf79445f33a7b3018605f3f8ae`)
+
+This section supersedes the older snapshots above.
+
+### Archive integrity and source evidence
+- The seven split parts (659,996,819 bytes total) were reconstructed with ZIP split-volume handling. The reconstructed outer archive and nested `1129_Spider_Setup.zip` both pass `unzip -t`; the nested archive contains 46,437 entries.
+- The manual pattern tables contain 19 harmonic rows (IDs 0–18) and 17 chart-pattern rows (IDs 31–47).
+- The unprotected manual study files include ADL, Aroon, Chaikin, Keltner, Market Facilitation Index, NewIndicators, and Ulcer Index.
+- 22 QRY5 files are protected/encrypted. No cracking, password bypass, binary execution, EXE/DLL/BAT execution, or proprietary binary integration was performed.
+- The second 13,879,857-byte OneDrive archive is still inaccessible to the file connector (HTTP 403 Database Is Read Only); exact-name searches for `1001A_Spider70Trial1.zip` and related names returned no indexed item. Do not claim its contents are verified.
+
+### ZIP feature-to-code status
+
+| ZIP feature / evidence | Project status | Boundary |
+|---|---|---|
+| RSI, MACD, Bollinger, ADX, PSAR, session VWAP, previous-session pivots | **COMPLETED** before this audit (research foundation) | Research-only |
+| Ulcer Index, Keltner, Disparity, MFI, PAIN, Aroon, Chaikin | **COMPLETED** in PR #279 | Research-only; formulas documented in ZIP |
+| Accumulation/Distribution Line and CLV | **COMPLETED** in PR #282 | Research-only; standalone CLV/ADL and ADL series in Chaikin |
+| Harmonic ratio rows 0–18 | **COMPLETED** in PR #280 | Five confirmed alternating pivots; ratio candidates only |
+| Chart-pattern ratio rows 31–47 | **COMPLETED** in PR #280 | Ratio-qualified candidates plus source metadata; not full Spider visual parity |
+| Formula A spread/ratio; Formula G/H/I/J value transforms; Formula M2 prior-range breakout | **COMPLETED** in existing numeric-series helpers | Formula adaptations, not QRY5 parity |
+| Technical Query AST (AND/OR, allowlisted fields, bounded nesting, completed-FYERS-candle provenance) | **COMPLETED** as safe research foundation | Not wired to live Entry |
+| 8 named candle patterns in release notes; chart drawing, swing reversal %, harmonic in-progress/range reports, timeframe scanner UI | **PENDING** | Available source only gives feature names/behavior fragments; detailed formulas and parity tests not established |
+| Vortex, WaveTrend, GannLevels, VolumeOsc, RMI, McGinley Dynamic, Fourier Transform, Chandelier Exit | **PENDING formula/specification audit** | Release notes name the features but the retrieved unprotected archive does not provide sufficient exact parameter/formula definitions; do not invent Spider parity |
+| N-bar Volume Weighted Average Price | **PENDING** | Release note says it accepts N bars, but retrieved source lacks its exact price input and averaging formula |
+| Exact protected QRY5 formula parity | **PENDING / BLOCKED** | Requires the legitimate password or unprotected exports |
+| Spider Strategy Test / portfolio optimization parity | **NOT IMPLEMENTED** | StrategyDesign manual describes a separate daily-chart historical tester; this is not a live F&O strategy specification |
+
+### Main-branch changes merged today
+- PR #278 `8e5ae071b9e20a231217c04cc0ec1e7178b0d27e`: selects the confirmed strategy candidate matching the verified CE/PE contract in manual Entry evaluation; pinned autonomous strategy identity remains enforced.
+- PR #279 `e9c89aa407e0d72ec09f97003a1a01a760894db6`: seven additional manual indicators and Technical Query fields, research-only.
+- PR #280 `afa4a33176441e7e4cb900be0b2bcaa9e8e9c6dc`: all 19 harmonic and 17 chart-pattern ratio catalogues, Between/At/Ignore semantics, confirmed-pivot candidate detectors, research-only.
+- PR #282 `d8d77fc5fb52c085c54638f51fe3ebd062625e10`: standalone CLV/ADL calculation and safe query projection.
+- PR #281 `eee4cb6ebd9f9ccf79445f33a7b3018605f3f8ae`: extends only the autonomous Entry option-chain request's local queue TTL from 75s to 180s after production logs proved expiry at exactly 75s. Shared REST budgets, pacing, cooldown and queue bounds are unchanged.
+
+### Live Stock F&O evidence before deployment
+- Render still runs the previously deployed commit `50963a481ec5f7d7701d0003cf555d9040b7d5f2`; auto-deploy is off. These main-branch merges are not yet live.
+- Current production logs show fresh F&O underlying ticks and an ADANIENT 2600 PE exact option tick. Its evaluated latest completed option candle was bearish for the required PE confirmation, so `DATA_UNAVAILABLE_NO_TRADE` was correct.
+- 360ONE 1220 CE official contract was verified (lot 500, tick 0.05); its option-history candle was bullish and Entry reached `WAITING_FOR_OPTION_BREAKOUT`. The socket subscribe request was sent, but no subsequent exact 360ONE option tick was observed in the inspected log window. This does not prove an SDK failure; it may be a no-trade/illiquid contract or provider feed issue. No Entry/SL/target was fabricated.
+- One autonomous option-chain discovery request expired at the old 75s queue deadline. PR #281 addresses that specific queue TTL; post-deploy verification is still required.
+- No 429/1015 event was present in the inspected production log window (07:30–08:11 UTC on 2026-12-04); this does not prove permanent immunity.
+
+### Other pending PRs and hard blockers
+- PR #272 durable FYERS 1015 cooldown: keep unmerged until rebased to current main, real Upstash provider test actually executes with configured secrets, and controlled Render restart proof passes. Its earlier green provider job had empty URL/token and the integration test was skipped.
+- PR #269 autonomous Entry restart recovery: keep unmerged until rebased, shared-store and controlled restart tests pass, and the full active-setup restore lifecycle is verified. It does not restore FYERS authentication.
+- PR #267 portfolio risk budget: design only; requires an explicit positive INR aggregate-risk cap and explicit lot assumptions. Never guess these values.
+- Live 218-symbol F&O full-pass coverage: still unproven; ideal estimate remains 238 minutes at one history request/minute, excluding provider delays/retries/staleness.
+- Full option tick → completed candle → premium breakout → Entry/SL/Target/RR proof: pending.
+- Index Engine remains separate and is not part of this Stock F&O completion batch.
+
+### Deployment boundary
+All merges above are source/main completion only. Render deployment is intentionally held until the NSE session closes because this Free single-instance service restarts on deploy and may lose the active FYERS server session. After deployment, verify service health, FYERS session restoration, socket freshness, the 180s option-chain queue behavior, and Entry gates. Orders remain disabled.

@@ -48,16 +48,10 @@ export function estimateOptionSetupRisk({
  */
 export function createPortfolioRiskManager({
   aggregateLimitInr,
-  maxActiveSetupsPerUnderlying = 1,
   initialReservations = []
 } = {}) {
   const limit = parseAggregateRiskLimit(aggregateLimitInr);
-  const maxPerUnderlying = Number(maxActiveSetupsPerUnderlying);
   const reservations = new Map();
-
-  if (!Number.isInteger(maxPerUnderlying) || maxPerUnderlying < 1) {
-    throw new TypeError('maxActiveSetupsPerUnderlying must be a positive integer');
-  }
 
   for (const item of initialReservations) {
     if (!item?.id || !item?.underlying || !item?.contract || !positiveFinite(item.riskInr)) {
@@ -101,10 +95,6 @@ export function createPortfolioRiskManager({
     if ([...reservations.values()].some(item => item.contract === contract)) {
       return { ok: false, reason: 'DUPLICATE_OPTION_CONTRACT_ALREADY_RESERVED', snapshot: snapshot() };
     }
-    const sameUnderlying = [...reservations.values()].filter(item => item.underlying === underlying);
-    if (sameUnderlying.length >= maxPerUnderlying) {
-      return { ok: false, reason: 'MAX_ACTIVE_SETUPS_PER_UNDERLYING_REACHED', snapshot: snapshot() };
-    }
     const currentRisk = [...reservations.values()].reduce((sum, item) => sum + item.riskInr, 0);
     const proposedRisk = Number(candidate.riskInr);
     if (currentRisk + proposedRisk > limit.limitInr + 1e-9) {
@@ -142,17 +132,13 @@ export function createPortfolioRiskManager({
       }
       reservations.set(id, { id, underlying, contract, riskInr: Number(item.riskInr) });
     }
-    const rows = [...reservations.values()];
-    const perUnderlyingExceeded = rows.some(row =>
-      rows.filter(other => other.underlying === row.underlying).length > maxPerUnderlying
-    );
-    const total = rows.reduce((sum, row) => sum + row.riskInr, 0);
-    if (perUnderlyingExceeded || (limit.valid && total > limit.limitInr + 1e-9)) {
+    const total = [...reservations.values()].reduce((sum, row) => sum + row.riskInr, 0);
+    if (limit.valid && total > limit.limitInr + 1e-9) {
       // Existing active setups remain represented for monitoring. Do not drop
       // them merely because today's configured budget is lower than restored risk.
       return {
         ok: false,
-        reason: perUnderlyingExceeded ? 'RESTORED_UNDERLYING_CONCURRENCY_EXCEEDS_LIMIT' : 'RESTORED_RISK_EXCEEDS_CONFIGURED_LIMIT',
+        reason: 'RESTORED_RISK_EXCEEDS_CONFIGURED_LIMIT',
         monitoringOnly: true,
         snapshot: snapshot()
       };

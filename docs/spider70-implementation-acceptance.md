@@ -32,9 +32,9 @@ This change introduces a reusable **research-only** technical studies library an
 
 ## Latest verification snapshot
 
-- Latest PR head at this snapshot: `b1d92d2fd27521d729925400dfb53415714e483f`.
-- CI: 582/582 tests passed, 0 failures.
-- Verify: 582/582 tests passed, 0 failures.
+- Latest code head before this documentation update: `06d390bf16a055e62e06931bb539e35f40261f10`.
+- CI: 592/592 tests passed, 0 failures.
+- Verify: 592/592 tests passed, 0 failures.
 
 ## Required follow-up gates
 
@@ -90,3 +90,32 @@ Not yet implemented as a configurable general formula language: arbitrary spread
 - .dat and .tl4: inventory exists, but no validated semantic schema.
 - No decoder has been promoted into the production market-data path. A future offline-only parser would require multiple known-good sample records, field-level reconciliation against vendor exports, timezone/unit confirmation, and round-trip fixtures before even research use.
 - No legacy Spider network endpoints, firewall allowlists, license downloads or updater endpoints are used.
+
+
+## Formula-study catalogue mapping — extended review
+
+The recovered workbook contains 42 formula-study entries and the query-condition dictionary contains 80 rows (including indicator terminology and headings). This is documented vocabulary only; it does not expose the encrypted QRY5 query bodies.
+
+### Safely implemented reusable subset
+
+- A1 spread; B1/B2 ratios; B3/B4 relative differences with explicit denominator choice.
+- C1/C3/C4 two-to-four-series sums; C2 rolling sums/averages; D series product.
+- E1 multiply-by-factor; E2 subtract-constant; K2 natural log with positive-domain validation; K constant series.
+- F past-only lagged series. Future-shift semantics are deliberately not implemented because they can introduce look-ahead into a live scanner.
+- G positive/negative magnitude and positive-only/negative-only transforms.
+- H above/below/inside/outside/equal threshold studies.
+- L range position; M previous-range breakout; M3/M4 running all-time high/low.
+- N1 crossover events and N2 above/below state.
+- P1 session cumulative volume; P4 current volume versus previous-N average; P7 current bar volume as a percentage of previous-N sum or average. P3/P5/P6 can be composed from rolling aggregates, past-only lag, spread/ratio and VWAP primitives, but no single exact legacy parity wrapper is claimed.
+- T1 EMA-based trend state; T2 candle breakup.
+
+### Intentionally not ported as live behavior
+
+- P2 intraday cumulative quantity projected onto a daily chart is not implemented; its aggregation semantics and chart alignment need exact reference samples.
+- U1 chart time separators are UI-only and not a trading signal; no runtime separator code is added here.
+- Future-directed shifts and any formula that reads later bars are excluded to prevent look-ahead.
+- Other indicator families named in the legacy manual (e.g. Keltner, MFI, OBV, PVT, CCI, Aroon, TRIX) are not claimed implemented by this PR. They require independent definitions, warm-up and fixture review.
+
+### Validation boundary
+
+All numeric formula inputs reject null, blank and boolean coercions. Division by zero produces null/unavailable rather than fabricated values. Lookback calculations use only the current and prior completed observations, with explicit exclusion of the signal bar where required. All formula helpers remain research-only and cannot authorize an Entry.

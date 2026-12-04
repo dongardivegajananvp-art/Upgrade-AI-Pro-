@@ -1,16 +1,17 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, configureRestSafetyStore } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -34,6 +35,16 @@ import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
+import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
+import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
+import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
+import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
+import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
+import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
+const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
+configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
+configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
+let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -90,16 +101,35 @@ let fyersRefreshRetryAt = 0;
 let fyersRefreshMonitorTimer = null;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
+let activeSetupLedgerController = null;
+let activeSetupLedgerRestorePromise = null;
+let activeSetupLedgerDurabilityStatus = 'LEGACY_BROWSER_RESTORE_REQUIRED';
+let durableLedgerMutationQueue = Promise.resolve();
+let durableLifecycleCommitPending = false;
 function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   const sessionDate=getNseSessionDate(now);
   if(sessionDate===activeSetupSessionDate)return false;
   const previousSession=activeSetupSessionDate;
+  // Candidate option-feed pins are process-local and session-scoped too.
+  // Release every old candidate pin before clearing the retained trade pins,
+  // otherwise stale subscriptions can survive the NSE session rollover.
+  for (const key of [...autonomousEntryPending.keys()]) releaseAutonomousCandidate(key);
   activeSetupLedger.clear();
   recentlyClosedSetupByUnderlying.clear();
   setActiveTradeOptionSymbols([]);
   lastPinnedActiveSetupContractsKey='';
   activeSetupSessionDate=sessionDate;
-  console.info('[ACTIVE_SETUPS] daily NSE session reset:',JSON.stringify({previousSession,sessionDate,cleared:true,orders:'DISABLED'}));
+  durableAutonomousEntryWorker?.stop();
+  durableAutonomousEntryWorker=null;
+  durableWorkerStartedAtMs=0;
+  activeSetupLedgerController=null;
+  activeSetupLedgerRestorePromise=null;
+  durableLedgerMutationQueue=Promise.resolve();
+  durableLifecycleCommitPending=false;
+  const hasDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  const hasCompleteDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()&&String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  activeSetupLedgerDurabilityStatus=hasDurableConfig?(hasCompleteDurableConfig?'DURABLE_LEDGER_RESTORE_PENDING':'DURABLE_LEDGER_CONFIGURATION_INVALID'):'LEGACY_BROWSER_RESTORE_REQUIRED';
+  console.info('[ACTIVE_SETUPS] daily NSE session reset:',JSON.stringify({previousSession,sessionDate,cleared:true,durableRestoreRequired:hasCompleteDurableConfig,orders:'DISABLED'}));
   return true;
 }
 let fnoStrategyScanBusy = false;
@@ -122,6 +152,8 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
 let autonomousEntryWorker = null;
+let durableAutonomousEntryWorker = null;
+let durableWorkerStartedAtMs = 0;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
 const fnoSymbolScanLedger = new Map();
@@ -393,6 +425,7 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         fnoStrategyScanBusy=false;
       }
+      publishDurableEntryCandidates();
       return;
     }
     if (fnoStrategyScanCursor>=scanLimit) return;
@@ -528,6 +561,7 @@ function startFnoStrategyScanner() {
         rssBytes:memory.rss,
         heapUsedBytes:memory.heapUsed
       }));
+      publishDurableEntryCandidates();
     }
     if (fnoStrategyScanCursor>=scanLimit && fnoStrategyScanLoggedRotation!==snapshot.rotationIndex) {
       fnoStrategyScanLoggedRotation=snapshot.rotationIndex;
@@ -553,37 +587,138 @@ function startFnoStrategyScanner() {
 function isFnoMasterCurrent() {
   return fnoUniverseLoadedDate === getNseSessionDate();
 }
-function updateActiveSetupLifecycle(market) {
-  resetActiveSetupSessionIfNeeded();
-  const ticksBySymbol = new Map((market.activeOptionTicks || []).map(row => [row.symbol, row.tick]));
-  for (const [id, setup] of activeSetupLedger) {
-    if (setup.status !== 'ACTIVE') continue;
-    const tick = ticksBySymbol.get(setup.contract);
-    const updated=updateActiveSetupFromTick(setup,tick,Date.now());
-    activeSetupLedger.set(id,updated);
-    if(updated.status!=='ACTIVE') {
-      const cached=getCachedResearchHistories().fiveMinute.get(setup.underlying);
-      const closedAt=updated.closedAt||new Date().toISOString();
+function serializeActiveSetupForDurableLedger(setup) {
+  return {
+    id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
+    strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
+    setupCandleTime:setup.setupCandleTime,status:setup.status,
+    exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,
+    closedAt:setup.status==='ACTIVE'?null:setup.closedAt
+  };
+}
+function validateDurableActiveSetup(row) {
+  if (!row || row.sessionDate !== getNseSessionDate() || !['ACTIVE','STOP_LOSS_HIT','TARGET_HIT'].includes(row.status)) return null;
+  const normalized=normalizeActiveSetup(row);
+  if (!normalized) return null;
+  if (row.status !== 'ACTIVE' && (!Number.isFinite(Number(row.exitPrice)) || !Number.isFinite(Date.parse(row.closedAt)))) return null;
+  return {
+    ...normalized,status:row.status,
+    exitPrice:row.status==='ACTIVE'?null:Number(row.exitPrice),
+    closedAt:row.status==='ACTIVE'?null:new Date(row.closedAt).toISOString(),
+    feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null
+  };
+}
+function applyDurableActiveSetupSnapshot(setups, meta={}) {
+  const rows=setups.map(row=>({...row}));
+  const contracts=[...new Set(rows.filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
+  if (!['RESTORE','SETUP_CREATED'].includes(meta.reason)) {
+    const subscription=setActiveTradeOptionSymbols(contracts);
+    if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') throw new Error(subscription.reason||'Durable active setup option pins could not be updated');
+  }
+  activeSetupLedger.clear();
+  recentlyClosedSetupByUnderlying.clear();
+  for (const row of rows) {
+    activeSetupLedger.set(row.id,row);
+    if (row.status !== 'ACTIVE') {
+      const closedAt=row.closedAt||new Date().toISOString();
       const closedAtMs=Date.parse(closedAt);
-      const closedCandleTime=Number.isFinite(closedAtMs)?Math.floor(closedAtMs/300_000)*300:
-        Number(setup.setupCandleTime||cached?.candles?.at(-1)?.time||0);
-      recentlyClosedSetupByUnderlying.set(setup.underlying,{
-        closedCandleTime,closedAt,status:updated.status,contract:setup.contract
-      });
-      console.info('[OPPORTUNITY_CYCLE] setup closed; slot released and next scan remains enabled:',JSON.stringify({
-        id,underlying:setup.underlying,contract:setup.contract,status:updated.status,
-        activeCount:[...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').length,
-        setupCandleTime:closedCandleTime,closedAt:updated.closedAt||null
-      }));
+      const closedCandleTime=Number.isFinite(closedAtMs)?Math.floor(closedAtMs/300_000)*300:Number(row.setupCandleTime||0);
+      recentlyClosedSetupByUnderlying.set(row.underlying,{closedCandleTime,closedAt,status:row.status,contract:row.contract});
     }
   }
-  const activeContracts = [...new Set([...activeSetupLedger.values()].filter(row => row.status === 'ACTIVE').map(row => row.contract))];
-  const activeContractsKey = activeContracts.join('|');
-  if (activeContractsKey !== lastPinnedActiveSetupContractsKey) {
-    setActiveTradeOptionSymbols(activeContracts);
-    lastPinnedActiveSetupContractsKey = activeContractsKey;
+  lastPinnedActiveSetupContractsKey=contracts.join('|');
+}
+function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
+  const run=durableLedgerMutationQueue.then(async()=>{
+    if (!activeSetupLedgerController || activeSetupLedgerController.state().status !== 'READY') return {ok:false,reason:'DURABLE_LEDGER_NOT_READY'};
+    const current=[...activeSetupLedger.values()].map(serializeActiveSetupForDurableLedger);
+    const next=compactActiveSetupLedgerRows(mutator(current));
+    if (beforeCommit) {
+      const readiness=await beforeCommit(next);
+      if (readiness?.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') return {ok:false,reason:readiness?.reason||'ACTIVE_TRADE_OPTIONS_PIN_FAILED'};
+    }
+    return activeSetupLedgerController.commit({setups:next,reason});
+  });
+  durableLedgerMutationQueue=run.catch(()=>{});
+  return run;
+}
+function initializeDurableActiveSetupLedger() {
+  const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
+  const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
+  if (!url && !token) return false;
+  if (!url || !token) {
+    activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
+    console.error('[ACTIVE_SETUPS] durable ledger requires both Upstash REST URL and token; autonomous Entry remains paused');
+    return false;
   }
-  market.activeSetups = [...activeSetupLedger.values()].map(row => ({...row}));
+  if (activeSetupLedgerController && activeSetupLedgerRestorePromise) return true;
+  try {
+    const sessionDate=getNseSessionDate();
+    const store=createUpstashActiveSetupLedgerStore({url,token,sessionDate});
+    activeSetupLedgerController=createActiveSetupLedgerController({
+      store,validateSetup:validateDurableActiveSetup,
+      pinContracts:contracts=>setActiveTradeOptionSymbols(contracts),
+      startWorker:()=>startAutonomousEntryWorker(),
+      onCommit:applyDurableActiveSetupSnapshot
+    });
+    activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_RESTORE_PENDING';
+    activeSetupLedgerRestorePromise=activeSetupLedgerController.restore().then(result=>{
+      activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_READY';
+      console.info('[ACTIVE_SETUPS] durable server ledger restored; exact active contracts pinned before worker start:',JSON.stringify({sessionDate,revision:result.revision,setupCount:result.setups.length,workerStatus:result.worker?.status||null,orders:'DISABLED'}));
+      return result;
+    }).catch(error=>{
+      activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+      console.error('[ACTIVE_SETUPS] durable restore failed; Entry remains paused and no memory fallback is allowed:',String(error?.message||error).slice(0,180));
+      return null;
+    });
+    return true;
+  } catch(error) {
+    activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+    console.error('[ACTIVE_SETUPS] durable ledger initialization failed; Entry remains paused:',String(error?.message||error).slice(0,180));
+    return false;
+  }
+}
+function updateActiveSetupLifecycle(market) {
+  resetActiveSetupSessionIfNeeded();
+  const ticksBySymbol=new Map((market.activeOptionTicks||[]).map(row=>[row.symbol,row.tick]));
+  const durableMode=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  const terminalUpdates=[];
+  for (const [id,setup] of activeSetupLedger) {
+    if (setup.status!=='ACTIVE') continue;
+    const updated=updateActiveSetupFromTick(setup,ticksBySymbol.get(setup.contract),Date.now());
+    if (updated.status!=='ACTIVE') {
+      if (durableMode) terminalUpdates.push({id,setup,updated});
+      else activeSetupLedger.set(id,updated);
+      if (!durableMode) {
+        const cached=getCachedResearchHistories().fiveMinute.get(setup.underlying);
+        const closedAt=updated.closedAt||new Date().toISOString();
+        const closedAtMs=Date.parse(closedAt);
+        const closedCandleTime=Number.isFinite(closedAtMs)?Math.floor(closedAtMs/300_000)*300:Number(setup.setupCandleTime||cached?.candles?.at(-1)?.time||0);
+        recentlyClosedSetupByUnderlying.set(setup.underlying,{closedCandleTime,closedAt,status:updated.status,contract:setup.contract});
+        console.info('[OPPORTUNITY_CYCLE] setup closed; slot released and next scan remains enabled:',JSON.stringify({id,underlying:setup.underlying,contract:setup.contract,status:updated.status,activeCount:[...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').length,setupCandleTime:closedCandleTime,closedAt:updated.closedAt||null}));
+      }
+    } else activeSetupLedger.set(id,updated);
+  }
+  if (durableMode && terminalUpdates.length && !durableLifecycleCommitPending && activeSetupLedgerController?.state().status==='READY') {
+    durableLifecycleCommitPending=true;
+    const terminalById=new Map(terminalUpdates.map(item=>[item.id,item.updated]));
+    enqueueDurableLedgerMutation(current=>current.map(row=>terminalById.has(row.id)?serializeActiveSetupForDurableLedger(terminalById.get(row.id)):row),'SL_TARGET_TERMINAL_TRANSITION')
+      .then(result=>{
+        if (!result.ok) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+        else for (const item of terminalUpdates) console.info('[OPPORTUNITY_CYCLE] terminal setup durably committed before option pin release:',JSON.stringify({id:item.id,underlying:item.setup.underlying,contract:item.setup.contract,status:item.updated.status,revision:result.revision}));
+      }).catch(error=>{
+        activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+        console.error('[ACTIVE_SETUPS] terminal lifecycle persistence failed; setup remains active and pinned:',String(error?.message||error).slice(0,180));
+      }).finally(()=>{durableLifecycleCommitPending=false;});
+  }
+  if (!durableMode) {
+    const activeContracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
+    const activeContractsKey=activeContracts.join('|');
+    if(activeContractsKey!==lastPinnedActiveSetupContractsKey){setActiveTradeOptionSymbols(activeContracts);lastPinnedActiveSetupContractsKey=activeContractsKey;}
+  }
+  market.activeSetups=[...activeSetupLedger.values()].map(row=>({...row}));
+  market.activeSetupLedgerDurability={status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null};
   return market;
 }
 function startActiveSetupMonitor() {
@@ -592,8 +727,7 @@ function startActiveSetupMonitor() {
     resetActiveSetupSessionIfNeeded();
     if (!isNseRegularSession(Date.now())) return;
     if (![...activeSetupLedger.values()].some(row => row.status === 'ACTIVE')) return;
-    // Tick-driven exit monitoring runs server-side; it does not depend on the
-    // browser polling /api/market-data or remaining open after setup trigger.
+    // Tick-driven exit monitoring is server-side and independent of browser polling.
     updateActiveSetupLifecycle(getMarketData());
   }, 1000);
   activeSetupMonitorTimer.unref?.();
@@ -621,6 +755,8 @@ function normalizeActiveSetup(input) {
 }
 
 function getAutonomousEntryCandidates(now = Date.now()) {
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
   // Stock candidates are gated by their own fresh tick and completed candles;
@@ -659,6 +795,7 @@ function releaseAutonomousCandidate(key) {
 }
 
 async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()) {
+  const sessionDateAtStart = getNseSessionDate(now);
   const underlyingTick = getMarketTick(pending.underlying, now);
   // Stock Entry validation depends on this stock and its exact option contract,
   // never on unrelated spot-index ticks.
@@ -679,6 +816,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   // history slot on an unused 15-minute request for every Entry candidate.
   const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
+  if (getNseSessionDate(evaluationAt)!==sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
   // Revalidate completed-candle windows after queued REST work. A request can
   // be fresh when enqueued but one bar stale when its response arrives.
   const underlyingHistoryFreshness = getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2);
@@ -777,6 +915,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const duplicate = [...activeSetupLedger.values()].some(row =>
     row.status === 'ACTIVE' && row.contract === pending.contract.symbol);
   if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Exact option contract already has an active retained setup' };
+  const commitGateAt=Date.now();
+  if (getNseSessionDate(commitGateAt)!==sessionDateAtStart || !isNseSignalWindow(commitGateAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over before the verified setup could be retained'};
+  const commitUnderlyingTick=getMarketTick(pending.underlying,commitGateAt);
+  const commitOptionTick=getMarketTick(pending.contract.symbol,commitGateAt);
+  if (!isFreshFnoTick(commitUnderlyingTick,commitGateAt) || !isFreshFnoTick(commitOptionTick,commitGateAt)) return {retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Underlying or exact option tick became stale before setup retention; no Entry was committed'};
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
@@ -790,8 +933,33 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') {
     return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:subscription.reason||'FYERS live option monitoring capacity is unavailable; setup was not retained' };
   }
-  activeSetupLedger.set(retained.id,retained);
-  updateActiveSetupLifecycle(getMarketData());
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured) {
+    const persisted=await enqueueDurableLedgerMutation(
+      current=>[...current,serializeActiveSetupForDurableLedger(retained)],
+      'SETUP_CREATED',
+      next=>{
+        const commitAt=Date.now();
+        if (getNseSessionDate(commitAt)!==sessionDateAtStart || !isNseSignalWindow(commitAt)) {
+          return {status:'NSE_SESSION_CLOSED',reason:'NSE session closed or rolled over before durable setup commit'};
+        }
+        return setActiveTradeOptionSymbols([...new Set(next.filter(row=>row.status==='ACTIVE').map(row=>row.contract))]);
+      }
+    );
+    if (!persisted.ok) {
+      const previousContracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
+      const rollback=setActiveTradeOptionSymbols(previousContracts);
+      if(rollback.status==='ACTIVE_TRADE_OPTIONS_PINNED')lastPinnedActiveSetupContractsKey=previousContracts.join('|');
+      if (persisted.reason==='NSE session closed or rolled over before durable setup commit') {
+        return {status:'OUTSIDE_NSE_SESSION',reason:persisted.reason};
+      }
+      activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+      return {status:'DURABLE_LEDGER_WRITE_FAILED_NO_TRADE',reason:persisted.reason||'Active setup could not be durably retained; Entry paused'};
+    }
+  } else {
+    activeSetupLedger.set(retained.id,retained);
+    updateActiveSetupLifecycle(getMarketData());
+  }
   console.info('[AUTONOMOUS_ENTRY] setup retained:',JSON.stringify({
     id:retained.id,underlying:retained.underlying,contract:retained.contract,
     strategy:retained.strategy,entry:retained.entry,stopLoss:retained.stopLoss,
@@ -802,8 +970,13 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) {
+    return {status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; Entry admission remains paused'};
+  }
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
+  const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
   if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {
     const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);
@@ -864,6 +1037,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!pending) {
     const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
       getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain'));
+    if (getNseSessionDate()!==sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
     const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;
     if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
@@ -935,6 +1109,31 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
 }
 
 function startAutonomousEntryWorker() {
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured) {
+    if (durableAutonomousEntryWorker) return durableAutonomousEntryWorker.snapshot();
+    const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate(),leaseMs:300_000});
+    if (!queueConfig.configured || !queueConfig.store) throw new Error(queueConfig.reason||'Durable Autonomous Entry queue storage is unavailable');
+    durableWorkerStartedAtMs=Date.now();
+    durableAutonomousEntryWorker=createDurableAutonomousEntryWorker({
+      store:queueConfig.store,
+      getCandidates:getAutonomousEntryCandidates,
+      processCandidate:processAutonomousEntryCandidate,
+      isSessionOpen:isNseSignalWindow,
+      isCandidateRediscoveryReady:(row,timestamp)=>{
+        const scan=fnoSymbolScanLedger.get(String(row.underlying||''));
+        const scanAt=Date.parse(scan?.scannedAt||'');
+        const sourceCandleTime=Number(row.sourceCandleTime);
+        const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
+        const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
+        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=10*60*1000;
+        return scannerRevalidated||candidateExpired;
+      },
+      workerId:'upgrade-ai-pro:'+process.pid+':'+randomUUID(),
+      onEvent:event=>console.info('[AUTONOMOUS_ENTRY_DURABLE_WORKER]',JSON.stringify(event))
+    });
+    return durableAutonomousEntryWorker.start();
+  }
   if (autonomousEntryWorker) return autonomousEntryWorker.snapshot();
   autonomousEntryWorker = createAutonomousEntryWorker({
     getCandidates:getAutonomousEntryCandidates,
@@ -945,6 +1144,11 @@ function startAutonomousEntryWorker() {
     onEvent:event=>console.info('[AUTONOMOUS_ENTRY_WORKER]',JSON.stringify(event))
   });
   return autonomousEntryWorker.start();
+}
+function publishDurableEntryCandidates() {
+  if (durableAutonomousEntryWorker && activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY') {
+    void durableAutonomousEntryWorker.discover();
+  }
 }
 
 function getSessionMarketData() {
@@ -982,6 +1186,10 @@ function startFyersRefreshMonitor() {
 }
 
 function ensureFyersMarketStarted() {
+  if (!sharedFyersSafetyStateReady) return {status:'COOLDOWN_STORE_UNAVAILABLE',reason:'Shared FYERS cooldown state has not been verified'};
+  const hasDurableUrl=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim());
+  const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
   startFyersRefreshMonitor();
   const market = startMarketSocket();
   // Stock Engine is continuous. Index Engine is explicitly opt-in per user request.
@@ -1039,6 +1247,7 @@ function ensureFyersMarketStarted() {
         catch { setSelectedOptionSymbol(null); }
       }
       fnoUniverseLoadedDate = date;
+      if (String(process.env.UPSTASH_REDIS_REST_URL||'').trim() || String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim()) initializeDurableActiveSetupLedger();
       fnoUniverseLoadRetryAt = 0;
       fnoUniverseLoadAttempt = 0;
       startFnoStrategyScanner();
@@ -1105,7 +1314,38 @@ const server = http.createServer(async (req,res) => {
       const cookie=createRestSafetyCookie({appId,appSecret,state});
       return cookie ? `fyers_rest_safety=${cookie.value}; Max-Age=${cookie.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax` : null;
     };
-    ensureFyersMarketStarted();
+    let sharedSafetyReady = fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
+    if (fyersRestSafetyStoreConfiguration.store) {
+      try {
+        const sharedSafety = await fyersRestSafetyStoreConfiguration.store.read();
+        if (sharedSafety) {
+          restoreRestSafetyState(sharedSafety);
+          restoreSocketRateLimitState(sharedSafety);
+        }
+        const localSafety = {...getRestSafetyState(),...getSocketRateLimitState()};
+        const localRestDeadline = Number(localSafety.cooldownUntil) || 0;
+        const localSocketDeadline = Number(localSafety.socketCooldownUntil) || 0;
+        const sharedRestDeadline = Number(sharedSafety?.cooldownUntil) || 0;
+        const sharedSocketDeadline = Number(sharedSafety?.socketCooldownUntil) || 0;
+        if (localRestDeadline > sharedRestDeadline || localSocketDeadline > sharedSocketDeadline) {
+          const mergedSafety = await fyersRestSafetyStoreConfiguration.store.persist(localSafety);
+          if (mergedSafety) {
+            restoreRestSafetyState(mergedSafety);
+            restoreSocketRateLimitState(mergedSafety);
+          }
+        }
+        sharedFyersSafetyStateReady = true;
+      } catch (error) {
+        sharedSafetyReady = false;
+        sharedFyersSafetyStateReady = false;
+        console.error('[FYERS_DATA] shared cooldown state unavailable; WebSocket startup held:', String(error?.message || error).slice(0, 180));
+      }
+    }
+    if (sharedSafetyReady) ensureFyersMarketStarted();
+    else {
+      sharedFyersSafetyStateReady = false;
+      console.warn('[FYERS_DATA] market startup held until durable cooldown state can be verified');
+    }
   }
   // Public, data-minimal liveness endpoint for the free-host keepalive monitor.
   // It intentionally does not expose broker state or arm the trading worker.
@@ -1196,9 +1436,21 @@ const server = http.createServer(async (req,res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
-  if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row}))}); }
+  if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
     resetActiveSetupSessionIfNeeded();
+    const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+    if (durableConfigured) {
+      // Drain but never trust the browser-local payload when server durability is enabled.
+      await readJson(req,256*1024);
+      ensureFyersMarketStarted();
+      if (!activeSetupLedgerRestorePromise && fnoUniverseLoadPromise) await fnoUniverseLoadPromise;
+      if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_CONFIGURATION_INVALID') return send(res,503,{status:activeSetupLedgerDurabilityStatus,reason:'Both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required; browser state cannot replace the server ledger'});
+      const result=activeSetupLedgerRestorePromise?await activeSetupLedgerRestorePromise:null;
+      if (!result || activeSetupLedgerDurabilityStatus!=='DURABLE_LEDGER_READY') return send(res,503,{status:'ACTIVE_SETUP_DURABLE_RESTORE_PENDING',reason:'Server durable ledger has not been restored and exact option pins confirmed; browser restore cannot arm Entry',durability:activeSetupLedgerDurabilityStatus});
+      const worker=durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'};
+      return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController.state().revision},worker});
+    }
     try {
       // Active setup restoration may contain many independently retained setups;
       // allow a bounded payload sized for the 100-symbol FYERS monitoring ceiling.
@@ -1217,6 +1469,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,503,{status:'ACTIVE_SETUP_RESTORE_PENDING',reason:subscription.reason||'Active option feed pins are not ready; autonomous Entry remains paused',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
       }
       const worker = startAutonomousEntryWorker();
+      activeSetupLedgerDurabilityStatus='LEGACY_BROWSER_RESTORE_ACTIVE';
       console.info('[AUTONOMOUS_ENTRY] browser active-setup restore acknowledged; server worker armed:',JSON.stringify({activeSetups:contracts.length,workerStatus:worker.status,orders:'DISABLED'}));
       return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription,worker});
     } catch(error) {
@@ -1435,7 +1688,7 @@ const server = http.createServer(async (req,res) => {
         loadedDate:fnoUniverseLoadedDate, ordersEnabled:tradingEnabled(), authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
-        rest:getRestDiagnostics(), autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
+        rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
       indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -1472,7 +1725,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {
@@ -1776,7 +2029,7 @@ runtimeMonitor=createRuntimeMonitor({
       now,marketSessionOpen:isNseSignalWindow(now),authStatus:getAuthStatus(),market,
       indexFreshCount:countFreshIndexTicks(market.indices||{},now),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
       masterCurrent:isFnoMasterCurrent(),scanner:fnoStrategyScanStats,
-      worker:autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
+      worker:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
     };
   },
   onAlert:event=>console.warn('[RUNTIME_MONITOR]',JSON.stringify(event)),

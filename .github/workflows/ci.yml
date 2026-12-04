@@ -13,6 +13,18 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,9 +32,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install Redis CLI
+        run: sudo apt-get update && sudo apt-get install -y redis-tools
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Run tests
+      - name: Run tests including Redis Lua integration
         run: npm test
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

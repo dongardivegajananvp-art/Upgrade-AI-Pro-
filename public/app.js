@@ -118,11 +118,22 @@ function mergeActiveSetups(rows=[]) {
   }
   saveActiveSetups();renderActiveSetups();
 }
+function applyServerActiveSetups(rows=[], durabilityStatus='') {
+  if (String(durabilityStatus).startsWith('DURABLE_LEDGER_') && ) {
+    // In durable mode the server ledger is authoritative; do not merge stale
+    // browser-local ACTIVE rows back into the restored server snapshot.
+    activeSetups=retainSetupHistory(Array.isArray(rows)?rows:[]);
+    saveActiveSetups();
+    renderActiveSetups();
+    return;
+  }
+  mergeActiveSetups(rows);
+}
 async function syncActiveSetups(force=false) {
   ensureActiveSetupSessionDate();
   const active=activeSetups.filter(row=>row.status==='ACTIVE');
   if(!force&&Date.now()-activeSetupSyncAt<15000)return;activeSetupSyncAt=Date.now();
-  try { const response=await fetch('/api/active-setups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setups:active})});const result=await response.json();if(response.ok&&Array.isArray(result.setups))mergeActiveSetups(result.setups); } catch {}
+  try { const response=await fetch('/api/active-setups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setups:active})});const result=await response.json();if(response.ok&&Array.isArray(result.setups))applyServerActiveSetups(result.setups,result.durability?.status||''); } catch {}
 }
 function registerTriggeredSetup(setup,underlying,contract) {
   const entryAt=new Date().toISOString();
@@ -614,7 +625,7 @@ async function refresh() {
     }
     const md = s.marketData || {};
     void restoreSelectedFeedPins(md);
-    mergeActiveSetups(md.activeSetups||[]);
+    applyServerActiveSetups(md.activeSetups||[],md.activeSetupLedgerDurability?.status||'');
     if(s.auth?.tokenStored) void syncActiveSetups();
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
     if(s.auth?.tokenStored && indexEngineUiEnabled && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();

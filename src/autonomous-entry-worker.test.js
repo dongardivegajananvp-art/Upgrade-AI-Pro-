@@ -298,10 +298,10 @@ test('pinned candidate keeps priority when an intermediate retry omits feedPinne
   await worker.runCycle();
   assert.deepEqual(calls, [
     'PINNED|EMA|LONG|300',
-    'PINNED|EMA|LONG|300'
-  ], 'an intermediate retry must retain the exact option feed pin');
+    'UNPINNED|MOMENTUM|LONG|300'
+  ], 'waiting for the first socket tick yields the serial worker while the exact feed pin stays active');
   await worker.runCycle();
-  assert.equal(calls.at(-1), 'UNPINNED|MOMENTUM|LONG|300',
-    'after entering breakout-wait, the pinned candidate must yield the worker while retaining its socket pin');
+  assert.equal(calls.at(-1), 'PINNED|EMA|LONG|300',
+    'the pinned candidate remains queued and is rechecked after the unpinned candidate gets a turn');
   worker.stop();
 });

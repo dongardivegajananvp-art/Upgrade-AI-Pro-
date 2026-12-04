@@ -339,13 +339,17 @@ async function drainRestQueue() {
             : lastRateLimitKind === 'CLOUDFLARE_1015'
               ? 'Cloudflare 1015 backoff ' + cloudflareRateLimitCountToday
               : 'Unclassified HTTP 429 backoff ' + unknownRateLimitCountToday;
+          const cooldownPersistenceDescription = sharedRestSafetyStore
+            ? '(shared durable cooldown persistence configured)'
+            : '(process-local cooldown; no durable store configured)';
           lastRestError = 'Upstream HTTP 429 (' + lastRateLimitKind + '); ' + cooldownLabel +
             ' active until ' + new Date(cooldownUntil).toISOString() +
-            ' (process-local cooldown; no durable store configured)' + (markers ? ' · ' + markers : '');
+            ' ' + cooldownPersistenceDescription + (markers ? ' · ' + markers : '');
           if (sharedRestSafetyStore) {
             try {
               await sharedRestSafetyStore.persist(getRestSafetyState());
               sharedRestSafetyStoreLastError = null;
+              lastRestError = lastRestError.replace('(shared durable cooldown persistence configured)', '(shared durable cooldown persisted)');
             } catch (error) {
               sharedRestSafetyStoreLastError = String(error?.message || error).slice(0, 180);
               lastRestError += ' · DURABLE_COOLDOWN_PERSIST_FAILED';

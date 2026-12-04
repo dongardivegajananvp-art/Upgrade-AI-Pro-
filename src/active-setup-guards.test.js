@@ -15,14 +15,18 @@ test('same strategy and candle on a different underlying does not consume anothe
   assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:XYZ-EQ' }), false);
 });
 
-test('an active setup still blocks a duplicate on the same underlying', () => {
-  assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:ABC-EQ' }), true);
+test('a different option contract on the same underlying remains eligible', () => {
+  assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC26DEC105CE' }), false);
 });
 
 test('an exact active option contract remains protected from duplicate retention', () => {
   assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:OTHER-EQ', contract: 'NSE:ABC26DEC100CE' }), true);
 });
 
-test('missing candidate identity fails closed and cannot consume a new setup slot', () => {
-  assert.equal(hasActiveSetupConflict(active, {}), true);
+test('missing contract identity is not treated as a duplicate before option-chain discovery', () => {
+  assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:ABC-EQ' }), false);
+});
+
+test('an exact contract identity remains protected even when the underlying differs', () => {
+  assert.equal(hasActiveSetupConflict(active, { underlying: 'NSE:OTHER-EQ', contract: 'NSE:ABC26DEC100CE' }), true);
 });

@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getOpportunityCycleState } from './opportunity-cycle.js';
 
-test('multiple active setups do not create an artificial count cap and their underlyings remain excluded',()=>{
-  const setups=Array.from({length:25},(_,i)=>({status:'ACTIVE',underlying:'NSE:STOCK'+i+'-EQ'}));
+test('multiple active setups do not cap or exclude independent opportunities on their underlyings',()=>{
+  const setups=Array.from({length:25},(_,i)=>({status:'ACTIVE',underlying:'NSE:STOCK'+(i%3)+'-EQ',contract:'NSE:OPT'+i}));
   const state=getOpportunityCycleState({setups});
   assert.equal(state.activeCount,25);
   assert.equal(state.availableSlots,null);
   assert.equal(state.status,'SCANNING_FOR_NEXT_CANDIDATE');
-  assert.equal(state.excludedUnderlyings.length,25);
+  assert.equal(state.activeUnderlyings.length,3);
+  assert.deepEqual(state.excludedUnderlyings,[]);
 });
 
 test('an exited underlying stays excluded until a newer completed five-minute candle arrives',()=>{

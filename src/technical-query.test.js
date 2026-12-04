@@ -12,3 +12,5 @@ test('field-to-field comparison rejects unsupported or self references',()=>{ass
 
 test('Spider manual indicator fields are allowlisted but remain research-only',()=>{const query={type:'and',children:[condition('aroonUp','gte',70),condition('keltnerUpper','gt',100),condition('ulcerIndex','lt',5)]};const r=evaluateTechnicalQuery({query,current:{aroonUp:80,keltnerUpper:110,ulcerIndex:2}});assert.equal(r.status,'RESEARCH_ONLY');assert.equal(r.matched,true);assert.equal(r.actionable,false);});
 test('Spider indicator field-to-field comparisons remain allowlisted and safe',()=>{const query={type:'condition',field:'close',op:'gt',compareTo:'keltnerUpper'};assert.equal(evaluateTechnicalQuery({query,current:{close:105,keltnerUpper:100}}).matched,true);assert.equal(evaluateTechnicalQuery({query,current:{close:95,keltnerUpper:100}}).matched,false);});
+
+test('Spider close-location value and ADL projections are allowlisted but non-actionable',()=>{const r=evaluateTechnicalQuery({query:condition('closeLocationValue','gte',0),current:{closeLocationValue:0.5}});assert.equal(r.status,'RESEARCH_ONLY');assert.equal(r.matched,true);assert.equal(r.actionable,false);});

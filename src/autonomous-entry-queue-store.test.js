@@ -69,9 +69,10 @@ test('enqueue uses one atomic EVAL, session-scoped key, normalized identity and 
     assert.equal(command[0], 'EVAL');
     assert.match(command[1], /CANDIDATE_ALREADY_EXISTS/);
     assert.match(command[1], /DURABLE_QUEUE_CAPACITY_REACHED/);
-    assert.equal(command[2], '1');
+    assert.equal(command[2], '2');
     assert.equal(command[3], 'upgrade-ai-pro:entry-queue:2026-12-03');
-    const item = JSON.parse(command[4]);
+    assert.match(command[4], /^upgrade-ai-pro:entry-queue:2026-12-03:dedupe:[a-f0-9]{64}$/);
+    const item = JSON.parse(command[5]);
     return { ok: true, inserted: true, item, queueDepth: 1 };
   });
   const store = createUpstashAutonomousEntryQueueStore({ ...base, fetchImpl: fake.fetchImpl });
@@ -100,8 +101,8 @@ test('claim, complete and retry are atomic EVAL commands with lease owner and se
   await store.retry({ candidateKey: 'candidate-1', workerId: 'worker-A', nextAttemptAt: 1_796_287_510_000, reason: 'WAITING_FOR_NEXT_CANDLE' });
   assert.equal(fake.calls.length, 3);
   assert.equal(fake.calls[0].command[3], 'upgrade-ai-pro:entry-queue:2026-12-03');
-  assert.equal(fake.calls[0].command[4], '1796287500000');
-  assert.equal(fake.calls[0].command[6], 'worker-A');
+  assert.equal(fake.calls[0].command[5], '1796287500000');
+  assert.equal(fake.calls[0].command[7], 'worker-A');
   assert.equal(fake.calls[1].command[6], 'complete');
   assert.equal(fake.calls[2].command[6], 'retry');
   assert.equal(fake.calls[2].command[7], '1796287510000');

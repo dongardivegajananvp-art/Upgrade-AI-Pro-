@@ -6,6 +6,6 @@ const PUBLIC_API_ROUTES = new Set([
 
 export function requiresFyersSession(pathname) {
   return typeof pathname === 'string' &&
-    pathname.startsWith('/api/') &&
-    !PUBLIC_API_ROUTES.has(pathname);
+    (pathname === '/health' ||
+      (pathname.startsWith('/api/') && !PUBLIC_API_ROUTES.has(pathname)));
 }

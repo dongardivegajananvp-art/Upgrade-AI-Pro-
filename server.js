@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -41,6 +41,7 @@ const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(proc
   appId: process.env.FYERS_APP_ID
 });
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
+configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
 
 
 
@@ -1066,7 +1067,21 @@ const server = http.createServer(async (req,res) => {
       const cookie=createRestSafetyCookie({appId,appSecret,state});
       return cookie ? `fyers_rest_safety=${cookie.value}; Max-Age=${cookie.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax` : null;
     };
-    ensureFyersMarketStarted();
+    let sharedSafetyReady = fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
+    if (fyersRestSafetyStoreConfiguration.store) {
+      try {
+        const sharedSafety = await fyersRestSafetyStoreConfiguration.store.read();
+        if (sharedSafety) {
+          restoreRestSafetyState(sharedSafety);
+          restoreSocketRateLimitState(sharedSafety);
+        }
+      } catch (error) {
+        sharedSafetyReady = false;
+        console.error('[FYERS_DATA] shared cooldown state unavailable; WebSocket startup held:', String(error?.message || error).slice(0, 180));
+      }
+    }
+    if (sharedSafetyReady) ensureFyersMarketStarted();
+    else console.warn('[FYERS_DATA] market startup held until durable cooldown state can be verified');
   }
   // Public, data-minimal liveness endpoint for the free-host keepalive monitor.
   // It intentionally does not expose broker state or arm the trading worker.

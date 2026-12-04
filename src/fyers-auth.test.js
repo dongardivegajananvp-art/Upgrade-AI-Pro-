@@ -21,7 +21,7 @@ test('missing OAuth configuration is rejected',()=>{
 test('auth status never claims market data is connected before authentication',()=>{
  assert.equal(getAuthStatus().status,'NOT_AUTHENTICATED');
 });
-test('FYERS session survives process-memory loss through an encrypted HttpOnly cookie payload',async()=>{
+test('FYERS session restores in a fresh module instance from encrypted HttpOnly cookies after process-memory loss',async()=>{
  const originalFetch=globalThis.fetch;
  let requestCount=0;
  let refreshPayload=null;
@@ -31,31 +31,39 @@ test('FYERS session survives process-memory loss through an encrypted HttpOnly c
    text:async()=>{requestCount++; if(String(url).includes('validate-refresh-token')) { refreshPayload=JSON.parse(options.body); return JSON.stringify({s:'ok',access_token:'refreshed-test-token'}); } return JSON.stringify({s:'ok',access_token:'sensitive-test-token',refresh_token:'sensitive-refresh-token'}); }
  });
  try {
-   await exchangeAuthCode({appId:'TEST-100',appSecret:'test-secret',authCode:'one-time-test-code'});
-   const cookie=createSessionCookie({appId:'TEST-100',appSecret:'test-secret'});
+   // Separate ESM module URLs model two isolated Node processes: the first
+   // issues browser cookies; the second starts with empty in-memory token state.
+   const beforeRestart=await import('./fyers-auth.js?session-before-restart');
+   const afterRestart=await import('./fyers-auth.js?session-after-restart');
+   await beforeRestart.exchangeAuthCode({appId:'TEST-100',appSecret:'test-secret',authCode:'one-time-test-code'});
+   const cookie=beforeRestart.createSessionCookie({appId:'TEST-100',appSecret:'test-secret'});
+   const refreshCookie=beforeRestart.createRefreshSessionCookie({appId:'TEST-100',appSecret:'test-secret'});
    assert.ok(cookie.value.length>40);
    assert.equal(cookie.value.includes('sensitive-test-token'),false);
    assert.ok(cookie.maxAge>0);
-   assert.equal(restoreSessionCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret'}),true);
-   assert.equal(getAuthStatus().tokenStored,true);
-   const refreshCookie=createRefreshSessionCookie({appId:'TEST-100',appSecret:'test-secret'});
    assert.ok(refreshCookie && refreshCookie.maxAge>0);
    assert.equal(refreshCookie.value.includes('sensitive-refresh-token'),false);
-   assert.equal(restoreRefreshSessionCookie(refreshCookie.value,{appId:'TEST-100',appSecret:'test-secret'}),true);
-   assert.equal(restoreRefreshSessionCookie(refreshCookie.value,{appId:'OTHER-100',appSecret:'test-secret'}),false);
-   const refreshed=await refreshAccessToken({appId:'TEST-100',appSecret:'test-secret',pin:'1234',now:Date.now()+24*60*60*1000});
+
+   assert.equal(afterRestart.getAuthStatus().tokenStored,false);
+   assert.equal(afterRestart.getAuthStatus().refreshTokenStored,false);
+   assert.equal(afterRestart.restoreSessionCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret'}),true);
+   assert.equal(afterRestart.getAuthStatus().tokenStored,true);
+   assert.equal(afterRestart.restoreRefreshSessionCookie(refreshCookie.value,{appId:'TEST-100',appSecret:'test-secret'}),true);
+   assert.equal(afterRestart.getAuthStatus().refreshTokenStored,true);
+   assert.equal(afterRestart.restoreRefreshSessionCookie(refreshCookie.value,{appId:'OTHER-100',appSecret:'test-secret'}),false);
+
+   const refreshed=await afterRestart.refreshAccessToken({appId:'TEST-100',appSecret:'test-secret',pin:'1234',now:Date.now()+24*60*60*1000});
    assert.equal(refreshed.refreshed,true);
-   assert.equal(getAuthStatus().tokenStored,true);
+   assert.equal(afterRestart.getAuthStatus().tokenStored,true);
    assert.equal(refreshPayload.grant_type,'refresh_token');
    assert.equal(refreshPayload.refresh_token,'sensitive-refresh-token');
    assert.equal(refreshPayload.pin,'1234');
    assert.equal(refreshPayload.appIdHash.length,64);
-   // A live process token must not make an arbitrary or tampered cookie valid.
-   assert.equal(restoreSessionCookie('forged-cookie-value'.repeat(4),{appId:'TEST-100',appSecret:'test-secret'}),false);
-   const tamperedCookie = cookie.value.slice(0, -1) + (cookie.value.endsWith('x') ? 'y' : 'x');
-   assert.equal(restoreSessionCookie(tamperedCookie,{appId:'TEST-100',appSecret:'test-secret'}),false);
+   assert.equal(afterRestart.restoreSessionCookie('forged-cookie-value'.repeat(4),{appId:'TEST-100',appSecret:'test-secret'}),false);
+   const tamperedCookie=cookie.value.slice(0,-1)+(cookie.value.endsWith('x')?'y':'x');
+   assert.equal(afterRestart.restoreSessionCookie(tamperedCookie,{appId:'TEST-100',appSecret:'test-secret'}),false);
    await assert.rejects(
-     exchangeAuthCode({appId:'TEST-100',appSecret:'test-secret',authCode:'one-time-test-code'}),
+     beforeRestart.exchangeAuthCode({appId:'TEST-100',appSecret:'test-secret',authCode:'one-time-test-code'}),
      /already been processed/
    );
    assert.equal(requestCount,2);

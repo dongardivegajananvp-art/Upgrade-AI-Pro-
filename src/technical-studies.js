@@ -1,6 +1,6 @@
 import { isValidOhlcvCandle } from './candle-validation.js';
 
-const finite = value => Number.isFinite(Number(value));
+const finite = value => value !== null && value !== undefined && value !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value));
 const values = rows => rows.map(row => Number(row.close));
 function validateCandles(rows, minimum = 2) {
   if (!Array.isArray(rows) || rows.length < minimum) return 'INSUFFICIENT_CANDLES';

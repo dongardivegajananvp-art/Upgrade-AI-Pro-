@@ -33,3 +33,5 @@ test('running extremes only accumulate prior and current values',()=>{const r=ca
 test('trend study uses EMA as documented in formula catalogue',()=>{const r=calculateSeriesTrend([10,20,10,20],3);assert.equal(r.status,'RESEARCH_ONLY');assert.equal(r.average[2],emaExpected([10,20,10],3));});
 
 test('constant series and previous-bar volume percentage are explicit and zero-safe',()=>{assert.deepEqual(createConstantSeries(3,50).values,[50,50,50]);assert.equal(createConstantSeries(0,1).status,'UNAVAILABLE');const rows=candles.slice(0,6).map((r,i)=>({...r,volume:i===5?300:100}));const r=calculateVolumeAsPercentOfPreviousBars(rows,5,'average');assert.equal(r.values[5],300);assert.equal(r.excludesCurrentBarFromBaseline,true);});
+
+test('numeric formula series reject null, blank and boolean values instead of coercing to zero',()=>{assert.equal(calculateSeriesSpread([1,null],[1,2]).status,'UNAVAILABLE');assert.equal(calculateSeriesRatio([1,2],[1,'']).status,'UNAVAILABLE');assert.equal(calculateCumulativeSeries([1,true]).status,'UNAVAILABLE');});

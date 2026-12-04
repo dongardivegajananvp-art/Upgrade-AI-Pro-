@@ -24,15 +24,14 @@ test('option setup risk uses verified lot size and explicit lots without guessin
   assert.equal(estimateOptionSetupRisk({ entry: 40, stopLoss: 45, lotSize: 800, lots: 1 }).ok, false);
 });
 
-test('reservation rejects unconfigured budget and preserves one active setup per underlying', () => {
+test('reservation permits independent contracts on one underlying and blocks only exact contract duplicates', () => {
   const unconfigured = createPortfolioRiskManager({});
   assert.equal(unconfigured.reserve({ id: 'a', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABCCE', riskInr: 100 }).reason,
     'AGGREGATE_RISK_LIMIT_NOT_CONFIGURED');
 
   const manager = createPortfolioRiskManager({ aggregateLimitInr: 10000 });
   assert.equal(manager.reserve({ id: 'a', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC26CE', riskInr: 2000 }).ok, true);
-  assert.equal(manager.reserve({ id: 'b', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC27CE', riskInr: 1000 }).reason,
-    'MAX_ACTIVE_SETUPS_PER_UNDERLYING_REACHED');
+  assert.equal(manager.reserve({ id: 'b', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC27CE', riskInr: 1000 }).ok, true);
   assert.equal(manager.reserve({ id: 'c', underlying: 'NSE:XYZ-EQ', contract: 'NSE:ABC26CE', riskInr: 1000 }).reason,
     'DUPLICATE_OPTION_CONTRACT_ALREADY_RESERVED');
 });

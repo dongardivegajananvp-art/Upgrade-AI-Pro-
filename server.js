@@ -756,6 +756,7 @@ function releaseAutonomousCandidate(key) {
 }
 
 async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()) {
+  const sessionDateAtStart = getNseSessionDate(now);
   const underlyingTick = getMarketTick(pending.underlying, now);
   // Stock Entry validation depends on this stock and its exact option contract,
   // never on unrelated spot-index ticks.
@@ -776,6 +777,9 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   // history slot on an unused 15-minute request for every Entry candidate.
   const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
+  if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) {
+    return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
+  }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
   if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
@@ -859,6 +863,16 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const duplicate = [...activeSetupLedger.values()].some(row =>
     row.status === 'ACTIVE' && (row.underlying === pending.underlying || row.contract === pending.contract.symbol));
   if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Underlying or exact option contract already has an active retained setup' };
+  const commitGateAt = Date.now();
+  if (getNseSessionDate(commitGateAt) !== sessionDateAtStart || !isNseSignalWindow(commitGateAt)) {
+    return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over before the verified setup could be retained'};
+  }
+  const commitUnderlyingTick = getMarketTick(pending.underlying,commitGateAt);
+  const commitOptionTick = getMarketTick(pending.contract.symbol,commitGateAt);
+  if (!isFreshFnoTick(commitUnderlyingTick,commitGateAt) || !isFreshFnoTick(commitOptionTick,commitGateAt)) {
+    return {retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+      reason:'Underlying or exact option tick became stale before setup retention; no Entry was committed'};
+  }
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
@@ -877,12 +891,21 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     const persisted=await enqueueDurableLedgerMutation(
       current=>[...current,serializeActiveSetupForDurableLedger(retained)],
       'SETUP_CREATED',
-      next=>setActiveTradeOptionSymbols([...new Set(next.filter(row=>row.status==='ACTIVE').map(row=>row.contract))])
+      next=>{
+        const commitAt=Date.now();
+        if (getNseSessionDate(commitAt)!==sessionDateAtStart || !isNseSignalWindow(commitAt)) {
+          return {status:'NSE_SESSION_CLOSED',reason:'NSE session closed or rolled over before durable setup commit'};
+        }
+        return setActiveTradeOptionSymbols([...new Set(next.filter(row=>row.status==='ACTIVE').map(row=>row.contract))]);
+      }
     );
     if (!persisted.ok) {
       const previousContracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
       const rollback=setActiveTradeOptionSymbols(previousContracts);
       if(rollback.status==='ACTIVE_TRADE_OPTIONS_PINNED')lastPinnedActiveSetupContractsKey=previousContracts.join('|');
+      if (persisted.reason==='NSE session closed or rolled over before durable setup commit') {
+        return {status:'OUTSIDE_NSE_SESSION',reason:persisted.reason};
+      }
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
       return {status:'DURABLE_LEDGER_WRITE_FAILED_NO_TRADE',reason:persisted.reason||'Active setup could not be durably retained; Entry paused'};
     }

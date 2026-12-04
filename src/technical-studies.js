@@ -179,7 +179,7 @@ export function calculateSeriesCrossover(left,right) {
   if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length||left.length===0)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
   const error=validateNumericSeries(left,'LEFT_SERIES')||validateNumericSeries(right,'RIGHT_SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
   const state=left.map((v,i)=>Number(v)>Number(right[i])?1:Number(v)<Number(right[i])?-1:0);
-  const valuesOut=state.map((v,i)=>i===0||v===0||state[i-1]===0?0:v!==state[i-1]?v:0);
+  let previousNonZero=0;const valuesOut=state.map(v=>{if(v===0)return 0;const crossed=previousNonZero!==0&&v!==previousNonZero?v:0;previousNonZero=v;return crossed;});
   return{status:'RESEARCH_ONLY',state,crossovers:valuesOut,actionable:false};
 }
 export function calculateSeriesRangePosition(highs,lows,values,lookback=10) {

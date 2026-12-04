@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createUpstashAutonomousEntryQueueStore } from './autonomous-entry-queue-store.js';
 import {
@@ -38,9 +39,21 @@ function redisAsync(...args) {
   });
 }
 
+function dedupeKey(key, candidateKey) {
+  const digest = createHash('sha256').update(candidateKey).digest('hex');
+  return key + ':dedupe:' + digest;
+}
+
 function evalLua(script, key, ...args) {
-  const raw = redis('EVAL', script, '1', key, ...args.map(String));
+  const keys = script === ENQUEUE_SCRIPT
+    ? [key, dedupeKey(key, JSON.parse(args[0]).candidateKey)]
+    : [key];
+  const raw = redis('EVAL', script, String(keys.length), ...keys, ...args.map(String));
   return raw ? JSON.parse(raw) : null;
+}
+
+function cleanup(key, ...candidateKeys) {
+  redis('DEL', key, ...candidateKeys.map(candidateKey => dedupeKey(key, candidateKey)));
 }
 
 function candidate(candidateKey, discoveredAt = 1_000) {
@@ -88,6 +101,8 @@ integration('Redis Lua integration: completed candidates release pending capacit
     assert.equal(claim.item.status, 'LEASED');
     assert.equal(completed.item.status, 'COMPLETED');
     assert.equal(completed.queueDepth, 0);
+    const compactedState = JSON.parse(redis('GET', key));
+    assert.equal(Object.keys(compactedState.items).length, 1, 'only the other pending item remains in queue state');
     assert.equal(next.inserted, true, 'completed rows must not consume pending backlog capacity');
     assert.equal(next.queueDepth, 1);
     assert.equal(duplicateCompleted.inserted, false, 'completed candidate identity remains idempotent');
@@ -223,5 +238,5 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
   assert.equal(reclaimed.nextWakeAt, 14_000);
   assert.equal(completed.item.status, 'COMPLETED');
   assert.equal(localStore.sessionDate, '2026-12-03');
-  redis('DEL', keyPrefix + ':2026-12-03');
+  cleanup(keyPrefix + ':2026-12-03', 'ABC|EMA|LONG|REST');
 });

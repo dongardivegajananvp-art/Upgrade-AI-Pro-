@@ -268,3 +268,32 @@ This section supersedes the older snapshots above.
 
 ### Deployment boundary
 All merges above are source/main completion only. Render deployment is intentionally held until the NSE session closes because this Free single-instance service restarts on deploy and may lose the active FYERS server session. After deployment, verify service health, FYERS session restoration, socket freshness, the 180s option-chain queue behavior, and Entry gates. Orders remain disabled.
+
+## Live Entry verification update — 2026-12-04 13:59 IST
+
+Production Render logs (still running deployed commit `50963a481ec5f7d7701d0003cf555d9040b7d5f2`, not the newer merged main) showed the first complete server-side setup confirmation today:
+- Underlying: `NSE:ADANIENT-EQ`
+- Official option: `NSE:ADANIENT26DEC2600CE` (CE, strike 2600, expiry 2026-12-29, lot 309, tick ₹0.05)
+- Evaluation: `SETUP_CONFIRMED` at 2026-12-04 08:27:41 UTC / 13:57:41 IST
+- Strategy: `EMA20_EMA50_TREND`
+- Entry ₹107.05; SL ₹104.95; Target ₹111.25; RR 2.0
+- Worker emitted `SETUP_RETAINED`; orders remained disabled.
+- A subsequent exact-contract tick at 08:28:31 UTC was ₹107.00, fresh at receipt (exchange age 396 ms). No later exact-contract tick, SL/target event, or exit event appeared in the inspected log window through 08:29:12 UTC. Therefore the setup creation gate is proven for this one event; sustained live monitoring and eventual outcome are not proven.
+- Server source confirms a one-second server-side active-setup monitor that checks exact pinned option ticks and closes only on SL/target; stale/missing ticks do not trigger a fabricated exit.
+
+### Newly verified current main status
+- PR #278, #279, #280, #281, #282 and #283 are merged to main; latest main is `c058ed1599b23482f82966b831125dc855e72272`.
+- PR #281's source is confirmed in main: only autonomous Entry option-chain queue age changed from 75,000 ms to 180,000 ms; shared REST budgets/pacing/cooldown remain unchanged. This has not yet been deployed to Render.
+- PR #272, #269 and #267 are each 13 commits behind current main and have diverged:
+  - #272: 36 branch commits ahead, 13 behind.
+  - #269: 125 ahead, 13 behind.
+  - #267: 22 ahead, 13 behind.
+- #272 and #269 overlap in `server.js`, FYERS REST and active-setup guard files. They cannot safely be merged as-is; a controlled rebase and renewed tests are required. Their real Upstash and Render restart proof is still missing.
+- #267 is isolated from live runtime but remains blocked on a user-approved INR aggregate risk cap; do not activate by guessing.
+
+### Current decision
+- Live setup creation: **PROVEN ONCE**.
+- Exact option tick and completed candle gate: **PROVEN ONCE**.
+- Entry/SL/Target 1:2 plan: **PROVEN ONCE**.
+- Continued fresh tick/SL/target monitoring outcome: **PENDING**.
+- Main-to-Render deployment and post-deploy verification: **PENDING**; no deployment was initiated during the live NSE session.

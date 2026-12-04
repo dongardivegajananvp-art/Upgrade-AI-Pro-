@@ -223,29 +223,14 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     .filter(({ job }) => Boolean(isEligible(job)));
   if (!eligible.length) return -1;
   const current = Number(now);
-  // Entry and official option-chain verification are actionable work.
-  // They always take the next eligible slot before a display-only chart, even
-  // when that chart has aged. This preserves the shared provider rate limits
-  // while preventing chart refreshes from expiring an Entry history request.
-  const entryWork = eligible.filter(({ job }) =>
-    Number(job.priority || 0) >= REST_PRIORITY.OPTION_CHAIN
-  );
-  if (entryWork.length) {
-    entryWork.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+  // Entry verification is always the highest-priority actionable work.
+  // An aged Account Feed request retains its existing 45s fairness promotion,
+  // but neither an aged chart nor Account Feed may preempt Entry.
+  const entry = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.ENTRY);
+  if (entry.length) {
+    entry.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return entryWork[0].index;
-  }
-  // Once no Entry/option-chain work is waiting, promote the oldest chart that
-  // has waited 15s ahead of lower-priority research/scanner traffic.
-  const agedCharts = eligible.filter(({ job }) =>
-    Number(job.priority || 0) === REST_PRIORITY.CHART &&
-    Number.isFinite(Number(job.enqueuedAt)) &&
-    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
-  );
-  if (agedCharts.length) {
-    agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return agedCharts[0].index;
+    return entry[0].index;
   }
   const agedAccount = eligible.filter(({ job }) =>
     getRestRequestClass(job) === 'ACCOUNT' &&
@@ -256,6 +241,24 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     agedAccount.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedAccount[0].index;
+  }
+  // Official option-chain discovery must precede display-only chart refreshes.
+  const optionChain = eligible.filter(({ job }) => Number(job.priority || 0) === REST_PRIORITY.OPTION_CHAIN);
+  if (optionChain.length) {
+    optionChain.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return optionChain[0].index;
+  }
+  // Once no Entry, aged Account Feed, or option-chain work is waiting, promote
+  // the oldest chart that has waited 15s ahead of lower-priority research/scanner traffic.
+  const agedCharts = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.CHART &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
+  );
+  if (agedCharts.length) {
+    agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedCharts[0].index;
   }
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {

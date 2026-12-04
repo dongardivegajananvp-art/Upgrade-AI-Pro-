@@ -37,6 +37,19 @@ test('durable queue persists only candidate identity metadata and never market e
   assert.doesNotMatch(normalize,/tick|quote|optionContract|candles/);
 });
 
+
+test('Entry rechecks the NSE session after option-chain REST resolves before creating a candidate pin',()=>{
+  const start=server.indexOf('function processAutonomousEntryCandidate(');
+  const end=server.indexOf('function startAutonomousEntryWorker()',start);
+  const process=server.slice(start,end);
+  const awaitChain=process.indexOf('await autonomousOptionChainCache.getOrLoad');
+  const sessionGuard=process.indexOf("getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())");
+  const candidatePin=process.indexOf('autonomousEntryPending.set(key,pending)');
+  const optionPin=process.indexOf('pinSetupEvaluationSymbols(pending.pinKey');
+  assert.ok(awaitChain>=0&&sessionGuard>awaitChain&&candidatePin>sessionGuard&&optionPin>sessionGuard,
+    'session close/rollover guard must run after REST and before any process-local candidate/option pin is created');
+});
+
 test('durable queue completion returns pending-work wake-up state to avoid empty polling claims',()=>{
   assert.match(queueStore,/hasPending = false/);
   assert.match(queueStore,/nextWakeAt = nil/);

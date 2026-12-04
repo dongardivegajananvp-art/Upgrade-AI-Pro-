@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { requiresFyersSession } from '../src/api-access.js';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -11,10 +12,23 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
   assert.ok(health >= 0 && authGate > health, 'health check must be handled before private API auth gate');
   const route = server.slice(health, authGate);
   assert.match(route, /send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\)/);
+  const detailedHealth = server.indexOf("url.pathname === '/health'");
+  assert.ok(detailedHealth > authGate, 'detailed health route must remain behind the private-route auth gate');
+  assert.equal(requiresFyersSession('/health'), true);
+  assert.equal(requiresFyersSession('/healthz'), false);
   const response = route.match(/return send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\);/)?.[0] || '';
   assert.ok(response, 'health endpoint must return the expected minimal response');
   assert.doesNotMatch(response, /token|secret|account|marketData|activeSetup/i,
     'keepalive response must not expose broker or account state');
+});
+
+test('NSE-session keepalive uses only the minimal public liveness endpoint', async () => {
+  const workflow = await read('../.github/workflows/live-workstation-keepalive.yml');
+  assert.match(workflow, /LIVE_URL\/healthz/);
+  assert.doesNotMatch(workflow, /LIVE_URL\/health["']/);
+  assert.match(workflow, /health\.status !== "ok"/);
+  assert.match(workflow, /health\.service !== "upgrade-ai-pro"/);
+  assert.doesNotMatch(workflow, /FYERS|token|secret|orders|trade/i);
 });
 
 test('Render Free keepalive runs on a ten-minute schedule without secrets or trading actions', async () => {

@@ -760,9 +760,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     };
   }
 
+  // Different verified option contracts on one underlying are independent setups.
+  // Deduplicate only the exact active contract; global socket capacity is enforced below.
   const duplicate = [...activeSetupLedger.values()].some(row =>
-    row.status === 'ACTIVE' && (row.underlying === pending.underlying || row.contract === pending.contract.symbol));
-  if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Underlying or exact option contract already has an active retained setup' };
+    row.status === 'ACTIVE' && row.contract === pending.contract.symbol);
+  if (duplicate) return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Exact option contract already has an active retained setup' };
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,

@@ -75,6 +75,7 @@ test('durable persistence stores setup plan and lifecycle only, not transient ma
 
 test('NSE session rollover discards prior controller and requires fresh session ledger restore', () => {
   const reset = section('function resetActiveSetupSessionIfNeeded(', 'let fnoStrategyScanBusy');
+  assert.match(reset, /for \(const key of \[\.\.\.autonomousEntryPending\.keys\(\)\]\) releaseAutonomousCandidate\(key\)/);
   assert.match(reset, /activeSetupLedgerController=null/);
   assert.match(reset, /activeSetupLedgerRestorePromise=null/);
   assert.match(reset, /DURABLE_LEDGER_RESTORE_PENDING/);

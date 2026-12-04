@@ -235,6 +235,7 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
     discoveredAt: 1_000
   });
   const claimed = await localStore.claim({ now: 1_000, workerId: 'adapter-worker' });
+  const renewed = await localStore.renewLease({candidateKey:'ABC|EMA|LONG|REST',workerId:'adapter-worker',now:2_000});
   const retried = await localStore.retry({
     candidateKey: 'ABC|EMA|LONG|REST',
     workerId: 'adapter-worker',
@@ -251,6 +252,8 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
 
   assert.equal(queued.inserted, true);
   assert.equal(claimed.item.leaseOwner, 'adapter-worker');
+  assert.equal(renewed.ok,true);
+  assert.equal(renewed.leaseUntil,7_000);
   assert.equal(retried.item.status, 'PENDING');
   assert.equal(beforeDeadline.item, null);
   assert.equal(beforeDeadline.hasPending, true);

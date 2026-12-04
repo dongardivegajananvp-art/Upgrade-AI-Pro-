@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createUpstashFyersRestSafetyStore,
+  createFyersRestSafetyStoreFromEnv,
+  MERGE_FYERS_REST_SAFETY_SCRIPT
+} from './fyers-rest-safety-store.js';
+
+function mockFetch(result) {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({url,options,command:JSON.parse(options.body)});
+    return {
+      ok:true,
+      async json() { return {result}; }
+    };
+  };
+  return {fetchImpl,calls};
+}
+
+test('durable FYERS cooldown is disabled only when both Upstash variables are absent',()=>{
+  const result=createFyersRestSafetyStoreFromEnv({}, {appId:'app'});
+  assert.equal(result.configured,false);
+  assert.equal(result.configurationError,null);
+  assert.equal(result.mode,'LEGACY_COOKIE_FALLBACK');
+});
+
+test('partial durable configuration fails closed instead of silently falling back',()=>{
+  const result=createFyersRestSafetyStoreFromEnv({UPSTASH_REDIS_REST_URL:'https://example.upstash.io'}, {appId:'app'});
+  assert.equal(result.configured,false);
+  assert.equal(result.mode,'FAIL_CLOSED');
+  assert.equal(result.configurationError,'DURABLE_FYERS_COOLDOWN_CONFIGURATION_INCOMPLETE');
+});
+
+test('Upstash endpoint must use HTTPS and requires an application identity',()=>{
+  assert.throws(()=>createUpstashFyersRestSafetyStore({url:'http://example.test',token:'secret',appId:'app'}),/HTTPS/);
+  assert.throws(()=>createUpstashFyersRestSafetyStore({url:'https://example.test',token:'secret'}),/FYERS_APP_ID/);
+});
+
+test('read restores a validated shared cooldown snapshot without exposing the application ID in the key',async()=>{
+  const now=Date.UTC(2026,11,4,5,0);
+  const snapshot={cooldownUntil:now+900000,rateLimitDayKey:'2026-12-04',rateLimitCountToday:1,cloudflareRateLimitCountToday:2,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
+  const mock=mockFetch(JSON.stringify(snapshot));
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'private-app-id',fetchImpl:mock.fetchImpl});
+  assert.deepEqual(await store.read({now}),snapshot);
+  assert.equal(mock.calls[0].command[0],'GET');
+  assert.equal(mock.calls[0].command[1].includes('private-app-id'),false);
+  assert.equal(mock.calls[0].options.headers.authorization,'Bearer secret');
+});
+
+test('persist uses atomic monotonic Redis merge and returns the persisted snapshot',async()=>{
+  const now=Date.UTC(2026,11,4,5,0);
+  const snapshot={cooldownUntil:now+1800000,rateLimitDayKey:'2026-12-04',rateLimitCountToday:0,cloudflareRateLimitCountToday:3,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
+  const mock=mockFetch(JSON.stringify(snapshot));
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+  assert.deepEqual(await store.persist(snapshot,{now}),snapshot);
+  assert.equal(mock.calls[0].command[0],'EVAL');
+  assert.equal(mock.calls[0].command[1],MERGE_FYERS_REST_SAFETY_SCRIPT);
+  assert.equal(mock.calls[0].command[2],'1');
+  assert.equal(mock.calls[0].command[5],'2592000');
+});
+
+test('malformed Redis state is rejected and never treated as a clean cooldown',async()=>{
+  const mock=mockFetch('{broken');
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+  await assert.rejects(store.read(),/malformed JSON/);
+});
+
+test('Redis HTTP and command failures propagate to the caller',async()=>{
+  const fetchImpl=async()=>({ok:false,status:503,json:async()=>({})});
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl});
+  await assert.rejects(store.read(),/HTTP 503/);
+});

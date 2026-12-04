@@ -1,6 +1,6 @@
 // Durable server-authoritative Active Setup Ledger adapter.
-// This module is deliberately not wired into server.js until a provider is
-// configured and startup restore/pin ordering is covered by integration tests.
+// server.js wires this adapter only when both Upstash REST settings are present;
+// startup restore and exact-option pin ordering are guarded by controller/server tests.
 
 const VALID_STATUSES = new Set(['ACTIVE', 'STOP_LOSS_HIT', 'TARGET_HIT']);
 const MAX_LEDGER_ROWS = 500;

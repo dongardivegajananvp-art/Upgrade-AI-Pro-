@@ -226,6 +226,24 @@ export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 20;
 
 // Pick one homogeneous operation batch: removals first, then official indices,
 // then one critical Entry pair, then background F&O symbols. Never mix priorities.
+// Let one exact Stock/F&O Entry feed pair subscribe before a rotation's
+// pending removals only when the currently requested set has enough real
+// headroom. This never assumes queued unsubscriptions have freed provider slots.
+export function getCriticalSubscriptionBatchBeforeUnsubscribe({
+  pendingSubscribeSymbols = [], criticalSymbols = [], currentCount = 0,
+  providerLimit = 100, maxBatchSize = 2
+} = {}) {
+  const pending = new Set((Array.isArray(pendingSubscribeSymbols) ? pendingSubscribeSymbols : [])
+    .filter(symbol => typeof symbol === 'string' && symbol));
+  const critical = [...new Set((Array.isArray(criticalSymbols) ? criticalSymbols : [])
+    .filter(symbol => typeof symbol === 'string' && symbol && pending.has(symbol)))];
+  const limit = Math.max(1, Math.floor(Number(providerLimit) || 100));
+  const current = Math.max(0, Math.floor(Number(currentCount) || 0));
+  const batchLimit = Math.max(1, Math.floor(Number(maxBatchSize) || 2));
+  const batch = critical.slice(0, batchLimit);
+  return batch.length && current + batch.length <= limit ? batch : [];
+}
+
 export function getPacedSubscriptionBatchSize({
   pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], indexSymbols = [],
   criticalSymbols = [], backgroundBatchSize = SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,

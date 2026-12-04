@@ -166,3 +166,42 @@ No Spider EXE, DLL, installer or BAT was executed or integrated. No Spider propr
 - **NOT AUTHORIZED / NOT DONE:** production merge, deployment, order enablement or any Spider binary/script execution.
 
 The previous statements that archive concatenation, integrity verification and extraction were pending are superseded by the verified completion above.
+
+## Consolidated follow-up correction — 2026-12-04 (main 50963a481ec5f7d7701d0003cf555d9040b7d5f2)
+
+This section supersedes any earlier status statements above that conflict with the current main-branch snapshot or the latest archive retrieval evidence.
+
+### Current strategy and timeframe audit
+- The live rolling scanner calls `detectNineStrategySetup` with `researchEnabled: false`. It separately calls `analyzeSetupResearch` only to add optional ranking/evidence; if 15-minute research is unavailable, the candidate remains eligible with `PRICE_SETUP` grade and the conservative 2R default. Therefore 15-minute research is not a common live-entry gate.
+- `DAILY_TREND_5M_PULLBACK` is actually a 5-minute EMA20 pullback/continuation detector using 23 contiguous 5-minute candles. It does not require daily or 15-minute history. The name is legacy/misleading; do not change semantics without a separately approved strategy-spec decision.
+- `EMA20_EMA50_TREND` alone has the 50-candle EMA50 lookback. The 50-candle requirement is strategy-specific, not a global restriction or a restriction on the pullback strategy.
+- The ten strategy detectors are evaluated independently. The common evaluator does not impose a global volume or buying/selling-pressure gate. The stronger body/close-location/1.25x relative-volume confirmation is scoped only to `OPENING_RANGE_BREAKOUT`.
+- Opening-range levels are formed from the opening session candles; the strategy can continue to detect later completed-candle breakouts/retests through the 15:30 session close. The 09:15–09:30 period defines the range, not the only time allowed for an entry.
+
+### Scanner coverage calculation correction
+The current `getFnoFullCycleMinutes(218, 1)` calculation is **238 minutes**, not 228:
+- 11 socket slices (20 symbols each, with an 18-symbol final slice).
+- 218 ideal one-per-minute history scans.
+- 10 transitions between slices, each requiring one paced unsubscribe and one paced subscribe (2 additional minutes).
+This is an ideal source-level estimate; provider cooldowns, retries, stale data and missed windows can extend it. A 20-symbol socket slice is held for 20 minutes; it does not mean 20 REST history scans per minute. Full 218-symbol live coverage remains unproven.
+
+### Current archive access boundary
+- The seven-part 659,996,819-byte archive in `NEW UPGRADE AI/New folder (3)` was reconstructed and integrity-tested; the nested `1129_Spider_Setup.zip` extraction is verified.
+- A separate 13,879,857-byte `ezyZip.zip` is listed in `New folder (2)`, but the OneDrive content fetch currently returns HTTP 403 `Database Is Read Only`. Its contents cannot be inspected in this session.
+- Exact-name OneDrive searches for `1001A_Spider70Trial1.zip`, `1001A`, `Spider70`, and `Trial1` returned no indexed results. Do not claim this second archive was newly retrieved or verified from the current OneDrive listing until readable bytes are available.
+- The 22 protected QRY5 files remain AES-256 encrypted. No password cracking or reverse-protection has been attempted.
+
+### Current PR and production boundary
+- Main is `50963a481ec5f7d7701d0003cf555d9040b7d5f2`; production orders remain disabled.
+- PR #278 is a draft Entry candidate-selection correction for the verified CE/PE direction. Its two checks passed on head `d1a5e66523dc2b2f595916530d2ddca80e6f7d53`; keep it unmerged until the agreed approval window.
+- PR #279 is a draft research-only Spider manual indicator parity addition. Its CI/Verify checks passed on head `31bd7b49c85d1fdbaae3f71f5f0fa66ebe562cba` (610 tests, 0 failures); no live strategy or Entry wiring is included.
+- PR #272 (durable FYERS 1015 cooldown) has local Redis/Lua integration coverage, but real Upstash provider tests were skipped for absent credentials and controlled Render restart proof is outstanding. Keep unmerged; do not provision a paid provider or ask the user to paste secrets.
+- PR #269 (durable Autonomous Entry restart recovery) has green source/Redis CI but no real Upstash provider proof or controlled Render restart proof; it does not rehydrate the FYERS authentication session. Keep unmerged.
+- PR #267 risk-budget primitives remain isolated and require an explicit INR aggregate-risk cap before runtime activation. Keep unmerged.
+- PR #266, #271 and #273 were merged into main and deployed as part of the production updates; their full live-session acceptance is still separate from green CI.
+- PR #278 and #279 are draft-only. No merge, deploy, order enablement or Index Engine change is made by this review.
+
+### Current status
+- **COMPLETED:** source audit of the ten strategy timeframes and common-gate boundaries; 218-symbol scanner estimate corrected; seven-part large archive and nested archive integrity; manual-formula research additions tracked in PR #279.
+- **PENDING:** exact 1001A/trial archive bytes and any additional readable OneDrive files; live 218-symbol full-pass proof; exact protected QRY5 formula mapping; full live FYERS option tick/candle/Entry verification; real shared-store and restart tests for #272/#269; explicit INR risk budget for #267.
+- **SAFETY:** no daily entry cap, no forced trades, no global volume/pressure gate, orders disabled, no Spider binaries executed, no production deployment from this review.

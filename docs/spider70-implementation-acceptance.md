@@ -119,3 +119,19 @@ The recovered workbook contains 42 formula-study entries and the query-condition
 ### Validation boundary
 
 All numeric formula inputs reject null, blank and boolean coercions. Division by zero produces null/unavailable rather than fabricated values. Lookback calculations use only the current and prior completed observations, with explicit exclusion of the signal bar where required. All formula helpers remain research-only and cannot authorize an Entry.
+
+## Additional Spider manual studies — research-only parity layer
+
+The recovered unprotected manual documents define these additional studies. They are now implemented as isolated research-only calculations with explicit warm-up and zero-denominator handling; they are not connected to live strategy or Entry authorization.
+
+- Ulcer Index: rolling RMS of percentage drawdown from rolling highest close.
+- Legacy Keltner Channels: SMA of typical price `(H+L+C)/3`, plus/minus SMA of `H-L`; this intentionally follows the recovered legacy formula rather than silently substituting modern EMA/ATR Keltner bands.
+- Disparity Index: percentage distance of close from configurable SMA or EMA.
+- Market Facilitation Index: `(high-low)/volume` and change state (+1/-1/0); zero volume yields null.
+- PAIN: `((C-O)+(C-H)+(C-L))/2`.
+- Aroon Up/Down/Oscillator: close-based extreme age over the configured lookback.
+- Chaikin Oscillator: EMA(3)-EMA(10) of cumulative money-flow-volume Accumulation/Distribution Line by default.
+
+These calculations are source-document adaptations, not proof of exact protected QRY5 parity or trading performance. No new common volume/pressure gate is added to the user's live strategies.
+
+The constrained Technical Query allowlist now recognizes the corresponding scalar projections (`ulcerIndex`, `keltnerUpper`, `keltnerMiddle`, `keltnerLower`, `disparityIndex`, `marketFacilitationIndex`, `mfiEfficiency`, `pain`, `aroonUp`, `aroonDown`, `aroonOscillator`, `chaikinOscillator`, and `adl`). These remain subject to the existing verified-completed-FYERS-candle provenance guard and research-only/non-actionable result.

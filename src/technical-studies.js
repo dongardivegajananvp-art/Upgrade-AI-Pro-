@@ -235,4 +235,51 @@ export function calculateVolumeAsPercentOfPreviousBars(rows,period=5,aggregate='
   return{status:'RESEARCH_ONLY',period,aggregate,excludesCurrentBarFromBaseline:true,values:valuesOut,actionable:false};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES','CONSTANT_SERIES','VOLUME_AS_PERCENT_OF_PREVIOUS_BARS']);
+
+function validatePeriod(period,minimum=1){return Number.isInteger(period)&&period>=minimum;}
+function simpleMovingAverage(series,period){return series.map((_,i)=>i+1<period?null:series.slice(i+1-period,i+1).reduce((a,b)=>a+Number(b),0)/period);}
+export function calculateUlcerIndex(rows,period=14){
+  const error=validateCandles(rows,period*2-1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!validatePeriod(period,2))return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
+  const close=values(rows),drawdown=close.map((value,i)=>{if(i+1<period)return null;const high=Math.max(...close.slice(i+1-period,i+1));return high>0?100*(high-value)/high:null;});
+  const out=drawdown.map((_,i)=>{if(i+1<period*2-1)return null;const window=drawdown.slice(i+1-period,i+1);if(window.some(v=>v===null))return null;return Math.sqrt(window.reduce((sum,v)=>sum+v*v,0)/period);});
+  return{status:'RESEARCH_ONLY',period,values:out,formula:'sqrt(mean(square(100*(rolling_HHV_close-close)/rolling_HHV_close)))',actionable:false};
+}
+export function calculateKeltnerChannels(rows,period=10){
+  const error=validateCandles(rows,period);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!validatePeriod(period,2))return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
+  const typical=rows.map(r=>(Number(r.high)+Number(r.low)+Number(r.close))/3),range=rows.map(r=>Number(r.high)-Number(r.low));
+  const middle=simpleMovingAverage(typical,period),averageRange=simpleMovingAverage(range,period);
+  return{status:'RESEARCH_ONLY',period,method:'LEGACY_SIMPLE_MOVING_AVERAGE',values:rows.map((_,i)=>middle[i]===null?null:{middle:middle[i],upper:middle[i]+averageRange[i],lower:middle[i]-averageRange[i],averageRange:averageRange[i]}),actionable:false};
+}
+export function calculateDisparityIndex(rows,period=13,method='EMA'){
+  const error=validateCandles(rows,period);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!validatePeriod(period,2)||!['SMA','EMA'].includes(method))return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  const close=values(rows),average=method==='EMA'?emaSeries(close,period):simpleMovingAverage(close,period);
+  return{status:'RESEARCH_ONLY',period,method,values:close.map((v,i)=>average[i]===null||average[i]===0?null:100*(v-average[i])/average[i]),actionable:false};
+}
+export function calculateMarketFacilitationIndex(rows){
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  let previous=null;
+  const valuesOut=rows.map(r=>{const range=Number(r.high)-Number(r.low),volume=Number(r.volume),mfi=volume>0?range/volume:null;let efficiency=null;if(mfi!==null&&previous!==null)efficiency=mfi>previous?1:mfi<previous?-1:0;previous=mfi;return{range,mfi,efficiency};});
+  return{status:'RESEARCH_ONLY',values:valuesOut,actionable:false};
+}
+export function calculatePainIndicator(rows){
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  return{status:'RESEARCH_ONLY',values:rows.map(r=>((Number(r.close)-Number(r.open))+(Number(r.close)-Number(r.high))+(Number(r.close)-Number(r.low)))/2),actionable:false};
+}
+export function calculateAroon(rows,period=14){
+  const error=validateCandles(rows,period+1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!validatePeriod(period,1))return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
+  const close=values(rows),out=rows.map((_,i)=>{if(i<period)return null;const window=close.slice(i-period,i+1),highest=Math.max(...window),lowest=Math.min(...window);const highAge=window.length-1-window.lastIndexOf(highest),lowAge=window.length-1-window.lastIndexOf(lowest);const up=100*(period-highAge)/period,down=100*(period-lowAge)/period;return{up,down,oscillator:up-down};});
+  return{status:'RESEARCH_ONLY',period,source:'CLOSE',values:out,actionable:false};
+}
+export function calculateChaikinOscillator(rows,fast=3,slow=10){
+  const error=validateCandles(rows,slow);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!validatePeriod(fast,1)||!validatePeriod(slow,2)||fast>=slow)return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  let adl=0;const accumulation=rows.map(r=>{const high=Number(r.high),low=Number(r.low),close=Number(r.close),volume=Number(r.volume),multiplier=high===low?0:((close-low)-(high-close))/(high-low);adl+=multiplier*volume;return adl;});
+  const fastEma=emaSeries(accumulation,fast),slowEma=emaSeries(accumulation,slow);
+  return{status:'RESEARCH_ONLY',fast,slow,values:rows.map((_,i)=>fastEma[i]===null||slowEma[i]===null?null:{adl:accumulation[i],chaikin:fastEma[i]-slowEma[i]}),actionable:false};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES','CONSTANT_SERIES','VOLUME_AS_PERCENT_OF_PREVIOUS_BARS','ULCER_INDEX','KELTNER_CHANNELS','DISPARITY_INDEX','MARKET_FACILITATION_INDEX','PAIN_INDICATOR','AROON','CHAIKIN_OSCILLATOR']);

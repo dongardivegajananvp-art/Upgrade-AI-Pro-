@@ -25,6 +25,7 @@ export function createDurableAutonomousEntryWorker({
   let paused = false;
   let pumping = false;
   let discoveryBusy = false;
+  let discoveryRequested = false;
   let wakeTimer = null;
   let pendingPump = false;
   let lastResult = 'NOT_STARTED';
@@ -96,7 +97,14 @@ export function createDurableAutonomousEntryWorker({
   }
 
   async function discover(timestamp = now()) {
-    if (!started || paused || !isSessionOpen(timestamp) || discoveryBusy) return snapshot();
+    if (!started || paused || !isSessionOpen(timestamp)) return snapshot();
+    if (discoveryBusy) {
+      // Scanner completion events can arrive while a discovery/enqueue pass is
+      // awaiting Redis. Coalesce them into one follow-up pass instead of losing
+      // the newest scanner snapshot in this event-driven (non-polling) worker.
+      discoveryRequested = true;
+      return snapshot();
+    }
     discoveryBusy = true;
     try {
       const candidates = await getCandidates(timestamp);
@@ -140,6 +148,10 @@ export function createDurableAutonomousEntryWorker({
       return snapshot();
     } finally {
       discoveryBusy = false;
+      if (discoveryRequested && started && !paused) {
+        discoveryRequested = false;
+        queueMicrotask(() => { void discover(); });
+      }
     }
   }
 

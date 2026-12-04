@@ -139,7 +139,10 @@ export function createUpstashPortfolioRiskStore({
   const secret = String(token || '').trim();
   const baseKey = String(key || '').trim();
   const session = String(sessionDate || '').trim();
-  const redisKey = baseKey && /^\d{4}-\d{2}-\d{2}$/.test(session) ? baseKey + ':' + session : '';
+  const parsedSessionDate = new Date(session + 'T00:00:00Z');
+  const validSessionDate = /^\d{4}-\d{2}-\d{2}$/.test(session) &&
+    !Number.isNaN(parsedSessionDate.getTime()) && parsedSessionDate.toISOString().slice(0, 10) === session;
+  const redisKey = baseKey && validSessionDate ? baseKey + ':' + session : '';
   const limit = Number(aggregateLimitInr);
 
   if (!endpoint || !secret || !baseKey || !redisKey) {

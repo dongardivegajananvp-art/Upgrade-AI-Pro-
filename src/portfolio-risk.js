@@ -21,13 +21,16 @@ export function estimateOptionSetupRisk({
   stopLoss,
   lotSize,
   lots,
-  slippageAndFeesInr = 0
+  slippageAndFeesInr
 } = {}) {
   if (![entry, stopLoss, lotSize, lots].every(positiveFinite)) {
     return { ok: false, reason: 'ENTRY_STOP_LOT_SIZE_AND_LOTS_MUST_BE_POSITIVE', riskInr: null };
   }
   if (Number(stopLoss) >= Number(entry)) {
     return { ok: false, reason: 'LONG_OPTION_STOP_MUST_BE_BELOW_ENTRY', riskInr: null };
+  }
+  if (slippageAndFeesInr === undefined || slippageAndFeesInr === null || String(slippageAndFeesInr).trim() === '') {
+    return { ok: false, reason: 'SLIPPAGE_AND_FEES_RESERVE_REQUIRED', riskInr: null };
   }
   if (!Number.isFinite(Number(slippageAndFeesInr)) || Number(slippageAndFeesInr) < 0) {
     return { ok: false, reason: 'SLIPPAGE_AND_FEES_RESERVE_MUST_BE_NON_NEGATIVE', riskInr: null };
@@ -52,16 +55,20 @@ export function createPortfolioRiskManager({
 } = {}) {
   const limit = parseAggregateRiskLimit(aggregateLimitInr);
   const reservations = new Map();
+  const initialContracts = new Set();
 
   for (const item of initialReservations) {
     if (!item?.id || !item?.underlying || !item?.contract || !positiveFinite(item.riskInr)) {
       throw new TypeError('Initial risk reservations require id, underlying, contract and positive riskInr');
     }
+    const contract = String(item.contract).trim().toUpperCase();
     if (reservations.has(String(item.id))) throw new TypeError('Duplicate initial reservation id');
+    if (initialContracts.has(contract)) throw new TypeError('Duplicate initial option contract');
+    initialContracts.add(contract);
     reservations.set(String(item.id), {
       id: String(item.id),
       underlying: String(item.underlying).toUpperCase(),
-      contract: String(item.contract).toUpperCase(),
+      contract,
       riskInr: Number(item.riskInr)
     });
   }

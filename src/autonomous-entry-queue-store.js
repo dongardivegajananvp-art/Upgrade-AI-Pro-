@@ -87,6 +87,28 @@ return cjson.encode({
 })
 `;
 
+export const RENEW_LEASE_SCRIPT = `
+local key = KEYS[1]
+local stateRaw = redis.call('GET', key)
+if not stateRaw then return cjson.encode({ok=false, reason='QUEUE_ITEM_NOT_FOUND'}) end
+local state = cjson.decode(stateRaw)
+local candidateKey = ARGV[1]
+local owner = ARGV[2]
+local now = tonumber(ARGV[3])
+local leaseMs = tonumber(ARGV[4])
+local row = state.items and state.items[candidateKey]
+if not row then return cjson.encode({ok=false, reason='QUEUE_ITEM_NOT_FOUND'}) end
+if row.status ~= 'LEASED' or row.leaseOwner ~= owner then
+  return cjson.encode({ok=false, reason='QUEUE_LEASE_OWNERSHIP_MISMATCH'})
+end
+if tonumber(row.leaseUntil or 0) <= now then
+  return cjson.encode({ok=false, reason='QUEUE_LEASE_ALREADY_EXPIRED'})
+end
+row.leaseUntil = now + leaseMs
+redis.call('SET', key, cjson.encode(state), 'EX', 604800)
+return cjson.encode({ok=true, leaseUntil=row.leaseUntil})
+`;
+
 export const FINISH_SCRIPT = `
 local key = KEYS[1]
 local stateRaw = redis.call('GET', key)
@@ -222,6 +244,13 @@ export function createUpstashAutonomousEntryQueueStore({
       if (!Number.isFinite(timestamp) || timestamp <= 0) throw new TypeError('claim now must be a positive epoch timestamp');
       const owner = requiredText(workerId, 'workerId');
       return command(CLAIM_SCRIPT, [timestamp, leaseMs, owner]);
+    },
+    async renewLease({ candidateKey, workerId, now = Date.now() } = {}) {
+      const keyValue = requiredText(candidateKey, 'candidateKey');
+      const owner = requiredText(workerId, 'workerId');
+      const timestamp = Number(now);
+      if (!Number.isFinite(timestamp) || timestamp <= 0) throw new TypeError('renewLease now must be a positive epoch timestamp');
+      return command(RENEW_LEASE_SCRIPT, [keyValue, owner, timestamp, leaseMs]);
     },
     async complete({ candidateKey, workerId, completedAt = Date.now() } = {}) {
       const keyValue = requiredText(candidateKey, 'candidateKey');

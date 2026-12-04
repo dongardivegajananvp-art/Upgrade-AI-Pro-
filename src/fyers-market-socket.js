@@ -73,6 +73,8 @@ let socketRateLimitAttempt = 0;
 let socketReconnectAttempt = 0;
 let socketRateLimitUntil = 0;
 let socketRateLimitRecoveryTimer = null;
+let sharedSocketRateLimitStore = null;
+let sharedSocketRateLimitPersistenceError = null;
 let socketTransportConnected = false;
 let resetRateLimitAfterSubscriptionFlush = false;
 let socketConnectedAt = null;
@@ -703,6 +705,30 @@ export function setIndexOptionWatchSymbol(symbol) {
   console.info('[FYERS_DATA] independent index option watch:',JSON.stringify({symbol:next,desiredSubscriptionCount:desiredCount,providerLimit:100}));
   return{status:next?'INDEX_OPTION_WATCH_QUEUED':'INDEX_OPTION_WATCH_CLEARED',symbol:next,desiredSubscriptionCount:desiredCount};
 }
+export function configureSocketRateLimitStore(store = null) {
+  sharedSocketRateLimitStore = store && typeof store.persist === 'function' ? store : null;
+  sharedSocketRateLimitPersistenceError = null;
+  return { configured:Boolean(sharedSocketRateLimitStore) };
+}
+
+async function persistSharedSocketRateLimitState() {
+  if (!sharedSocketRateLimitStore) return null;
+  const state = getSocketRateLimitState();
+  const persisted = await sharedSocketRateLimitStore.persist({
+    cooldownUntil:null,
+    socketCooldownUntil:state.socketCooldownUntil,
+    socketRateLimitAttempt:state.socketRateLimitAttempt,
+    rateLimitDayKey:null,
+    rateLimitCountToday:0,
+    cloudflareRateLimitCountToday:0,
+    unknownRateLimitCountToday:0,
+    lastRateLimitAt:null,
+    lastRateLimitKind:null
+  });
+  sharedSocketRateLimitPersistenceError = null;
+  return persisted;
+}
+
 export function getSocketRateLimitState(now = Date.now()) {
   return {
     socketCooldownUntil: socketRateLimitUntil > now ? socketRateLimitUntil : null,
@@ -803,6 +829,10 @@ export function startMarketSocket() {
         socketRateLimitAttempt += 1;
         const backoffMs = getSocketRateLimitBackoffMs(socketRateLimitAttempt);
         socketRateLimitUntil = Date.now() + backoffMs;
+        void persistSharedSocketRateLimitState().catch(error => {
+          sharedSocketRateLimitPersistenceError = safeError(error);
+          console.error('[FYERS_DATA] shared WebSocket 1015 cooldown persistence failed:', sharedSocketRateLimitPersistenceError);
+        });
         const rejectedOperation = lastSentSubscriptionOperation;
         lastSentSubscriptionOperation = null;
         const retryQueues = requeueRejectedSocketSubscriptionOperation(

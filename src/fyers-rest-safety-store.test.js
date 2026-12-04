@@ -39,7 +39,7 @@ test('Upstash endpoint must use HTTPS and requires an application identity',()=>
 
 test('read restores a validated shared cooldown snapshot without exposing the application ID in the key',async()=>{
   const now=Date.UTC(2026,11,4,5,0);
-  const snapshot={cooldownUntil:now+900000,rateLimitDayKey:'2026-12-04',rateLimitCountToday:1,cloudflareRateLimitCountToday:2,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
+  const snapshot={cooldownUntil:now+900000,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:'2026-12-04',rateLimitCountToday:1,cloudflareRateLimitCountToday:2,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
   const mock=mockFetch(JSON.stringify(snapshot));
   const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'private-app-id',fetchImpl:mock.fetchImpl});
   assert.deepEqual(await store.read({now}),snapshot);
@@ -50,7 +50,7 @@ test('read restores a validated shared cooldown snapshot without exposing the ap
 
 test('persist uses atomic monotonic Redis merge and returns the persisted snapshot',async()=>{
   const now=Date.UTC(2026,11,4,5,0);
-  const snapshot={cooldownUntil:now+1800000,rateLimitDayKey:'2026-12-04',rateLimitCountToday:0,cloudflareRateLimitCountToday:3,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
+  const snapshot={cooldownUntil:now+1800000,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:'2026-12-04',rateLimitCountToday:0,cloudflareRateLimitCountToday:3,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
   const mock=mockFetch(JSON.stringify(snapshot));
   const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
   assert.deepEqual(await store.persist(snapshot,{now}),snapshot);
@@ -58,6 +58,17 @@ test('persist uses atomic monotonic Redis merge and returns the persisted snapsh
   assert.equal(mock.calls[0].command[1],MERGE_FYERS_REST_SAFETY_SCRIPT);
   assert.equal(mock.calls[0].command[2],'1');
   assert.equal(mock.calls[0].command[5],'2592000');
+});
+
+
+test('socket-only 1015 state is durably merged without creating an REST cooldown',async()=>{
+  const now=Date.UTC(2026,11,4,5,0);
+  const snapshot={cooldownUntil:null,socketCooldownUntil:now+900000,socketRateLimitAttempt:2,rateLimitDayKey:null,rateLimitCountToday:0,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,lastRateLimitAt:null,lastRateLimitKind:null};
+  const mock=mockFetch(JSON.stringify(snapshot));
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+  assert.deepEqual(await store.persist(snapshot,{now}),snapshot);
+  assert.match(mock.calls[0].command[1],/socketCooldownUntil/);
+  assert.match(mock.calls[0].command[1],/socketRateLimitAttempt/);
 });
 
 test('malformed Redis state is rejected and never treated as a clean cooldown',async()=>{

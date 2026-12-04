@@ -271,7 +271,7 @@ export function calculatePainIndicator(rows){
 export function calculateAroon(rows,period=14){
   const error=validateCandles(rows,period+1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
   if(!validatePeriod(period,1))return{status:'UNAVAILABLE',reason:'INVALID_PERIOD',values:[]};
-  const close=values(rows),out=rows.map((_,i)=>{if(i<period)return null;const window=close.slice(i-period,i+1),highest=Math.max(...window),lowest=Math.min(...window);let highAge=0,lowAge=0;for(let j=window.length-1;j>=0;j--){if(highAge===0&&window[j]===highest)highAge=window.length-1-j;if(lowAge===0&&window[j]===lowest)lowAge=window.length-1-j;}const up=100*(period-highAge)/period,down=100*(period-lowAge)/period;return{up,down,oscillator:up-down};});
+  const close=values(rows),out=rows.map((_,i)=>{if(i<period)return null;const window=close.slice(i-period,i+1),highest=Math.max(...window),lowest=Math.min(...window);const highAge=window.length-1-window.lastIndexOf(highest),lowAge=window.length-1-window.lastIndexOf(lowest);const up=100*(period-highAge)/period,down=100*(period-lowAge)/period;return{up,down,oscillator:up-down};});
   return{status:'RESEARCH_ONLY',period,source:'CLOSE',values:out,actionable:false};
 }
 export function calculateChaikinOscillator(rows,fast=3,slow=10){

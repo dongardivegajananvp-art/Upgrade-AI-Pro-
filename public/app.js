@@ -129,7 +129,9 @@ function registerTriggeredSetup(setup,underlying,contract) {
   const id=contract+'|'+String(setup.optionCandleTime||setup.confirmedAt||entryAt);
   const sameTrigger=activeSetups.find(row=>row.id===id);
   if(sameTrigger)return {ok:true,existing:true,row:sameTrigger};
-  const duplicate=activeSetups.find(row=>row.status==='ACTIVE'&&(row.contract===contract||row.underlying===underlying));
+  // A different verified option contract is independent even on the same underlying.
+  // Only an already-active exact contract is deduplicated here.
+  const duplicate=activeSetups.find(row=>row.status==='ACTIVE'&&row.contract===contract);
   if(duplicate)return {ok:true,existing:true,row:duplicate};
   // No daily or concurrent active-setup cap: retain every independent verified opportunity.
   const entry=Number(setup.entry),stopLoss=Number(setup.stopLoss),target=Number(setup.target),risk=entry-stopLoss,reward=target-entry;

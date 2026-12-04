@@ -75,6 +75,8 @@ let socketRateLimitUntil = 0;
 let socketRateLimitRecoveryTimer = null;
 let sharedSocketRateLimitStore = null;
 let sharedSocketRateLimitPersistenceError = null;
+let socketRateLimitPersistenceRetryTimer = null;
+let socketRateLimitPersistenceAttempt = 0;
 let socketTransportConnected = false;
 let resetRateLimitAfterSubscriptionFlush = false;
 let socketConnectedAt = null;
@@ -726,7 +728,28 @@ async function persistSharedSocketRateLimitState() {
     lastRateLimitKind:null
   });
   sharedSocketRateLimitPersistenceError = null;
+  socketRateLimitPersistenceAttempt = 0;
+  if (socketRateLimitPersistenceRetryTimer) clearTimeout(socketRateLimitPersistenceRetryTimer);
+  socketRateLimitPersistenceRetryTimer = null;
   return persisted;
+}
+
+function scheduleSharedSocketRateLimitPersistenceRetry() {
+  if (!sharedSocketRateLimitStore || socketRateLimitPersistenceRetryTimer || Date.now() >= socketRateLimitUntil) return;
+  const delay = Math.min(60_000, 5_000 * (2 ** Math.min(socketRateLimitPersistenceAttempt, 4)));
+  socketRateLimitPersistenceRetryTimer = setTimeout(async () => {
+    socketRateLimitPersistenceRetryTimer = null;
+    try {
+      await persistSharedSocketRateLimitState();
+      console.info('[FYERS_DATA] shared WebSocket 1015 cooldown persistence recovered');
+    } catch (error) {
+      sharedSocketRateLimitPersistenceError = safeError(error);
+      socketRateLimitPersistenceAttempt += 1;
+      console.error('[FYERS_DATA] shared WebSocket cooldown persistence retry failed:', sharedSocketRateLimitPersistenceError);
+      scheduleSharedSocketRateLimitPersistenceRetry();
+    }
+  }, delay);
+  socketRateLimitPersistenceRetryTimer.unref?.();
 }
 
 export function getSocketRateLimitState(now = Date.now()) {
@@ -832,6 +855,8 @@ export function startMarketSocket() {
         void persistSharedSocketRateLimitState().catch(error => {
           sharedSocketRateLimitPersistenceError = safeError(error);
           console.error('[FYERS_DATA] shared WebSocket 1015 cooldown persistence failed:', sharedSocketRateLimitPersistenceError);
+          socketRateLimitPersistenceAttempt += 1;
+          scheduleSharedSocketRateLimitPersistenceRetry();
         });
         const rejectedOperation = lastSentSubscriptionOperation;
         lastSentSubscriptionOperation = null;

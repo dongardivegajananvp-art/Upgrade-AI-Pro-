@@ -107,3 +107,29 @@ test('snapshot reports aggregate reservation total from shared storage', async (
   assert.equal(snapshot.reservationCount, 2);
   assert.equal(snapshot.reservations[0].metadata.entry, 50);
 });
+
+
+test('atomic reserve and restore Lua scripts do not impose a same-underlying setup cap', async () => {
+  const fake = fakeFetch(async command => {
+    const script = command[1];
+    assert.doesNotMatch(script,/maxPerUnderlying|sameUnderlying|MAX_ACTIVE_SETUPS_PER_UNDERLYING/);
+    if (script.includes("HGETALL")) {
+      return { ok:true, reservation:JSON.parse(command[4]), reservedRiskInr:500 };
+    }
+    return { ok:true, reservedRiskInr:1500 };
+  });
+  const store = createUpstashPortfolioRiskStore({
+    url:'https://example.upstash.io',token:'secret',key:'risk',sessionDate:'2026-12-04',
+    aggregateLimitInr:5000,fetchImpl:fake.fetchImpl
+  });
+  const first = await store.reserve({id:'one',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26CE',riskInr:500});
+  const second = await store.reserve({id:'two',underlying:'NSE:ABC-EQ',contract:'NSE:ABC27CE',riskInr:500});
+  assert.equal(first.ok,true);
+  assert.equal(second.ok,true);
+  const restored = await store.restore([
+    {id:'one',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26CE',riskInr:500},
+    {id:'two',underlying:'NSE:ABC-EQ',contract:'NSE:ABC27CE',riskInr:500}
+  ]);
+  assert.equal(restored.ok,true);
+  assert.equal(fake.calls.length,3);
+});

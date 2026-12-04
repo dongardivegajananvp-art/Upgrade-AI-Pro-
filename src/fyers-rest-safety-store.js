@@ -15,6 +15,10 @@ local current = raw and cjson.decode(raw) or {}
 local oldDeadline = tonumber(current.cooldownUntil or 0) or 0
 local newDeadline = tonumber(incoming.cooldownUntil or 0) or 0
 current.cooldownUntil = math.max(oldDeadline, newDeadline)
+local oldSocketDeadline = tonumber(current.socketCooldownUntil or 0) or 0
+local newSocketDeadline = tonumber(incoming.socketCooldownUntil or 0) or 0
+current.socketCooldownUntil = math.max(oldSocketDeadline, newSocketDeadline)
+current.socketRateLimitAttempt = math.max(tonumber(current.socketRateLimitAttempt or 0) or 0, tonumber(incoming.socketRateLimitAttempt or 0) or 0)
 local oldDay = tostring(current.rateLimitDayKey or '')
 local newDay = tostring(incoming.rateLimitDayKey or '')
 if newDay > oldDay then
@@ -45,9 +49,13 @@ function normalizeSnapshot(value, now = Date.now()) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('FYERS REST safety store returned an invalid state');
   }
-  const deadline = Number(value.cooldownUntil);
+  const deadline = Number(value.cooldownUntil ?? null);
   if (!Number.isFinite(deadline) || deadline < 0 || deadline > now + MAX_COOLDOWN_MS) {
     throw new Error('FYERS REST safety store returned an invalid cooldown deadline');
+  }
+  const socketDeadline = Number(value.socketCooldownUntil ?? null);
+  if (!Number.isFinite(socketDeadline) || socketDeadline < 0 || socketDeadline > now + 60 * 60 * 1000) {
+    throw new Error('FYERS REST safety store returned an invalid socket cooldown deadline');
   }
   const dayKey = value.rateLimitDayKey == null ? null : String(value.rateLimitDayKey);
   if (dayKey !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
@@ -56,6 +64,8 @@ function normalizeSnapshot(value, now = Date.now()) {
   const count = key => Math.max(0, Math.min(1_000_000, Math.floor(Number(value[key]) || 0)));
   return {
     cooldownUntil: deadline > now ? deadline : null,
+    socketCooldownUntil: socketDeadline > now ? socketDeadline : null,
+    socketRateLimitAttempt: Math.max(0, Math.min(100, Math.floor(Number(value.socketRateLimitAttempt) || 0))),
     rateLimitDayKey: dayKey,
     rateLimitCountToday: count('rateLimitCountToday'),
     cloudflareRateLimitCountToday: count('cloudflareRateLimitCountToday'),

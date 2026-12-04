@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateRsi,calculateMacd,calculateBollinger,calculateAdx,calculateParabolicSar,calculateSessionVwap,calculatePreviousSessionPivots,detectHarmonicCandidates} from './technical-studies.js';
+import {calculateRsi,calculateMacd,calculateBollinger,calculateAdx,calculateParabolicSar,calculateSessionVwap,calculatePreviousSessionPivots,detectHarmonicCandidates,calculatePreviousRangeBreakout,calculateCandleBreakup,calculateCumulativeSessionVolume,calculateVolumeVsPreviousAverage} from './technical-studies.js';
 const candles=Array.from({length:80},(_,i)=>{const close=100+i*.4+Math.sin(i/3);return{time:1790000000+i*300,open:close-.2,high:close+.8,low:close-.8,close,volume:1000+i*10};});
 test('RSI returns bounded Wilder values and rejects malformed candles',()=>{const r=calculateRsi(candles);assert.equal(r.status,'COMPLETE');assert.ok(r.values.at(-1)>=0&&r.values.at(-1)<=100);assert.equal(calculateRsi([{...candles[0],close:NaN}]).status,'UNAVAILABLE');});
 test('MACD aligns line, signal and histogram',()=>{const r=calculateMacd(candles);assert.equal(r.status,'COMPLETE');const last=r.values.at(-1);assert.ok(Math.abs(last.histogram-(last.macd-last.signal))<1e-10);});
@@ -9,3 +9,8 @@ test('ADX emits finite directional values after warmup',()=>{const r=calculateAd
 test('PSAR returns a direction and finite value',()=>{const r=calculateParabolicSar(candles);assert.ok(['UP','DOWN'].includes(r.values.at(-1).trend));assert.ok(Number.isFinite(r.values.at(-1).sar));});
 test('VWAP resets on IST session boundary and pivots require prior session',()=>{const rows=[...candles.slice(0,5),...candles.slice(5,10).map((r)=>({...r,time:r.time+86400}))];assert.equal(calculateSessionVwap(rows).status,'COMPLETE');assert.equal(calculatePreviousSessionPivots(rows).status,'COMPLETE');});
 test('harmonic scan is explicitly research-only and requires confirmed pivots',()=>{const r=detectHarmonicCandidates(candles);assert.equal(r.status,'RESEARCH_ONLY');assert.equal(r.actionable,false);});
+
+test('previous range breakout excludes the signal candle from lookback',()=>{const rows=candles.slice(0,12).map(r=>({...r}));rows[11].close=rows[11].high+5;const r=calculatePreviousRangeBreakout(rows,10);assert.equal(r.status,'RESEARCH_ONLY');assert.equal(r.excludesSignalCandle,true);assert.equal(r.direction,1);assert.equal(r.referenceBars,10);});
+test('candle breakup components sum to 100 percent for non-flat candles',()=>{const r=calculateCandleBreakup(candles);const last=r.values.at(-1);assert.ok(Math.abs(last.upperShadowPct+last.bodyPct+last.lowerShadowPct-100)<1e-9);});
+test('cumulative volume resets at NSE IST session boundary',()=>{const rows=[...candles.slice(0,3),...candles.slice(3,6).map(r=>({...r,time:r.time+86400}))];const r=calculateCumulativeSessionVolume(rows);assert.equal(r.values[2],rows[0].volume+rows[1].volume+rows[2].volume);assert.equal(r.values[3],rows[3].volume);});
+test('current volume is compared only with preceding completed bars',()=>{const r=calculateVolumeVsPreviousAverage(candles,5);assert.equal(r.status,'COMPLETE');assert.equal(r.previousAverageVolume,candles.slice(-6,-1).reduce((a,b)=>a+b.volume,0)/5);});

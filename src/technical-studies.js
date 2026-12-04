@@ -82,4 +82,29 @@ export function detectHarmonicCandidates(rows,{left=3,right=3,tolerance=0.08}={}
   for(let i=4;i<pivots.length;i++){const [x,a,b,c,d]=pivots.slice(i-4,i+1);if(new Set([x.type,a.type,b.type,c.type,d.type]).size!==2||x.type!==b.type||b.type!==d.type||a.type!==c.type)continue;const xa=Math.abs(a.price-x.price),ab=Math.abs(b.price-a.price),bc=Math.abs(c.price-b.price),cd=Math.abs(d.price-c.price);if(!xa||!ab||!bc)continue;const ratios={ab_xa:ab/xa,bc_ab:bc/ab,cd_bc:cd/bc,ad_xa:Math.abs(d.price-a.price)/xa};const near=(v,target)=>Math.abs(v-target)<=tolerance;const pattern=near(ratios.ab_xa,.618)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.272)?'GARTLEY_CANDIDATE':near(ratios.ab_xa,.5)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.618)?'BAT_CANDIDATE':null;if(pattern)candidates.push({pattern,direction:d.type==='L'?'BULLISH':'BEARISH',confirmedAt:Number(rows.at(-1).time),pivotDTime:d.time,ratios,confirmation:'PIVOT_CONFIRMED_AFTER_RIGHT_BARS',actionable:false});}
   return{status:'RESEARCH_ONLY',candidates,pivotCount:pivots.length,actionable:false};
 }
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES']);
+
+export function calculatePreviousRangeBreakout(rows, lookback=10) {
+  const error=validateCandles(rows,lookback+1);if(error)return{status:'UNAVAILABLE',reason:error,signal:null};
+  if(!Number.isInteger(lookback)||lookback<1)throw new RangeError('lookback must be a positive integer');
+  const signal=rows.at(-1),reference=rows.slice(-lookback-1,-1);
+  const high=Math.max(...reference.map(r=>Number(r.high))),low=Math.min(...reference.map(r=>Number(r.low))),close=Number(signal.close);
+  return{status:'RESEARCH_ONLY',lookback,referenceBars:reference.length,referenceHigh:high,referenceLow:low,close,direction:close>high?1:close<low?-1:0,excludesSignalCandle:true,actionable:false};
+}
+export function calculateCandleBreakup(rows) {
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  return{status:'COMPLETE',values:rows.map(row=>{const high=Number(row.high),low=Number(row.low),open=Number(row.open),close=Number(row.close),range=high-low;if(range===0)return{upperShadowPct:0,bodyPct:0,lowerShadowPct:0,range:0};const upper=high-Math.max(open,close),body=Math.abs(close-open),lower=Math.min(open,close)-low;return{upperShadowPct:100*upper/range,bodyPct:100*body/range,lowerShadowPct:100*lower/range,range};})};
+}
+export function calculateCumulativeSessionVolume(rows) {
+  const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  let day=null,total=0;
+  const out=rows.map(row=>{const currentDay=new Date((Number(row.time)+19800)*1000).toISOString().slice(0,10);if(currentDay!==day){day=currentDay;total=0;}total+=Number(row.volume);return total;});
+  return{status:'COMPLETE',anchor:'NSE_IST_SESSION',values:out};
+}
+export function calculateVolumeVsPreviousAverage(rows,period=5) {
+  const error=validateCandles(rows,period+1);if(error)return{status:'UNAVAILABLE',reason:error,comparison:null};
+  if(!Number.isInteger(period)||period<1)throw new RangeError('period must be a positive integer');
+  const current=Number(rows.at(-1).volume),previous=rows.slice(-period-1,-1).map(r=>Number(r.volume)),average=previous.reduce((a,b)=>a+b,0)/period;
+  return{status:'COMPLETE',period,currentVolume:current,previousAverageVolume:average,percentVsAverage:average===0?null:100*(current-average)/average,ratioVsAverage:average===0?null:current/average};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE']);

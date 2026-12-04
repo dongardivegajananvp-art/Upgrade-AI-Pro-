@@ -105,3 +105,44 @@ The initial browser-style OneDrive download route returned a read-only 403, but 
 **Important:** Successful file retrieval is not proof that the split archive is valid. The parts have not yet been concatenated, integrity-tested, or extracted in this session. The small trial archive remains a separate file and must not be confused with the final `ezyZip.zip` part of the large archive. No original part has been modified and no executable or batch file has been run.
 
 The archive-level inventory and QRY5 formula review therefore remain pending until the join, integrity test, and extraction can be completed.
+
+
+## Verified archive completion update — 2026-12-04
+
+The earlier retrieval-status paragraphs above are historical and superseded by this update.
+
+### Archive verification now completed
+- Both supplied archives are present in the analysis workspace.
+- The seven multipart segments of the large archive were reconstructed into one archive; archive integrity checks passed, and nested ZIP integrity checks passed.
+- Full archive inventory and extraction were completed. The reference package includes the member manifest, extension counts, nested archive audit, documentation review, data-format inspection and static-binary inventory.
+- Exactly 22 `.QRY5` files were identified and their encrypted-container metadata inspected. Each contains a protected `Query` member using WinZip AES-256. No password cracking was attempted.
+- The formula-study documentation exposes 42 study labels; the technical query-condition dictionary exposes 80 condition labels. These are documented study/condition labels, **not** decrypted contents of the 22 protected QRY5 files.
+- The reference package now includes `21_SAFE_CONCEPT_ADAPTATION_MATRIX.csv`, a 42-row mapping of the documented study labels to safe concept dispositions. It does not assert that any QRY5 file uses a particular study formula.
+
+### Concept disposition
+- Generic arithmetic, comparisons, shifts and cumulative operations are eligible only as deterministic, typed helper functions with explicit units, alignment, lookback, missing-data and boundary semantics.
+- HHV/LLV range, crossover, average-trend, candle-anatomy and intraday-session concepts are candidates only after exact per-strategy specifications and completed/contiguous-candle tests.
+- Volume, cumulative quantity and VWAP studies remain optional research. They must not become a common gate across strategies, and their data provenance/session reset/interval semantics must be verified first.
+- All-time-high/low context remains research-only until complete adjusted history and corporate-action treatment are proven.
+- Generic constants and logarithmic transforms have no demonstrated live-entry benefit and are excluded from the core trading path.
+- No new strategy should be created merely because a legacy indicator exists. Map concepts to the existing ten strategy definitions first and require a distinct setup definition plus out-of-sample evidence before adding live logic.
+
+### Current UPGRADE AI PRO source comparison
+The reviewed GitHub `main` snapshot is `99f42aa012a05b453da8f9720d9b0822962626be`. It contains ten independent strategy evaluators and a strategy diagnostic ledger. Multi-timeframe research helpers exist, but the reviewed scanner path had research disabled; therefore multi-timeframe research must not be described as a live common Entry gate. The `DAILY_TREND_5M_PULLBACK` implementation is a 5-minute EMA20 pullback/continuation detector, not a daily-plus-15-minute detector. Preserve that behavior unless a separately approved strategy-spec change is made.
+
+### Additional repository readiness observations
+- Existing draft PR #269 addresses durable Autonomous Entry restart recovery. It remains unmerged/un-deployed. Its latest observed head is `afd812bf722f9a88a1e9347642a31966e3c959bd`; Verify passed, while the Redis integration CI job was still running at the time of this review. Real Upstash REST provider integration and Render restart/recovery proof remain outstanding. Do not treat local Redis/Lua CI as proof of the real provider or production recovery.
+- Existing draft PR #267 introduces an aggregate INR risk budget and defaults to one active setup per underlying. It is not wired into production Entry. Its same-underlying restriction may block otherwise independent strategy setups on the same stock; do not activate without explicit policy approval. It does not create a daily signal cap, but it is still an admission constraint.
+- Existing PR #266 separates continuous Stock Engine from opt-in Index Engine. It is not merged/deployed; full-session runtime acceptance remains pending.
+- These are existing PRs; this assessment does not create duplicates or change their branches.
+
+### Safety and acceptance boundary
+No Spider EXE, DLL, installer or BAT was executed or integrated. No Spider proprietary implementation was copied. No production strategy, scanner, FYERS subscription, Entry, order or deployment behavior was changed by this assessment. No fixed daily signal/entry cap is introduced. Global volume/pressure gates remain prohibited. Stale/missing/incomplete actionable evidence remains fail-closed as NO TRADE.
+
+### Updated status
+- **COMPLETED:** archive reconstruction, integrity checks, extraction, inventory, documentation review, 22/22 QRY5 encrypted-container metadata audit, 42-study concept mapping, 80-condition dictionary and static-only binary handling.
+- **BLOCKED:** exact QRY5 formula interpretation until an authorized password or cleartext export is provided.
+- **PENDING:** deployed Render SHA confirmation; PR #266 full NSE-session runtime acceptance; PR #267 explicit risk/concurrency policy and integration; PR #269 real Upstash and Render restart/recovery proof; full live FYERS-to-server Entry acceptance with orders disabled.
+- **NOT AUTHORIZED / NOT DONE:** production merge, deployment, order enablement or any Spider binary/script execution.
+
+The previous statements that archive concatenation, integrity verification and extraction were pending are superseded by the verified completion above.

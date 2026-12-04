@@ -22,11 +22,14 @@ test('service worker activation evicts obsolete caches and claims clients',()=>{
   assert.match(worker,/\.then\(\(\)=>self\.clients\.claim\(\)\)/);
 });
 
-test('frontend polling prevents overlap and pauses while the document is hidden',()=>{
+test('frontend pauses full polling while hidden but keeps an authenticated lightweight heartbeat',()=>{
   assert.match(app,/if \(refreshRunning \|\| document\.hidden\) return/);
   assert.match(app,/if \(refreshTimer \|\| document\.hidden\) return/);
-  assert.match(app,/if \(document\.hidden\) stopStatusPolling\(\);\s*else startStatusPolling\(\)/);
+  assert.match(app,/if \(document\.hidden\) \{\s*stopStatusPolling\(\);\s*startBackgroundHeartbeat\(\);/);
+  assert.match(app,/else \{\s*stopBackgroundHeartbeat\(\);\s*startStatusPolling\(\);/);
   assert.match(app,/refreshTimer = setInterval\(refresh, 2000\)/);
+  assert.match(app,/setInterval\(backgroundHeartbeat, 5 \* 60 \* 1000\)/);
+  assert.match(app,/fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
 });
 
 test('Account Feed polling remains separately rate-limited to 120 seconds and single-flight',()=>{

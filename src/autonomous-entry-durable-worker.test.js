@@ -97,6 +97,53 @@ test('claimed candidate is retried until current scanner has revalidated it afte
   assert.equal(timers[0].delay,60_000);
 });
 
+test('queue capacity is backpressure: accepted candidates are drained and worker stays available', async()=>{
+  const second={...candidate,key:candidate.key+'|SECOND',strategy:'SECOND_STRATEGY'};
+  const calls={enqueue:[],claim:0,process:[],complete:[]};
+  let firstClaim=true;
+  const events=[];
+  const store={
+    enqueue:async item=>{
+      calls.enqueue.push(item.candidateKey);
+      return calls.enqueue.length===1
+        ? {ok:true,inserted:true,queueDepth:1}
+        : {ok:false,reason:'DURABLE_QUEUE_CAPACITY_REACHED',queueDepth:1};
+    },
+    claim:async({now,workerId})=>{
+      calls.claim++;
+      if(firstClaim){firstClaim=false;return {ok:true,item:null,hasPending:false,nextWakeAt:null};}
+      if(calls.claim===2)return {ok:true,item:{
+        candidateKey:candidate.key,underlying:candidate.symbol,strategy:candidate.strategy,
+        direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),
+        discoveredAt:now,attempts:1,leaseUntil:now+300_000
+      },hasPending:false,nextWakeAt:null};
+      return {ok:true,item:null,hasPending:false,nextWakeAt:null};
+    },
+    complete:async args=>{calls.complete.push(args);return {ok:true,hasPending:false,nextWakeAt:null};},
+    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null})
+  };
+  const worker=createDurableAutonomousEntryWorker({
+    store,
+    getCandidates:async()=>[candidate,second],
+    processCandidate:async row=>{calls.process.push(row.key);return {status:'SETUP_CONFIRMED'};},
+    isSessionOpen:()=>true,
+    workerId:'capacity-worker',
+    now:()=>1_796_287_500_000,
+    setTimeoutFn:(fn,delay)=>({fn,delay,unref(){}}),
+    clearTimeoutFn:()=>{},
+    onEvent:event=>events.push(event)
+  });
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.enqueue.length,2,'the full candidate batch detects capacity backpressure');
+  assert.deepEqual(calls.process,[candidate.key],'already accepted work is still drained');
+  assert.equal(calls.complete.length,1);
+  assert.equal(worker.snapshot().status,'RUNNING','capacity does not pause the durable worker');
+  assert.ok(events.some(event=>event.event==='DURABLE_QUEUE_CAPACITY_BACKPRESSURE'));
+});
+
 test('completed queue item does not trigger another claim when Redis reports no pending work',async()=>{
   const {worker,calls}=harness();
   worker.start();

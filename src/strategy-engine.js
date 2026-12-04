@@ -600,7 +600,27 @@ export function evaluateNineStrategies({ underlyingCandles, underlyingTick, opti
   setup=detectNineStrategySetup({underlyingCandles,underlyingTick,dailyCandles,fifteenMinuteCandles,isTopGainer,now,sessionStartMinute,sessionCloseMinute,researchEnabled,marketRegime,maxCandleAgeSeconds,requiredStrategy});
   if(setup.status!=='UNDERLYING_SETUP_CONFIRMED')return setup;
   if(!tickFresh(optionTick))return blockDetected('Fresh FYERS option premium tick is required');
-  const chosen=setup;
+  // A symbol can independently confirm bullish and bearish strategies on the same
+  // completed candle (for example, a momentum breakout while the broader EMA trend
+  // remains bearish). The selected official CE/PE contract must choose among those
+  // candidates; rejecting the first-ranked opposite-side candidate would hide a
+  // valid strategy that matches the user's verified option contract.
+  const expectedUnderlyingSide = contract?.side === 'CE' ? 'LONG' : contract?.side === 'PE' ? 'SHORT' : null;
+  const strategyCandidates = Array.isArray(setup.strategyCandidates) ? setup.strategyCandidates : [setup];
+  const candidatesForContract = strategyCandidates.filter(item =>
+    item && item.side === expectedUnderlyingSide &&
+    (!requiredStrategy || item.strategy === requiredStrategy) &&
+    (!researchEnabled || item.research?.status === 'COMPLETE')
+  );
+  candidatesForContract.sort((a,b) =>
+    (researchEnabled
+      ? number(b.research?.qualityScore ?? -Infinity) - number(a.research?.qualityScore ?? -Infinity)
+      : 0) ||
+    a.confirmedAt - b.confirmedAt ||
+    STRATEGY_TIE_PRIORITY.indexOf(a.strategy) - STRATEGY_TIE_PRIORITY.indexOf(b.strategy)
+  );
+  if (!candidatesForContract.length) return blockDetected('Selected option side does not match any confirmed underlying strategy direction');
+  const chosen = candidatesForContract[0];
   const contractGate=validateStrategyOptionContract({strategy:chosen.strategy,underlyingSide:chosen.side,underlyingSymbol:underlyingTick?.symbol,contract,now});
   if(!contractGate.ok)return blockDetected(contractGate.reason);
   if(optionTick.symbol!==contract.symbol)return blockDetected('Fresh option tick symbol does not match the verified official contract');

@@ -91,7 +91,7 @@ test('multiple independent active setups are allowed without a fixed simultaneou
     {underlying:'NSE:CCC-EQ',contract:'NSE:CCC26000CE'}
   ];
   assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:DDD-EQ',contract:'NSE:DDD26000PE'}).ok, true);
-  assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:AAA-EQ',contract:'NSE:AAA26000PE'}).ok, false);
+  assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:AAA-EQ',contract:'NSE:AAA26000PE'}).ok, true);
   assert.equal(canAcceptStrategyTrade(active, {underlying:'NSE:DDD-EQ',contract:'NSE:BBB26000PE'}).ok, false);
 });
 

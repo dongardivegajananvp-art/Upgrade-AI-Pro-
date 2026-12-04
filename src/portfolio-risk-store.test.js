@@ -28,6 +28,13 @@ test('environment configuration remains inactive until shared storage and explic
   }, { sessionDate: '2026-12-03' }).configured, false);
 });
 
+
+test('store rejects impossible calendar session dates rather than accepting regex-only values',()=>{
+  assert.throws(()=>createUpstashPortfolioRiskStore({
+    url:'https://example.test',token:'secret',key:'risk',sessionDate:'2026-99-99',aggregateLimitInr:5000
+  }),/sessionDate/);
+});
+
 test('store refuses non-HTTPS endpoints and missing explicit risk limit', () => {
   assert.throws(() => createUpstashPortfolioRiskStore({
     url: 'http://example.test', token: 'secret', key: 'risk', sessionDate: '2026-12-03', aggregateLimitInr: 1000

@@ -302,3 +302,10 @@ Production Render logs (still running deployed commit `50963a481ec5f7d7701d0003c
 - Production logs at 08:27:06 UTC show several simultaneously detected underlying strategy directions for ADANIENT while the candidate was pinned as LONG and the verified option was CE. A worker retry reported `Selected option side does not match the confirmed underlying direction`.
 - PR #278 changes the shared `evaluateNineStrategies` selection stage to filter the independently confirmed strategy candidates against the verified official CE/PE contract side. When the worker supplies `requiredStrategy`, it must still match that exact pinned strategy; the evaluator cannot silently switch it.
 - This is the intended source-level correction for the observed mismatch, but it is **not in the running Render process** yet because production still runs `50963a48`. Post-deploy verification must confirm that a candidate pinned to CE/PE does not retry due to an unrelated opposite-side strategy.
+
+### ADANIENT retained-setup follow-up — 2026-12-04 14:01 IST
+A later Render log query corrected the earlier short-window observation:
+- Exact option ticks continued after retention: 08:28:31 UTC ₹107.00, 08:29:36 UTC ₹107.00, and 08:30:39 UTC ₹106.00. Each was marked fresh when received (exchange receipt age 396 ms, 297 ms and 848 ms respectively).
+- Active trade option pin count remained 1 for `NSE:ADANIENT26DEC2600CE` at 08:30:58 and 08:31:13 UTC, with desired socket subscriptions 21/100. The setup-evaluation feed reference was subsequently released at 08:31:21 while the active-trade pin remained.
+- No SL-hit, target-hit or setup-closed event was found in the inspected logs. ₹106.00 was above SL ₹104.95 and below target ₹111.25 at the last observed tick.
+- At 14:01 IST, the last observed exact-option tick was approximately 47 minutes? No: 08:30:39 UTC corresponds to 14:00:39 IST, so at 14:01:26 IST it was approximately 47 seconds old. This exceeds the 10-second freshness threshold. The monitor should mark feed stale/waiting rather than fabricate a close; current fresh monitoring is therefore **not presently proven**.

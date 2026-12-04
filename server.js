@@ -906,6 +906,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
+  const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
   if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {
     const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);
@@ -968,6 +969,12 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!pending) {
     const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
       getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain'));
+    // The NSE session may close or roll over while the option-chain REST call is
+    // in flight. Never create a fresh process-local option pin from that old
+    // candidate after the session reset has already released its pins.
+    if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) {
+      return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
+    }
     const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;
     if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {

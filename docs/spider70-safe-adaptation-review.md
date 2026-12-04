@@ -225,7 +225,7 @@ This section supersedes the older snapshots above.
 - The manual pattern tables contain 19 harmonic rows (IDs 0–18) and 17 chart-pattern rows (IDs 31–47).
 - The unprotected manual study files include ADL, Aroon, Chaikin, Keltner, Market Facilitation Index, NewIndicators, and Ulcer Index.
 - 22 QRY5 files are protected/encrypted. No cracking, password bypass, binary execution, EXE/DLL/BAT execution, or proprietary binary integration was performed.
-- The second 13,879,857-byte OneDrive archive is still inaccessible to the file connector (HTTP 403 Database Is Read Only); exact-name searches for `1001A_Spider70Trial1.zip` and related names returned no indexed item. Do not claim its contents are verified.
+- PR #284's archive-integrity manifest records a separate `1001A_Spider70Trial1.zip` at 13,880,741 bytes with SHA-256 `efacf147097f7a34cd7e3f0973320335dcc41223e2a9b0a98144edeff7092366`; it reports one member (`Spider/Spider70Trial.Exe`) and ZIP CRC PASS. This is archive-integrity evidence only; the EXE was not executed or loaded and contains no additional manual source material according to the manifest. The distinct 13,879,857-byte `ezyZip.zip` currently listed in OneDrive `NEW UPGRADE AI/New folder (2)` remains inaccessible to the connector (HTTP 403 Database Is Read Only); its contents must not be assumed identical to the 1001A archive.
 
 ### ZIP feature-to-code status
 
@@ -309,3 +309,8 @@ A later Render log query corrected the earlier short-window observation:
 - Active trade option pin count remained 1 for `NSE:ADANIENT26DEC2600CE` at 08:30:58 and 08:31:13 UTC, with desired socket subscriptions 21/100. The setup-evaluation feed reference was subsequently released at 08:31:21 while the active-trade pin remained.
 - No SL-hit, target-hit or setup-closed event was found in the inspected logs. ₹106.00 was above SL ₹104.95 and below target ₹111.25 at the last observed tick.
 - At 14:01 IST, the last observed exact-option tick at 08:30:39 UTC (14:00:39 IST) was approximately 47 seconds old. This exceeds the 10-second freshness threshold. The monitor should mark feed stale/waiting rather than fabricate a close; current fresh monitoring is therefore **not presently proven**.
+
+### OneDrive recheck — 2026-12-04 14:08 IST
+- Re-listed both OneDrive subfolders. `New folder (2)` contains the 13,879,857-byte `ezyZip.zip`; `New folder (3)` contains the seven split parts for the large `1129_Spider_Setup.zip`.
+- Retried raw fetch of the small `ezyZip.zip`; Graph returned HTTP 403 `Database Is Read Only`. Its contents are still unverified in this session and it must not be equated with `1001A_Spider70Trial1.zip`.
+- The separate 1001A archive hash/CRC manifest is recorded in PR #284's `docs/spider70-archive-integrity-and-safe-use.md`; that manifest says it contains only the trial EXE. No executable was run.

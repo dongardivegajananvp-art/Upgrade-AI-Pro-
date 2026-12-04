@@ -1085,8 +1085,10 @@ const server = http.createServer(async (req,res) => {
       }
     }
     if (sharedSafetyReady) ensureFyersMarketStarted();
-    else sharedFyersSafetyStateReady = false;
-    else console.warn('[FYERS_DATA] market startup held until durable cooldown state can be verified');
+    else {
+      sharedFyersSafetyStateReady = false;
+      console.warn('[FYERS_DATA] market startup held until durable cooldown state can be verified');
+    }
   }
   // Public, data-minimal liveness endpoint for the free-host keepalive monitor.
   // It intentionally does not expose broker state or arm the trading worker.

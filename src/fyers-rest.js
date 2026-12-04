@@ -585,8 +585,11 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
     if (body.s !== 'ok' || !Array.isArray(body.candles)) {
       throw new Error('FYERS did not return verified current-session Entry 5-minute history');
     }
-    const candles = normalizeFiveMinuteCandles(body.candles, now);
-    const readiness = getFiveMinuteEntryHistoryFreshness(candles, now, minCount);
+    // The shared REST governor may hold this request across a 5-minute
+    // candle boundary. Validate and cache against response time, not enqueue time.
+    const validatedAt = Date.now();
+    const candles = normalizeFiveMinuteCandles(body.candles, validatedAt);
+    const readiness = getFiveMinuteEntryHistoryFreshness(candles, validatedAt, minCount);
     if (!readiness.ok) {
       throw new Error(readiness.reason + (readiness.lastCompletedCandleTime
         ? '; last candle=' + new Date(readiness.lastCompletedCandleTime * 1000).toISOString() +
@@ -603,9 +606,9 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
       actionable:true
     };
     fiveMinuteEntryCache.set(symbol, {
-      savedAt:now,
-      sessionDate:istDate(now),
-      validUntil:getFiveMinuteEntryCacheValidUntil(candles, now),
+      savedAt:validatedAt,
+      sessionDate:istDate(validatedAt),
+      validUntil:getFiveMinuteEntryCacheValidUntil(candles, validatedAt),
       value
     });
     return value;

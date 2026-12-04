@@ -21,7 +21,8 @@ test('option setup risk uses verified lot size and explicit lots without guessin
     ok: true, riskInr: 8100, premiumRiskInr: 8000, slippageAndFeesInr: 100
   });
   assert.equal(estimateOptionSetupRisk({ entry: 50, stopLoss: 45, lotSize: 800 }).ok, false);
-  assert.equal(estimateOptionSetupRisk({ entry: 40, stopLoss: 45, lotSize: 800, lots: 1 }).ok, false);
+  assert.equal(estimateOptionSetupRisk({ entry: 40, stopLoss: 45, lotSize: 800, lots: 1, slippageAndFeesInr: 0 }).ok, false);
+  assert.equal(estimateOptionSetupRisk({ entry: 50, stopLoss: 45, lotSize: 800, lots: 1 }).reason, 'SLIPPAGE_AND_FEES_RESERVE_REQUIRED');
 });
 
 test('reservation permits independent contracts on one underlying and blocks only exact contract duplicates', () => {
@@ -77,4 +78,14 @@ test('restore accepts multiple independent option contracts on the same underlyi
   ]);
   assert.equal(result.ok, true);
   assert.equal(manager.snapshot().reservationCount, 2);
+});
+
+test('initial portfolio reservations reject duplicate exact option contracts',()=>{
+  assert.throws(()=>createPortfolioRiskManager({
+    aggregateLimitInr:10_000,
+    initialReservations:[
+      {id:'one',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26CE',riskInr:500},
+      {id:'two',underlying:'NSE:XYZ-EQ',contract:'nse:abc26ce',riskInr:500}
+    ]
+  }),/Duplicate initial option contract/);
 });

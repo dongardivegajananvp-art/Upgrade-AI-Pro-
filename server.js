@@ -11,16 +11,10 @@ import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-m
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol, configureRestSafetyStore } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
-import { configureRestSafetyStore } from './src/fyers-rest.js';
-
-const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
-  appId: process.env.FYERS_APP_ID
-});
-configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
@@ -46,6 +40,11 @@ import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
+
+const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
+  appId: process.env.FYERS_APP_ID
+});
+configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 

@@ -261,7 +261,7 @@ export function calculateDisparityIndex(rows,period=13,method='EMA'){
 export function calculateMarketFacilitationIndex(rows){
   const error=validateCandles(rows);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
   let previous=null;
-  const valuesOut=rows.map(r=>{const range=Number(r.high)-Number(r.low),volume=Number(r.volume),mfi=volume>0?range/volume:null;let efficiency=null;if(mfi!==null&&previous!==null)efficiency=mfi>previous?1:mfi<previous?-1:0;if(mfi!==null)previous=mfi;return{range,mfi,efficiency};});
+  const valuesOut=rows.map(r=>{const range=Number(r.high)-Number(r.low),volume=Number(r.volume),mfi=volume>0?range/volume:null;let efficiency=null;if(mfi!==null&&previous!==null)efficiency=mfi>previous?1:mfi<previous?-1:0;previous=mfi;return{range,mfi,efficiency};});
   return{status:'RESEARCH_ONLY',values:valuesOut,actionable:false};
 }
 export function calculatePainIndicator(rows){

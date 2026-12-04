@@ -1077,6 +1077,18 @@ const server = http.createServer(async (req,res) => {
           restoreRestSafetyState(sharedSafety);
           restoreSocketRateLimitState(sharedSafety);
         }
+        const localSafety = {...getRestSafetyState(),...getSocketRateLimitState()};
+        const localRestDeadline = Number(localSafety.cooldownUntil) || 0;
+        const localSocketDeadline = Number(localSafety.socketCooldownUntil) || 0;
+        const sharedRestDeadline = Number(sharedSafety?.cooldownUntil) || 0;
+        const sharedSocketDeadline = Number(sharedSafety?.socketCooldownUntil) || 0;
+        if (localRestDeadline > sharedRestDeadline || localSocketDeadline > sharedSocketDeadline) {
+          const mergedSafety = await fyersRestSafetyStoreConfiguration.store.persist(localSafety);
+          if (mergedSafety) {
+            restoreRestSafetyState(mergedSafety);
+            restoreSocketRateLimitState(mergedSafety);
+          }
+        }
         sharedFyersSafetyStateReady = true;
       } catch (error) {
         sharedSafetyReady = false;

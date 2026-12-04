@@ -92,12 +92,90 @@ export function calculatePreviousSessionPivots(rows) {
   return{status:'COMPLETE',sourceSession:days.at(-2),pivots:{pivot,r1:2*pivot-p.low,s1:2*pivot-p.high,r2:pivot+(p.high-p.low),s2:pivot-(p.high-p.low)}};
 }
 function confirmedPivots(rows,left,right){const out=[];for(let i=left;i<rows.length-right;i++){const h=Number(rows[i].high),l=Number(rows[i].low),window=rows.slice(i-left,i+right+1);if(window.every((r,j)=>j===left||h>Number(r.high)))out.push({index:i,time:Number(rows[i].time),price:h,type:'H'});if(window.every((r,j)=>j===left||l<Number(r.low)))out.push({index:i,time:Number(rows[i].time),price:l,type:'L'});}return out.sort((a,b)=>a.index-b.index||a.type.localeCompare(b.type));}
-export function detectHarmonicCandidates(rows,{left=3,right=3,tolerance=0.08}={}) {
-  const error=validateCandles(rows,left+right+5);if(error)return{status:'UNAVAILABLE',reason:error,candidates:[]};
-  if(!(left>=1&&right>=1&&tolerance>0&&tolerance<0.5))throw new RangeError('invalid harmonic pivot parameters');
-  const pivots=confirmedPivots(rows,left,right),candidates=[];
-  for(let i=4;i<pivots.length;i++){const [x,a,b,c,d]=pivots.slice(i-4,i+1);if(new Set([x.type,a.type,b.type,c.type,d.type]).size!==2||x.type!==b.type||b.type!==d.type||a.type!==c.type)continue;const xa=Math.abs(a.price-x.price),ab=Math.abs(b.price-a.price),bc=Math.abs(c.price-b.price),cd=Math.abs(d.price-c.price);if(!xa||!ab||!bc)continue;const ratios={ab_xa:ab/xa,bc_ab:bc/ab,cd_bc:cd/bc,ad_xa:Math.abs(d.price-a.price)/xa};const near=(v,target)=>Math.abs(v-target)<=tolerance;const pattern=near(ratios.ab_xa,.618)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.272)?'GARTLEY_CANDIDATE':near(ratios.ab_xa,.5)&&ratios.bc_ab>=.382-tolerance&&ratios.bc_ab<=.886+tolerance&&near(ratios.cd_bc,1.618)?'BAT_CANDIDATE':null;if(pattern)candidates.push({pattern,direction:d.type==='L'?'BULLISH':'BEARISH',confirmedAt:Number(rows.at(-1).time),pivotDTime:d.time,ratios,confirmation:'PIVOT_CONFIRMED_AFTER_RIGHT_BARS',actionable:false});}
-  return{status:'RESEARCH_ONLY',candidates,pivotCount:pivots.length,actionable:false};
+
+const spiderHarmonicRows = [
+  [0,'Bat',['B',.382,.5],['B',.382,.886],['B',1.618,2.618],['B',.886,.886]],
+  [1,'Butterfly',['B',.786,.786],['B',.382,.886],['B',1.618,2.618],['B',1.272,1.618]],
+  [2,'Crab',['B',.382,.618],['B',.382,.886],['B',2.24,3.618],['B',1.618,1.618]],
+  [3,'Cypher',['B',.382,.618],['B',1.13,1.414],['B',1.272,2],['B',.786,.786]],
+  [4,'Gartley',['B',.618,.618],['B',.382,.886],['B',1.272,1.618],['B',.786,.786]],
+  [5,'Shark',['I',.001,5],['B',1.13,1.618],['B',1.618,2.24],['B',.886,1.13]],
+  [6,'A Bat',['B',.382,.618],['B',1.128,2.618],['B',2,2.618],['B',1.128,1.128]],
+  [7,'Alt Bat',['B',.382,.382],['B',.382,.886],['B',2,3.618],['B',1.13,1.13]],
+  [8,'A Butterfly',['B',.382,.618],['B',1.128,2.618],['B',1.272,1.272],['B',.618,.786]],
+  [9,'A Crab',['B',.276,.446],['B',1.128,2.618],['B',1.618,2.618],['B',.618,.618]],
+  [10,'A Gartley',['B',.618,.786],['B',1.128,2.618],['B',1.618,1.618],['B',1.272,1.272]],
+  [11,'Alt Shark',['B',.446,.618],['B',.618,.886],['B',1.618,2.618],['B',1.128,1.128]],
+  [12,'Deep Crab',['B',.886,.886],['B',.382,.886],['B',2,3.618],['B',1.618,1.618]],
+  [13,'Max Bat',['B',.382,.618],['B',.382,.886],['B',1.272,2.618],['B',.886,.886]],
+  [14,'Max Butterfly',['B',.618,.886],['B',.382,.886],['B',1.272,2.618],['B',1.272,1.618]],
+  [15,'Max Gartley',['B',.382,.618],['B',.382,.886],['B',1.128,2.236],['B',.618,.786]],
+  [16,'White Swan',['B',1.382,2.618],['B',.236,.5],['B',1.128,2],['B',1.126,2.618]],
+  [17,'Black Swan',['B',.382,.724],['B',2,4.237],['B',.5,.886],['B',.382,.886]],
+  [18,'Sea Pony',['B',.128,3.618],['B',.382,.5],['B',1.618,2.618],['B',.618,3.618]]
+];
+const spiderChartRows = [
+  [31,'Cup Handle','OTH','T','XB/BD','XA/AB/BC/CD',['B',.9,1.1],['B',.2,.5],['B',1,1.2],['B',.7,1.1]],
+  [32,'Sym Triangle','OTH','','AC/XD','XA/AB/BC/CD',['B',.6,.9],['B',.7,.9],['B',.6,.9],['B',.3,.8]],
+  [33,'Bullish Flag','OTH','B','AC/XB/BD/XA','AB/BC/CD',['B',.1,.4],['B',.8,1.1],['B',.6,1.1],['B',.1,.6]],
+  [34,'Bearish Flag','OTH','T','AC/XB/BD/XA','AB/BC/CD',['B',.1,.4],['B',.8,1.1],['B',.6,1.1],['B',.1,.6]],
+  [35,'Rising Wedge','OTH','B','AC/XD','XA/AB/BC/CD',['B',.5,.7],['B',1.05,1.25],['B',.6,.8],['B',.4,.8]],
+  [36,'Falling Wedge','OTH','T','AC/XD','XA/AB/BC/CD',['B',.5,.7],['B',1.05,1.25],['B',.6,.8],['B',.4,.8]],
+  [37,'Up Channel','OTH','B','AC/XD','XA/AB/BC/CD',['B',.5,.7],['B',1.3,1.5],['B',.5,.7],['B',.4,.8]],
+  [38,'Down Channel','OTH','T','AC/XD','XA/AB/BC/CD',['B',.5,.7],['B',1.3,1.5],['B',.5,.7],['B',.4,.8]],
+  [39,'Range Bound','OTH','','AC/XD','XA/AB/BC/CD',['B',.9,1.1],['B',.9,1.1],['B',.9,1.1],['B',.9,1.1]],
+  [40,'Double Top','OTH','B','AC','AB/BC',['B',.9,1.1],['B',.9,1.1],['B',.5,.9],['I',.9,1.1]],
+  [41,'Double Bottom','OTH','T','AC','AB/BC',['I',.9,1.1],['B',.9,1.1],['B',.5,.9],['B',.9,1.1]],
+  [42,'Ascending Tri','OTH','B','AC/XD','XA/AB/BC/CD',['B',.4,.9],['B',1,1.3],['B',.5,1.1],['B',.3,.5]],
+  [43,'Descending Tri','OTH','T','AC/XD','XA/AB/BC/CD',['B',.4,.9],['B',1,1.3],['B',.5,1.1],['B',.3,.5]],
+  [44,'Pennant','OTH','','AC/XD','XA/AB/BC/CD',['B',.1,.4],['B',.5,.9],['B',.5,1],['I',.1,.6]],
+  [45,'ABCD','OTH','','AC/BD','AB/BC/CD',['I',.5,.7],['B',.618,.786],['B',1.272,1.618],['I',.4,.8]],
+  [46,'Triple Top','OTH','T','AC/XD','XA/AB/BC/CD',['B',.8,1.1],['B',.8,1.1],['B',.8,1.1],['B',.8,1.1]],
+  [47,'Triple Bottom','OTH','B','AC/XD','XA/AB/BC/CD',['B',.8,1.1],['B',.8,1.1],['B',.8,1.1],['B',.8,1.1]]
+];
+function freezeSpiderPattern(row,chart=false){
+  const offset=chart?6:2;
+  const result={id:row[0],name:row[1],xab:row[offset],abc:row[offset+1],bcd:row[offset+2],xacd:row[offset+3]};
+  if(chart)Object.assign(result,{patternType:row[2],xOrientation:row[3],otherLines:row[4],swingLines:row[5]});
+  return Object.freeze(result);
+}
+export const SPIDER_HARMONIC_PATTERN_SPECS=Object.freeze(spiderHarmonicRows.map(row=>freezeSpiderPattern(row)));
+export const SPIDER_CHART_PATTERN_SPECS=Object.freeze(spiderChartRows.map(row=>freezeSpiderPattern(row,true)));
+function ratioMatches(value,spec,tolerance,atTolerance=.010){
+  if(!Number.isFinite(value))return false;
+  const [type,min,max]=spec;
+  if(type==='I')return true;
+  if(type==='A')return Math.abs(value-min)<=atTolerance||Math.abs(value-max)<=atTolerance;
+  if(type==='B')return value>=min-tolerance&&value<=max+tolerance;
+  return false;
+}
+function confirmedFivePivotWindows(pivots){
+  const out=[];
+  for(let i=4;i<pivots.length;i++){
+    const [x,a,b,c,d]=pivots.slice(i-4,i+1);
+    if(new Set([x.type,a.type,b.type,c.type,d.type]).size!==2||x.type!==b.type||b.type!==d.type||a.type!==c.type)continue;
+    const xa=Math.abs(a.price-x.price),ab=Math.abs(b.price-a.price),bc=Math.abs(c.price-b.price),cd=Math.abs(d.price-c.price);
+    if(!xa||!ab||!bc||!cd)continue;
+    out.push({x,a,b,c,d,ratios:{xab:ab/xa,abc:bc/ab,bcd:cd/bc,xacd:Math.abs(d.price-a.price)/xa}});
+  }
+  return out;
+}
+function matchSpiderPatternSpecs(rows,specs,{left=3,right=3,tolerance=0,atTolerance=.010}={}){
+  const error=validateCandles(rows,left+right+5);
+  if(error)return{status:'UNAVAILABLE',reason:error,candidates:[]};
+  if(!Number.isInteger(left)||!Number.isInteger(right)||left<1||right<1||!Number.isFinite(tolerance)||tolerance<0||tolerance>=.5||!Number.isFinite(atTolerance)||atTolerance<0||atTolerance>=.1)throw new RangeError('invalid pattern pivot or ratio parameters');
+  const pivots=confirmedPivots(rows,left,right),windows=confirmedFivePivotWindows(pivots),candidates=[];
+  for(const window of windows)for(const spec of specs){
+    if(!['xab','abc','bcd','xacd'].every(key=>ratioMatches(window.ratios[key],spec[key],tolerance,atTolerance)))continue;
+    candidates.push({patternId:spec.id,pattern:spec.name,patternType:spec.patternType??'HARMONIC',direction:window.d.type==='L'?'BULLISH':'BEARISH',xOrientation:spec.xOrientation??null,confirmedAt:Number(rows.at(-1).time),pivotTimes:{x:window.x.time,a:window.a.time,b:window.b.time,c:window.c.time,d:window.d.time},ratios:window.ratios,otherLines:spec.otherLines??null,swingLines:spec.swingLines??null,confirmation:'FIVE_ALTERNATING_PIVOTS_CONFIRMED_AFTER_RIGHT_BARS',actionable:false});
+  }
+  return{status:'RESEARCH_ONLY',candidates,pivotCount:pivots.length,patternSpecCount:specs.length,actionable:false};
+}
+export function detectHarmonicCandidates(rows,options={}){
+  return matchSpiderPatternSpecs(rows,SPIDER_HARMONIC_PATTERN_SPECS,options);
+}
+export function detectChartPatternCandidates(rows,options={}){
+  return matchSpiderPatternSpecs(rows,SPIDER_CHART_PATTERN_SPECS,options);
 }
 
 export function calculatePreviousRangeBreakout(rows, lookback=10) {
@@ -282,4 +360,4 @@ export function calculateChaikinOscillator(rows,fast=3,slow=10){
   return{status:'RESEARCH_ONLY',fast,slow,values:rows.map((_,i)=>fastEma[i]===null||slowEma[i]===null?null:{adl:accumulation[i],chaikin:fastEma[i]-slowEma[i]}),actionable:false};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES','CONSTANT_SERIES','VOLUME_AS_PERCENT_OF_PREVIOUS_BARS','ULCER_INDEX','KELTNER_CHANNELS','DISPARITY_INDEX','MARKET_FACILITATION_INDEX','PAIN_INDICATOR','AROON','CHAIKIN_OSCILLATOR']);
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','CHART_PATTERN_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES','CONSTANT_SERIES','VOLUME_AS_PERCENT_OF_PREVIOUS_BARS','ULCER_INDEX','KELTNER_CHANNELS','DISPARITY_INDEX','MARKET_FACILITATION_INDEX','PAIN_INDICATOR','AROON','CHAIKIN_OSCILLATOR']);

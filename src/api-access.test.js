@@ -4,6 +4,7 @@ import { requiresFyersSession } from './api-access.js';
 
 test('broker-backed endpoints require a verified FYERS session', () => {
   for (const path of [
+    '/health',
     '/api/market-data',
     '/api/history',
     '/api/research',
@@ -28,4 +29,5 @@ test('only safe market/status views and OAuth entry routes are public', () => {
   ]) assert.equal(requiresFyersSession(path), false, path);
   assert.equal(requiresFyersSession('/'), false);
   assert.equal(requiresFyersSession('/assets/app.js'), false);
+  assert.equal(requiresFyersSession('/healthz'), false);
 });

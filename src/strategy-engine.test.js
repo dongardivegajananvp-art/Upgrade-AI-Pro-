@@ -77,9 +77,11 @@ test('fixed premium plan enforces breakout, chase block and exact 1:2', () => {
   assert.equal(buildFixedPremiumPlan({breakoutLevel:100,tickSize:0.05,livePremium:100.05,swingLow:99,targetR:1.5}).status,'NO_TRADE');
   assert.equal(buildFixedPremiumPlan({ breakoutLevel:100,tickSize:0.05,livePremium:102,swingLow:99 }).status, 'NO_TRADE');
 });
-test('duplicate active underlying or option contract is rejected', () => {
-  assert.equal(canAcceptStrategyTrade([], { underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE' }).ok, true);
-  assert.equal(canAcceptStrategyTrade([{underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE'}], { underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE' }).ok, false);
+test('independent option contracts on one underlying remain eligible while exact duplicates are rejected', () => {
+  const first={underlying:'NSE:ABC-EQ',contract:'NSE:ABC26000CE'};
+  assert.equal(canAcceptStrategyTrade([], first).ok, true);
+  assert.equal(canAcceptStrategyTrade([first], {underlying:'NSE:ABC-EQ',contract:'NSE:ABC26100CE'}).ok, true);
+  assert.equal(canAcceptStrategyTrade([first], {underlying:'NSE:OTHER-EQ',contract:'NSE:ABC26000CE'}).ok, false);
 });
 
 test('multiple independent active setups are allowed without a fixed simultaneous cap', () => {

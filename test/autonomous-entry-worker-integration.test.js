@@ -152,6 +152,11 @@ test('same underlying and exact option contract share one socket pin across inde
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(server, /getSetupEvaluationPinKey\(candidate\.symbol,contract\.symbol\)/);
+  const guardStart=server.indexOf('const duplicate = [...activeSetupLedger.values()]');
+  const guardEnd=server.indexOf('const retained = normalizeActiveSetup',guardStart);
+  const retainedGuard=server.slice(guardStart,guardEnd);
+  assert.match(retainedGuard,/row\.status === 'ACTIVE' && row\.contract === pending\.contract\.symbol/);
+  assert.doesNotMatch(retainedGuard,/row\.underlying === pending\.underlying/,'same-underlying independent contracts must remain eligible');
   assert.match(processor, /pinSetupEvaluationSymbols\(pending\.pinKey,\[pending\.underlying,pending\.contract\.symbol\]\)/);
   assert.match(server, /releaseSetupEvaluationSymbols\(pending\.pinKey\)/);
 });

@@ -67,3 +67,14 @@ test('failed restore is atomic and does not erase the existing reservation ledge
   assert.equal(manager.snapshot().reservationCount, 1);
   assert.equal(manager.snapshot().reservations[0].id, 'existing');
 });
+
+
+test('restore accepts multiple independent option contracts on the same underlying', () => {
+  const manager = createPortfolioRiskManager({ aggregateLimitInr: 10000 });
+  const result = manager.restore([
+    { id: 'one', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC26CE', riskInr: 2000 },
+    { id: 'two', underlying: 'NSE:ABC-EQ', contract: 'NSE:ABC27CE', riskInr: 1500 }
+  ]);
+  assert.equal(result.ok, true);
+  assert.equal(manager.snapshot().reservationCount, 2);
+});

@@ -1,0 +1,121 @@
+# Spider70 safe adaptation — implementation acceptance
+
+## Scope and activation boundary
+
+This change introduces a reusable **research-only** technical studies library and a constrained AND/OR query evaluator. It does not import Spider70 source, EXE/DLL/BAT files, protected QRY5 formulas, proprietary DF/DF9 records, or Spider network endpoints. It does not connect to FYERS, subscribe to feeds, alter the rolling scanner, add live Entry candidates, change risk gates, enable orders, or change production.
+
+## Implemented in this PR
+
+- Deterministic RSI (Wilder smoothing), MACD, Bollinger Bands, ADX, Parabolic SAR.
+- NSE IST session-anchored VWAP and previous-session pivot levels.
+- A conservative harmonic candidate detector using pivots confirmed only after the configured right-side bars; candidate status is research-only and never actionable.
+- A bounded technical-query AST with AND/OR groups, allowlisted fields/operators, maximum nesting depth, and completed-FYERS-candle provenance guard.
+- Unit tests for core output invariants and fail-closed query evaluation.
+
+## Existing capabilities reused rather than duplicated
+
+- Ten existing strategy detectors remain the live strategy authority.
+- Existing offline historical signal replay and batch/offline workers remain the backtest/research foundation.
+- Existing strategy-specific volume logic remains scoped to the strategy that owns it.
+- Existing global freshness, completed-candle, official contract, fresh option quote/candle, structural stop and minimum 2R safety gates remain unchanged.
+- No fixed daily entry/signal cap is introduced.
+
+## Explicitly not implemented / blocked
+
+1. Exact Spider QRY5 translation: 22 files are AES-256 protected; exact formula periods, thresholds and logical relationships cannot be claimed without the owner's password or unprotected export.
+2. UI integration: no query-builder or indicator/harmonic panel is wired into the production workstation in this backend foundation PR.
+3. Live multi-timeframe research: current rolling scanner passes research disabled; no silent common 15m/5m gate is added.
+4. Scanner coverage optimization: 20-minute socket rotation is an explicit rate-budget design. Full 218-symbol coverage must be measured under real FYERS quotas before changing cadence.
+5. Option-chain OI/PCR: no validated provider/source path has been established; do not infer or synthesize it.
+6. Full options backtest: current offline replay is underlying-signal research, not historical option fills/P&L. A proper options backtest requires verified historical contracts, option candles/quotes, execution assumptions and costs.
+7. Harmonic patterns: this initial candidate detector supports conservative Gartley/Bat ratio candidates only. It is not a production signal or a validated trading edge.
+
+## Latest verification snapshot
+
+- Latest code head before this documentation update: `06d390bf16a055e62e06931bb539e35f40261f10`.
+- CI: 592/592 tests passed, 0 failures.
+- Verify: 592/592 tests passed, 0 failures.
+
+## Required follow-up gates
+
+- CI and unit tests pass on this branch.
+- Independent formula review for indicator edge cases (ADX/PSAR initialization and market-session boundaries).
+- Deterministic fixtures from verified FYERS completed candles, including gaps, flat series, zero volume and session rollover.
+- UI wiring behind research-only labels, with no Entry path.
+- Scanner coverage report for all official F&O underlyings without increasing FYERS request pressure or breaking the 100-symbol socket cap.
+- Historical option-data feasibility study before claiming win rate, profit factor or P&L.
+- QRY5 owner password/unprotected export before formula parity work.
+
+## User trading constraints preserved
+
+- No daily entry cap, no forced trades and no artificial signal cap.
+- Multiple independent valid setups remain allowed by the existing architecture.
+- No common volume/buying-pressure gate is introduced.
+- Strategy-specific timing remains strategy-specific.
+- Orders remain disabled during verification.
+- No production merge, deploy, paid resource, provider provisioning or secret change is part of this PR.
+
+
+## Additional unencrypted formula-study references recovered
+
+The archive's unencrypted formula-study workbook and condition catalogue expose several generic definitions independently of the protected QRY5 query bodies. These are reference definitions, not proof of the protected user's exact query settings:
+
+- Spread and ratio primitives: input difference, percentage difference, ratio and scaled ratio.
+- N-bar cumulative series and cumulative intraday volume.
+- Candle breakup into upper shadow, real body and lower shadow percentages.
+- HHV/LLV range breakout, with a separate shifted/previous-bar variant.
+- RSI versus RSI-average crossover and above/below comparisons.
+- PSAR bullish/bearish state and turning conditions.
+- +DI/-DI relationships and DI/ADX crossover conditions.
+- Bollinger upper/lower band close/high/low comparisons.
+- Volume comparisons between current bars, N-bar averages and shifted groups.
+- Session VWAP and multi-bar VWAP comparisons.
+
+This PR now adds the independently testable, general-purpose subset:
+- Previous-range breakout explicitly excludes the signal candle from its reference range to prevent look-ahead.
+- Generic aligned-series spread, ratio, percentage-ratio and key-reset cumulative-series primitives; division by zero returns null rather than synthetic values.
+- Technical query conditions may compare allowlisted fields directly (e.g. close > VWAP), in addition to numeric thresholds and crossovers; self/unsupported field references are rejected.
+- Candle breakup percentages.
+- Session cumulative volume reset using NSE IST date.
+- Current volume versus preceding completed-bar average.
+- Existing RSI/MACD/ADX/PSAR/Bollinger/VWAP/pivot research primitives.
+- Technical-query crossovers support a current-vs-previous series comparison.
+
+Not yet implemented as a configurable general formula language: arbitrary spread/ratio formula graphs, shifted multi-group cumulative series, all catalogue operators, and exact QRY5 query trees. Those remain follow-up work and must not be inferred from encrypted file names.
+
+## Legacy binary data status — deeper boundary
+
+- .df: 34,907 files have sizes divisible by 30 bytes. This establishes a fixed-size record pattern only; it does not establish field order, numeric encoding, timestamp unit, symbol identity, or price scale.
+- .df9: 10,715 variable-length files; no verified record schema or safe parser contract.
+- .dat and .tl4: inventory exists, but no validated semantic schema.
+- No decoder has been promoted into the production market-data path. A future offline-only parser would require multiple known-good sample records, field-level reconciliation against vendor exports, timezone/unit confirmation, and round-trip fixtures before even research use.
+- No legacy Spider network endpoints, firewall allowlists, license downloads or updater endpoints are used.
+
+
+## Formula-study catalogue mapping — extended review
+
+The recovered workbook contains 42 formula-study entries and the query-condition dictionary contains 80 rows (including indicator terminology and headings). This is documented vocabulary only; it does not expose the encrypted QRY5 query bodies.
+
+### Safely implemented reusable subset
+
+- A1 spread; B1/B2 ratios; B3/B4 relative differences with explicit denominator choice.
+- C1/C3/C4 two-to-four-series sums; C2 rolling sums/averages; D series product.
+- E1 multiply-by-factor; E2 subtract-constant; K2 natural log with positive-domain validation; K constant series.
+- F past-only lagged series. Future-shift semantics are deliberately not implemented because they can introduce look-ahead into a live scanner.
+- G positive/negative magnitude and positive-only/negative-only transforms.
+- H above/below/inside/outside/equal threshold studies.
+- L range position; M previous-range breakout; M3/M4 running all-time high/low.
+- N1 crossover events and N2 above/below state.
+- P1 session cumulative volume; P4 current volume versus previous-N average; P7 current bar volume as a percentage of previous-N sum or average. P3/P5/P6 can be composed from rolling aggregates, past-only lag, spread/ratio and VWAP primitives, but no single exact legacy parity wrapper is claimed.
+- T1 EMA-based trend state; T2 candle breakup.
+
+### Intentionally not ported as live behavior
+
+- P2 intraday cumulative quantity projected onto a daily chart is not implemented; its aggregation semantics and chart alignment need exact reference samples.
+- U1 chart time separators are UI-only and not a trading signal; no runtime separator code is added here.
+- Future-directed shifts and any formula that reads later bars are excluded to prevent look-ahead.
+- Other indicator families named in the legacy manual (e.g. Keltner, MFI, OBV, PVT, CCI, Aroon, TRIX) are not claimed implemented by this PR. They require independent definitions, warm-up and fixture review.
+
+### Validation boundary
+
+All numeric formula inputs reject null, blank and boolean coercions. Division by zero produces null/unavailable rather than fabricated values. Lookback calculations use only the current and prior completed observations, with explicit exclusion of the signal bar where required. All formula helpers remain research-only and cannot authorize an Entry.

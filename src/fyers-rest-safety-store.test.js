@@ -89,3 +89,20 @@ test('Redis HTTP and command failures propagate to the caller',async()=>{
   const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl});
   await assert.rejects(store.read(),/HTTP 503/);
 });
+
+test('zero-cost/no-credential mode is explicit and every partial credential shape fails closed',()=>{
+  const cases=[
+    [{},'LEGACY_COOKIE_FALLBACK',null],
+    [{UPSTASH_REDIS_REST_URL:'https://example.upstash.io'},'FAIL_CLOSED','DURABLE_FYERS_COOLDOWN_CONFIGURATION_INCOMPLETE'],
+    [{UPSTASH_REDIS_REST_TOKEN:'secret'},'FAIL_CLOSED','DURABLE_FYERS_COOLDOWN_CONFIGURATION_INCOMPLETE'],
+    [{UPSTASH_REDIS_REST_URL:'https://example.upstash.io',UPSTASH_REDIS_REST_TOKEN:'secret'},'FAIL_CLOSED','DURABLE_FYERS_COOLDOWN_CONFIGURATION_INCOMPLETE'],
+    [{UPSTASH_REDIS_REST_URL:'not-a-url',UPSTASH_REDIS_REST_TOKEN:'secret',FYERS_APP_ID:'app'},'FAIL_CLOSED','DURABLE_FYERS_COOLDOWN_CONFIGURATION_INVALID']
+  ];
+  for(const [env,mode,error] of cases){
+    const result=createFyersRestSafetyStoreFromEnv(env);
+    assert.equal(result.mode,mode);
+    assert.equal(result.configurationError,error);
+    assert.equal(result.store,null);
+    assert.equal(JSON.stringify(result).includes('secret'),false,'configuration diagnostics must never expose credentials');
+  }
+});

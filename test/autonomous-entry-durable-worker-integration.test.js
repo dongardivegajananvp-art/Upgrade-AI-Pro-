@@ -55,3 +55,10 @@ test('durable queue completion returns pending-work wake-up state to avoid empty
   assert.match(queueStore,/nextWakeAt = nil/);
   assert.match(queueStore,/queueDepth=count, hasPending=hasPending, nextWakeAt=nextWakeAt/);
 });
+
+
+test('permanent pinned-strategy direction mismatch is terminal instead of repeatedly queued',()=>{
+  const evaluate=server.slice(server.indexOf('async function evaluateAutonomousCandidate('),server.indexOf('async function processAutonomousEntryCandidate'));
+  assert.match(evaluate,/const directionMismatch = \/Selected option side does not match the confirmed underlying direction\/i\.test\(retryReason\)/);
+  assert.match(evaluate,/const retryable = !directionMismatch && result\.status === 'DATA_UNAVAILABLE_NO_TRADE'/);
+});

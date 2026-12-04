@@ -30,6 +30,12 @@ This change introduces a reusable **research-only** technical studies library an
 6. Full options backtest: current offline replay is underlying-signal research, not historical option fills/P&L. A proper options backtest requires verified historical contracts, option candles/quotes, execution assumptions and costs.
 7. Harmonic patterns: this initial candidate detector supports conservative Gartley/Bat ratio candidates only. It is not a production signal or a validated trading edge.
 
+## Latest verification snapshot
+
+- Latest PR head at this snapshot: `b1d92d2fd27521d729925400dfb53415714e483f`.
+- CI: 582/582 tests passed, 0 failures.
+- Verify: 582/582 tests passed, 0 failures.
+
 ## Required follow-up gates
 
 - CI and unit tests pass on this branch.
@@ -67,6 +73,8 @@ The archive's unencrypted formula-study workbook and condition catalogue expose 
 
 This PR now adds the independently testable, general-purpose subset:
 - Previous-range breakout explicitly excludes the signal candle from its reference range to prevent look-ahead.
+- Generic aligned-series spread, ratio, percentage-ratio and key-reset cumulative-series primitives; division by zero returns null rather than synthetic values.
+- Technical query conditions may compare allowlisted fields directly (e.g. close > VWAP), in addition to numeric thresholds and crossovers; self/unsupported field references are rejected.
 - Candle breakup percentages.
 - Session cumulative volume reset using NSE IST date.
 - Current volume versus preceding completed-bar average.

@@ -191,6 +191,48 @@ test('scanner events arriving during discovery are coalesced into a follow-up pa
   worker.stop();
 });
 
+test('long candidate processing renews its durable lease before expiry', async () => {
+  let finishProcessing;
+  const processing = new Promise(resolve => { finishProcessing = resolve; });
+  const timers = [];
+  const renewals = [];
+  let claimed = false;
+  const store = {
+    enqueue: async () => ({ok:true,inserted:true}),
+    claim: async ({now,workerId}) => {
+      if (claimed) return {ok:true,item:null,hasPending:false,nextWakeAt:null};
+      claimed = true;
+      return {ok:true,item:{candidateKey:candidate.key,underlying:candidate.symbol,
+        strategy:candidate.strategy,direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),
+        discoveredAt:now,attempts:1,leaseUntil:now+300_000},hasPending:false,nextWakeAt:null};
+    },
+    renewLease: async args => { renewals.push(args); return {ok:true,leaseUntil:args.now+300_000}; },
+    complete: async () => ({ok:true,hasPending:false,nextWakeAt:null}),
+    retry: async () => ({ok:true,hasPending:false,nextWakeAt:null})
+  };
+  const worker = createDurableAutonomousEntryWorker({
+    store,getCandidates:async()=>[candidate],processCandidate:async()=>processing,
+    isSessionOpen:()=>true,workerId:'lease-renewal-worker',now:()=>1_796_287_500_000,
+    setTimeoutFn:(fn,delay)=>{const timer={fn,delay,unref(){}};timers.push(timer);return timer;},
+    clearTimeoutFn:()=>{}
+  });
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  const renewalTimer=timers.find(timer=>timer.delay===60_000);
+  assert.ok(renewalTimer,'a one-shot lease renewal must be scheduled while processing');
+  await renewalTimer.fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(renewals.length,1);
+  assert.equal(renewals[0].candidateKey,candidate.key);
+  assert.equal(renewals[0].workerId,'lease-renewal-worker');
+  finishProcessing({status:'SETUP_CONFIRMED'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(worker.snapshot().status,'RUNNING');
+  worker.stop();
+});
+
 test('completed queue item does not trigger another claim when Redis reports no pending work',async()=>{
   const {worker,calls}=harness();
   worker.start();

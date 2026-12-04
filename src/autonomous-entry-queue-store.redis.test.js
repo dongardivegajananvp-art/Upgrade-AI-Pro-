@@ -7,7 +7,8 @@ import { createUpstashAutonomousEntryQueueStore } from './autonomous-entry-queue
 import {
   ENQUEUE_SCRIPT,
   CLAIM_SCRIPT,
-  FINISH_SCRIPT
+  FINISH_SCRIPT,
+  RENEW_LEASE_SCRIPT
 } from './autonomous-entry-queue-store.js';
 
 const redisUrl = process.env.REDIS_URL;
@@ -147,6 +148,27 @@ integration('Redis Lua integration: leases recover after expiry and reject stale
     assert.equal(complete.nextWakeAt, null);
   } finally {
     cleanup(key, 'ABC|EMA|LONG|2');
+  }
+});
+
+integration('Redis Lua integration: active candidate lease can be renewed atomically and stale owners cannot renew', async () => {
+  const key = 'upgrade-ai-pro:test:queue:renew:' + process.pid;
+  redis('DEL', key);
+  try {
+    evalLua(ENQUEUE_SCRIPT, key, candidate('ABC|EMA|LONG|RENEW'), 10);
+    const claim = evalLua(CLAIM_SCRIPT, key, 1_000, 5_000, 'worker-A');
+    const renewed = evalLua(RENEW_LEASE_SCRIPT, key, 'ABC|EMA|LONG|RENEW', 'worker-A', 4_000, 5_000);
+    const beforeRenewedDeadline = evalLua(CLAIM_SCRIPT, key, 9_000, 5_000, 'worker-B');
+    const staleRenew = evalLua(RENEW_LEASE_SCRIPT, key, 'ABC|EMA|LONG|RENEW', 'worker-A', 10_000, 5_000);
+    const reclaimed = evalLua(CLAIM_SCRIPT, key, 10_001, 5_000, 'worker-B');
+    assert.equal(claim.item.leaseOwner, 'worker-A');
+    assert.deepEqual(renewed, {ok:true,leaseUntil:9_000});
+    assert.equal(beforeRenewedDeadline.item, null);
+    assert.equal(staleRenew.ok, false);
+    assert.equal(staleRenew.reason, 'QUEUE_LEASE_OWNERSHIP_MISMATCH');
+    assert.equal(reclaimed.item.leaseOwner, 'worker-B');
+  } finally {
+    cleanup(key, 'ABC|EMA|LONG|RENEW');
   }
 });
 

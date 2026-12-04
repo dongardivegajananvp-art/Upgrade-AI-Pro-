@@ -13,6 +13,7 @@ function harness(overrides={}) {
   const calls={enqueue:[],claim:[],complete:[],retry:[],process:[]};
   const pending=[];
   const store={
+    leaseMs:30_000,
     enqueue:async item=>{calls.enqueue.push(item);pending.push({...item,attempts:0});return {ok:true,inserted:true,queueDepth:pending.length};},
     claim:async args=>{calls.claim.push(args);const item=pending.shift();return item?{ok:true,item:{...item,status:'LEASED',attempts:(item.attempts||0)+1,leaseOwner:args.workerId,leaseUntil:args.now+30000},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
     complete:async args=>{calls.complete.push(args);return {ok:true,item:{candidateKey:args.candidateKey,status:'COMPLETED'},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null};},
@@ -47,6 +48,7 @@ test('startup makes one durable claim and new scanner discovery triggers process
   assert.equal(calls.claim.length,2);
   assert.equal(calls.process.length,1);
   assert.equal(calls.complete.length,1);
+  assert.ok(events.some(row=>row[0]==='timer' && row[1].delay===10_000),'30s lease must be renewed after 10s, before expiry');
   assert.equal(worker.snapshot().scheduler,'EVENT_DRIVEN_NO_POLLING');
   assert.equal(worker.snapshot().confirmed,1);
 });
@@ -80,6 +82,7 @@ test('claimed candidate is retried until current scanner has revalidated it afte
   const calls={retry:[],complete:[],process:[]};
   const timers=[];
   const store={
+    leaseMs:30_000,
     enqueue:async()=>({ok:true,inserted:false}),
     claim:async args=>{claimCount++;return claimCount===1?{ok:true,item:{candidateKey:candidate.key,underlying:candidate.symbol,strategy:candidate.strategy,direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),discoveredAt:1_796_287_400_000,attempts:1},hasPending:true,nextWakeAt:1_796_287_530_000}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
     retry:async args=>{calls.retry.push(args);return {ok:true,nextWakeAt:args.nextAttemptAt};},
@@ -96,7 +99,8 @@ test('claimed candidate is retried until current scanner has revalidated it afte
   assert.equal(calls.retry.length,1);
   assert.equal(calls.retry[0].reason,'Waiting for the current-session scanner to revalidate this candidate after restart');
   assert.equal(calls.process.length,0);
-  assert.equal(timers[0].delay,60_000);
+  assert.equal(timers[0].delay,10_000,'lease renewal must occur one-third into the 30s lease');
+  assert.ok(timers.some(timer=>timer.delay===60_000),'retry wake-up remains scheduled at the persisted deadline');
 });
 
 test('queue capacity is backpressure: accepted candidates are drained and worker stays available', async()=>{

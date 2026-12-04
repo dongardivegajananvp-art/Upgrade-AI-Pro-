@@ -79,6 +79,11 @@ export function createDurableAutonomousEntryWorker({
     leaseTimer = null;
     activeLease = null;
   }
+  // Renew well before the store's lease expires. The queue store exposes the
+  // configured lease duration; fall back to its documented 30s default for
+  // compatible custom stores that do not expose it.
+  const leaseRenewalIntervalMs = Math.max(1_000, Math.floor((Number(store.leaseMs) || 30_000) / 3));
+
   function scheduleLeaseRenewal() {
     if (!activeLease || !started || paused) return;
     leaseTimer = setTimeoutFn(async () => {
@@ -99,7 +104,7 @@ export function createDurableAutonomousEntryWorker({
           pause(error, 'DURABLE_QUEUE_LEASE_RENEWAL_FAILED');
         }
       }
-    }, 60_000);
+    }, leaseRenewalIntervalMs);
     leaseTimer?.unref?.();
   }
   function scheduleWake(timestamp) {

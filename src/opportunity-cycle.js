@@ -13,7 +13,9 @@ export function getOpportunityCycleState({
     if (closedCandle > 0 && latest <= closedCandle) coolingUnderlyings.push(symbol);
     else expiredClosedUnderlyings.push(symbol);
   }
-  const excludedUnderlyings = [...new Set([...activeUnderlyings, ...coolingUnderlyings])];
+  // Active setups do not suppress other independent strategies/contracts on the same stock.
+  // Only a just-closed setup remains cooling until a newer completed 5m candle exists.
+  const excludedUnderlyings = [...new Set(coolingUnderlyings)];
   return {
     activeCount: activeRows.length,
     // null means deliberately uncapped; provider limits are enforced by socket admission.

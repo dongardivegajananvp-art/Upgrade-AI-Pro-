@@ -235,3 +235,16 @@ Files:
 3. A Render restart/recovery test must verify server ledger load, current contract validation, exact pins, worker readiness, and SL/Target close persistence.
 4. PR #269 remains open/Draft until separately approved for merge/deploy.
 
+
+
+## 13. FYERS session bootstrap boundary
+
+The durable ledger and candidate queue persist setup lifecycle and candidate work only. They do **not** persist or rehydrate the user's FYERS access/refresh session.
+
+- `ensureFyersMarketStarted()` is reached through an authenticated browser request or the OAuth login/callback path that has a valid FYERS session.
+- Public `/healthz` is intentionally data-minimal and does not arm the market worker. The detailed health route reports status but is not an authentication/session bootstrap mechanism.
+- After a Render process restart or Free-plan spin-down, a public keepalive request can wake the web process but cannot restore the FYERS session, WebSocket, scanner or Autonomous Entry worker by itself.
+- A browser-authenticated request is still required after restart unless a separately approved secure server-side session-persistence/rehydration design is implemented.
+- Do not place FYERS access or refresh tokens in GitHub Actions secrets. Any server-side token persistence requires explicit user approval, encryption/key-management review, provider availability review, and dedicated expiry/revocation tests.
+
+**Consequence:** PR #269 can restore durable setup/queue state only after the authenticated market worker has been re-armed. It is not, by itself, unattended FYERS session recovery or guaranteed background scanning after a Render restart.

@@ -16,7 +16,8 @@ function harness(overrides={}) {
     enqueue:async item=>{calls.enqueue.push(item);pending.push({...item,attempts:0});return {ok:true,inserted:true,queueDepth:pending.length};},
     claim:async args=>{calls.claim.push(args);const item=pending.shift();return item?{ok:true,item:{...item,status:'LEASED',attempts:(item.attempts||0)+1,leaseOwner:args.workerId,leaseUntil:args.now+30000},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
     complete:async args=>{calls.complete.push(args);return {ok:true,item:{candidateKey:args.candidateKey,status:'COMPLETED'},hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null};},
-    retry:async args=>{calls.retry.push(args);pending.push({candidateKey:args.candidateKey,nextAttemptAt:args.nextAttemptAt,attempts:1});return {ok:true,item:{...args,status:'PENDING'},hasPending:true,nextWakeAt:args.nextAttemptAt};}
+    retry:async args=>{calls.retry.push(args);pending.push({candidateKey:args.candidateKey,nextAttemptAt:args.nextAttemptAt,attempts:1});return {ok:true,item:{...args,status:'PENDING'},hasPending:true,nextWakeAt:args.nextAttemptAt};},
+    renewLease:async args=>({ok:true,leaseUntil:args.now+300_000})
   };
   const worker=createDurableAutonomousEntryWorker({
     store:{...store,...overrides.store},
@@ -82,6 +83,7 @@ test('claimed candidate is retried until current scanner has revalidated it afte
     enqueue:async()=>({ok:true,inserted:false}),
     claim:async args=>{claimCount++;return claimCount===1?{ok:true,item:{candidateKey:candidate.key,underlying:candidate.symbol,strategy:candidate.strategy,direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),discoveredAt:1_796_287_400_000,attempts:1},hasPending:true,nextWakeAt:1_796_287_530_000}:{ok:true,item:null,hasPending:false,nextWakeAt:null};},
     retry:async args=>{calls.retry.push(args);return {ok:true,nextWakeAt:args.nextAttemptAt};},
+    renewLease:async args=>({ok:true,leaseUntil:args.now+300_000}),
     complete:async args=>{calls.complete.push(args);return {ok:true,hasPending:false,nextWakeAt:null};}
   };
   const worker=createDurableAutonomousEntryWorker({
@@ -120,7 +122,8 @@ test('queue capacity is backpressure: accepted candidates are drained and worker
       return {ok:true,item:null,hasPending:false,nextWakeAt:null};
     },
     complete:async args=>{calls.complete.push(args);return {ok:true,hasPending:false,nextWakeAt:null};},
-    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null})
+    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null}),
+    renewLease:async args=>({ok:true,leaseUntil:args.now+300_000})
   };
   const worker=createDurableAutonomousEntryWorker({
     store,
@@ -155,7 +158,8 @@ test('scanner events arriving during discovery are coalesced into a follow-up pa
     enqueue:async item=>{enqueued.push(item.candidateKey);return {ok:true,inserted:true,queueDepth:enqueued.length};},
     claim:async()=>({ok:true,item:null,hasPending:false,nextWakeAt:null}),
     complete:async()=>({ok:true,hasPending:false,nextWakeAt:null}),
-    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null})
+    retry:async()=>({ok:true,hasPending:false,nextWakeAt:null}),
+    renewLease:async args=>({ok:true,leaseUntil:args.now+300_000})
   };
   const worker=createDurableAutonomousEntryWorker({
     store,

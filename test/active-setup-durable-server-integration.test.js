@@ -80,3 +80,30 @@ test('NSE session rollover discards prior controller and requires fresh session 
   assert.match(reset, /activeSetupLedgerRestorePromise=null/);
   assert.match(reset, /DURABLE_LEDGER_RESTORE_PENDING/);
 });
+
+
+test('Entry rechecks NSE session after async histories and immediately before setup retention', () => {
+  const evaluate = section('async function evaluateAutonomousCandidate(', 'async function processAutonomousEntryCandidate');
+  const daily = evaluate.indexOf('const dailyHistory =');
+  const sessionGuard = evaluate.indexOf("getNseSessionDate(evaluationAt) !== sessionDateAtStart");
+  const strategyEval = evaluate.indexOf('const result = evaluateNineStrategies');
+  const commitGate = evaluate.indexOf('const commitGateAt = Date.now()');
+  const optionPin = evaluate.indexOf('const subscription = setActiveTradeOptionSymbols(activeContracts)');
+  assert.ok(daily >= 0 && sessionGuard > daily && strategyEval > sessionGuard,
+    'session close during underlying/option/daily history requests must stop evaluation');
+  assert.ok(commitGate > strategyEval && optionPin > commitGate,
+    'session and fresh ticks must be rechecked before active option pinning');
+  assert.match(evaluate, /NSE session closed or rolled over before the verified setup could be retained/);
+});
+
+test('durable setup commit checks session again inside the serialized ledger mutation', () => {
+  const evaluate = section('async function evaluateAutonomousCandidate(', 'async function processAutonomousEntryCandidate');
+  const callback = evaluate.indexOf("next=>{\n        const commitAt=Date.now()");
+  const sessionCheck = evaluate.indexOf("getNseSessionDate(commitAt)!==sessionDateAtStart", callback);
+  const pin = evaluate.indexOf('return setActiveTradeOptionSymbols', callback);
+  const unavailable = evaluate.indexOf("activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE'", callback);
+  const closedResult = evaluate.indexOf("persisted.reason==='NSE session closed or rolled over before durable setup commit'", callback);
+  assert.ok(callback >= 0 && sessionCheck > callback && pin > sessionCheck);
+  assert.ok(closedResult > callback && (unavailable < 0 || closedResult < unavailable),
+    'normal session close must not be misclassified as a Redis durability outage');
+});

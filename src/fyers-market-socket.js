@@ -199,6 +199,7 @@ function scheduleSubscriptionFlush(delay = 0) {
       resetRateLimitAfterSubscriptionFlush = false;
       socketRateLimitUntil = 0;
       socketRateLimitAttempt = 0;
+      void persistSharedSocketRateLimitState().catch(error => { sharedSocketRateLimitPersistenceError = safeError(error); console.error('[FYERS_DATA] shared WebSocket cooldown clear persistence failed:', sharedSocketRateLimitPersistenceError); });
       console.info('[FYERS_DATA] rate-limit backoff cleared after all paced subscription operations were accepted');
     }
   }, delay);
@@ -336,6 +337,7 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
         resetRateLimitAfterSubscriptionFlush = false;
         socketRateLimitUntil = 0;
         socketRateLimitAttempt = 0;
+        void persistSharedSocketRateLimitState().catch(error => { sharedSocketRateLimitPersistenceError = safeError(error); console.error('[FYERS_DATA] shared WebSocket cooldown clear persistence failed:', sharedSocketRateLimitPersistenceError); });
         console.info('[FYERS_DATA] rate-limit backoff elapsed; no rejected subscription batch remained');
         return;
       }

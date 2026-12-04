@@ -48,3 +48,37 @@ This change introduces a reusable **research-only** technical studies library an
 - Strategy-specific timing remains strategy-specific.
 - Orders remain disabled during verification.
 - No production merge, deploy, paid resource, provider provisioning or secret change is part of this PR.
+
+
+## Additional unencrypted formula-study references recovered
+
+The archive's unencrypted formula-study workbook and condition catalogue expose several generic definitions independently of the protected QRY5 query bodies. These are reference definitions, not proof of the protected user's exact query settings:
+
+- Spread and ratio primitives: input difference, percentage difference, ratio and scaled ratio.
+- N-bar cumulative series and cumulative intraday volume.
+- Candle breakup into upper shadow, real body and lower shadow percentages.
+- HHV/LLV range breakout, with a separate shifted/previous-bar variant.
+- RSI versus RSI-average crossover and above/below comparisons.
+- PSAR bullish/bearish state and turning conditions.
+- +DI/-DI relationships and DI/ADX crossover conditions.
+- Bollinger upper/lower band close/high/low comparisons.
+- Volume comparisons between current bars, N-bar averages and shifted groups.
+- Session VWAP and multi-bar VWAP comparisons.
+
+This PR now adds the independently testable, general-purpose subset:
+- Previous-range breakout explicitly excludes the signal candle from its reference range to prevent look-ahead.
+- Candle breakup percentages.
+- Session cumulative volume reset using NSE IST date.
+- Current volume versus preceding completed-bar average.
+- Existing RSI/MACD/ADX/PSAR/Bollinger/VWAP/pivot research primitives.
+- Technical-query crossovers support a current-vs-previous series comparison.
+
+Not yet implemented as a configurable general formula language: arbitrary spread/ratio formula graphs, shifted multi-group cumulative series, all catalogue operators, and exact QRY5 query trees. Those remain follow-up work and must not be inferred from encrypted file names.
+
+## Legacy binary data status — deeper boundary
+
+- .df: 34,907 files have sizes divisible by 30 bytes. This establishes a fixed-size record pattern only; it does not establish field order, numeric encoding, timestamp unit, symbol identity, or price scale.
+- .df9: 10,715 variable-length files; no verified record schema or safe parser contract.
+- .dat and .tl4: inventory exists, but no validated semantic schema.
+- No decoder has been promoted into the production market-data path. A future offline-only parser would require multiple known-good sample records, field-level reconciliation against vendor exports, timezone/unit confirmation, and round-trip fixtures before even research use.
+- No legacy Spider network endpoints, firewall allowlists, license downloads or updater endpoints are used.

@@ -163,3 +163,15 @@ test('Lua scripts atomically reclaim expired leases and reject a stale worker ow
   assert.match(source, /row\.status = 'COMPLETED'/);
   assert.match(source, /row\.status = 'PENDING'/);
 });
+
+test('queue configuration fails closed for URL-only and token-only credentials without any network call',()=>{
+  for(const env of [
+    {UPSTASH_REDIS_REST_URL:'https://example.upstash.io'},
+    {UPSTASH_REDIS_REST_TOKEN:'secret'}
+  ]){
+    const result=createAutonomousEntryQueueStoreFromEnv(env,{sessionDate:'2026-12-03'});
+    assert.equal(result.configured,false);
+    assert.equal(result.store,null);
+    assert.match(result.reason,/configuration|not configured/i);
+  }
+});

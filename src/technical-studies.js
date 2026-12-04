@@ -223,4 +223,16 @@ export function calculateRunningExtremes(series) {
   return{status:'RESEARCH_ONLY',highs,lows,actionable:false};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES']);
+
+export function createConstantSeries(length,value) {
+  if(!Number.isInteger(length)||length<1||length>100000||!finite(value))return{status:'UNAVAILABLE',reason:'INVALID_CONSTANT_SERIES',values:[]};
+  return{status:'RESEARCH_ONLY',constant:Number(value),values:Array(length).fill(Number(value)),actionable:false};
+}
+export function calculateVolumeAsPercentOfPreviousBars(rows,period=5,aggregate='sum') {
+  const error=validateCandles(rows,period+1);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(!Number.isInteger(period)||period<1||!['sum','average'].includes(aggregate))return{status:'UNAVAILABLE',reason:'INVALID_PARAMETERS',values:[]};
+  const valuesOut=rows.map((row,i)=>{if(i<period)return null;const previous=rows.slice(i-period,i).map(r=>Number(r.volume)),total=previous.reduce((a,b)=>a+b,0),base=aggregate==='sum'?total:total/period;return base===0?null:100*Number(row.volume)/base;});
+  return{status:'RESEARCH_ONLY',period,aggregate,excludesCurrentBarFromBaseline:true,values:valuesOut,actionable:false};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES','RELATIVE_DIFFERENCE','SERIES_TRANSFORM','SERIES_THRESHOLD','SERIES_CROSSOVER','SERIES_RANGE_POSITION','SERIES_TREND','SERIES_COMBINATION','ROLLING_AGGREGATE','LAGGED_SERIES','RUNNING_EXTREMES','CONSTANT_SERIES','VOLUME_AS_PERCENT_OF_PREVIOUS_BARS']);

@@ -346,3 +346,9 @@ A later Render log query corrected the earlier short-window observation:
 - It raises only autonomous/manual setup Entry-history queue age from 90s to 180s; generic Entry remains 90s. It does not raise the shared REST rate limit.
 - CI and Verify each passed 616/616 tests, zero failures, zero skips; production dependency audit 0 vulnerabilities.
 - The 180s Entry-history and option-chain TTL corrections (#286 and #281) are main-branch changes only and remain pending Render deployment/post-deploy checks.
+
+### Portfolio risk design completion — 2026-12-04
+- PR #285 merged as `5be2b026bf9d8b52c53b44ee55cdf5c1a05948e5`; CI and Verify each passed 632/632 with zero skips and dependency audit 0 vulnerabilities.
+- The six portfolio-risk modules/docs remain isolated and are not wired to live Entry. The old PR #267 was closed as superseded by #285.
+- Runtime concurrency is still disabled. The INR aggregate cap, lot quantity basis, and explicit fees/slippage reserve are not specified; no value was invented.
+- PR #284 remains the only durable-recovery integration draft. Its latest-main CI/Redis job passed 708/709 with the sole skip being the real Upstash provider test; Verify passed 697/709 with 12 skips (Redis tests are covered by the dedicated Redis job). Controlled Render restart proof is still outstanding.

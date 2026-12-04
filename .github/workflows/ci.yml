@@ -13,6 +13,20 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/15
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,9 +34,37 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install Redis CLI
+        run: sudo apt-get update && sudo apt-get install -y redis-tools
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Run tests
+      - name: Run tests including Redis Lua integration
         run: npm test
+      - name: Verify Redis 7 AOF survives an actual container restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="upgrade-ai-pro:ci:restart-proof:${GITHUB_RUN_ID}"
+          expected="persisted-${GITHUB_RUN_ID}"
+          container="$(docker ps --filter ancestor=redis:7-alpine --format '{{.ID}}' | head -n 1)"
+          test -n "$container"
+          redis-cli CONFIG SET appendonly yes
+          for attempt in $(seq 1 30); do
+            if redis-cli INFO persistence | grep -q '^aof_rewrite_in_progress:0'; then
+              break
+            fi
+            sleep 1
+          done
+          redis-cli SET "$key" "$expected"
+          docker restart --time 30 "$container" >/dev/null
+          for attempt in $(seq 1 30); do
+            if redis-cli ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(redis-cli GET "$key")" = "$expected"
+          redis-cli DEL "$key" >/dev/null
+          echo "PASS: Redis 7 AOF data survived an actual container restart"
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

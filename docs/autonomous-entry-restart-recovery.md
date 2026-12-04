@@ -1,8 +1,10 @@
 # Autonomous Entry Restart-Recovery Design
 
-Status: design proposal only. This document does not change runtime behavior, enable orders, provision infrastructure, or claim durable recovery is implemented.
+Status: implementation draft integrated in PR #269 behind an explicit provider-configuration gate. Production activation, provider-backed restart proof, merge, deploy, and order enablement have not occurred. Orders remain disabled.
 
-## 1. Verified current behavior
+**Document reading note:** Sections 1–11 preserve the original design and pre-implementation decision history. Their statements about the worker being process-local or integration being blocked describe the state at the dates shown and are superseded for code-level implementation status by Section 12. The production activation boundary remains unchanged until a real provider and Render restart test are verified.
+
+## 1. Verified pre-implementation baseline
 
 The current `src/autonomous-entry-worker.js` owns its queue, queued/processing/finished key sets, retry deadlines, and counters in process memory. Its diagnostics explicitly report:
 
@@ -129,7 +131,7 @@ Use a session-scoped key namespace and TTL with retention sufficient for operati
 - Paid database provisioning or secret creation without explicit approval.
 - Treating a restored candidate as a valid trade setup without fresh market-data verification.
 
-## 10. Verified no-paid infrastructure audit (2026-12-03)
+## 10. Historical no-paid infrastructure audit (2026-12-03)
 
 The connected Render workspace was inspected read-only:
 
@@ -145,7 +147,7 @@ Until an already-available, no-cost store with atomic operations is identified a
 
 The safe work that can continue without storage is limited to deterministic adapter-contract tests, worker/recovery orchestration tests, mocked end-to-end Entry-gate tests, and clearer readiness diagnostics. These tests can prove fail-closed behavior, but they do not turn process memory into durable storage.
 
-## 11. No-cost provider candidate assessment (2026-12-03)
+## 11. Historical no-cost provider candidate assessment (2026-12-03)
 
 Upstash Redis Free is a possible external no-cost atomic store candidate, but it is **not yet connected to this workspace or approved for production Entry recovery**.
 
@@ -206,7 +208,7 @@ Files:
 - A queued candidate from a prior process is not trusted: it must be rediscovered by a current-session scanner pass; candidates whose source candle is obsolete are completed as non-actionable.
 - Redis leases support crash recovery; the server uses the maximum supported five-minute lease.
 - Any enqueue/claim/retry/complete failure pauses the durable worker. There is no memory-queue fallback.
-- The default 200-item limit bounds only PENDING/LEASED backlog. Completed candidate keys remain idempotent for the session TTL but do not consume pending capacity. This is not a daily signal/entry limit.
+- The default 200-item limit bounds only PENDING/LEASED backlog. Completed candidate keys remain idempotent for the session TTL but do not consume pending capacity. This is not a daily signal/entry limit. If a discovery batch reaches capacity, the worker now treats it as backpressure—not a storage outage—drains already accepted candidates, and leaves the unqueued candidates eligible for a later scanner event.
 
 ### Verification coverage
 

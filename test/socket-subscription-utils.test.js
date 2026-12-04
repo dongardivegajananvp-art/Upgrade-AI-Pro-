@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, buildIndexEngineSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+
+test('Index Engine OFF removes Index subscriptions but preserves the continuous Stock Engine feed', () => {
+  const stockSymbols=['NSE:RELIANCE-EQ','NSE:INFY-EQ'];
+  const off=buildIndexEngineSocketSubscriptions({
+    enabled:false,indexSymbols:['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX'],
+    activeStockSymbols:stockSymbols,selectedStockOptionSymbol:'NSE:RELIANCE26DEC2500CE',
+    indexOptionSymbol:'NSE:NIFTY26DEC25000CE',sessionReady:true
+  });
+  assert.deepEqual(off,[
+    'NSE:RELIANCE-EQ','NSE:INFY-EQ','NSE:RELIANCE26DEC2500CE'
+  ]);
+  const on=buildIndexEngineSocketSubscriptions({
+    enabled:true,indexSymbols:['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX'],
+    activeStockSymbols:stockSymbols,selectedStockOptionSymbol:'NSE:RELIANCE26DEC2500CE',
+    indexOptionSymbol:'NSE:NIFTY26DEC25000CE',sessionReady:true
+  });
+  assert.deepEqual(on,[
+    'NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:RELIANCE-EQ',
+    'NSE:INFY-EQ','NSE:NIFTY26DEC25000CE','NSE:RELIANCE26DEC2500CE'
+  ]);
+});
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -20,6 +20,9 @@ const DEFAULT_INDEX_SYMBOL_MAP = Object.freeze({
   NIFTYFPI:'NSE:NIFTYFPI150-INDEX'
 });
 let INDEX_SYMBOLS = [...Object.values(DEFAULT_INDEX_SYMBOL_MAP)];
+// Index feeds/scanning are deliberately OFF after process start. The Stock
+// Engine must not inherit Index subscriptions unless the user opts in.
+let indexEngineEnabled = false;
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
 // Six verified indices + twenty rotating F&O symbols + five pinned gainers +
 // selected underlying/option stay comfortably below the Standard 100-symbol ceiling.
@@ -95,10 +98,17 @@ function sessionFeedReady(now = Date.now()) {
 function desiredSocketSubscriptions(now = Date.now()) {
   const sessionOpen=isNseRegularSession(now);
   const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
-  return [...new Set([...buildSessionSocketSubscriptions(INDEX_SYMBOLS, [...activeFnoSymbols, ...pinnedTopGainerSymbols, selectedUnderlyingSymbol, indexOptionWatchSymbol, ...setupSymbols], selectedOptionSymbol, sessionOpen), ...(sessionOpen ? activeTradeOptionSymbols : [])])];
+  return [...new Set([...buildIndexEngineSocketSubscriptions({
+    enabled:indexEngineEnabled,
+    indexSymbols:INDEX_SYMBOLS,
+    activeStockSymbols:[...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,...setupSymbols],
+    selectedStockOptionSymbol:selectedOptionSymbol,
+    indexOptionSymbol:indexOptionWatchSymbol,
+    sessionReady:sessionOpen
+  }), ...(sessionOpen ? activeTradeOptionSymbols : [])])];
 }
 function pruneSocketSymbolState() {
-  const allowed = [...INDEX_SYMBOLS, ...universe.map(item => item.symbol), selectedOptionSymbol, indexOptionWatchSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
+  const allowed = [...(indexEngineEnabled ? INDEX_SYMBOLS : []), ...universe.map(item => item.symbol), selectedOptionSymbol, ...(indexEngineEnabled ? [indexOptionWatchSymbol] : []), ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
   pruneSymbolMap(ticks, allowed, 300);
   pruneSymbolMap(tickTelemetryLoggedAt, allowed, 300);
 }
@@ -516,7 +526,11 @@ function applyFnoRotation(advance = false) {
       // coverage diagnostics but must not hold scarce socket slots or delay
       // replacement by newly moving symbols.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions(buildSessionSocketSubscriptions(INDEX_SYMBOLS, [...next, ...pinnedTopGainerSymbols, selectedUnderlyingSymbol, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)], selectedOptionSymbol, true), advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      syncSocketSubscriptions(buildIndexEngineSocketSubscriptions({
+        enabled:indexEngineEnabled,indexSymbols:INDEX_SYMBOLS,
+        activeStockSymbols:[...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)],
+        selectedStockOptionSymbol:selectedOptionSymbol,indexOptionSymbol:indexOptionWatchSymbol,sessionReady:true
+      }), advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -533,6 +547,39 @@ function applyFnoRotation(advance = false) {
     optionSubscriptionError = null;
   }
 }
+export function setIndexEngineEnabled(enabled) {
+  const next=enabled===true;
+  if(indexEngineEnabled===next) return getIndexEngineState();
+  indexEngineEnabled=next;
+  if(!next) indexOptionWatchSymbol=null;
+  pruneSocketSymbolState();
+  let subscriptionStatus='QUEUED_UNTIL_SOCKET_CONNECT';
+  if(socket&&socketStatus==='CONNECTED') {
+    try {
+      syncSocketSubscriptions(desiredSocketSubscriptions(),next?'index-engine-enabled':'index-engine-disabled');
+      subscriptionStatus='SUBSCRIPTION_RECONCILIATION_QUEUED';
+    } catch(error) {
+      lastError=safeError(error);
+      subscriptionStatus='SUBSCRIPTION_UPDATE_ERROR';
+    }
+  }
+  console.info('[FYERS_INDEX_ENGINE] mode changed:',JSON.stringify({
+    enabled:indexEngineEnabled,subscriptionStatus,
+    desiredIndexCount:indexEngineEnabled?INDEX_SYMBOLS.length:0,
+    desiredSubscriptionCount:desiredSocketSubscriptions().length
+  }));
+  return getIndexEngineState(subscriptionStatus);
+}
+export function getIndexEngineState(subscriptionStatus=null) {
+  return {
+    enabled:indexEngineEnabled,
+    status:indexEngineEnabled?'ON':'OFF',
+    desiredIndexCount:indexEngineEnabled?INDEX_SYMBOLS.length:0,
+    indexOptionWatchSymbol:indexEngineEnabled?indexOptionWatchSymbol:null,
+    socketStatus,
+    subscriptionStatus:subscriptionStatus||'CURRENT_DESIRED_STATE'
+  };
+}
 export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
   const officialEntries=Object.fromEntries(Object.entries(indexSpotSymbolMap||{}).filter(([,symbol])=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+-INDEX$/.test(symbol)));
   const effectiveMap={...DEFAULT_INDEX_SYMBOL_MAP,...officialEntries};
@@ -540,7 +587,7 @@ export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
   const added=next.filter(symbol=>!INDEX_SYMBOLS.includes(symbol));
   INDEX_SYMBOLS=next;
   pruneSocketSymbolState();
-  if(socket&&socketStatus==='CONNECTED'&&added.length) {
+  if(indexEngineEnabled&&socket&&socketStatus==='CONNECTED'&&added.length) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(),'official-index-symbol-master-update'); }
     catch(error) { lastError=safeError(error);socketStatus='SUBSCRIPTION_UPDATE_ERROR'; }
   }
@@ -691,6 +738,7 @@ export function setSelectedOptionSymbol(symbol) {
 }
 export function setIndexOptionWatchSymbol(symbol) {
   const next=symbol&&/^NSE:[A-Z0-9&._-]+$/.test(symbol)?symbol:null;
+  if(next&&!indexEngineEnabled) return {status:'INDEX_ENGINE_OFF',reason:'Enable the Index Engine before subscribing to an Index option'};
   const previous=indexOptionWatchSymbol;
   indexOptionWatchSymbol=next;
   const desiredCount=desiredSocketSubscriptions().length;

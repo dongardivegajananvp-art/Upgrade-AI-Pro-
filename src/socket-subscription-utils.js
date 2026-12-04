@@ -102,6 +102,23 @@ export function buildSessionSocketSubscriptions(indexSymbols = [], activeSymbols
   );
 }
 
+// Index subscriptions are opt-in. Stock subscriptions remain available when the
+// Index Engine is OFF; the selected Index option is included only while ON.
+export function buildIndexEngineSocketSubscriptions({
+  enabled = false, indexSymbols = [], activeStockSymbols = [],
+  selectedStockOptionSymbol = null, indexOptionSymbol = null, sessionReady = false
+} = {}) {
+  const activeSymbols = [
+    ...(Array.isArray(activeStockSymbols) ? activeStockSymbols : []),
+    ...(enabled && indexOptionSymbol ? [indexOptionSymbol] : [])
+  ];
+  return buildSessionSocketSubscriptions(
+    enabled ? indexSymbols : [],
+    activeSymbols,
+    selectedStockOptionSymbol,
+    sessionReady
+  );
+}
 
 export function buildSocketSubscriptionDiagnostics({ desired = [], sentToSdk = [], pending = [] } = {}) {
   const normalize = values => [...new Set((Array.isArray(values) ? values : [])

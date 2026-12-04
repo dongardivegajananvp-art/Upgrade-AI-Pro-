@@ -340,14 +340,24 @@ test('live F&O scanner keeps the default DOM compact without weakening strategy 
 });
 
 
-test('status polling is single-flight and paused while the workstation tab is hidden', () => {
+test('status polling is single-flight and pauses full refresh while the workstation tab is hidden', () => {
   assert.match(app, /if \(refreshRunning \|\| document\.hidden\) return/);
   assert.match(app, /refreshRunning = true/);
   assert.match(app, /finally \{\s*refreshRunning = false;/);
   assert.match(app, /function startStatusPolling\(\)/);
   assert.match(app, /function stopStatusPolling\(\)/);
   assert.match(app, /document\.addEventListener\('visibilitychange'/);
-  assert.match(app, /if \(document\.hidden\) stopStatusPolling\(\);\s*else startStatusPolling\(\);/);
+  assert.match(app, /if \(document\.hidden\) \{\s*stopStatusPolling\(\);\s*startBackgroundHeartbeat\(\);/);
+  assert.match(app, /else \{\s*stopBackgroundHeartbeat\(\);\s*startStatusPolling\(\);/);
+});
+
+test('hidden workstation keeps an authenticated lightweight heartbeat without storing FYERS credentials', () => {
+  assert.match(app, /function startBackgroundHeartbeat\(\)/);
+  assert.match(app, /setInterval\(backgroundHeartbeat, 5 \* 60 \* 1000\)/);
+  assert.match(app, /fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
+  assert.match(app, /if \(!status\.auth\?\.tokenStored\) stopBackgroundHeartbeat\(\)/);
+  assert.match(app, /The browser owns the FYERS session cookie/);
+  assert.doesNotMatch(app, /localStorage\.setItem\(['"]fyers.*token/i);
 });
 
 

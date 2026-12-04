@@ -205,3 +205,13 @@ This is an ideal source-level estimate; provider cooldowns, retries, stale data 
 - **COMPLETED:** source audit of the ten strategy timeframes and common-gate boundaries; 218-symbol scanner estimate corrected; seven-part large archive and nested archive integrity; manual-formula research additions tracked in PR #279.
 - **PENDING:** exact 1001A/trial archive bytes and any additional readable OneDrive files; live 218-symbol full-pass proof; exact protected QRY5 formula mapping; full live FYERS option tick/candle/Entry verification; real shared-store and restart tests for #272/#269; explicit INR risk budget for #267.
 - **SAFETY:** no daily entry cap, no forced trades, no global volume/pressure gate, orders disabled, no Spider binaries executed, no production deployment from this review.
+
+## Same-day completion update — 2026-12-04
+
+This update supersedes earlier references to PR #278/#279 being draft-only or waiting for Monday:
+- PR #278 was merged today as `8e5ae071b9e20a231217c04cc0ec1e7178b0d27e`. It fixes manual Entry strategy-candidate selection against the verified CE/PE side while preserving pinned worker strategy identity.
+- PR #279 was merged today as `e9c89aa407e0d72ec09f97003a1a01a760894db6`. It adds seven research-only studies and their Technical Query allowlist.
+- A follow-on PR for all 19 harmonic and 17 chart-pattern ratio catalogues is being prepared in `feat/spider-pattern-ratio-parity`. This is ratio-qualified research candidate detection only; chart drawing and protected QRY5 parity remain out of scope.
+- These merges do not by themselves deploy to Render. Deployment is deliberately scheduled after the live market session to avoid interrupting the existing FYERS WebSocket/session. Orders remain disabled.
+- PR #272 and #269 remain unmerged: their branch bases are stale and provider/restart evidence must be re-run against current main. In particular, #272's prior green Upstash job had empty URL/token and explicitly skipped the real provider test.
+- PR #267 remains design-only until the user provides an explicit positive INR aggregate-risk budget and lot assumptions. Do not guess.

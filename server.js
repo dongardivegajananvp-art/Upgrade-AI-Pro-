@@ -14,6 +14,13 @@ import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, validateNseSymbol } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
+import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
+import { configureRestSafetyStore } from './src/fyers-rest.js';
+
+const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
+  appId: process.env.FYERS_APP_ID
+});
+configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';

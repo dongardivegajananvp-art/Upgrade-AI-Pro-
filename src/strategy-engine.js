@@ -629,8 +629,8 @@ export function evaluateNineStrategies({ underlyingCandles, underlyingTick, opti
 }
 export function canAcceptStrategyTrade(activeTrades, candidateTrade) {
   if(!Array.isArray(activeTrades)||!candidateTrade||!candidateTrade.underlying||!candidateTrade.contract)return{ok:false,reason:'Active trade state or candidate identity is invalid'};
-  const duplicate=activeTrades.some(t=>t&&((t.underlying&&t.underlying===candidateTrade.underlying)||(t.contract&&t.contract===candidateTrade.contract)));
-  if(duplicate)return{ok:false,reason:'Duplicate underlying or option contract already has an active trade'};
+  const duplicate=activeTrades.some(t=>t&&t.contract&&t.contract===candidateTrade.contract);
+  if(duplicate)return{ok:false,reason:'Exact option contract already has an active trade'};
   return{ok:true};
 }
 export { STRATEGIES };

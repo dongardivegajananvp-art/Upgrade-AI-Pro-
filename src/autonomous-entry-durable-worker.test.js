@@ -243,3 +243,46 @@ test('completed queue item does not trigger another claim when Redis reports no 
   assert.equal(calls.complete.length,1);
   assert.equal(worker.snapshot().status,'RUNNING');
 });
+
+
+test('late lease renewal failure after terminal completion does not pause the worker', async () => {
+  let finishProcessing;
+  let finishRenewal;
+  const processing = new Promise(resolve => { finishProcessing = resolve; });
+  const renewal = new Promise(resolve => { finishRenewal = resolve; });
+  const timers = [];
+  let claimed = false;
+  const store = {
+    enqueue: async () => ({ok:true,inserted:false}),
+    claim: async ({now}) => {
+      if (claimed) return {ok:true,item:null,hasPending:false,nextWakeAt:null};
+      claimed = true;
+      return {ok:true,item:{candidateKey:candidate.key,underlying:candidate.symbol,
+        strategy:candidate.strategy,direction:'LONG',sourceCandleTime:String(candidate.lastCompletedCandleTime),
+        discoveredAt:now,attempts:1,leaseUntil:now+300_000},hasPending:false,nextWakeAt:null};
+    },
+    renewLease: async () => renewal,
+    complete: async () => ({ok:true,hasPending:false,nextWakeAt:null}),
+    retry: async () => ({ok:true,hasPending:false,nextWakeAt:null})
+  };
+  const worker = createDurableAutonomousEntryWorker({
+    store,getCandidates:async()=>[candidate],processCandidate:async()=>processing,
+    isSessionOpen:()=>true,workerId:'late-renewal-worker',now:()=>1_796_287_500_000,
+    setTimeoutFn:(fn,delay)=>{const timer={fn,delay,unref(){}};timers.push(timer);return timer;},
+    clearTimeoutFn:()=>{}
+  });
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  const renewalTimer = timers.find(timer=>timer.delay===60_000);
+  assert.ok(renewalTimer);
+  const renewalRun = renewalTimer.fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  finishProcessing({status:'SETUP_CONFIRMED'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(worker.snapshot().status,'RUNNING');
+  finishRenewal({ok:false,reason:'QUEUE_LEASE_OWNERSHIP_MISMATCH'});
+  await renewalRun;
+  assert.equal(worker.snapshot().status,'RUNNING');
+  assert.equal(worker.snapshot().storageErrors,0);
+  worker.stop();
+});

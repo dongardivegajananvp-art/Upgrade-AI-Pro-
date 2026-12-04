@@ -38,6 +38,22 @@ let requestMinuteKey = null;
 let requestsThisMinute = 0;
 let requestDayKey = null;
 let requestsToday = 0;
+let sharedRestSafetyStore = null;
+let sharedRestSafetyStoreMode = 'LEGACY_COOKIE_FALLBACK';
+let sharedRestSafetyStoreConfigurationError = null;
+let sharedRestSafetyStoreLastError = null;
+
+export function configureRestSafetyStore(configuration = {}) {
+  sharedRestSafetyStore = configuration.store || null;
+  sharedRestSafetyStoreMode = String(configuration.mode || (sharedRestSafetyStore ? 'UPSTASH_SHARED_DURABLE' : 'LEGACY_COOKIE_FALLBACK'));
+  sharedRestSafetyStoreConfigurationError = configuration.configurationError || null;
+  sharedRestSafetyStoreLastError = null;
+  return {
+    mode: sharedRestSafetyStoreMode,
+    configured: Boolean(sharedRestSafetyStore),
+    configurationError: sharedRestSafetyStoreConfigurationError
+  };
+}
 
 function istDayKey(now = Date.now()) {
   return new Date(Number(now) + 19_800_000).toISOString().slice(0, 10);
@@ -111,6 +127,22 @@ function settleRestJob(job, succeeded, value) {
   job?.[settle]?.(value);
   for (const waiter of waiters) waiter?.[settle]?.(value);
 }
+async function refreshSharedRestSafetyState(now = Date.now()) {
+  if (sharedRestSafetyStoreConfigurationError) {
+    throw new Error('Durable FYERS cooldown configuration is incomplete or invalid');
+  }
+  if (!sharedRestSafetyStore) return null;
+  const snapshot = await sharedRestSafetyStore.read({now});
+  if (snapshot) restoreRestSafetyState(snapshot, now);
+  const local = getRestSafetyState(now);
+  const sharedDeadline = Number(snapshot?.cooldownUntil) || 0;
+  if ((Number(local.cooldownUntil) || 0) > sharedDeadline) {
+    const merged = await sharedRestSafetyStore.persist(local, {now});
+    if (merged) restoreRestSafetyState(merged, now);
+  }
+  sharedRestSafetyStoreLastError = null;
+  return snapshot;
+}
 function expireQueuedRestJobs(now = Date.now()) {
   for (let index = restQueue.length - 1; index >= 0; index -= 1) {
     const job = restQueue[index];
@@ -151,6 +183,23 @@ async function drainRestQueue() {
         break;
       }
       restQueue.splice(0, restQueue.length, ...sortRestQueue(restQueue));
+      try {
+        await refreshSharedRestSafetyState(Date.now());
+      } catch (error) {
+        sharedRestSafetyStoreLastError = String(error?.message || error).slice(0, 180);
+        lastRestStatus = 'COOLDOWN_STORE_UNAVAILABLE';
+        lastRestError = 'Shared FYERS cooldown store unavailable; request blocked before upstream submission';
+        console.error('[FYERS_REST] shared cooldown state could not be verified; failing closed:', sharedRestSafetyStoreLastError);
+        for (const pending of restQueue.splice(0)) settleRestJob(pending, false, new Error(lastRestError));
+        break;
+      }
+      if (isRestCooldownActive(Date.now(), cooldownUntil)) {
+        const error = new Error('Shared FYERS REST cooldown active; queued request was not sent upstream');
+        for (const pending of restQueue.splice(0)) settleRestJob(pending, false, error);
+        lastRestStatus = 'RATE_LIMITED';
+        lastRestError = error.message;
+        break;
+      }
       if (recoveryProbeRequired && recoveryProbeAttempted && recoveryProbeRetryAt > 0) {
         const retryWaitMs = recoveryProbeRetryAt - Date.now();
         if (retryWaitMs > 0) {
@@ -293,6 +342,16 @@ async function drainRestQueue() {
           lastRestError = 'Upstream HTTP 429 (' + lastRateLimitKind + '); ' + cooldownLabel +
             ' active until ' + new Date(cooldownUntil).toISOString() +
             ' (process-local cooldown; no durable store configured)' + (markers ? ' · ' + markers : '');
+          if (sharedRestSafetyStore) {
+            try {
+              await sharedRestSafetyStore.persist(getRestSafetyState());
+              sharedRestSafetyStoreLastError = null;
+            } catch (error) {
+              sharedRestSafetyStoreLastError = String(error?.message || error).slice(0, 180);
+              lastRestError += ' · DURABLE_COOLDOWN_PERSIST_FAILED';
+              console.error('[FYERS_REST] cooldown persistence failed; local cooldown remains active:', sharedRestSafetyStoreLastError);
+            }
+          }
           const requestContext = buildRestRateLimitContext({
             requestRecord,
             requestSources: [...requestSourceStats.values()],
@@ -779,6 +838,12 @@ export function getRestDiagnostics(now = Date.now()) {
   refreshRequestCounters(now);
   return {
     status: lastRestStatus,
+    cooldownPersistence: {
+      mode: sharedRestSafetyStoreMode,
+      configured: Boolean(sharedRestSafetyStore),
+      healthy: !sharedRestSafetyStoreConfigurationError && !sharedRestSafetyStoreLastError,
+      lastError: sharedRestSafetyStoreConfigurationError || sharedRestSafetyStoreLastError
+    },
     lastError: lastRestError,
     upstream: { ...lastRestMeta },
     lastRequestPath,

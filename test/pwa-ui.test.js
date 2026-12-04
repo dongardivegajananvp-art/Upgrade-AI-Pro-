@@ -265,6 +265,8 @@ test('scanner UI reports twenty-symbol rotation and actual strategy checks', () 
   assert.ok(app.includes('The 20-symbol WebSocket slice is held for 20 minutes'));
   assert.ok(app.includes('actual throughput can be lower while Entry/account requests use the shared budget'));
   assert.ok(app.includes('history scans per minute'));
+  assert.ok(app.includes('BEST-CASE FULL PASS'));
+  assert.ok(app.includes('actual coverage can take longer under shared REST-budget contention'));
   assert.ok(!app.includes('Twenty F&O symbols rotate into the live socket each minute'));
 });
 

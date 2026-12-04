@@ -258,13 +258,15 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(100),90000);
   assert.equal(getRestQueueMaxAgeMs(90),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),90000);
-  assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),75000);
+  assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),180000);
   assert.equal(getRestQueueMaxAgeMs(80),90000);
   assert.equal(getRestQueueMaxAgeMs(20),180000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
   assert.equal(getRestQueueMaxAgeMs(10),75000);
   assert.equal(getRestQueueMaxAgeMs(-20),120000);
+  assert.equal(isRestQueueExpired(1000,76000,180000),false);
+  assert.equal(isRestQueueExpired(1000,181000,180000),true);
   assert.equal(isRestQueueExpired(1000,10999,10000),false);
   assert.equal(isRestQueueExpired(1000,11000,10000),true);
   assert.equal(isRestQueueExpired(Number.NaN,11000,10000),true);

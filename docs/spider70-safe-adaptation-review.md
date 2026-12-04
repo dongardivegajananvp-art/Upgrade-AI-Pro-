@@ -352,3 +352,14 @@ A later Render log query corrected the earlier short-window observation:
 - The six portfolio-risk modules/docs remain isolated and are not wired to live Entry. The old PR #267 was closed as superseded by #285.
 - Runtime concurrency is still disabled. The INR aggregate cap, lot quantity basis, and explicit fees/slippage reserve are not specified; no value was invented.
 - PR #284 remains the only durable-recovery integration draft. Its latest-main CI/Redis job passed 708/709 with the sole skip being the real Upstash provider test; Verify passed 697/709 with 12 skips (Redis tests are covered by the dedicated Redis job). Controlled Render restart proof is still outstanding.
+
+### ABB live monitor freshness recheck — 2026-12-04 14:15 IST
+- The active ABB 7500 CE option continued receiving exact-contract ticks: 14:13:01 IST ₹218.25 and 14:14:01 IST ₹218.25, both fresh on receipt.
+- No subsequent SL/Target closure event was found. Last tick at 14:15:08 IST was 67 seconds old, therefore stale under the 10-second freshness rule. Keep the active setup pinned and non-actionable until a new fresh tick; do not infer a close from stale data.
+
+### Latest PR #284 checks after current-main reconciliation
+- Latest PR #284 head: `cd560e58155ebf45ebd42db2b081ae22d7fda8b4`.
+- CI: 724 passed / 0 failed / 1 skipped. The only skip is the real Upstash REST provider contract test because the required GitHub Actions secrets are not configured.
+- Verify: 713 passed / 0 failed / 12 skipped. Redis 7 integration job passed; Verify's additional Redis skips are covered by the dedicated Redis CI job.
+- Production dependency audit: 0 vulnerabilities.
+- PR #284 remains draft pending real Upstash provider contract and controlled Render restart proof.

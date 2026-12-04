@@ -216,7 +216,8 @@ Files:
 - Active ledger Redis 7 tests cover revisioned save/load, compare-and-swap conflict, session isolation and the adapter HTTP contract through a local Redis-backed shim.
 - Durable worker tests cover startup claim, scanner-triggered enqueue, exact retry deadlines, restart rediscovery, storage failure pause, and no empty-queue polling.
 - Queue Redis 7 tests cover idempotent enqueue, pending-only capacity, lease expiry/reclaim, stale owner rejection, retry deadlines, completion wake-up metadata, concurrent claims and completed-key deduplication.
-- Server integration tests check startup restore after official master readiness, exact contract validation, create/close persistence gates, browser restore authority, session rollover, and durable worker event-driven wiring.
+- Server wiring tests assert source-level ordering for startup restore, exact contract validation, create/close persistence gates, browser restore authority, session rollover, and durable worker event-driven hooks. They do **not** boot the full HTTP server or simulate a real Render process restart.
+- Mocked Entry-gate tests exercise freshness, contract identity, completed-candle/risk gates, and retained-setup lifecycle components. They do **not** yet prove the complete live FYERS network-to-server-retained-setup path end to end.
 - Client sync tests check that durable server snapshots replace rather than merge stale browser-local ACTIVE rows.
 
 ### Activation and production boundary

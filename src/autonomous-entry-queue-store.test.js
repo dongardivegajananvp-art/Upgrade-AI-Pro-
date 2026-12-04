@@ -172,6 +172,6 @@ test('queue configuration fails closed for URL-only and token-only credentials w
     const result=createAutonomousEntryQueueStoreFromEnv(env,{sessionDate:'2026-12-03'});
     assert.equal(result.configured,false);
     assert.equal(result.store,null);
-    assert.match(result.reason,/configuration|not configured/i);
+    assert.equal(result.reason,'DURABLE_ENTRY_QUEUE_STORAGE_NOT_CONFIGURED');
   }
 });

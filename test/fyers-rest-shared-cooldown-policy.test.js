@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [server,rest,store] = await Promise.all([
+const [server,rest,store,socket] = await Promise.all([
   readFile(new URL('../server.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8'),
-  readFile(new URL('../src/fyers-rest-safety-store.js', import.meta.url), 'utf8')
+  readFile(new URL('../src/fyers-rest-safety-store.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8')
 ]);
 
 test('server configures shared cooldown storage from the existing Upstash credentials',()=>{
@@ -33,6 +34,16 @@ test('HTTP 429 cooldown is persisted before pending queue work is released',()=>
   const settleIndex=rest.indexOf('settleRestJob(job, false, new Error(lastRestError))',persistIndex);
   assert.ok(persistIndex>=0 && settleIndex>persistIndex);
   assert.match(rest,/DURABLE_COOLDOWN_PERSIST_FAILED/);
+});
+
+
+test('WebSocket 1015 cooldown is persisted and restored before socket startup',()=>{
+  assert.match(server,/configureSocketRateLimitStore\(fyersRestSafetyStoreConfiguration\.store\)/);
+  assert.match(server,/restoreSocketRateLimitState\(sharedSafety\)/);
+  assert.match(server,/if \(sharedSafetyReady\) ensureFyersMarketStarted\(\)/);
+  assert.match(socket,/configureSocketRateLimitStore/);
+  assert.match(socket,/persistSharedSocketRateLimitState/);
+  assert.match(socket,/shared WebSocket 1015 cooldown persistence failed/);
 });
 
 test('REST diagnostics expose cooldown persistence mode and health without secrets',()=>{

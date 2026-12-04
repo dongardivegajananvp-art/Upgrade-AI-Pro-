@@ -43,3 +43,42 @@ test('blocked, in-progress, stale-session and non-FYERS records never count as c
  assert.equal(audit.completedHistoryCount,1);
  assert.equal(audit.tenStrategyEvaluatedCount,0);
 });
+
+
+test('blocked ledger entries do not count as evaluated strategies or ten-strategy coverage',()=>{
+ const universe=[{symbol:'NSE:AAA-EQ'},{symbol:'NSE:BBB-EQ'}];
+ const blockedNames=LIVE_FNO_STRATEGIES.map(strategy=>({strategy,status:'BLOCKED'}));
+ const partial=LIVE_FNO_STRATEGIES.map((strategy,index)=>({strategy,status:index===0?'DETECTED':'BLOCKED'}));
+ const ledger=new Map([
+  ['NSE:AAA-EQ',{...record(),strategyLedger:blockedNames}],
+  ['NSE:BBB-EQ',{...record(),strategyLedger:partial}]
+ ]);
+ const audit=buildFnoCoverageAudit({universe,ledger,now});
+ assert.equal(audit.completedHistoryCount,2);
+ assert.equal(audit.tenStrategyEvaluatedCount,0);
+ assert.equal(audit.rows[0].evaluatedStrategyCount,0);
+ assert.equal(audit.rows[1].evaluatedStrategyCount,1);
+ assert.equal(audit.strategyEvaluations[0].evaluatedSymbols,1);
+ assert.equal(audit.strategyEvaluations[0].detected,1);
+ assert.equal(audit.strategyEvaluations[0].blocked,1);
+ assert.equal(audit.strategyEvaluations[1].evaluatedSymbols,0);
+ assert.equal(audit.strategyEvaluations[1].blocked,2);
+});
+test('duplicate strategy ledger rows count a symbol only once',()=>{
+ const universe=[{symbol:'NSE:AAA-EQ'}];
+ const strategyLedger=[...LIVE_FNO_STRATEGIES.map(strategy=>({strategy,status:'REJECTED'})),{strategy:LIVE_FNO_STRATEGIES[0],status:'DETECTED'}];
+ const ledger=new Map([['NSE:AAA-EQ',{...record(),strategyLedger}]]);
+ const audit=buildFnoCoverageAudit({universe,ledger,now});
+ assert.equal(audit.tenStrategyEvaluatedCount,1);
+ assert.equal(audit.strategyEvaluations[0].evaluatedSymbols,1);
+ assert.equal(audit.strategyEvaluations[0].detected,1);
+});
+test('unknown strategy ledger statuses are not counted as evaluated',()=>{
+ const universe=[{symbol:'NSE:AAA-EQ'}];
+ const ledgerRows=LIVE_FNO_STRATEGIES.map(strategy=>({strategy,status:'UNKNOWN'}));
+ const audit=buildFnoCoverageAudit({universe,ledger:new Map([['NSE:AAA-EQ',{...record(),strategyLedger:ledgerRows}]]),now});
+ assert.equal(audit.rows[0].evaluatedStrategyCount,0);
+ assert.equal(audit.tenStrategyEvaluatedCount,0);
+ assert.equal(audit.strategyEvaluations[0].evaluatedSymbols,0);
+ assert.equal(audit.strategyEvaluations[0].blocked,1);
+});

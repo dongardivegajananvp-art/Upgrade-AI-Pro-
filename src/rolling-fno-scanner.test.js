@@ -23,11 +23,12 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
   assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),1);
 });
 
-test('full-pass estimate includes one paced batch transition between twenty-symbol slices', () => {
+test('full-pass estimate includes fixed slice dwell and paced control transitions', () => {
   assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 20 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 228);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 119);
+  assert.equal(getFnoFullCycleMinutes(20, 2), 10);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 238);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 229);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
@@ -177,7 +178,7 @@ test('stale tick after history wait is retryable while malformed history is not'
 test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 60-second pacing and completes without triggering REST cooldown',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
- let rotation=0,minute=0,minutesInSlice=0,lastRequestAt=null,requestCount=0,cooldownActivations=0;
+ let rotation=0,minute=0,minutesInSlice=0,lastRequestAt=null,requestCount=0,rotationTransitionMinutes=0;
  const base=Date.parse('2026-11-30T03:45:00Z');
  while(successful.size<total&&minute<240){
   const active=buildFnoRotationSlice(universe,rotation,20);
@@ -194,19 +195,21 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
    }]));
    const symbol=getNextFreshFnoScanSymbol(candidates,ticks,ledger,now);
    if(!symbol)break;
-   if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 30 seconds apart');
+   if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 60 seconds apart');
    lastRequestAt=now;requestCount++;
    successful.add(symbol);
    ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
   }
   minute++;minutesInSlice++;
-  if(minutesInSlice>=20){
+  if(minutesInSlice>=20&&successful.size<total){
    rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
    minutesInSlice=0;
+   minute+=2;
+   rotationTransitionMinutes+=2;
   }
  }
  assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
  assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
- assert.equal(cooldownActivations,0,'normal scanner pacing must not activate REST cooldown');
- assert.equal(minute,218,'218 symbols at one scan per minute require 218 minutes under ideal conditions');
+ assert.equal(rotationTransitionMinutes,20,'ten inter-slice rotations require twenty paced control-operation minutes');
+ assert.equal(minute,238,'218 history scans plus twenty rotation-control minutes require 238 ideal minutes');
 });

@@ -14,12 +14,6 @@ import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHi
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
-const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
-  appId: process.env.FYERS_APP_ID
-});
-configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
-import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
-
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
@@ -41,6 +35,14 @@ import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cach
 import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
+import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
+
+const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
+  appId: process.env.FYERS_APP_ID
+});
+configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
+
+
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);

@@ -87,11 +87,17 @@ export function createDurableAutonomousEntryWorker({
       if (!lease || !started || paused) return;
       try {
         const renewed = await store.renewLease({candidateKey:lease.key,workerId,now:now()});
+        // The candidate may have completed or the worker may have stopped while
+        // the renewal request was in flight. A late response must not pause a
+        // healthy worker after the lease has already been committed terminally.
+        if (activeLease !== lease || !started || paused) return;
         if (!renewed?.ok) throw new Error(renewed?.reason || 'Durable candidate lease renewal failed');
         emit('DURABLE_CANDIDATE_LEASE_RENEWED', {key:lease.key,leaseUntil:renewed.leaseUntil});
-        if (activeLease?.key === lease.key) scheduleLeaseRenewal();
+        scheduleLeaseRenewal();
       } catch (error) {
-        pause(error, 'DURABLE_QUEUE_LEASE_RENEWAL_FAILED');
+        if (activeLease === lease && started && !paused) {
+          pause(error, 'DURABLE_QUEUE_LEASE_RENEWAL_FAILED');
+        }
       }
     }, 60_000);
     leaseTimer?.unref?.();

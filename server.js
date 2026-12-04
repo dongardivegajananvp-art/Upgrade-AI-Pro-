@@ -41,12 +41,13 @@ import { createActiveSetupLedgerController } from './src/active-setup-ledger-con
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
 
+import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
+import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
+
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, {
   appId: process.env.FYERS_APP_ID
 });
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
-import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
-import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);

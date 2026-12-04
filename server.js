@@ -32,7 +32,6 @@ import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
-import { hasActiveSetupConflict } from './src/active-setup-guards.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
 
@@ -844,11 +843,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
   }
-  const active = hasActiveSetupConflict([...activeSetupLedger.values()],{underlying:candidate.symbol});
-  if (active) {
-    releaseAutonomousCandidate(key);
-    return { status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',reason:'Candidate already has an active retained setup' };
-  }
+  // Do not reject a candidate solely because this underlying already has an
+  // active setup. The official option contract is not known until discovery;
+  // exact-contract deduplication happens after verification below.
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {

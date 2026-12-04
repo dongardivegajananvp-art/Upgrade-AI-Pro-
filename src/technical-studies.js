@@ -124,4 +124,31 @@ export function calculateVolumeVsPreviousAverage(rows,period=5) {
   return{status:'COMPLETE',period,currentVolume:current,previousAverageVolume:average,percentVsAverage:average===0?null:100*(current-average)/average,ratioVsAverage:average===0?null:current/average};
 }
 
-export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE']);
+
+function validateNumericSeries(series, label) {
+  if(!Array.isArray(series)||series.length===0)return label+'_MISSING';
+  if(series.some(value=>!finite(value)))return label+'_INVALID';
+  return null;
+}
+export function calculateSeriesSpread(left,right) {
+  if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length||left.length===0)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  const error=validateNumericSeries(left,'LEFT_SERIES')||validateNumericSeries(right,'RIGHT_SERIES');
+  if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  return{status:'RESEARCH_ONLY',operation:'SPREAD',values:left.map((v,i)=>Number(v)-Number(right[i])),actionable:false};
+}
+export function calculateSeriesRatio(numerator,denominator,{scale=1,percentage=false}={}) {
+  if(!Array.isArray(numerator)||!Array.isArray(denominator)||numerator.length!==denominator.length||numerator.length===0)return{status:'UNAVAILABLE',reason:'SERIES_LENGTH_MISMATCH',values:[]};
+  if(!finite(scale))return{status:'UNAVAILABLE',reason:'INVALID_SCALE',values:[]};
+  const error=validateNumericSeries(numerator,'NUMERATOR')||validateNumericSeries(denominator,'DENOMINATOR');
+  if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  return{status:'RESEARCH_ONLY',operation:percentage?'PERCENTAGE_RATIO':'RATIO',scale:Number(scale),values:numerator.map((v,i)=>Number(denominator[i])===0?null:(Number(v)/Number(denominator[i]))*Number(scale)*(percentage?100:1)),actionable:false};
+}
+export function calculateCumulativeSeries(series,resetKeys=null) {
+  const error=validateNumericSeries(series,'SERIES');if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
+  if(resetKeys!==null&&(!Array.isArray(resetKeys)||resetKeys.length!==series.length))return{status:'UNAVAILABLE',reason:'RESET_KEY_LENGTH_MISMATCH',values:[]};
+  let total=0,previousKey=Symbol('initial');
+  const out=series.map((value,index)=>{const key=resetKeys===null?null:resetKeys[index];if(index===0||(resetKeys!==null&&key!==previousKey))total=0;total+=Number(value);previousKey=key;return total;});
+  return{status:'RESEARCH_ONLY',values:out,resetOnKeyChange:resetKeys!==null,actionable:false};
+}
+
+export const TECHNICAL_STUDY_NAMES=Object.freeze(['RSI','MACD','ADX','PSAR','BOLLINGER','SESSION_VWAP','PREVIOUS_SESSION_PIVOTS','HARMONIC_CANDIDATES','PREVIOUS_RANGE_BREAKOUT','CANDLE_BREAKUP','CUMULATIVE_SESSION_VOLUME','VOLUME_VS_PREVIOUS_AVERAGE','SERIES_SPREAD','SERIES_RATIO','CUMULATIVE_SERIES']);

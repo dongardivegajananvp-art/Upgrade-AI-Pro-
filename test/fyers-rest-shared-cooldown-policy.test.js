@@ -41,6 +41,7 @@ test('WebSocket 1015 cooldown is persisted and restored before socket startup',(
   assert.match(server,/configureSocketRateLimitStore\(fyersRestSafetyStoreConfiguration\.store\)/);
   assert.match(server,/restoreSocketRateLimitState\(sharedSafety\)/);
   assert.match(server,/if \(sharedSafetyReady\) ensureFyersMarketStarted\(\)/);
+  assert.match(server,/if \(!sharedFyersSafetyStateReady\) return/);
   assert.match(socket,/configureSocketRateLimitStore/);
   assert.match(socket,/persistSharedSocketRateLimitState/);
   assert.match(socket,/shared WebSocket 1015 cooldown persistence failed/);

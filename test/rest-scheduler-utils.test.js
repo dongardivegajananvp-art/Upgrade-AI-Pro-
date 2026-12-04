@@ -227,19 +227,19 @@ test('interactive Entry and Chart work retain priority over fair background clas
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'chart');
 });
 
-test('aged chart requests get the next eligible REST slot without bypassing rate limits', () => {
+test('aged charts never preempt Entry or official option-chain verification', () => {
   const now=Date.UTC(2026,11,3,5,55,0);
   const jobs=[
     {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:1,enqueuedAt:now-20000},
     {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:2,enqueuedAt:now-25000},
     {id:'chart',priority:REST_PRIORITY.CHART,sequence:3,enqueuedAt:now-15000}
   ];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'chart');
-  const beforeThreshold=jobs.map(job=>({...job,enqueuedAt:now-14999}));
-  assert.equal(beforeThreshold[findFairRestQueueIndex(beforeThreshold,[],now,()=>true)].id,'entry');
-  // If the chart is not eligible under the rolling rate window, it cannot be
-  // promoted and another eligible high-priority job may use the next slot.
-  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='chart')].id,'entry');
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'entry');
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'option-chain');
+  // Once no Entry/option-chain request is eligible, an aged chart still gets
+  // the next slot ahead of lower-priority research and scanner work.
+  const background=[jobs[2],{id:'research',priority:REST_PRIORITY.RESEARCH,sequence:4,enqueuedAt:now-30000},{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:5,enqueuedAt:now-40000}];
+  assert.equal(background[findFairRestQueueIndex(background,[],now,()=>true)].id,'chart');
 });
 
 test('all REST priorities share a two-request rolling-minute ceiling', () => {

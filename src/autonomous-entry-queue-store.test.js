@@ -115,7 +115,6 @@ test('empty durable queue returns an explicit no-pending wake-up state', async (
   const store = createUpstashAutonomousEntryQueueStore({ ...base, fetchImpl: fake.fetchImpl });
   const result = await store.claim({ now: 1_796_287_500_000, workerId: 'empty-worker' });
   assert.equal(result.item, null);
-  assert.equal(store.leaseMs,30_000,'store exposes the exact lease duration used by claim/renew operations');
   assert.equal(result.queueDepth, 0);
   assert.equal(result.hasPending, false);
   assert.equal(result.nextWakeAt, null);

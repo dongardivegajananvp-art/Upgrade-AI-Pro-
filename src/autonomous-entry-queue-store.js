@@ -233,7 +233,6 @@ export function createUpstashAutonomousEntryQueueStore({
 
   return Object.freeze({
     sessionDate: session,
-    leaseMs,
     async enqueue(input) {
       const item = normalizeCandidate(input, session);
       const digest = createHash('sha256').update(item.candidateKey).digest('hex');

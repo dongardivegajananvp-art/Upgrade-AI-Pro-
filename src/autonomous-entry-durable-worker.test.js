@@ -202,6 +202,7 @@ test('long candidate processing renews its durable lease before expiry', async (
   const renewals = [];
   let claimed = false;
   const store = {
+    leaseMs:300_000,
     enqueue: async () => ({ok:true,inserted:true}),
     claim: async ({now,workerId}) => {
       if (claimed) return {ok:true,item:null,hasPending:false,nextWakeAt:null};
@@ -224,7 +225,7 @@ test('long candidate processing renews its durable lease before expiry', async (
   await new Promise(resolve=>setImmediate(resolve));
   await worker.discover();
   await new Promise(resolve=>setImmediate(resolve));
-  const renewalTimer=timers.find(timer=>timer.delay===60_000);
+  const renewalTimer=timers.find(timer=>timer.delay===100_000);
   assert.ok(renewalTimer,'a one-shot lease renewal must be scheduled while processing');
   await renewalTimer.fn();
   await new Promise(resolve=>setImmediate(resolve));
@@ -257,6 +258,7 @@ test('late lease renewal failure after terminal completion does not pause the wo
   const timers = [];
   let claimed = false;
   const store = {
+    leaseMs:300_000,
     enqueue: async () => ({ok:true,inserted:false}),
     claim: async ({now}) => {
       if (claimed) return {ok:true,item:null,hasPending:false,nextWakeAt:null};
@@ -277,7 +279,7 @@ test('late lease renewal failure after terminal completion does not pause the wo
   });
   worker.start();
   await new Promise(resolve=>setImmediate(resolve));
-  const renewalTimer = timers.find(timer=>timer.delay===60_000);
+  const renewalTimer = timers.find(timer=>timer.delay===100_000);
   assert.ok(renewalTimer);
   const renewalRun = renewalTimer.fn();
   await new Promise(resolve=>setImmediate(resolve));

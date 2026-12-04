@@ -297,3 +297,8 @@ Production Render logs (still running deployed commit `50963a481ec5f7d7701d0003c
 - Entry/SL/Target 1:2 plan: **PROVEN ONCE**.
 - Continued fresh tick/SL/target monitoring outcome: **PENDING**.
 - Main-to-Render deployment and post-deploy verification: **PENDING**; no deployment was initiated during the live NSE session.
+
+### Direction-mismatch root cause confirmation
+- Production logs at 08:27:06 UTC show several simultaneously detected underlying strategy directions for ADANIENT while the candidate was pinned as LONG and the verified option was CE. A worker retry reported `Selected option side does not match the confirmed underlying direction`.
+- PR #278 changes the shared `evaluateNineStrategies` selection stage to filter the independently confirmed strategy candidates against the verified official CE/PE contract side. When the worker supplies `requiredStrategy`, it must still match that exact pinned strategy; the evaluator cannot silently switch it.
+- This is the intended source-level correction for the observed mismatch, but it is **not in the running Render process** yet because production still runs `50963a48`. Post-deploy verification must confirm that a candidate pinned to CE/PE does not retry due to an unrelated opposite-side strategy.

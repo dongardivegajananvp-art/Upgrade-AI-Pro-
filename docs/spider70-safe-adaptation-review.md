@@ -128,7 +128,15 @@ The earlier retrieval-status paragraphs above are historical and superseded by t
 - No new strategy should be created merely because a legacy indicator exists. Map concepts to the existing ten strategy definitions first and require a distinct setup definition plus out-of-sample evidence before adding live logic.
 
 ### Current UPGRADE AI PRO source comparison
-The reviewed GitHub `main` snapshot is `99f42aa012a05b453da8f9720d9b0822962626be`. It contains ten independent strategy evaluators and a strategy diagnostic ledger. Multi-timeframe research helpers exist, but the reviewed scanner path had research disabled; therefore multi-timeframe research must not be described as a live common Entry gate. The `DAILY_TREND_5M_PULLBACK` implementation is a 5-minute EMA20 pullback/continuation detector, not a daily-plus-15-minute detector. Preserve that behavior unless a separately approved strategy-spec change is made.
+The reviewed GitHub `main` snapshot is `99f42aa012a05b453da8f9720d9b0822962626be`. It contains ten independent strategy evaluators and a strategy diagnostic ledger. Multi-timeframe research helpers exist, but the reviewed live scanner path has research disabled; therefore multi-timeframe research is not a common live Entry gate.
+
+- `DAILY_TREND_5M_PULLBACK` is a 5-minute EMA20 pullback/continuation detector with a 23-contiguous-candle window; it does not require 50 candles or daily/15-minute context. The separate `EMA20_EMA50_TREND` strategy has its own 50-candle EMA50 requirement.
+- `OPENING_RANGE_BREAKOUT` derives its range from the opening 5-minute/15-minute candles and remains eligible for later completed-candle breakouts/retests throughout the global NSE signal window (09:15–15:30); it is not restricted to entries only between 09:15 and 09:30.
+- All ten strategies are evaluated independently before candidate selection. The common evaluator does not impose a global buying/selling-pressure or volume gate. A stricter body/close-location/relative-volume confirmation is applied only to `OPENING_RANGE_BREAKOUT`; the other strategies do not inherit it.
+- `getOpportunityCycleState` deliberately has uncapped total active capacity (`availableSlots: null`), not a daily signal/entry count limit. It excludes an underlying while its setup is active and until a newer completed 5-minute candle arrives after closure. The durable ledger's 500-row bound is storage compaction, not a daily entry cap.
+- The durable ledger's one-active-setup-per-underlying validation is a concurrency rule, not a daily cap; it may prevent two strategies on the same underlying from being active simultaneously. Keep this distinction explicit in any approval or integration review.
+
+Preserve these semantics unless a separately approved strategy-spec or concurrency-policy change is made.
 
 ### Additional repository readiness observations
 - PR #269 addresses durable Autonomous Entry restart recovery. It remains draft, unmerged and undeployed. Its latest observed head is `404a8057321686929605295f4f0fab670425c579`; both Verify and Redis integration CI pass. Real Upstash REST provider integration and controlled Render restart/recovery proof remain outstanding. Local Redis/Lua CI is not proof of the real provider or production recovery.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
-import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
+import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFiveMinuteEntryHistoryFreshness, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
   assert.equal(validateNseSymbol('NSE:SBIN-EQ'), true);
@@ -344,4 +344,19 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
   assert.equal(getRestDiagnostics(now).cooldownUntil,firstUntil);
   assert.equal(getRestSafetyState(now).cooldownUntil,firstUntil);
   assert.equal(restoreRestSafetyState({cooldownUntil:now-1},now),false);
+});
+
+
+test('Entry history freshness advances at response time when REST queue crosses a 5-minute boundary', () => {
+  const dispatchAt = Date.UTC(2026, 11, 4, 6, 29, 20);
+  const responseAt = Date.UTC(2026, 11, 4, 6, 30, 20);
+  const dispatchBucket = Math.floor(dispatchAt / 300_000) * 300;
+  const responseBucket = Math.floor(responseAt / 300_000) * 300;
+  const candle = time => ({time,open:100,high:102,low:99,close:101,volume:1000,completed:true,source:'FYERS_HISTORY'});
+  const latestAtDispatch = candle(dispatchBucket - 300);
+  assert.equal(getFiveMinuteEntryHistoryFreshness([latestAtDispatch],dispatchAt,1).ok,true);
+  const afterQueue = getFiveMinuteEntryHistoryFreshness([latestAtDispatch],responseAt,1);
+  assert.equal(afterQueue.ok,false);
+  assert.equal(afterQueue.expectedLastCompletedCandleTime,responseBucket - 300);
+  assert.equal(getFiveMinuteEntryHistoryFreshness([candle(responseBucket - 300)],responseAt,1).ok,true);
 });

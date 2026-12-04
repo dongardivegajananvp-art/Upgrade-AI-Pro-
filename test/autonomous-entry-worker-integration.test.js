@@ -152,6 +152,7 @@ test('same underlying and exact option contract share one socket pin across inde
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(server, /getSetupEvaluationPinKey\(candidate\.symbol,contract\.symbol\)/);
+  assert.doesNotMatch(server,/hasActiveSetupConflict\(\[\.\.\.activeSetupLedger\.values\(\)\],\{underlying:candidate\.symbol\}\)/,'an existing setup on the underlying must not block independent option-contract discovery');
   const guardStart=server.indexOf('const duplicate = [...activeSetupLedger.values()]');
   const guardEnd=server.indexOf('const retained = normalizeActiveSetup',guardStart);
   const retainedGuard=server.slice(guardStart,guardEnd);

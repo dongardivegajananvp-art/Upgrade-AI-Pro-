@@ -1,7 +1,7 @@
 # Portfolio Risk Budget and Same-Underlying Setup Concurrency
 
 **Status:** design only; no runtime behavior changes in this document  
-**Baseline audited:** `1584e2e27a1d5c31d19b014bf2a992de79011cfd`  
+**Baseline audited:** `1e0b835e75d65b1a51a4b88a6be4c33b5531a92b`  
 **Scope:** autonomous NSE F&O setup retention and server-side option exit monitoring
 
 ## Decision
@@ -98,3 +98,6 @@ The current normalized active setup record does not persist verified lot size, c
 - The Upstash risk-store session key now validates a real calendar date, not only the YYYY-MM-DD string shape.
 - The in-memory manager rejects duplicate exact option contracts in its initial restored reservation set, matching the shared-store invariant.
 - The INR aggregate budget, configured lots, and fee/slippage reserve remain intentionally unset. No concurrency activation or production change is authorized by these tests.
+
+### Main reconciliation — 2026-12-04
+- Reconciled the latest main-side archive audit documentation; portfolio risk modules remain isolated and unactivated.

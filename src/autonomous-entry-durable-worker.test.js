@@ -225,7 +225,7 @@ test('long candidate processing renews its durable lease before expiry', async (
   await new Promise(resolve=>setImmediate(resolve));
   await worker.discover();
   await new Promise(resolve=>setImmediate(resolve));
-  const renewalTimer=timers.find(timer=>timer.delay===100_000);
+  const renewalTimer=timers.find(timer=>timer.delay===60_000);
   assert.ok(renewalTimer,'a one-shot lease renewal must be scheduled while processing');
   await renewalTimer.fn();
   await new Promise(resolve=>setImmediate(resolve));
@@ -279,7 +279,7 @@ test('late lease renewal failure after terminal completion does not pause the wo
   });
   worker.start();
   await new Promise(resolve=>setImmediate(resolve));
-  const renewalTimer = timers.find(timer=>timer.delay===100_000);
+  const renewalTimer = timers.find(timer=>timer.delay===60_000);
   assert.ok(renewalTimer);
   const renewalRun = renewalTimer.fn();
   await new Promise(resolve=>setImmediate(resolve));

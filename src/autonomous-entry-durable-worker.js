@@ -82,7 +82,7 @@ export function createDurableAutonomousEntryWorker({
   // Renew well before the store's lease expires. The queue store exposes the
   // configured lease duration; fall back to its documented 30s default for
   // compatible custom stores that do not expose it.
-  const leaseRenewalIntervalMs = Math.max(1_000, Math.floor((Number(store.leaseMs) || 30_000) / 3));
+  const leaseRenewalIntervalMs = Math.min(60_000, Math.max(1_000, Math.floor((Number(store.leaseMs) || 30_000) / 3)));
 
   function scheduleLeaseRenewal() {
     if (!activeLease || !started || paused) return;

@@ -157,10 +157,14 @@ function scheduleSubscriptionFlush(delay = 0) {
     // subscribe ahead of rotation removals only if the SDK-requested count plus
     // the pair stays within the actual 100-symbol provider cap. If there is no
     // headroom, preserve unsubscribe-first behavior to free slots safely.
+    const entryCriticalSymbols = buildCriticalSubscriptionPriority({
+      activeTradeSymbols:activeTradeOptionSymbols,
+      setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)
+    });
     const criticalBeforeUnsubscribe = !indexEngineEnabled
       ? getCriticalSubscriptionBatchBeforeUnsubscribe({
           pendingSubscribeSymbols:pendingSubscriptionSymbols,
-          criticalSymbols,
+          criticalSymbols:entryCriticalSymbols,
           currentCount:socketSdkRequestedSymbols.size,
           providerLimit:100,
           maxBatchSize:2

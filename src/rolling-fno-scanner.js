@@ -12,16 +12,24 @@ export const FNO_SOCKET_ROTATION_ADVANCE = 20;
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// Ideal first-pass estimate includes one paced unsubscribe/subscribe transition
-// between adjacent 20-symbol slices. Each transition costs one 60-second interval
-// because each side is sent as one bounded batch; real coverage can take longer.
+// Each non-final socket slice remains active for its fixed 20-minute rotation
+// window. Moving between slices then requires separate paced unsubscribe and
+// subscribe operations (60 seconds each); real coverage can take longer.
+export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 60_000;
+export const FNO_ROTATION_TRANSITION_OPERATIONS = 2;
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
   if (!total) return null;
-  const scanMinutes = Math.ceil(total / rate);
   const slices = Math.ceil(total / FNO_SOCKET_ROTATION_ADVANCE);
-  const rotationTransitionMinutes = Math.max(0, slices - 1);
+  const completedSlicesBeforeFinal = Math.max(0, slices - 1);
+  const finalSliceSize = total - completedSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
+  const fullSliceMinutes = Math.max(
+    Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / rate),
+    Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60000)
+  );
+  const scanMinutes = completedSlicesBeforeFinal * fullSliceMinutes + Math.ceil(finalSliceSize / rate);
+  const rotationTransitionMinutes = completedSlicesBeforeFinal * FNO_ROTATION_TRANSITION_OPERATIONS;
   return scanMinutes + rotationTransitionMinutes;
 }
 function istDayKey(epochSeconds) {

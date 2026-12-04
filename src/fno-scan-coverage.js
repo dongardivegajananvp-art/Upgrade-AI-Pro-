@@ -37,8 +37,7 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
       String(prior?.source||'').toUpperCase().includes('FYERS')
     );
     const strategyLedger=Array.isArray(prior?.strategyLedger)?prior.strategyLedger:[];
-    const evaluatedNames=new Set(strategyLedger.map(row=>row?.strategy).filter(Boolean));
-    const evaluatedStrategyCount=LIVE_FNO_STRATEGIES.filter(name=>evaluatedNames.has(name)).length;
+    const evaluatedStrategyCount=LIVE_FNO_STRATEGIES.filter(name=>strategyLedger.some(row=>row?.strategy===name&&['DETECTED','REJECTED'].includes(row?.status))).length;
     return {
       symbol,attempts,scannedAt:prior?.scannedAt||null,
       historyVerified,historyAgeAtScanSeconds:candleAgeSeconds===null?null:Math.max(0,Math.floor(candleAgeSeconds)),
@@ -47,12 +46,20 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
     };
   });
   const strategyEvaluations=LIVE_FNO_STRATEGIES.map(strategy=>{
-    const entries=rows.filter(row=>row.historyVerified).flatMap(row=>row.strategyLedger.filter(item=>item?.strategy===strategy));
+    const perSymbol=rows.filter(row=>row.historyVerified).flatMap(row=>{
+      const matches=row.strategyLedger.filter(item=>item?.strategy===strategy);
+      if(!matches.length)return [];
+      const status=matches.some(item=>item.status==='DETECTED')?'DETECTED':
+        matches.some(item=>item.status==='REJECTED')?'REJECTED':'BLOCKED';
+      return [{symbol:row.symbol,status}];
+    });
+    const unique=new Map(perSymbol.map(item=>[item.symbol,item.status]));
+    const entries=[...unique.values()];
     return {
-      strategy,evaluatedSymbols:entries.length,
-      detected:entries.filter(item=>item.status==='DETECTED').length,
-      rejected:entries.filter(item=>item.status==='REJECTED').length,
-      blocked:entries.filter(item=>item.status==='BLOCKED').length
+      strategy,evaluatedSymbols:entries.filter(status=>status!=='BLOCKED').length,
+      detected:entries.filter(status=>status==='DETECTED').length,
+      rejected:entries.filter(status=>status==='REJECTED').length,
+      blocked:entries.filter(status=>status==='BLOCKED').length
     };
   });
   const attemptedCount=rows.filter(row=>row.attempts>0).length;

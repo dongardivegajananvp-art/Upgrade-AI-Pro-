@@ -1,7 +1,7 @@
 # Portfolio Risk Budget and Same-Underlying Setup Concurrency
 
 **Status:** design only; no runtime behavior changes in this document  
-**Baseline audited:** `99f42aa012a05b453da8f9720d9b0822962626be`  
+**Baseline audited:** `1584e2e27a1d5c31d19b014bf2a992de79011cfd`  
 **Scope:** autonomous NSE F&O setup retention and server-side option exit monitoring
 
 ## Decision
@@ -91,3 +91,10 @@ Do not add a daily signal/entry cap. Do not block other underlyings because one 
 ## Known blocker before enabling concurrency
 
 The current normalized active setup record does not persist verified lot size, configured lot quantity, or an aggregate risk reservation. The user's INR risk budget and lot-sizing policy are also not present in the audited configuration. Therefore this design deliberately keeps concurrency disabled by default rather than inventing account settings.
+
+## Rebased validation hardening — 2026-12-04
+- Rebased the isolated risk calculator/store on current main without wiring it into live Entry.
+- The fee/slippage reserve is now a required explicit input (an explicit numeric zero is allowed); omission is rejected instead of silently assuming zero.
+- The Upstash risk-store session key now validates a real calendar date, not only the YYYY-MM-DD string shape.
+- The in-memory manager rejects duplicate exact option contracts in its initial restored reservation set, matching the shared-store invariant.
+- The INR aggregate budget, configured lots, and fee/slippage reserve remain intentionally unset. No concurrency activation or production change is authorized by these tests.

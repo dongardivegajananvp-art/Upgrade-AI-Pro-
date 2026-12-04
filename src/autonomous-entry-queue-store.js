@@ -1,8 +1,16 @@
+import { createHash } from 'node:crypto';
 export const ENQUEUE_SCRIPT = `
 local key = KEYS[1]
+local dedupeKey = KEYS[2]
+local item = cjson.decode(ARGV[1])
+local seen = redis.call('GET', dedupeKey)
+if seen then
+  local existingStateRaw = redis.call('GET', key)
+  local existingState = existingStateRaw and cjson.decode(existingStateRaw) or { items = {} }
+  return cjson.encode({ok=true, inserted=false, item=(existingState.items or {})[item.candidateKey] or cjson.null, reason='CANDIDATE_ALREADY_EXISTS'})
+end
 local stateRaw = redis.call('GET', key)
 local state = stateRaw and cjson.decode(stateRaw) or { items = {} }
-local item = cjson.decode(ARGV[1])
 local maxItems = tonumber(ARGV[2])
 if type(state.items) ~= 'table' or not maxItems or maxItems < 1 then
   return cjson.encode({ok=false, reason='QUEUE_STATE_OR_LIMIT_INVALID'})
@@ -15,8 +23,9 @@ for _, row in pairs(state.items) do
   end
 end
 if count >= maxItems then
-  return cjson.encode({ok=false, reason='DURABLE_QUEUE_CAPACITY_REACHED'})
+  return cjson.encode({ok=false, reason='DURABLE_QUEUE_CAPACITY_REACHED', queueDepth=count})
 end
+redis.call('SET', dedupeKey, '1', 'EX', 604800)
 item.status = 'PENDING'
 item.attempts = 0
 item.nextAttemptAt = item.discoveredAt
@@ -98,6 +107,7 @@ if action == 'complete' then
   row.completedAt = tonumber(ARGV[6])
   row.leaseOwner = cjson.null
   row.leaseUntil = 0
+  state.items[candidateKey] = nil
 elseif action == 'retry' then
   if not nextAttemptAt or nextAttemptAt <= 0 then
     return cjson.encode({ok=false, reason='RETRY_DEADLINE_INVALID'})
@@ -180,11 +190,11 @@ export function createUpstashAutonomousEntryQueueStore({
   }
   const redisKey = prefix + ':' + session;
 
-  async function command(script, args = []) {
+  async function command(script, args = [], keys = [redisKey]) {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
-      body: JSON.stringify(['EVAL', script, '1', redisKey, ...args.map(value => String(value))]),
+      body: JSON.stringify(['EVAL', script, String(keys.length), ...keys, ...args.map(value => String(value))]),
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!response.ok) throw new Error('Autonomous Entry queue storage request failed with HTTP ' + response.status);
@@ -203,7 +213,9 @@ export function createUpstashAutonomousEntryQueueStore({
     sessionDate: session,
     async enqueue(input) {
       const item = normalizeCandidate(input, session);
-      return command(ENQUEUE_SCRIPT, [JSON.stringify(item), maxItems]);
+      const digest = createHash('sha256').update(item.candidateKey).digest('hex');
+      const dedupeKey = redisKey + ':dedupe:' + digest;
+      return command(ENQUEUE_SCRIPT, [JSON.stringify(item), maxItems], [redisKey, dedupeKey]);
     },
     async claim({ now = Date.now(), workerId } = {}) {
       const timestamp = Number(now);

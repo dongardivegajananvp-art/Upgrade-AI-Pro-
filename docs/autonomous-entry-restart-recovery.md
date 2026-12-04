@@ -264,3 +264,7 @@ The durable ledger and candidate queue persist setup lifecycle and candidate wor
 
 ### Main reconciliation — 2026-12-04
 - Current main Entry queue TTL correction (#286) and latest ZIP/production audit are included; no changes to this PR's activation boundaries.
+
+
+### Current-main reconciliation — 2026-12-04
+- Current main now includes PR #285's isolated risk modules; this integration branch carries those modules without wiring them into live Entry.

@@ -70,7 +70,7 @@ test('Spider chart-pattern ratio catalogue covers all 17 documented IDs and retu
 test('Spider pattern candidates require completed alternating pivots and do not include future candles',()=>{
   const rows=makeFivePivotRows([100,200,150,175,137.5]);
   const result=detectHarmonicCandidates(rows,{left:1,right:1});
-  assert.ok(result.candidates.every(x=>x.pivotTimes.d<=result.confirmedAt||x.confirmedAt===undefined));
-  const short=detectHarmonicCandidates(rows.slice(0,8),{left:1,right:1});
+  assert.ok(result.candidates.every(x=>x.pivotTimes.d<x.confirmedAt));
+  const short=detectHarmonicCandidates(rows.slice(0,6),{left:1,right:1});
   assert.equal(short.status,'UNAVAILABLE');
 });

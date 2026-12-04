@@ -61,6 +61,13 @@ test('persist uses atomic monotonic Redis merge and returns the persisted snapsh
 });
 
 
+test('atomic Lua merge treats Redis cjson null values as absent instead of blocking newer state',()=>{
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/oldDayValue == cjson\.null/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/currentLastRateLimitAt == cjson\.null/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/math\.max\(oldDeadline, newDeadline\)/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/math\.max\(oldSocketDeadline, newSocketDeadline\)/);
+});
+
 test('socket-only 1015 state is durably merged without creating an REST cooldown',async()=>{
   const now=Date.UTC(2026,11,4,5,0);
   const snapshot={cooldownUntil:null,socketCooldownUntil:now+900000,socketRateLimitAttempt:2,rateLimitDayKey:null,rateLimitCountToday:0,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,lastRateLimitAt:null,lastRateLimitKind:null};

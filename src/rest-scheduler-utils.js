@@ -341,8 +341,14 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // windows); the returned contract is still
   // revalidated against a fresh exchange tick before any Entry can be created.
   if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 180_000;
-  // Entry history may wait for one full rolling history window plus pacing and
-  // queue jitter. Callers revalidate exchange-time freshness after the wait.
+  // Autonomous and manual setup Entry history can sit behind several bounded
+  // shared-budget windows. Keep these internal admission jobs alive for the same
+  // 180s horizon as option-chain discovery; every caller rechecks fresh ticks and
+  // the exact latest completed candle after the response, so waiting never makes
+  // stale evidence actionable. This changes queue age only, not REST pacing/budget.
+  const sourceKey = String(source).toLowerCase();
+  if (value >= REST_PRIORITY.ENTRY && (sourceKey.startsWith('autonomous-entry-') || sourceKey.startsWith('setup-'))) return 180_000;
+  // Generic ENTRY work keeps its shorter default deadline.
   if (value >= REST_PRIORITY.ENTRY) return 90_000;
   // The shared two-request/minute governor can legitimately hold a panel refresh
   // behind one in-flight request and a prior rolling-window slot. Keep one

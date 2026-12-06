@@ -3,7 +3,7 @@ import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
-import { calculateEmaOverlay, calculateBollingerOverlay } from './chart-indicator-overlays.js';
+import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -65,7 +65,7 @@ let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
 let chartSetupLevels = null;
-const chartIndicatorVisibility = { ema20: false, ema50: false, bollinger: false };
+const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwap: false, psar: false, bollinger: false };
 let chartZoom = 1;
 let chartPan = 0;
 let chartPriceZoom = 1;
@@ -1490,6 +1490,31 @@ function renderChartViewport() {
     const result = calculateEmaOverlay(overlayRows, 50);
     if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#c792ea', 2.5);
   }
+  if (chartIndicatorVisibility.sma20) {
+    const result = calculateSmaOverlay(overlayRows, 20);
+    if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#f4a261', 2, '3 3');
+  }
+  if (chartIndicatorVisibility.vwap) {
+    const result = calculateVwapOverlay(overlayRows);
+    if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#4cc9f0', 2.2);
+  }
+  if (chartIndicatorVisibility.psar) {
+    const result = calculatePsarOverlay(overlayRows);
+    if (result.status === 'COMPLETE') {
+      const points = [];
+      for (let i = 0; i < visible.length; i += 1) {
+        const value = result.values[startIndex + i];
+        if (value === null || value === undefined || !Number.isFinite(Number(value))) continue;
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', String(xAt(i)));
+        dot.setAttribute('cy', String(y(Number(value))));
+        dot.setAttribute('r', '2.8');
+        dot.setAttribute('fill', Number(value) < Number(visible[i].close) ? '#43d9a3' : '#ff7b86');
+        dot.setAttribute('pointer-events', 'none');
+        svg.append(dot);
+      }
+    }
+  }
   if (chartIndicatorVisibility.bollinger) {
     const result = calculateBollingerOverlay(overlayRows, 20, 2);
     if (result.status === 'COMPLETE') {
@@ -2193,6 +2218,9 @@ indexOptionContract.addEventListener('change',()=>{if(indexEngineUiEnabled)void 
 const chartIndicatorInputs = [
   ['chart-indicator-ema20', 'ema20'],
   ['chart-indicator-ema50', 'ema50'],
+  ['chart-indicator-sma20', 'sma20'],
+  ['chart-indicator-vwap', 'vwap'],
+  ['chart-indicator-psar', 'psar'],
   ['chart-indicator-bollinger', 'bollinger']
 ];
 for (const [id, key] of chartIndicatorInputs) {

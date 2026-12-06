@@ -364,7 +364,7 @@ A later Render log query corrected the earlier short-window observation:
 - Production dependency audit: 0 vulnerabilities.
 - PR #284 remains draft pending real Upstash provider contract and controlled Render restart proof.
 
-## Implementation update — 2026-12-06 (PR #288; draft, not deployed)
+## Implementation update — 2026-12-06 (chart overlays and diagnostic tick idempotency)
 
 This section supersedes the earlier statement that no indicator UI is wired. The implementation remains opt-in and research-only.
 
@@ -374,7 +374,6 @@ This section supersedes the earlier statement that no indicator UI is wired. The
 - Session VWAP fails closed when volume is absent, invalid or zero; it resets by NSE IST session date.
 - A separate browser calculation module has deterministic warm-up, invalid OHLC and timestamp-order behaviour.
 - FYERS WebSocket rotating-slice diagnostic candle builder rejects exact duplicate tick payloads idempotently, retains out-of-order rejection, and continues to mark rotating-subscription candles as non-actionable with unverified volume.
-- Rolling F&O scanner freshness now requires receipt age <=10 seconds, exchange age <=10 seconds, and exchange-to-receipt delay <=5 seconds before a symbol may consume a history slot or enter fresh Top Gainers.
 
 ### Preserved live trading boundary
 - Indicator overlays are visual research only and do not change strategy conditions, global gates, strategy timing, candidate generation, Entry, option contract validation, risk plans, scanner pacing or order state.

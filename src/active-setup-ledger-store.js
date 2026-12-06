@@ -93,7 +93,25 @@ export function createUpstashActiveSetupLedgerStore({
       body: JSON.stringify(['EVAL', script, '1', redisKey, ...args.map(String)]),
       signal: AbortSignal.timeout(timeoutMs)
     });
-    if (!response.ok) throw new Error('Active setup ledger storage request failed with HTTP ' + response.status);
+    if (!response.ok) {
+      let providerReason = '';
+      try {
+        const body = await response.text();
+        const parsed = JSON.parse(body);
+        const candidate = parsed?.error ?? parsed?.message ?? parsed?.detail;
+        if (typeof candidate === 'string') {
+          providerReason = candidate
+            .replaceAll(secret, '[REDACTED]')
+            .replace(/Bearer\\s+[^\\s"'<>]+/gi, 'Bearer [REDACTED]')
+            .replace(/[\\r\\n\\t]+/g, ' ')
+            .slice(0, 120);
+        }
+      } catch {
+        // Do not include unstructured provider bodies in logs or error messages.
+      }
+      throw new Error('Active setup ledger storage request failed with HTTP ' + response.status +
+        (providerReason ? ': ' + providerReason : ''));
+    }
     const payload = await response.json();
     if (payload?.error || typeof payload?.result !== 'string') throw new Error('Active setup ledger storage returned an invalid response');
     let result;

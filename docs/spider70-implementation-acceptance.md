@@ -160,7 +160,7 @@ The chart-pattern detector reports ratio-qualified candidates and preserves each
 
 The recovered `Spider/Manual/study/adline.txt` specifies Close Location Value (CLV) as `((C-L)-(H-C))/(H-L)`, ranging from -1 to +1, and the Accumulation/Distribution Line as cumulative `CLV * Volume`. A standalone research-only calculation now returns both CLV and cumulative ADL, handles a zero-range candle as CLV 0, and exposes `closeLocationValue` and `adl` to the safe Technical Query allowlist. The Chaikin Oscillator implementation already returns the underlying ADL series alongside its EMA difference.
 
-## Implementation update — 2026-12-06 (PR #288; draft, not deployed)
+## Implementation update — 2026-12-06 (chart overlays and diagnostic tick idempotency)
 
 This section supersedes the earlier statement that no indicator UI is wired. The implementation remains opt-in and research-only.
 
@@ -170,7 +170,6 @@ This section supersedes the earlier statement that no indicator UI is wired. The
 - Session VWAP fails closed when volume is absent, invalid or zero; it resets by NSE IST session date.
 - A separate browser calculation module has deterministic warm-up, invalid OHLC and timestamp-order behaviour.
 - FYERS WebSocket rotating-slice diagnostic candle builder rejects exact duplicate tick payloads idempotently, retains out-of-order rejection, and continues to mark rotating-subscription candles as non-actionable with unverified volume.
-- Rolling F&O scanner freshness now requires receipt age <=10 seconds, exchange age <=10 seconds, and exchange-to-receipt delay <=5 seconds before a symbol may consume a history slot or enter fresh Top Gainers.
 
 ### Preserved live trading boundary
 - Indicator overlays are visual research only and do not change strategy conditions, global gates, strategy timing, candidate generation, Entry, option contract validation, risk plans, scanner pacing or order state.

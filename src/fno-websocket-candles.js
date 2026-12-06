@@ -17,9 +17,11 @@ export function createFnoWebsocketCandleBuilder({maxSymbols=300,maxCandlesPerSym
        !Number.isFinite(price)||price<=0||!inNseRegularSession(exchangeTime)) return {accepted:false,reason:'INVALID_OR_OFF_SESSION_TICK'};
     const bucket=Math.floor(exchangeTime/300)*300,day=istDayKey(exchangeTime);
     let state=states.get(symbol);
-    if(!state){state={current:null,completed:[],lastExchangeTime:0,lastCumulativeVolume:null,lastSeenAt:0};states.set(symbol,state);}
+    if(!state){state={current:null,completed:[],lastExchangeTime:0,lastTickSignature:null,lastCumulativeVolume:null,lastSeenAt:0};states.set(symbol,state);}
     if(exchangeTime<state.lastExchangeTime) return {accepted:false,reason:'OUT_OF_ORDER_TICK'};
     const cumulative=Number(tick.cumulativeVolume);
+    const signature=[exchangeTime,price,Number.isFinite(cumulative)?cumulative:'NA'].join('|');
+    if(signature===state.lastTickSignature) return {accepted:false,reason:'DUPLICATE_TICK'};
     if(state.current&&bucket<state.current.time) return {accepted:false,reason:'OUT_OF_ORDER_BUCKET'};
     if(!state.current||bucket>state.current.time){
       if(state.current){
@@ -37,7 +39,7 @@ export function createFnoWebsocketCandleBuilder({maxSymbols=300,maxCandlesPerSym
     // Keep cumulative-volume continuity only as a diagnostic; never publish it as
     // verified candle volume because an off-slice gap may span multiple buckets.
     state.lastCumulativeVolume=Number.isFinite(cumulative)&&cumulative>=0?cumulative:state.lastCumulativeVolume;
-    state.lastExchangeTime=exchangeTime;state.lastSeenAt=Number(tick.receivedAt)||Date.now();
+    state.lastExchangeTime=exchangeTime;state.lastTickSignature=signature;state.lastSeenAt=Number(tick.receivedAt)||Date.now();
     while(states.size>maxSymbols){const oldest=[...states.entries()].sort((a,b)=>a[1].lastSeenAt-b[1].lastSeenAt)[0];if(!oldest)break;states.delete(oldest[0]);}
     return {accepted:true,bucket};
   }

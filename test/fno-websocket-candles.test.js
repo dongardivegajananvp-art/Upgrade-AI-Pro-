@@ -65,3 +65,14 @@ test('candle builder bounds symbol and candle memory',()=>{
   builder.ingest('NSE:QWE-EQ',tick(base+10,100));
   assert.equal(builder.size(),2);
 });
+test('exact duplicate exchange ticks are idempotently rejected without changing OHLC',()=>{
+  const builder=createFnoWebsocketCandleBuilder();
+  const first=tick(base+10,100,100);
+  assert.equal(builder.ingest('NSE:ABC-EQ',first).accepted,true);
+  assert.equal(builder.ingest('NSE:ABC-EQ',first).reason,'DUPLICATE_TICK');
+  const snapshot=builder.snapshot('NSE:ABC-EQ');
+  assert.equal(snapshot.liveCandle.open,100);
+  assert.equal(snapshot.liveCandle.high,100);
+  assert.equal(snapshot.liveCandle.low,100);
+  assert.equal(snapshot.liveCandle.close,100);
+});

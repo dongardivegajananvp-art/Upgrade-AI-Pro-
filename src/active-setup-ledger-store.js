@@ -102,7 +102,7 @@ export function createUpstashActiveSetupLedgerStore({
         if (typeof candidate === 'string') {
           providerReason = candidate
             .replaceAll(secret, '[REDACTED]')
-            .replace(/Bearer\s+[^\\s"'<>]+/gi, 'Bearer [REDACTED]')
+            .replace(/Bearer\s+[^\s"'<>]+/gi, 'Bearer [REDACTED]')
             .replace(/[\r\n\t]+/g, ' ')
             .slice(0, 120);
         }

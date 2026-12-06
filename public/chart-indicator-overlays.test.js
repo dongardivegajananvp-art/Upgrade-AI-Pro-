@@ -40,11 +40,12 @@ test('SMA overlay uses a complete trailing window', () => {
 });
 
 test('VWAP resets by IST session and rejects unverified volume', () => {
-  const rows = candles([10, 11, 12, 13]).map(row => ({ ...row, volume: 100 }));
+  const rows = candles([10, 11, 12, 13]).map((row, index) => ({ ...row, time: row.time + (index === 3 ? 86400 : 0), volume: 100 }));
   const result = calculateVwapOverlay(rows);
   assert.equal(result.status, 'COMPLETE');
   assert.ok(result.values.every(Number.isFinite));
-  assert.equal(calculateVwapOverlay(rows.map(row => ({ ...row, volume: 0 })).concat(rows.slice(0,1))).reason, 'UNVERIFIED_OR_ZERO_VOLUME');
+  assert.equal(result.values[3], (rows[3].high + rows[3].low + rows[3].close) / 3);
+  assert.equal(calculateVwapOverlay(rows.map(row => ({ ...row, volume: 0 }))).reason, 'UNVERIFIED_OR_ZERO_VOLUME');
 });
 
 test('PSAR overlay emits finite values and rejects invalid parameters', () => {

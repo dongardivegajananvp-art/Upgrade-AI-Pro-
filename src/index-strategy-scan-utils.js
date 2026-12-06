@@ -26,7 +26,7 @@ export function isFreshIndexTick(tick, now = Date.now()) {
   return Number.isFinite(receivedAt) && Number.isFinite(exchangeTime) &&
     Number.isFinite(Number(tick.price)) && Number(tick.price) > 0 &&
     receiveAgeMs >= 0 && receiveAgeMs <= 10_000 &&
-    exchangeAgeSeconds >= -3 && exchangeReceiptDelayMs >= 0 &&
+    exchangeAgeSeconds >= -3 && exchangeAgeSeconds <= 10 && exchangeReceiptDelayMs >= 0 &&
     exchangeReceiptDelayMs <= 5_000;
 }
 

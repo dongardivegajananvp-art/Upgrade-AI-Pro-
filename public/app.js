@@ -4,6 +4,7 @@ import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
 import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
+import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -1717,7 +1718,55 @@ function renderChartViewport() {
   watermark.setAttribute('pointer-events', 'none');
   watermark.textContent = chartSymbolLabel;
   svg.append(watermark);
-  area.append(svg);
+  const volumeData = buildCompletedVolumeBars(visible, chartLiveCandle?.time);
+  const volumeSvg = document.createElementNS(ns, 'svg');
+  volumeSvg.setAttribute('viewBox', '0 0 1200 100');
+  volumeSvg.setAttribute('role', 'img');
+  volumeSvg.setAttribute('aria-label', 'Verified completed five-minute candle volume histogram');
+  volumeSvg.setAttribute('class', 'chart-volume-pane');
+  volumeSvg.setAttribute('preserveAspectRatio', 'none');
+  const volumeBaseline = 78;
+  const volumeGrid = document.createElementNS(ns, 'line');
+  volumeGrid.setAttribute('x1', left); volumeGrid.setAttribute('x2', left + plotW);
+  volumeGrid.setAttribute('y1', volumeBaseline); volumeGrid.setAttribute('y2', volumeBaseline);
+  volumeGrid.setAttribute('stroke', '#344963'); volumeGrid.setAttribute('stroke-width', '1');
+  volumeSvg.append(volumeGrid);
+  const volumeHeading = document.createElementNS(ns, 'text');
+  volumeHeading.setAttribute('x', left); volumeHeading.setAttribute('y', 13);
+  volumeHeading.setAttribute('fill', '#91a9c7'); volumeHeading.setAttribute('font-size', '11');
+  volumeHeading.setAttribute('font-weight', '800');
+  volumeHeading.textContent = volumeData.status === 'COMPLETE'
+    ? 'VERIFIED VOLUME · COMPLETED 5M BARS'
+    : volumeData.status === 'PARTIAL'
+      ? 'VERIFIED VOLUME · PARTIAL · ' + volumeData.missingCount + ' MISSING'
+      : volumeData.status === 'NO_VOLUME' ? 'VERIFIED VOLUME · ZERO IN VISIBLE WINDOW'
+        : 'VERIFIED VOLUME · UNAVAILABLE';
+  volumeSvg.append(volumeHeading);
+  if (volumeData.maxVolume > 0) {
+    const barWidth = Math.max(1, xStep * .58);
+    for (const bar of volumeData.bars) {
+      const barHeight = Math.max(bar.volume > 0 ? 1 : 0, bar.ratio * 54);
+      const rect = document.createElementNS(ns, 'rect');
+      const x = xAt(bar.index) - barWidth / 2;
+      rect.setAttribute('x', x); rect.setAttribute('y', volumeBaseline - barHeight);
+      rect.setAttribute('width', barWidth); rect.setAttribute('height', barHeight);
+      rect.setAttribute('rx', '1');
+      rect.setAttribute('fill', bar.direction === 'UP' ? '#32c48d' : bar.direction === 'DOWN' ? '#ef6b73' : '#91a9c7');
+      rect.setAttribute('fill-opacity', '.78');
+      const title = document.createElementNS(ns, 'title');
+      title.textContent = new Date((bar.time + 19800) * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' IST · VERIFIED VOLUME ' + showNumber(bar.volume, 0);
+      rect.append(title); volumeSvg.append(rect);
+    }
+    const maxLabel = document.createElementNS(ns, 'text');
+    maxLabel.setAttribute('x', left + plotW + 10); maxLabel.setAttribute('y', 31);
+    maxLabel.setAttribute('fill', '#a9bdd6'); maxLabel.setAttribute('font-size', '10');
+    maxLabel.textContent = 'MAX ' + showNumber(volumeData.maxVolume, 0);
+    volumeSvg.append(maxLabel);
+  }
+  const chartStack = document.createElement('div');
+  chartStack.className = 'chart-stack';
+  chartStack.append(svg, volumeSvg);
+  area.append(chartStack);
   const livePresent = Boolean(chartLiveCandle && visible.some(c=>c.time===chartLiveCandle.time));
   const visibleCompletedCount=visible.length-(livePresent?1:0);
   document.querySelector('#chart-candle-status').textContent=visibleCompletedCount+' VISIBLE COMPLETED CANDLES · '+chartCandles.length+' TOTAL LOADED · '+(livePresent?'LIVE 5-MIN CANDLE · TICK BUILT':'WAITING FOR LIVE UNDERLYING TICK');

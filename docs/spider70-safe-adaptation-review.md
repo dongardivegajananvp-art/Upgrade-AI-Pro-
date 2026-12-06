@@ -364,27 +364,22 @@ A later Render log query corrected the earlier short-window observation:
 - Production dependency audit: 0 vulnerabilities.
 - PR #284 remains draft pending real Upstash provider contract and controlled Render restart proof.
 
-## Implementation update — 2026-12-06 (chart overlays and diagnostic tick idempotency)
+## Implementation update — 2026-12-06 (PR #288 merged and deployed)
 
-This section supersedes the earlier statement that no indicator UI is wired. The implementation remains opt-in and research-only.
-
-### Delivered in the current draft PR
-- Existing SVG chart extended with EMA20, EMA50, SMA20, Bollinger(20,2), Session VWAP and PSAR overlays.
-- Every overlay defaults OFF. Indicator inputs are the loaded completed-history array only; the separate forming chartLiveCandle is not appended to indicator calculation inputs.
-- Session VWAP fails closed when volume is absent, invalid or zero; it resets by NSE IST session date.
-- A separate browser calculation module has deterministic warm-up, invalid OHLC and timestamp-order behaviour.
-- FYERS WebSocket rotating-slice diagnostic candle builder rejects exact duplicate tick payloads idempotently, retains out-of-order rejection, and continues to mark rotating-subscription candles as non-actionable with unverified volume.
+### Delivered
+- Existing SVG chart has opt-in EMA20, EMA50, SMA20, Bollinger(20,2), Session VWAP and PSAR overlays.
+- All overlays default OFF and calculate from verified completed history only; forming live candle is excluded.
+- Session VWAP requires valid positive completed-candle volume and resets by NSE IST session.
+- FYERS rotating-slice diagnostic candle builder rejects exact duplicate tick payloads idempotently while preserving out-of-order/gap handling and non-actionable, volume-unverified semantics.
+- The separate scanner freshness gate is owned by merged PR #290; sanitized Upstash diagnostics by #289; FYERS 1015 reconnect state fix by #291.
 
 ### Preserved live trading boundary
-- Indicator overlays are visual research only and do not change strategy conditions, global gates, strategy timing, candidate generation, Entry, option contract validation, risk plans, scanner pacing or order state.
-- Existing 10 independent strategy evaluators remain authoritative; no fixed daily signal/entry cap is introduced.
-- The WebSocket diagnostic candle builder remains non-actionable; completed strategy candles must still come from the existing verified FYERS history path.
+- Indicator overlays are chart-only research context and do not change strategy eligibility, Entry, risk gates, scanner pacing or orders.
+- All ten independent strategy evaluators remain active; no fixed daily signal/entry cap or common volume/pressure gate is introduced.
+- Completed strategy candles still come from the verified FYERS history path; rotating-slice diagnostic candles remain non-actionable.
 - Spider70 QRY5 remains encrypted (22 AES-256 files); DF/DF9/DAT/TL4 remain undocumented. No protected formula parity or proprietary binary integration is claimed.
-- No production merge, deployment or order activation is included.
+- PR #288 merged as `cf3d814e5d64058efec75a3d2d4cf6e534ab20e1`; Render deploy `dep-dcaeck8u01pc73crlpgg` is LIVE.
+- Main Verify #47609044033 and CI #47609043928: PASS.
 
-### Latest code and automated checks
-- PR: https://github.com/dongardivegajananvp-art/Upgrade-AI-Pro-/pull/288
-- Current branch head at this update: adb454f36bdc1a3facc242262438936954b5d595
-- Verify on this head: PASS.
-- CI on this head: PASS (one duplicate CI run was still in progress at the time of this documentation update).
-- Authenticated FYERS live-market UI, 218-symbol market coverage, sustained provider request budget, durable restore after production restart and live option Entry lifecycle remain runtime acceptance work, not unit-test claims.
+### Runtime acceptance still pending
+- Authenticated FYERS live-market UI, durable ledger restore after fresh session, sustained provider request budget, live 218-symbol coverage and live option tick → completed candle → Entry lifecycle remain market-session verification, not unit-test claims.

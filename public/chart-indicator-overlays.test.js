@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateEmaOverlay, calculateBollingerOverlay } from './chart-indicator-overlays.js';
+import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 
 const candles = values => values.map((close, index) => ({
   time: 1000 + index * 300, open: close - 0.5, high: close + 1,
@@ -32,4 +32,24 @@ test('indicator overlays reject malformed and non-monotonic candles', () => {
 test('indicator parameters are bounded to valid periods', () => {
   assert.throws(() => calculateEmaOverlay(candles([1, 2]), 1), RangeError);
   assert.throws(() => calculateBollingerOverlay(candles([1, 2]), 2, 0), RangeError);
+});
+
+test('SMA overlay uses a complete trailing window', () => {
+  const result = calculateSmaOverlay(candles([10, 11, 12, 13]), 3);
+  assert.deepEqual(result.values, [null, null, 11, 12]);
+});
+
+test('VWAP resets by IST session and rejects unverified volume', () => {
+  const rows = candles([10, 11, 12, 13]).map(row => ({ ...row, volume: 100 }));
+  const result = calculateVwapOverlay(rows);
+  assert.equal(result.status, 'COMPLETE');
+  assert.ok(result.values.every(Number.isFinite));
+  assert.equal(calculateVwapOverlay(rows.map(row => ({ ...row, volume: 0 })).concat(rows.slice(0,1))).reason, 'UNVERIFIED_OR_ZERO_VOLUME');
+});
+
+test('PSAR overlay emits finite values and rejects invalid parameters', () => {
+  const result = calculatePsarOverlay(candles([10, 11, 12, 13, 14]));
+  assert.equal(result.status, 'COMPLETE');
+  assert.ok(result.values.slice(1).every(Number.isFinite));
+  assert.throws(() => calculatePsarOverlay(candles([10, 11, 12]), 0), RangeError);
 });

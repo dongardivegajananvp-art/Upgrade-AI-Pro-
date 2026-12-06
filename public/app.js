@@ -3,6 +3,7 @@ import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
+import { calculateEmaOverlay, calculateBollingerOverlay } from './chart-indicator-overlays.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -64,6 +65,7 @@ let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
 let chartSetupLevels = null;
+const chartIndicatorVisibility = { ema20: false, ema50: false, bollinger: false };
 let chartZoom = 1;
 let chartPan = 0;
 let chartPriceZoom = 1;
@@ -1456,6 +1458,46 @@ function renderChartViewport() {
       const tag=document.createElementNS(ns,'text');tag.setAttribute('x',x);tag.setAttribute('y',top+18);tag.setAttribute('text-anchor','middle');tag.setAttribute('font-size','15');tag.setAttribute('font-weight','900');tag.setAttribute('fill','#7bd8ff');tag.textContent='LIVE';svg.append(tag);
     }
   });
+  // Research overlays are calculated from verified completed history only.
+  // The forming live candle is intentionally excluded from every indicator series.
+  const overlayRows = chartCandles;
+  const drawIndicatorLine = (series, color, width = 2, dash = '') => {
+    const points = [];
+    for (let i = 0; i < visible.length; i += 1) {
+      const historyIndex = startIndex + i;
+      const value = series[historyIndex];
+      if (value === null || value === undefined || !Number.isFinite(Number(value))) continue;
+      points.push([xAt(i), y(Number(value))]);
+    }
+    if (points.length < 2) return;
+    const path = document.createElementNS(ns, 'polyline');
+    path.setAttribute('points', points.map(point => point.join(',')).join(' '));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', color);
+    path.setAttribute('stroke-width', String(width));
+    path.setAttribute('stroke-linejoin', 'round');
+    path.setAttribute('stroke-linecap', 'round');
+    if (dash) path.setAttribute('stroke-dasharray', dash);
+    path.setAttribute('opacity', '.92');
+    path.setAttribute('pointer-events', 'none');
+    svg.append(path);
+  };
+  if (chartIndicatorVisibility.ema20) {
+    const result = calculateEmaOverlay(overlayRows, 20);
+    if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#ffd166', 2.5);
+  }
+  if (chartIndicatorVisibility.ema50) {
+    const result = calculateEmaOverlay(overlayRows, 50);
+    if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#c792ea', 2.5);
+  }
+  if (chartIndicatorVisibility.bollinger) {
+    const result = calculateBollingerOverlay(overlayRows, 20, 2);
+    if (result.status === 'COMPLETE') {
+      drawIndicatorLine(result.values.map(value => value?.upper ?? null), '#62d6c7', 1.8, '6 4');
+      drawIndicatorLine(result.values.map(value => value?.middle ?? null), '#62d6c7', 1.5, '2 4');
+      drawIndicatorLine(result.values.map(value => value?.lower ?? null), '#62d6c7', 1.8, '6 4');
+    }
+  }
   // These levels are option-premium prices, not underlying-share prices.
   // Show a dedicated arrow lane above the underlying chart to avoid mixing scales.
   if (chartSetupLevels) {
@@ -2148,5 +2190,17 @@ document.querySelector('#index-option-search-button').addEventListener('click',(
 indexOptionUnderlying.addEventListener('change',()=>{indexOptionExpiry.replaceChildren(new Option('ALL ACTIVE',''));void searchIndexOptionContracts();});
 indexOptionExpiry.addEventListener('change',()=>void searchIndexOptionContracts());
 indexOptionContract.addEventListener('change',()=>{if(indexEngineUiEnabled)void selectIndexOptionContract(indexOptionContract.value);});
+const chartIndicatorInputs = [
+  ['chart-indicator-ema20', 'ema20'],
+  ['chart-indicator-ema50', 'ema50'],
+  ['chart-indicator-bollinger', 'bollinger']
+];
+for (const [id, key] of chartIndicatorInputs) {
+  const input = document.getElementById(id);
+  input?.addEventListener('change', () => {
+    chartIndicatorVisibility[key] = input.checked;
+    if (chartCandles.length) renderChartViewport();
+  });
+}
 let indexOptionQuoteRefreshAt=0;
 setInterval(()=>{if(indexOptionSelectedSymbol&&Date.now()-indexOptionQuoteRefreshAt>=2500){indexOptionQuoteRefreshAt=Date.now();void refreshIndexOptionQuote();}},2500);

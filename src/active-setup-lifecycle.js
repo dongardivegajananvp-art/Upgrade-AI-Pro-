@@ -1,3 +1,4 @@
+import { isFreshFnoTick } from './fno-scan-gate.js';
 export function validateFixedRiskPlan({ entry, stopLoss, target, minRR = 2, tickSize = null } = {}) {
   const e=Number(entry), sl=Number(stopLoss), t=Number(target);
   const risk=e-sl, reward=t-e;
@@ -15,10 +16,7 @@ export function updateActiveSetupFromTick(setup, tick, now = Date.now()) {
   if (!tick) return {...setup,feedStatus:'WAITING_FOR_TICK'};
   if (setup.contract && tick.symbol !== setup.contract) return {...setup,feedStatus:'STALE'};
   const receivedAt=Number(tick.receivedAt),exchangeTime=Number(tick.exchangeTime),price=Number(tick.price);
-  const receiveAgeMs=now-receivedAt,exchangeReceiptDelayMs=receivedAt-exchangeTime*1000;
-  const fresh=Boolean(tick.fresh && Number.isFinite(price) && price>0 && Number.isFinite(receivedAt) &&
-    Number.isFinite(exchangeTime) && receiveAgeMs>=0 && receiveAgeMs<=10000 &&
-    exchangeReceiptDelayMs>=0 && exchangeReceiptDelayMs<=5000);
+  const fresh=Boolean(tick.fresh && Number.isFinite(price) && price>0 && isFreshFnoTick(tick,now));
   if (!fresh) return {...setup,feedStatus:'STALE'};
   const observed={...setup,feedStatus:'FRESH',lastObservedPrice:price,
     lastObservedExchangeTime:exchangeTime,lastObservedAt:new Date(receivedAt).toISOString()};

@@ -120,13 +120,15 @@ test('FYERS auto-reconnect retry count is bounded to the SDK supported range', (
 });
 
 
-test('1015 recovery makes a controlled reconnect only after cooldown and only from DISCONNECTED', () => {
+test('1015 recovery reconnects from RATE_LIMITED_WAIT after transport close and cooldown expiry', () => {
   const base={socketExists:true,transportConnected:false,socketStatus:'DISCONNECTED',now:900_000,cooldownUntil:900_000};
   assert.equal(canAttemptSocketRateLimitReconnect(base),true);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'RATE_LIMITED_WAIT'}),true);
   assert.equal(canAttemptSocketRateLimitReconnect({...base,now:899_999}),false);
   assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'CONNECTING'}),false);
   assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'CONNECTED',transportConnected:true}),false);
   assert.equal(canAttemptSocketRateLimitReconnect({...base,socketExists:false}),false);
+  assert.equal(canAttemptSocketRateLimitReconnect({...base,socketStatus:'RATE_LIMITED_WAIT',transportConnected:true}),false);
 });
 
 test('socket cooldown state restores only a future deadline and does not reset an equal hold', async () => {

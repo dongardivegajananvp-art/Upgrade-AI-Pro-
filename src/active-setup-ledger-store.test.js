@@ -106,3 +106,33 @@ test('ledger storage transport errors propagate for fail-closed callers', async 
   });
   await assert.rejects(store.load(), /HTTP 503/);
 });
+
+test('ledger storage surfaces structured provider 403 reason without leaking bearer credentials', async () => {
+  const store = createUpstashActiveSetupLedgerStore({
+    ...base,
+    token: 'secret-token-value',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      async text() { return JSON.stringify({ error: 'invalid authorization for secret-token-value' }); }
+    })
+  });
+  await assert.rejects(store.load(), error => {
+    assert.match(error.message, /HTTP 403/);
+    assert.match(error.message, /invalid authorization/);
+    assert.doesNotMatch(error.message, /secret-token-value/);
+    return true;
+  });
+});
+
+test('ledger storage omits unstructured HTTP error bodies from diagnostics', async () => {
+  const store = createUpstashActiveSetupLedgerStore({
+    ...base,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      async text() { return 'opaque provider body'; }
+    })
+  });
+  await assert.rejects(store.load(), /HTTP 403$/);
+});

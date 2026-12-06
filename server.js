@@ -805,15 +805,16 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   const underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
   const optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
-  // Daily candles are mandatory only for the daily EMA20/EMA50 pullback strategy.
-  // Other strategies must not spend an extra shared FYERS REST slot on unused context.
+  // DAILY_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
+  // not a daily/15-minute strategy. No current live strategy requires daily history;
+  // keep the explicit hook for a future separately specified daily strategy only.
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
     ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily')
     : {candles:[]};
-  // Live autonomous Entry runs researchEnabled:false, so its ten-strategy
-  // evaluator does not consume 15-minute research context. Strategy 3 uses
-  // verified daily EMA20/EMA50 context instead. Do not spend a scarce FYERS
-  // history slot on an unused 15-minute request for every Entry candidate.
+  // Live autonomous Entry runs researchEnabled:false. The current ten strategy
+  // triggers consume their own verified completed 5-minute candle rules; 15-minute
+  // candles are optional research enrichment, not a live Entry prerequisite. Do not
+  // spend a scarce FYERS history slot fetching unused 15-minute context per candidate.
   const fifteenMinuteCandles = [];
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};

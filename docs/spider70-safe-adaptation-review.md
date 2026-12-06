@@ -363,3 +363,28 @@ A later Render log query corrected the earlier short-window observation:
 - Verify: 713 passed / 0 failed / 12 skipped. Redis 7 integration job passed; Verify's additional Redis skips are covered by the dedicated Redis CI job.
 - Production dependency audit: 0 vulnerabilities.
 - PR #284 remains draft pending real Upstash provider contract and controlled Render restart proof.
+
+## Implementation update — 2026-12-06 (chart overlays and diagnostic tick idempotency)
+
+This section supersedes the earlier statement that no indicator UI is wired. The implementation remains opt-in and research-only.
+
+### Delivered in the current draft PR
+- Existing SVG chart extended with EMA20, EMA50, SMA20, Bollinger(20,2), Session VWAP and PSAR overlays.
+- Every overlay defaults OFF. Indicator inputs are the loaded completed-history array only; the separate forming chartLiveCandle is not appended to indicator calculation inputs.
+- Session VWAP fails closed when volume is absent, invalid or zero; it resets by NSE IST session date.
+- A separate browser calculation module has deterministic warm-up, invalid OHLC and timestamp-order behaviour.
+- FYERS WebSocket rotating-slice diagnostic candle builder rejects exact duplicate tick payloads idempotently, retains out-of-order rejection, and continues to mark rotating-subscription candles as non-actionable with unverified volume.
+
+### Preserved live trading boundary
+- Indicator overlays are visual research only and do not change strategy conditions, global gates, strategy timing, candidate generation, Entry, option contract validation, risk plans, scanner pacing or order state.
+- Existing 10 independent strategy evaluators remain authoritative; no fixed daily signal/entry cap is introduced.
+- The WebSocket diagnostic candle builder remains non-actionable; completed strategy candles must still come from the existing verified FYERS history path.
+- Spider70 QRY5 remains encrypted (22 AES-256 files); DF/DF9/DAT/TL4 remain undocumented. No protected formula parity or proprietary binary integration is claimed.
+- No production merge, deployment or order activation is included.
+
+### Latest code and automated checks
+- PR: https://github.com/dongardivegajananvp-art/Upgrade-AI-Pro-/pull/288
+- Current branch head at this update: adb454f36bdc1a3facc242262438936954b5d595
+- Verify on this head: PASS.
+- CI on this head: PASS (one duplicate CI run was still in progress at the time of this documentation update).
+- Authenticated FYERS live-market UI, 218-symbol market coverage, sustained provider request budget, durable restore after production restart and live option Entry lifecycle remain runtime acceptance work, not unit-test claims.

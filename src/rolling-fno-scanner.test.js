@@ -213,3 +213,13 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
  assert.equal(rotationTransitionMinutes,20,'ten inter-slice rotations require twenty paced control-operation minutes');
  assert.equal(minute,238,'218 history scans plus twenty rotation-control minutes require 238 ideal minutes');
 });
+
+test('scanner and live leaderboard reject exchange-old ticks even when receipt timestamp is recent',()=>{
+  const now=Date.parse('2026-12-02T08:30:00Z');
+  const symbol='NSE:EXCHANGE-OLD-EQ';
+  const oldExchange={symbol,price:100,changePercent:3,receivedAt:now,exchangeTime:now/1000-11};
+  assert.equal(getNextFreshFnoScanSymbol([symbol],new Map([[symbol,oldExchange]]),new Map(),now),null);
+  const leaderboard=buildRollingFnoLeaderboard({universe:[{symbol}],ticks:new Map([[symbol,oldExchange]]),now});
+  assert.equal(leaderboard.freshCount,0);
+  assert.equal(leaderboard.topGainers.length,0);
+});

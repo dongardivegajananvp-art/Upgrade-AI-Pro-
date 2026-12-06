@@ -307,3 +307,9 @@ button,a,input,select{touch-action:manipulation}
 .option-identity small{display:block;color:#91a9c7;font-size:9px;letter-spacing:.12em}
 .option-identity strong{display:block;margin-top:5px;color:#eaf2ff;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:700px){.option-identity{grid-template-columns:1fr;gap:9px;padding:9px}.option-identity strong{font-size:11px}}
+
+.chart-indicator-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:10px 12px;margin:10px 0;border:1px solid #263b55;border-radius:10px;background:#0b1727;color:#c9d8ea;font-size:12px}
+.chart-indicator-controls strong{font-size:11px;letter-spacing:.05em;color:#91a9c5}
+.chart-indicator-controls label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.chart-indicator-controls input{accent-color:#62d6c7}
+.chart-indicator-controls small{flex-basis:100%;color:#8fa6c2;line-height:1.4}

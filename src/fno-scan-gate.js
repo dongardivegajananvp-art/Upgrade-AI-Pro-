@@ -6,7 +6,9 @@ export function isFreshFnoTick(tick, now = Date.now(), maxAgeMs = 10_000) {
   const receiveAgeMs = Number(now) - receivedAt;
   const exchangeAgeSeconds = Number(now) / 1000 - exchangeTime;
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
+  const maxAgeSeconds = Math.max(0, Number(maxAgeMs) || 0) / 1000;
   return Number.isFinite(receivedAt) && Number.isFinite(exchangeTime) &&
     receiveAgeMs >= 0 && receiveAgeMs <= Math.max(0, Number(maxAgeMs) || 0) &&
-    exchangeAgeSeconds >= -3 && exchangeReceiptDelayMs >= 0 && exchangeReceiptDelayMs <= 5000;
+    exchangeAgeSeconds >= -3 && exchangeAgeSeconds <= maxAgeSeconds &&
+    exchangeReceiptDelayMs >= 0 && exchangeReceiptDelayMs <= 5000;
 }

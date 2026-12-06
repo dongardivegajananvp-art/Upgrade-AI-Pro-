@@ -178,7 +178,7 @@ export function connectWithoutSdkAutoReconnect(socket) {
 }
 export function canAttemptSocketRateLimitReconnect({ socketExists, transportConnected, socketStatus, now, cooldownUntil } = {}) {
   return Boolean(socketExists) && !Boolean(transportConnected) &&
-    socketStatus === 'DISCONNECTED' && Number(now) >= Number(cooldownUntil);
+    ['DISCONNECTED', 'RATE_LIMITED_WAIT'].includes(socketStatus) && Number(now) >= Number(cooldownUntil);
 }
 
 export function formatSocketCloseDetail(details = []) {

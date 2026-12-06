@@ -26,7 +26,7 @@ test('indicator overlays reject malformed and non-monotonic candles', () => {
   const bad = candles([10, 11, 12]);
   bad[2].time = bad[1].time;
   assert.equal(calculateEmaOverlay(bad, 2).reason, 'NON_MONOTONIC_TIME');
-  assert.equal(calculateBollingerOverlay([{ close: 10 }], 2).reason, 'INVALID_CANDLE');
+  assert.equal(calculateBollingerOverlay([...candles([10, 11]).slice(0, 1), { close: 10 }], 2).reason, 'INVALID_CANDLE');
 });
 
 test('indicator parameters are bounded to valid periods', () => {

@@ -64,6 +64,13 @@ test('scanner fails closed without a fresh exchange tick', () => {
   const result = detectNineStrategySetup({ underlyingCandles: [], underlyingTick: null, now: 1800000000000 });
   assert.equal(result.status, 'DATA_UNAVAILABLE_NO_TRADE');
 });
+test('strategy engine rejects exchange-old ticks even when receipt age and transport delay individually pass', () => {
+  const now=1_800_000_000_000;
+  const tick={symbol:'NSE:ABC-EQ',price:100,receivedAt:now-8_000,exchangeTime:now/1000-12};
+  const result=detectNineStrategySetup({underlyingCandles:[],underlyingTick:tick,now});
+  assert.equal(result.status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.match(result.reason,/Fresh FYERS underlying\/futures tick/);
+});
 test('fixed premium plan enforces breakout, chase block and exact 1:2', () => {
   const plan = buildFixedPremiumPlan({ breakoutLevel: 100, tickSize: 0.05, livePremium: 100.05, swingLow: 99 });
   assert.equal(plan.status, 'SETUP_CONFIRMED');

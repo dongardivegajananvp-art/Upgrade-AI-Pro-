@@ -1,3 +1,5 @@
+import { isFreshFnoTick } from './fno-scan-gate.js';
+
 // Rolling market-wide F&O observation ranking for FYERS Standard's shared 100-symbol cap.
 // This is deliberately NOT a simultaneous live scan and never creates actionable signals.
 // Keep history-backed strategy evaluation within the measured FYERS REST budget.
@@ -47,9 +49,7 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
         !Number.isFinite(Number(tick.exchangeTime)) || istDayKey(tick.exchangeTime) !== today) continue;
     const ageSeconds = Math.max(0, Math.floor((now - Number(tick.receivedAt)) / 1000));
     if (ageSeconds > maxObservationAgeSeconds) continue;
-    const exchangeReceiptDelayMs=Number(tick.receivedAt)-Number(tick.exchangeTime)*1000;
-    const exchangeAgeSeconds = now / 1000 - Number(tick.exchangeTime);
-    const fresh = ageSeconds <= 10 && exchangeAgeSeconds >= -3 && exchangeAgeSeconds <= 10 && exchangeReceiptDelayMs >= 0 && exchangeReceiptDelayMs <= 5000;
+    const fresh = ageSeconds <= 10 && isFreshFnoTick(tick, now);
     const row = { ...tick, fresh, ageSeconds };
     observed.push(row);
     if (fresh) freshObserved.push(row);
@@ -94,11 +94,7 @@ export function getNextFreshFnoScanSymbol(activeSymbols, ticks = new Map(), scan
   if (!Array.isArray(activeSymbols) || !activeSymbols.length) return null;
   const eligible = activeSymbols.filter(symbol => {
     const tick = ticks.get(symbol);
-    return Boolean(tick && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0 &&
-      Number.isFinite(Number(tick.receivedAt)) && now - Number(tick.receivedAt) >= 0 &&
-      now - Number(tick.receivedAt) <= 10000 && Number.isFinite(Number(tick.exchangeTime)) &&
-      now / 1000 - Number(tick.exchangeTime) >= -3 && now / 1000 - Number(tick.exchangeTime) <= 10 &&
-      Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 >= 0 && Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 <= 5000);
+    return Boolean(tick && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0 && isFreshFnoTick(tick, now));
   });
   if (!eligible.length) return null;
   const lastAttempt = symbol => {

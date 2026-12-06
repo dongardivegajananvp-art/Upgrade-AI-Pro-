@@ -1,4 +1,5 @@
 import { detectNineStrategySetup, analyzeSetupResearch } from './strategy-engine.js';
+import { isFreshFnoTick } from './fno-scan-gate.js';
 
 // Evaluate every official NSE F&O underlying independently from its own verified
 // FYERS tick and cached completed candles. Missing data is explicitly BLOCKED.
@@ -25,7 +26,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
       strategyLedger: result.strategyLedger || [],
       researchRanking: result.researchRanking || [],
       exchangeTime: tick?.exchangeTime || null,
-      fresh: Boolean(tick && now - Number(tick.receivedAt) >= 0 && now - Number(tick.receivedAt) <= 10000 && now / 1000 - Number(tick.exchangeTime) >= -3 && Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 >= 0 && Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000 <= 5000)
+      fresh: isFreshFnoTick(tick, now)
     };
     evaluations.push(row);
     if (result.status === 'UNDERLYING_SETUP_CONFIRMED' && row.fresh && !excluded.has(symbol)) {

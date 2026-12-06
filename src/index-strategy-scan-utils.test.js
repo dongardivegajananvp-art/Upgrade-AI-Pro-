@@ -26,6 +26,8 @@ test('index scanner recognizes only ticks with fresh receipt and exchange clocks
   assert.equal(isFreshIndexTick(freshTick, now), true);
   assert.equal(isFreshIndexTick({ ...freshTick, receivedAt: now - 11_000 }, now), false);
   assert.equal(isFreshIndexTick({ ...freshTick, receivedAt: now - 6_000, exchangeTime: now / 1000 - 1 }, now), false);
+  // 8s receive age + 4s transport delay = 12s exchange age; both individual limits pass, total age must fail.
+  assert.equal(isFreshIndexTick({ ...freshTick, receivedAt: now - 8_000, exchangeTime: now / 1000 - 12 }, now), false);
   assert.equal(isFreshIndexTick({ ...freshTick, price: 0 }, now), false);
 });
 

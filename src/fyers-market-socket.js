@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
+import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
@@ -411,11 +412,7 @@ function asEpochSeconds(value) {
   return n > 1e12 ? n / 1000 : n;
 }
 function isFresh(tick, now = Date.now()) {
-  if (!tick || !Number.isFinite(Number(tick.exchangeTime)) || !Number.isFinite(Number(tick.receivedAt))) return false;
-  const receiptAge = now - Number(tick.receivedAt);
-  const exchangeAge = now / 1000 - Number(tick.exchangeTime);
-  const exchangeReceiptDelayMs = Number(tick.receivedAt) - Number(tick.exchangeTime) * 1000;
-  return receiptAge >= 0 && receiptAge <= 10_000 && exchangeAge >= -3 && exchangeReceiptDelayMs >= 0 && exchangeReceiptDelayMs <= 5_000;
+  return isFreshFnoTick(tick, now);
 }
 function acceptedSymbols() {
   return new Set(desiredSocketSubscriptions());

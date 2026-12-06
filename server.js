@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
+import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
@@ -20,7 +21,6 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
-import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -1558,9 +1558,7 @@ const server = http.createServer(async (req,res) => {
         const symbolCoverage=(snapshot.universe||[]).map(item=>{
           const prior=fnoSymbolScanLedger.get(item.symbol)||null;
           const tick=snapshot.ticks.get(item.symbol)||null;
-          const tickAgeMs=tick?now-Number(tick.receivedAt):null;
-          const exchangeReceiptDelayMs=tick?Number(tick.receivedAt)-Number(tick.exchangeTime)*1000:null;
-          const tickFresh=Boolean(tick&&tickAgeMs>=0&&tickAgeMs<=10000&&now/1000-Number(tick.exchangeTime)>=-3&&exchangeReceiptDelayMs>=0&&exchangeReceiptDelayMs<=5000);
+          const tickFresh=isFreshFnoTick(tick,now);
           return {symbol:item.symbol,name:item.name||item.underlying||item.symbol,
             scanStatus:prior?.status||'NOT_SCANNED',lastScanAt:prior?.scannedAt||null,
             scanAttempts:prior?.attemptCount||0,scanReason:prior?.reason||'Awaiting its rotation slot',

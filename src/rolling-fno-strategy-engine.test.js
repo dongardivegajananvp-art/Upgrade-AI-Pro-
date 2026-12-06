@@ -21,6 +21,14 @@ test('does not rank a symbol without fresh tick and verified multi-timeframe his
   assert.equal(result.top3.length,0);
   assert.equal(result.evaluations[0].fresh,false);
 });
+test('rolling candidate discovery rejects exchange-old ticks despite recent receipt and acceptable transport delay',()=>{
+  const now=1_800_000_000_000,symbol='NSE:DELAYED-EQ';
+  const tick={symbol,price:100,receivedAt:now-8_000,exchangeTime:now/1000-12};
+  const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),now});
+  assert.equal(result.evaluations[0].fresh,false);
+  assert.equal(result.candidateCount,0);
+  assert.equal(result.status,'NO_PRICE_SETUP');
+});
 
 
 test('rolling scanner surfaces a fresh 5m price setup without daily/15m research warmup', () => {

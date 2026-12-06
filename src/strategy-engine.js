@@ -1,5 +1,6 @@
 import { isValidOhlcvCandle, validateSessionCandleWindow } from './candle-validation.js';
 import { buildRiskPlan } from './safety.js';
+import { isFreshFnoTick } from './fno-scan-gate.js';
 // NSE-only ten-strategy engine. Strategy-specific rules remain isolated; common safety gates are applied separately.
 // Research enrichment is deliberately unavailable until its separate data sources are implemented.
 function getCompletedCandleWindow(candles, exchangeTime, maxAgeSeconds = 600, contiguousCount = 21) {
@@ -23,7 +24,7 @@ function getCompletedCandleWindow(candles, exchangeTime, maxAgeSeconds = 600, co
 }
 
 export function analyzeEarlyWatch({candles=[],fifteenMinuteCandles=[],tick,now=Date.now()}={}) {
-  const fresh=Boolean(tick&&Number.isFinite(Number(tick.price))&&Number(tick.price)>0&&Number.isFinite(Number(tick.exchangeTime))&&Number.isFinite(Number(tick.receivedAt))&&now-Number(tick.receivedAt)>=0&&now-Number(tick.receivedAt)<=10000&&now/1000-Number(tick.exchangeTime)>=-3&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000>=0&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000<=5000);
+  const fresh=Boolean(tick&&Number.isFinite(Number(tick.price))&&Number(tick.price)>0&&isFreshFnoTick(tick,now));
   const validFive=Array.isArray(candles)&&candles.length>=50&&contiguousWindow(candles,50);
   const validFifteen=hasFreshCompletedFifteenMinuteHistory(fifteenMinuteCandles,now,50,1800);
   if(!fresh||!validFive||!validFifteen)return{status:'NO_WATCH',reason:'Fresh FYERS tick plus contiguous, current 15-minute and 5-minute candle windows are required'};
@@ -474,7 +475,7 @@ export function needsDailyTrendPullbackHistory(candles=[],exchangeTime) {
 
 export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null, requiredStrategy=null }) {
   const fail=(reason)=>({status:'DATA_UNAVAILABLE_NO_TRADE',reason,strategyLedger:STRATEGIES.map(strategy=>({strategy,status:'BLOCKED',reason}))});
-  const tickFresh=t=>{if(!t||!finite(t.price)||number(t.price)<=0||!finite(t.exchangeTime)||!finite(t.receivedAt))return false;const receiptAge=now-number(t.receivedAt),exchangeAge=now/1000-number(t.exchangeTime),exchangeReceiptDelay=number(t.receivedAt)-number(t.exchangeTime)*1000;return receiptAge>=0&&receiptAge<=10000&&exchangeAge>=-3&&exchangeReceiptDelay>=0&&exchangeReceiptDelay<=5000;};
+  const tickFresh=t=>Boolean(t&&finite(t.price)&&number(t.price)>0&&isFreshFnoTick(t,now));
   const historicalRows=Array.isArray(underlyingCandles)?underlyingCandles:[];
   const lastHistoricalTime=Number(historicalRows.at(-1)?.time);
   const historicalMode=historicalAsOf!==null&&historicalAsOf!==undefined&&Number.isFinite(Number(historicalAsOf))&&Number(historicalAsOf)===lastHistoricalTime+300;

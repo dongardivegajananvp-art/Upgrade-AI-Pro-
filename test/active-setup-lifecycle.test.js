@@ -62,3 +62,12 @@ test('closed setup is immutable to later ticks',()=>{
   const closed={...active,status:'TARGET_HIT',exitPrice:120};
   assert.equal(updateActiveSetupFromTick(closed,tick(80,1_000_000),1_000_000),closed);
 });
+
+test('exchange-old tick cannot mark an active setup fresh or trigger an exit',()=>{
+  const now=1_000_000;
+  const delayed={...tick(80,now-8_000,4_000),receivedAt:now-8_000,exchangeTime:(now-12_000)/1000};
+  const result=updateActiveSetupFromTick(active,delayed,now);
+  assert.equal(result.status,'ACTIVE');
+  assert.equal(result.feedStatus,'STALE');
+  assert.equal(result.exitPrice,undefined);
+});

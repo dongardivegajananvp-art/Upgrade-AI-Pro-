@@ -7,6 +7,8 @@ test('scanner history gate requires both fresh receive and exchange timestamps',
   assert.equal(isFreshFnoTick({ receivedAt: now - 500, exchangeTime: now / 1000 - 1 }, now), true);
   assert.equal(isFreshFnoTick({ receivedAt: now - 10_001, exchangeTime: now / 1000 - 1 }, now), false);
   assert.equal(isFreshFnoTick({ receivedAt: now - 500, exchangeTime: now / 1000 - 11 }, now), false);
+  // Receive age 8s and transport delay 4s each pass individually, but the exchange tick is 12s old.
+  assert.equal(isFreshFnoTick({ receivedAt: now - 8_000, exchangeTime: now / 1000 - 12 }, now), false);
   assert.equal(isFreshFnoTick({ receivedAt: now - 500, exchangeTime: now / 1000 + 4 }, now), false);
   assert.equal(isFreshFnoTick(null, now), false);
 });

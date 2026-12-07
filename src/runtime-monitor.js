@@ -1,6 +1,6 @@
 export function buildRuntimeMonitorReport({
   now = Date.now(), marketSessionOpen = false, authStatus = {}, market = {},
-  indexFreshCount = 0, totalIndexCount = 3, masterCurrent = false,
+  indexFreshCount = 0, totalIndexCount = 3, indexEngineEnabled = true, masterCurrent = false,
   scanner = {}, worker = {}, rest = {}
 } = {}) {
   const alerts = [];
@@ -15,7 +15,7 @@ export function buildRuntimeMonitorReport({
   if (market.socketStatus !== 'CONNECTED') add('FYERS_WEBSOCKET_NOT_CONNECTED',
     rest.cooldownActive ? 'WARNING' : 'CRITICAL',
     'FYERS market WebSocket is not connected','WAIT_FOR_COOLDOWN_OR_CONTROLLED_RECONNECT');
-  if (Number(indexFreshCount) !== Number(totalIndexCount)) add('INDEX_FEED_NOT_FULLY_FRESH','CRITICAL',
+  if (indexEngineEnabled && Number(indexFreshCount) !== Number(totalIndexCount)) add('INDEX_FEED_NOT_FULLY_FRESH','CRITICAL',
     'Fresh index feeds: ' + Number(indexFreshCount || 0) + '/' + Number(totalIndexCount || 0),
     'NO_TRADE_UNTIL_ALL_INDEX_FEEDS_ARE_FRESH');
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');

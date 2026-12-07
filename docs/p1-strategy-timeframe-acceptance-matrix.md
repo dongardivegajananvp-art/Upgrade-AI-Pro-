@@ -1,6 +1,6 @@
 # P1 — NSE Strategy Rule and Timeframe Acceptance Matrix
 
-**Audited source:** `src/strategy-engine.js` at main `88880e843f083f67f6fe855b225a3eacedfbe40c`  
+**Audited source:** `src/strategy-engine.js` at main `a9adc239eaa4c308062d755d827b47a6de9fe6b8` (2026-12-07)  
 **Scope:** The ten registered strategies in `STRATEGIES`; detector-level rules only. This document does not claim live-market validation.
 
 ## Global admission gates (not strategy signals)
@@ -45,6 +45,8 @@ The engine's `requiresDailyHistoryForStrategy` currently returns false for all r
 
 ## Acceptance / verification status
 
+**Refresh note (2026-12-07):** Re-audited the strategy engine after PRs #298–#305. The earlier P2 note about a local option-tick freshness calculation was stale: the current implementation calls the shared `isFreshFnoTick` helper. This is a source-level correction, not a live-market verification claim.
+
 | Check | Source evidence | Status |
 |---|---|---|
 | Exactly ten registered strategy IDs | `STRATEGIES` and `src/strategy-engine.test.js` | Existing test |
@@ -52,7 +54,7 @@ The engine's `requiresDailyHistoryForStrategy` currently returns false for all r
 | No daily-history dependency | `requiresDailyHistoryForStrategy`, `needsDailyTrendPullbackHistory` | Existing tests |
 | Strategy-specific Opening Range quality gate | `confirmStrategyTriggerCandle` called only for `OPENING_RANGE_BREAKOUT` | Existing tests |
 | 15m/5m research remains optional to base detector | `researchEnabled` branch in `detectNineStrategySetup` | Source audit |
-| Entry evaluator uses the same shared exchange-age gate | **Not fully proven:** `evaluateNineStrategies` still contains a local `tickFresh` calculation instead of calling `isFreshFnoTick` for its option tick | P2 follow-up |
+| Entry evaluator uses the same shared exchange-age gate | `evaluateNineStrategies` delegates option-tick freshness to `isFreshFnoTick(t, now)`; underlying freshness uses the same gate in `detectNineStrategySetup` | Source verified; existing tests cover stale/fresh tick rejection |
 | Production/live strategy behavior | Requires authenticated FYERS session and live market | Pending live verification |
 
 ## Explicit non-goals

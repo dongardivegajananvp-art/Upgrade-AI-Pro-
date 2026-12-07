@@ -891,9 +891,12 @@ export function getRestDiagnostics(now = Date.now()) {
     recoveryProbeFailureCount,
     recoveryProbePolicy: 'ONE_PROBE_PER_START_OR_429_COOLDOWN; FAILED_PROBE_RETRIES_WITH_BOUNDED_60S_TO_5M_BACKOFF',
     cooldownUntil: cooldownUntil > now ? cooldownUntil : null,
-    cooldownPersistence: 'ENCRYPTED_AUTHENTICATED_BROWSER_COOKIE_PER_SESSION',
-    restartSafe: false,
-    restartSafeScope: 'BROWSER_SESSION_ONLY_NOT_SHARED_ACROSS_CLIENTS'
+    // Shared Upstash state persists cooldown deadlines and daily 429 counters.
+    // Rolling request timestamps/queue state intentionally remain process-local.
+    restartSafe: Boolean(sharedRestSafetyStore),
+    restartSafeScope: sharedRestSafetyStore
+      ? 'SHARED_UPSTASH_COOLDOWN_AND_DAILY_RATE_LIMIT_COUNTERS; ROLLING_REQUEST_HISTORY_PROCESS_LOCAL'
+      : 'NO_SHARED_STORE; AUTHENTICATED_BROWSER_COOKIE_FALLBACK_ONLY'
   };
 }
 

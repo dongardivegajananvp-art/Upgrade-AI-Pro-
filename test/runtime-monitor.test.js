@@ -117,3 +117,10 @@ test('scanner poll heartbeat older than ten seconds is reported even if status r
   const result=buildRuntimeMonitorReport(input);
   assert.ok(result.alerts.some(alert=>alert.code==='FNO_SCANNER_NOT_RUNNING'));
 });
+
+
+test('runtime monitor does not block stock-only trading on index freshness while Index Engine is OFF',()=>{
+ const input={...healthy(),indexEngineEnabled:false,indexFreshCount:0,totalIndexCount:6};
+ const result=buildRuntimeMonitorReport(input);
+ assert.equal(result.alerts.some(alert=>alert.code==='INDEX_FEED_NOT_FULLY_FRESH'),false);
+});

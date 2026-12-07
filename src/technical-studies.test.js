@@ -128,7 +128,11 @@ test('session VWAP and previous-session pivots match independent arithmetic fixt
   assert.equal(vwap[0],10);
   assert.equal(vwap[1],17.5);
   assert.equal(vwap[2],30);
-  const pivots=calculatePreviousSessionPivots(rows);
+  const pivotRows=[
+    {time:base,open:9,high:12,low:8,close:10,volume:1},
+    {time:base+86400,open:29,high:32,low:28,close:30,volume:1}
+  ];
+  const pivots=calculatePreviousSessionPivots(pivotRows);
   assert.equal(pivots.status,'COMPLETE');
   assert.deepEqual(pivots.pivots,{pivot:10,r1:12,s1:8,r2:14,s2:6});
   assert.equal(pivots.sourceSession,new Date((base+19800)*1000).toISOString().slice(0,10));

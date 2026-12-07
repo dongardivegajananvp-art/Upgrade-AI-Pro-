@@ -60,12 +60,19 @@ export function calculateWaveTrendAdaptation(rows, channelLength=10, averageLeng
   if(![channelLength,averageLength,signalLength].every(Number.isInteger)||channelLength<2||averageLength<2||signalLength<1)throw new RangeError('invalid WaveTrend periods');
   const ap=rows.map(r=>(Number(r.high)+Number(r.low)+Number(r.close))/3);
   const esa=ema(ap,channelLength);
-  const deviation=ap.map((v,i)=>esa[i]===null?null:Math.abs(v-esa[i]));
-  const d=ema(deviation.map(v=>v??0),channelLength);
-  const ci=ap.map((v,i)=>esa[i]===null||d[i]===null||d[i]===0?null:(v-esa[i])/(0.015*d[i]));
-  const valid=ci.map(v=>v??0),tci=ema(valid,averageLength);
-  const wt1=tci.map((v,i)=>ci[i]===null?null:v);
-  const wt2=sma(wt1.map(v=>v??0),signalLength).map((v,i)=>wt1[i]===null?null:v);
+  const first=channelLength-1;
+  const deviation=ap.slice(first).map((v,i)=>Math.abs(v-esa[first+i]));
+  const dDense=ema(deviation,channelLength);
+  const ciDense=deviation.map((_,i)=>dDense[i]===null||dDense[i]===0?null:(ap[first+i]-esa[first+i])/(0.015*dDense[i]));
+  const firstCi=ciDense.findIndex(v=>v!==null);
+  const tciDense=firstCi<0?[]:ema(ciDense.slice(firstCi),averageLength);
+  const wt1Dense=ciDense.map((v,i)=>v===null||i<firstCi||tciDense[i-firstCi]===null?null:tciDense[i-firstCi]);
+  const wt1=Array(first).fill(null).concat(wt1Dense);
+  const wt2=wt1.map((_,i)=>{
+    if(i+1<signalLength)return null;
+    const window=wt1.slice(i+1-signalLength,i+1);
+    return window.some(v=>v===null)?null:window.reduce((a,b)=>a+b,0)/signalLength;
+  });
   return research('WAVETREND_INDEPENDENT',{channelLength,averageLength,signalLength},wt1.map((v,i)=>v===null||wt2[i]===null?null:{wt1:v,wt2:wt2[i]}),
     'Typical price; ESA=EMA(TP, channel); D=EMA(abs(TP-ESA), channel); CI=(TP-ESA)/(0.015*D); WT1=EMA(CI, average); WT2=SMA(WT1, signal)');
 }

@@ -244,6 +244,7 @@ test('aged charts never preempt Entry or official option-chain verification', ()
 
 test('Entry and official option-chain verification retain one shared REST slot from non-reserved traffic', () => {
   const now=Date.UTC(2026,11,7,5,0,0);
+  // Model one consumed non-reserved slot; the second slot remains reserved.
   const recent=[
     {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'}
   ];

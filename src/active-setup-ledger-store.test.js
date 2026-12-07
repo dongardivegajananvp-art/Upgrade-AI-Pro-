@@ -136,3 +136,38 @@ test('ledger storage omits unstructured HTTP error bodies from diagnostics', asy
   });
   await assert.rejects(store.load(), /HTTP 403$/);
 });
+
+
+test('a fresh ledger adapter restores multiple committed active option setups after restart', async () => {
+  let persisted = { revision: 0, setups: [] };
+  const fetchImpl = async (url, init) => {
+    const command = JSON.parse(init.body);
+    const script = command[1];
+    let result;
+    if (!script.includes('ARGV[2]')) {
+      result = { ok: true, ...persisted };
+    } else {
+      const expected = Number(command[4]);
+      if (expected !== persisted.revision) {
+        result = { ok: false, reason: 'ACTIVE_SETUP_LEDGER_REVISION_CONFLICT', revision: persisted.revision };
+      } else {
+        const next = JSON.parse(command[5]);
+        persisted = { revision: expected + 1, setups: next.setups };
+        result = { ok: true, ...persisted };
+      }
+    }
+    return { ok: true, status: 200, async json() { return { result: JSON.stringify(result) }; } };
+  };
+  const firstProcess = createUpstashActiveSetupLedgerStore({ ...base, fetchImpl });
+  const second = { ...active, id: 'setup-2', contract: 'NSE:ABC26DEC105CE' };
+  const third = { ...active, id: 'setup-3', underlying: 'NSE:XYZ-EQ', contract: 'NSE:XYZ26DEC200PE' };
+  const saved = await firstProcess.replace({ expectedRevision: 0, setups: [active, second, third] });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.revision, 1);
+
+  // A new adapter instance models a restarted server process; only durable Redis state survives.
+  const restartedProcess = createUpstashActiveSetupLedgerStore({ ...base, fetchImpl });
+  const restored = await restartedProcess.load();
+  assert.equal(restored.revision, 1);
+  assert.deepEqual(restored.setups, [active, second, third]);
+});

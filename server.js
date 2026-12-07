@@ -21,7 +21,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
-import { validateFixedRiskPlan, updateActiveSetupFromTick } from './src/active-setup-lifecycle.js';
+import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
 import { isNseRegularSession, isNseSignalWindow } from './src/nse-session.js';
@@ -1823,9 +1823,9 @@ const server = http.createServer(async (req,res) => {
       // whether an active slot is still occupied by a position that has exited.
       const market = getSessionMarketData();
       const activeRows=[...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE');
-      if(activeRows.some(row=>row.underlying===body.underlying||row.contract===body.contract)) return send(res,200,{
+      if(hasActiveSetupContractConflict(activeRows,body.contract)) return send(res,200,{
         status:'ACTIVE_SETUP_ALREADY_RETAINED_NO_TRADE',
-        reason:'This underlying or option contract already has an active retained setup.',
+        reason:'This exact option contract already has an active retained setup, or the requested contract identity is missing.',
         activeSetupCount:activeRows.length,availableSetupSlots:null,orders:'DISABLED'
       });
       // Individual stock setup validation is independent of all index feeds.

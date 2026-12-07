@@ -30,3 +30,22 @@ test('missing or invalid pending timestamps fail closed', () => {
   assert.equal(getOptionFeedPinIdleAgeMs(null, 10_000), 0);
   assert.equal(getOptionFeedPinIdleAgeMs({ pinActive: true }, 10_000), Infinity);
 });
+
+
+test('waiting for setup pin capacity is not mistaken for an inactive live feed', () => {
+  const pending = { createdAtMs: 5_000, pinActive: false };
+  assert.equal(getOptionFeedPinExpiryReason(pending, 244_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 604_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 605_000), 'PIN_CAPACITY_WAIT_TIMEOUT');
+});
+
+test('an acquired pin still expires four minutes after its last fresh tick or pin request', () => {
+  const pending = { createdAtMs: 1_000, pinRequestedAtMs: 10_000, pinActive: true };
+  assert.equal(getOptionFeedPinExpiryReason(pending, 249_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 250_000), 'PIN_IDLE_TIMEOUT');
+});
+
+test('missing timestamps fail closed for both pin states', () => {
+  assert.equal(getOptionFeedPinExpiryReason({ pinActive: true }, 10_000), 'PIN_IDLE_TIMEOUT');
+  assert.equal(getOptionFeedPinExpiryReason({ pinActive: false }, 10_000), 'PIN_CAPACITY_WAIT_TIMEOUT');
+});

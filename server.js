@@ -34,7 +34,7 @@ import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
-import { getOptionFeedPinIdleAgeMs } from './src/option-feed-pin-timeout.js';
+import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/option-feed-pin-timeout.js';
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
@@ -151,6 +151,9 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // exchange tick (or pin request before the first tick), not candidate creation, so a
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
+// Candidates waiting for one of the two setup pins are not yet subscribed.
+// Give them a bounded queue window separate from the four-minute live-pin idle timeout.
+const AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000;
 let autonomousEntryWorker = null;
 let durableAutonomousEntryWorker = null;
 let durableWorkerStartedAtMs = 0;
@@ -990,16 +993,27 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     }
   }
   const pendingIdleAgeMs = getOptionFeedPinIdleAgeMs(pendingAtStart,now);
-  if (pendingAtStart && pendingIdleAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS) {
+  const pinExpiryReason = getOptionFeedPinExpiryReason(pendingAtStart,now,{
+    maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS,
+    maxQueueAgeMs:AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS
+  });
+  if (pendingAtStart && pinExpiryReason) {
+    const queueTimedOut = pinExpiryReason === 'PIN_CAPACITY_WAIT_TIMEOUT';
     console.warn('[AUTONOMOUS_ENTRY] stalled option feed pin expired:',JSON.stringify({
       key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
-      pinActive:Boolean(pendingAtStart.pinActive),pinIdleAgeMs:pendingIdleAgeMs,
+      pinActive:Boolean(pendingAtStart.pinActive),pinExpiryReason,pinIdleAgeMs:pendingIdleAgeMs,
       lastFreshOptionTickAt:pendingAtStart.lastFreshOptionTickAtMs?new Date(pendingAtStart.lastFreshOptionTickAtMs).toISOString():null,
       pinRequestedAt:pendingAtStart.pinRequestedAtMs?new Date(pendingAtStart.pinRequestedAtMs).toISOString():null,
-      maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS
+      maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS,
+      maxQueueAgeMs:AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS
     }));
     releaseAutonomousCandidate(key);
-    return {status:'OPTION_FEED_PIN_TIMEOUT',reason:'Exact option feed has had no fresh exchange tick for four minutes; pin released so other candidates can proceed'};
+    return {
+      status:queueTimedOut?'OPTION_FEED_PIN_QUEUE_TIMEOUT':'OPTION_FEED_PIN_TIMEOUT',
+      reason:queueTimedOut
+        ? 'Exact option feed pin capacity remained unavailable for ten minutes; candidate released so newer setups can proceed'
+        : 'Exact option feed has had no fresh exchange tick for four minutes after pin request; pin released so other candidates can proceed'
+    };
   }
   const restState = getRestDiagnostics();
   if (restState.cooldownActive || restState.recoveryProbeRequired) {

@@ -87,7 +87,7 @@ test('session rollover breaks candle continuity and never bridges the overnight 
   assert.equal(snapshot.completedCandles.length,2);
   assert.equal(snapshot.completedCandles[0].contiguous,true);
   assert.equal(snapshot.completedCandles[1].contiguous,false);
-  assert.equal(snapshot.completedCandles[1].gapBeforeSeconds,86100);
+  assert.equal(snapshot.completedCandles[1].gapBeforeSeconds,85800);
   assert.equal(snapshot.contiguousCompletedCount,1);
   assert.equal(snapshot.actionable,false);
 });

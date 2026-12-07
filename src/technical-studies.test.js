@@ -83,7 +83,7 @@ function referenceCandles(closes, overrides=[]) {
     time:1800000000+index*300,
     open:close,
     high:close+1,
-    low:close-1,
+    low:Math.max(0.01,close-1),
     close,
     volume:1,
     ...(overrides[index]||{})

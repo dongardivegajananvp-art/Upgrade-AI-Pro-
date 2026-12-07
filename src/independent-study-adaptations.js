@@ -176,3 +176,24 @@ export function detectGenericCandlePatterns(rows, {maxBodyRange=0.35, longShadow
   return{status:'RESEARCH_ONLY',candidates:out,thresholds:{maxBodyRange,longShadowBodyRatio,haramiMaxBodyRatio},actionable:false,
     note:'No trend-context, gap-session, or Spider CandlePattern.Ini parity is asserted'};
 }
+
+
+export function calculateFourierSpectrumAdaptation(rows, windowLength=32, maxHarmonic=8) {
+  const error=validate(rows,windowLength); if(error)return unavailable(error);
+  if(!Number.isInteger(windowLength)||windowLength<4||!Number.isInteger(maxHarmonic)||maxHarmonic<1||maxHarmonic>=Math.floor(windowLength/2))
+    throw new RangeError('invalid Fourier window or harmonic count');
+  const close=rows.slice(-windowLength).map(r=>Number(r.close));
+  const mean=close.reduce((a,b)=>a+b,0)/windowLength;
+  const centered=close.map(v=>v-mean),spectrum=[];
+  for(let k=1;k<=maxHarmonic;k++){
+    let real=0,imag=0;
+    for(let n=0;n<windowLength;n++){
+      const angle=2*Math.PI*k*n/windowLength;
+      real+=centered[n]*Math.cos(angle);
+      imag-=centered[n]*Math.sin(angle);
+    }
+    spectrum.push({bin:k,cyclesPerBar:k/windowLength,periodBars:windowLength/k,amplitude:2*Math.hypot(real,imag)/windowLength});
+  }
+  return research('FOURIER_DFT_INDEPENDENT',{windowLength,maxHarmonic,detrending:'WINDOW_MEAN'},spectrum,
+    'Single-window discrete Fourier transform of demeaned close prices; amplitude=2*hypot(real,imag)/N');
+}

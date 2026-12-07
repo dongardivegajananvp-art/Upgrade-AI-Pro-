@@ -24,3 +24,15 @@ export function updateActiveSetupFromTick(setup, tick, now = Date.now()) {
   if (price>=Number(setup.target)) return {...observed,status:'TARGET_HIT',exitPrice:price,closedAt:new Date(receivedAt).toISOString()};
   return observed;
 }
+
+
+// Different option contracts on the same underlying are independent setups.
+// Fail closed for a missing contract identity; deduplicate only an exact active contract.
+export function hasActiveSetupContractConflict(activeSetups, candidateContract) {
+  const contract = String(candidateContract || '').trim();
+  if (!contract || !activeSetups || typeof activeSetups[Symbol.iterator] !== 'function') return true;
+  for (const setup of activeSetups) {
+    if (setup?.status === 'ACTIVE' && String(setup.contract || '').trim() === contract) return true;
+  }
+  return false;
+}

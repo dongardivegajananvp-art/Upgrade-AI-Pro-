@@ -84,6 +84,20 @@ test('malformed Redis state is rejected and never treated as a clean cooldown',a
   await assert.rejects(store.read(),/malformed JSON/);
 });
 
+test('Upstash HTTP failures expose bounded provider reason without leaking bearer credentials',async()=>{
+  const fetchImpl=async()=>({
+    ok:false,status:401,
+    async text(){return JSON.stringify({error:'Invalid authorization token Bearer super-secret-token-value'});}
+  });
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'super-secret-token-value',appId:'app',fetchImpl});
+  await assert.rejects(store.read(),error=>{
+    assert.match(error.message,/HTTP 401: Invalid authorization token/);
+    assert.equal(error.message.includes('super-secret-token-value'),false);
+    assert.ok(error.message.length<240);
+    return true;
+  });
+});
+
 test('Redis HTTP and command failures propagate to the caller',async()=>{
   const fetchImpl=async()=>({ok:false,status:503,json:async()=>({})});
   const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl});

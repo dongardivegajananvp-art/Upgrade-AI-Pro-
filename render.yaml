@@ -7,7 +7,7 @@ services:
     buildCommand: npm install
     startCommand: npm start
     autoDeploy: false
-    healthCheckPath: /health
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: 22

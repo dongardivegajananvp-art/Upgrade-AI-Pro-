@@ -1055,7 +1055,7 @@ async function selectIndexSymbol(symbol) {
   renderLiveCandleSummary(null);
   try {
     await clearSelectedOption();
-    const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS INDEX HISTORY');
+    const data=chartInterval==='5m'?await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY'):await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS INDEX HISTORY');
     if(!Array.isArray(data.candles)||!data.candles.length)throw new Error(data.reason||'Verified FYERS index history unavailable');
     if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
     drawHistoryChart(data.candles);selectedUnderlyingPrice=Number(data.candles.at(-1)?.close)||null;
@@ -1206,7 +1206,7 @@ async function selectSymbol(symbol, livePrice = null) {
   })();
 
   try {
-    data = await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(chartInterval), 'FYERS HISTORY /api/history');
+    data = chartInterval === '5m' ? await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history') : await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(chartInterval), 'FYERS HISTORY /api/history');
     if (!Array.isArray(data.candles) || !data.candles.length) {
       throw new Error(data.reason || 'Verified FYERS history is unavailable');
     }

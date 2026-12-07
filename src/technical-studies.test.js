@@ -76,3 +76,60 @@ test('Spider pattern candidates require completed alternating pivots and do not 
 });
 
 test('Spider Accumulation/Distribution Line uses exact close-location value and cumulative volume weighting',()=>{const rows=[{...candles[0],open:10,high:15,low:5,close:15,volume:100},{...candles[1],open:10,high:15,low:5,close:10,volume:50},{...candles[2],open:10,high:15,low:5,close:5,volume:100},{...candles[3],open:10,high:10,low:10,close:10,volume:25}];const r=calculateAccumulationDistributionLine(rows);assert.equal(r.status,'RESEARCH_ONLY');assert.deepEqual(r.values.map(x=>x.clv),[1,0,-1,0]);assert.deepEqual(r.values.map(x=>x.adl),[100,100,0,0]);assert.equal(r.actionable,false);});
+
+
+function referenceCandles(closes, overrides=[]) {
+  return closes.map((close,index)=>({
+    time:1800000000+index*300,
+    open:close,
+    high:close+1,
+    low:close-1,
+    close,
+    volume:1,
+    ...(overrides[index]||{})
+  }));
+}
+
+test('indicators match independent hand-calculated reference fixtures',()=>{
+  const rsi=calculateRsi(referenceCandles([10,11,12,11,12]),2);
+  assert.deepEqual(rsi.values.slice(2),[100,50,75]);
+
+  const macd=calculateMacd(referenceCandles([1,2,4]),1,2,1);
+  assert.ok(Math.abs(macd.values[2].macd-(5/6))<1e-12);
+  assert.ok(Math.abs(macd.values[2].signal-(5/6))<1e-12);
+  assert.ok(Math.abs(macd.values[2].histogram)<1e-12);
+
+  const bands=calculateBollinger(referenceCandles([10,14]),2,2).values[1];
+  assert.deepEqual(
+    {middle:bands.middle,upper:bands.upper,lower:bands.lower},
+    {middle:12,upper:16,lower:8}
+  );
+
+  const rising=referenceCandles([10,11,12,13],[{high:11,low:9},{high:12,low:10},{high:13,low:11},{high:14,low:12}]);
+  const adx=calculateAdx(rising,2).values[3];
+  assert.equal(adx.plusDi,50);
+  assert.equal(adx.minusDi,0);
+  assert.equal(adx.dx,100);
+  assert.equal(adx.adx,100);
+
+  const sar=calculateParabolicSar(rising,0.02,0.2).values[2];
+  assert.deepEqual(sar,{sar:9,trend:'UP'});
+});
+
+test('session VWAP and previous-session pivots match independent arithmetic fixtures',()=>{
+  const base=1800000000;
+  const rows=[
+    {time:base,open:9,high:12,low:8,close:10,volume:1},
+    {time:base+300,open:19,high:24,low:16,close:20,volume:3},
+    {time:base+86400,open:29,high:32,low:28,close:30,volume:1},
+    {time:base+86400+300,open:34,high:36,low:32,close:35,volume:1}
+  ];
+  const vwap=calculateSessionVwap(rows).values;
+  assert.equal(vwap[0],10);
+  assert.equal(vwap[1],17.5);
+  assert.equal(vwap[2],30);
+  const pivots=calculatePreviousSessionPivots(rows);
+  assert.equal(pivots.status,'COMPLETE');
+  assert.deepEqual(pivots.pivots,{pivot:10,r1:12,s1:8,r2:14,s2:6});
+  assert.equal(pivots.sourceSession,new Date((base+19800)*1000).toISOString().slice(0,10));
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getOptionFeedPinIdleAgeMs } from '../src/option-feed-pin-timeout.js';
+import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from '../src/option-feed-pin-timeout.js';
 
 test('fresh option ticks reset the bounded pin idle timer even when the candidate is older than four minutes', () => {
   const pending = {

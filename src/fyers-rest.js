@@ -1,6 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const API_BASE = 'https://api-t1.fyers.in/api/v3';
@@ -228,13 +228,16 @@ async function drainRestQueue() {
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
-        const backgroundWindowWait = isRestBackgroundPriority(job.priority)
-          ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+        // Keep one shared rolling-minute slot available for Entry/official
+        // option-chain verification. All other priorities, including chart and
+        // Account Feed, share the non-reserved slot and cannot consume both.
+        const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+          ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
         const accountWindowWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
           ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
-        if (totalWindowWait > 0 || backgroundWindowWait > 0 || accountWindowWait > 0) return false;
+        if (totalWindowWait > 0 || nonReservedWindowWait > 0 || accountWindowWait > 0) return false;
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (isFyersHistoryPath(job.url.pathname)) {
@@ -249,8 +252,8 @@ async function drainRestQueue() {
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
           const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
-          const backgroundWait = isRestBackgroundPriority(job.priority)
-            ? getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+          const nonReservedWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+            ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
             : 0;
           const historyWait = isFyersHistoryPath(job.url.pathname)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2)
@@ -261,7 +264,7 @@ async function drainRestQueue() {
           const accountWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
             ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
             : 0;
-          return Math.max(totalWait, backgroundWait, historyWait, historyBackgroundWait, accountWait);
+          return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait, accountWait);
         }).filter(value => value > 0);
         const budgetWait = waits.length ? Math.min(...waits) : 1;
         const expiryWait = getRestQueueExpiryWaitMs(restQueue, Date.now());

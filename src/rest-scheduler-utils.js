@@ -326,6 +326,15 @@ export function getRestTotalWindowLimit(priority = 0) {
   return 2;
 }
 
+// Keep one of the two conservative shared per-minute dispatch slots available
+// for Entry/official option-chain verification. Chart, Account, research and
+// scanner traffic share the other slot; this reserves capacity without raising
+// the global FYERS request budget or bypassing the five-minute governor.
+export function getRestNonReservedWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
+  return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
+    Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1);
+}
+
 // Positions and orderbook share one Account Feed slot per rolling minute; they
 // alternate fairly rather than burst together into the Cloudflare edge.
 export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {

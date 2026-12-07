@@ -6,7 +6,7 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
@@ -240,6 +240,29 @@ test('aged charts never preempt Entry or official option-chain verification', ()
   // the next slot ahead of lower-priority research and scanner work.
   const background=[jobs[2],{id:'research',priority:REST_PRIORITY.RESEARCH,sequence:4,enqueuedAt:now-30000},{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:5,enqueuedAt:now-40000}];
   assert.equal(background[findFairRestQueueIndex(background,[],now,()=>true)].id,'chart');
+});
+
+test('Entry and official option-chain verification retain one shared REST slot from non-reserved traffic', () => {
+  const now=Date.UTC(2026,11,7,5,0,0);
+  // Model one consumed non-reserved slot; the second slot remains reserved.
+  const recent=[
+    {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'}
+  ];
+  // One chart/account/research/scanner request consumes the non-reserved lane.
+  assert.ok(getRestNonReservedWindowWaitMs(recent,now)>0);
+  // The reserved lane remains available to either actionable verification class.
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60000),60000-2000);
+  assert.equal(getRestRequestWindowWaitMs(recent,now,2),0);
+  const jobs=[
+    {id:'chart',priority:REST_PRIORITY.CHART,sequence:1},
+    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:2},
+    {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:3}
+  ];
+  const eligible=job=>job.priority>=REST_PRIORITY.OPTION_CHAIN ||
+    getRestNonReservedWindowWaitMs(recent,now)===0;
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,eligible)].id,'entry');
+  const optionOnly=jobs.filter(job=>job.id!=='entry');
+  assert.equal(optionOnly[findFairRestQueueIndex(optionOnly,[],now,eligible)].id,'option-chain');
 });
 
 test('all REST priorities share a two-request rolling-minute ceiling', () => {

@@ -76,3 +76,18 @@ test('exact duplicate exchange ticks are idempotently rejected without changing 
   assert.equal(snapshot.liveCandle.low,100);
   assert.equal(snapshot.liveCandle.close,100);
 });
+
+
+test('session rollover breaks candle continuity and never bridges the overnight gap',()=>{
+  const builder=createFnoWebsocketCandleBuilder();
+  builder.ingest('NSE:ABC-EQ',tick(base+10,100));
+  builder.ingest('NSE:ABC-EQ',tick(base+310,101));
+  builder.ingest('NSE:ABC-EQ',tick(base+86400+10,102));
+  const snapshot=builder.snapshot('NSE:ABC-EQ');
+  assert.equal(snapshot.completedCandles.length,2);
+  assert.equal(snapshot.completedCandles[0].contiguous,true);
+  assert.equal(snapshot.completedCandles[1].contiguous,false);
+  assert.equal(snapshot.completedCandles[1].gapBeforeSeconds,86100);
+  assert.equal(snapshot.contiguousCompletedCount,1);
+  assert.equal(snapshot.actionable,false);
+});

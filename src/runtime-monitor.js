@@ -51,11 +51,17 @@ export function buildRuntimeMonitorReport({
   if (workerExpected && !workerActive) add('ENTRY_WORKER_NOT_RUNNING','WARNING',
     'Autonomous Entry worker status is ' + String(worker.status || 'NOT_STARTED'),'RESTORE_ACTIVE_SETUP_STATE');
   else if (workerActive) {
+    const eventDriven = worker.scheduler === 'EVENT_DRIVEN_NO_POLLING';
     const heartbeat = Date.parse(worker.heartbeatAt || '');
     const heartbeatAgeMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
-    const busySince = Date.parse(worker.busySinceAt || '');
-    const busyAgeMs = Number.isFinite(busySince) ? Math.max(0, Number(now) - busySince) : 0;
-    const stale = worker.busy === true ? busyAgeMs > 120_000 : heartbeatAgeMs > 30_000;
+    const busySince = Date.parse(worker.busySinceAt || (eventDriven ? worker.lastClaimAt : '') || '');
+    const busyAgeMs = Number.isFinite(busySince) ? Math.max(0, Number(now) - busySince) : Infinity;
+    // Event-driven durable workers intentionally sleep between queue events.
+    // Missing periodic heartbeat is not a failure while idle; only a claimed
+    // candidate stuck in PROCESSING beyond the bounded work window is stale.
+    const stale = eventDriven
+      ? worker.busy === true && busyAgeMs > 120_000
+      : worker.busy === true ? busyAgeMs > 120_000 : heartbeatAgeMs > 30_000;
     if (stale) {
       const ageMs = worker.busy === true ? busyAgeMs : heartbeatAgeMs;
       add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',

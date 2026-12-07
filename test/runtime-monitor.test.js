@@ -124,3 +124,21 @@ test('runtime monitor does not block stock-only trading on index freshness while
  const result=buildRuntimeMonitorReport(input);
  assert.equal(result.alerts.some(alert=>alert.code==='INDEX_FEED_NOT_FULLY_FRESH'),false);
 });
+
+
+test('event-driven durable Entry worker may wait idle without a polling heartbeat',()=>{
+  const input=healthy();
+  input.worker={status:'RUNNING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:false,lastWakeAt:null};
+  const result=buildRuntimeMonitorReport(input);
+  assert.equal(result.alerts.some(alert=>alert.code==='ENTRY_WORKER_HEARTBEAT_STALE'),false);
+});
+
+test('event-driven durable Entry worker still alerts when a claimed candidate is stuck',()=>{
+  const input=healthy();
+  input.worker={
+    status:'PROCESSING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:true,
+    lastClaimAt:'2026-11-30T04:57:00.000Z'
+  };
+  const result=buildRuntimeMonitorReport(input);
+  assert.ok(result.alerts.some(alert=>alert.code==='ENTRY_WORKER_HEARTBEAT_STALE'));
+});

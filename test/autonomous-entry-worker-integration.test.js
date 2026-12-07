@@ -117,7 +117,8 @@ test('stalled autonomous option-feed pins expire only after four minutes without
     'each fresh exchange tick must refresh the pin idle timer');
   assert.match(processor, /pending\.pinRequestedAtMs=now/,
     'the idle timer must start when the exact option feed pin is actually requested');
-  assert.match(processor, /pendingIdleAgeMs >= AUTONOMOUS_OPTION_PIN_MAX_AGE_MS/);
+  assert.match(processor, /getOptionFeedPinExpiryReason\(pendingAtStart,now/);
+  assert.match(server, /AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000/);
   assert.match(processor, /releaseAutonomousCandidate\(key\)/);
   assert.match(processor, /OPTION_FEED_PIN_TIMEOUT/,
     'timed-out candidates must finish and release their pin instead of retrying forever');

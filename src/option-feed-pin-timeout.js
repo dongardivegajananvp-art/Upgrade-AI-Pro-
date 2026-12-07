@@ -15,3 +15,19 @@ export function getOptionFeedPinIdleAgeMs(pending, now = Date.now()) {
   if (anchor === null) return Infinity;
   return Math.max(0, current - anchor);
 }
+
+
+/**
+ * A live pin expires after four minutes without a fresh option tick. A candidate
+ * that has not acquired a pin is waiting for capacity, not suffering feed
+ * inactivity; it gets a separate ten-minute queue deadline.
+ */
+export function getOptionFeedPinExpiryReason(pending, now = Date.now(), {
+  maxIdleAgeMs = 240_000,
+  maxQueueAgeMs = 600_000
+} = {}) {
+  if (!pending) return null;
+  const ageMs = getOptionFeedPinIdleAgeMs(pending, now);
+  if (pending.pinActive) return ageMs >= Math.max(0, Number(maxIdleAgeMs) || 0) ? 'PIN_IDLE_TIMEOUT' : null;
+  return ageMs >= Math.max(0, Number(maxQueueAgeMs) || 0) ? 'PIN_CAPACITY_WAIT_TIMEOUT' : null;
+}

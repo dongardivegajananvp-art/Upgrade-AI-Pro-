@@ -8,7 +8,8 @@ import {
   calculateChandelierExitAdaptation,
   calculateRollingNBarVwapAdaptation,
   calculateVolumeOscillatorAdaptation,
-  detectGenericCandlePatterns
+  detectGenericCandlePatterns,
+  calculateFourierSpectrumAdaptation
 } from '../src/independent-study-adaptations.js';
 
 const flat=(n=40,volume=100)=>Array.from({length:n},(_,i)=>({
@@ -93,7 +94,6 @@ test('all adaptations fail closed for malformed candles and invalid parameters',
 
 test('independent Fourier DFT reports bounded finite spectrum without look-ahead',()=>{
   const rows=flat(64).map((r,i)=>({...r,close:9+Math.sin(2*Math.PI*i/8),open:9+Math.sin(2*Math.PI*(i-1)/8),high:10+Math.sin(2*Math.PI*i/8),low:8+Math.sin(2*Math.PI*i/8)}));
-  const {calculateFourierSpectrumAdaptation}=await import('../src/independent-study-adaptations.js');
   const result=calculateFourierSpectrumAdaptation(rows,32,8);
   assert.equal(result.status,'RESEARCH_ONLY');
   assert.equal(result.values.length,8);

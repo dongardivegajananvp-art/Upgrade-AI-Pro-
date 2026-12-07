@@ -245,8 +245,7 @@ test('aged charts never preempt Entry or official option-chain verification', ()
 test('Entry and official option-chain verification retain one shared REST slot from non-reserved traffic', () => {
   const now=Date.UTC(2026,11,7,5,0,0);
   const recent=[
-    {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'},
-    {at:new Date(now-1000).toISOString(),priority:REST_PRIORITY.ACCOUNT,path:'/api/v3/positions'}
+    {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'}
   ];
   // One chart/account/research/scanner request consumes the non-reserved lane.
   assert.ok(getRestNonReservedWindowWaitMs(recent,now)>0);

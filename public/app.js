@@ -61,6 +61,7 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
 let accountRefreshRunning = false;
 let nextAccountFeed = 'POSITIONS';
 let chartCandles = [];
+let chartInterval = '5m';
 let chartLiveCandle = null;
 let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
@@ -86,6 +87,31 @@ const ACCOUNT_REFRESH_INTERVAL_MS = 120_000;
 let lastAccountRefresh = 0;
 let lastUniverseScanRefresh = 0;
 let universeScanRunning = false;
+const chartIntervalSelect=document.querySelector('#chart-interval');
+if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
+  const next=String(chartIntervalSelect.value||'5m').toLowerCase();
+  if(!['5m','15m','1d'].includes(next)) { chartIntervalSelect.value=chartInterval; return; }
+  if(chartViewMode!=='UNDERLYING'||!selectedSymbol) { chartIntervalSelect.value='5m'; return; }
+  if(/-INDEX$/.test(selectedSymbol)&&next==='1d') { chartIntervalSelect.value=chartInterval; document.querySelector('#chart-candle-status').textContent='DAILY INDEX CHART NOT SUPPORTED · SELECT 5m OR 15m'; return; }
+  const previous=chartInterval; chartInterval=next;
+  const generation=++symbolSelectionGeneration, symbol=selectedSymbol;
+  chartLiveCandle=null;
+  document.querySelector('#chart-candle-status').textContent='LOADING COMPLETED FYERS '+chartInterval.toUpperCase()+' HISTORY · ENTRY LOGIC UNCHANGED';
+  try {
+    const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS '+chartInterval.toUpperCase()+' CHART HISTORY');
+    if(selectedSymbol!==symbol||generation!==symbolSelectionGeneration||chartInterval!==next)return;
+    if(!Array.isArray(data.candles)||!data.candles.length)throw new Error('No completed FYERS candles returned');
+    drawHistoryChart(data.candles);
+    const title=document.querySelector('#symbol');
+    if(title)title.textContent=symbol+' · FYERS HISTORY · '+data.candles.length+' COMPLETED '+chartInterval.toUpperCase()+' CANDLES';
+    document.querySelector('#chart-candle-status').textContent='COMPLETED FYERS '+chartInterval.toUpperCase()+' HISTORY · ENTRY PIPELINE REMAINS 5m';
+    renderLiveCandleSummary(null);
+  } catch(error) {
+    if(generation!==symbolSelectionGeneration)return;
+    chartInterval=previous; chartIntervalSelect.value=previous;
+    document.querySelector('#chart-candle-status').textContent='TIMEFRAME LOAD FAILED · '+String(error.message||'History unavailable')+' · NO TRADE';
+  }
+});
 document.querySelectorAll('.indices article[data-symbol]').forEach(card => {
   const open = () => selectIndexSymbol(card.dataset.symbol);
   card.addEventListener('click', open);
@@ -161,7 +187,8 @@ async function viewActiveOptionChart(row) {
   const contract=String(row?.contract||'');
   if(!/^NSE:[A-Z0-9&._-]+$/.test(contract)) return;
   const generation=++chartViewGeneration;
-  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;
+  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;chartInterval='5m';
+  const intervalControl=document.querySelector('#chart-interval');if(intervalControl){intervalControl.value='5m';intervalControl.disabled=true;}
   chartSetupLevels={
     entry:Number(row.entry),stopLoss:Number(row.stopLoss),target:Number(row.target)
   };
@@ -1028,12 +1055,12 @@ async function selectIndexSymbol(symbol) {
   renderLiveCandleSummary(null);
   try {
     await clearSelectedOption();
-    const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY');
+    const data=chartInterval==='5m'?await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY'):await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS INDEX HISTORY');
     if(!Array.isArray(data.candles)||!data.candles.length)throw new Error(data.reason||'Verified FYERS index history unavailable');
     if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
     drawHistoryChart(data.candles);selectedUnderlyingPrice=Number(data.candles.at(-1)?.close)||null;
-    title.textContent=`${symbol} · FYERS HISTORY · ${data.count} COMPLETED 5-MIN INDEX CANDLES`;
-    document.querySelector('#chart-candle-status').textContent='INDEX HISTORY · COMPLETED FYERS CANDLES';
+    title.textContent=`${symbol} · FYERS HISTORY · ${data.count} COMPLETED ${chartInterval.toUpperCase()} INDEX CANDLES`;
+    document.querySelector('#chart-candle-status').textContent='INDEX HISTORY · COMPLETED FYERS '+chartInterval.toUpperCase()+' CANDLES';
   } catch(error) {
     if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
     area.replaceChildren();const note=document.createElement('div');note.className='chart-empty';
@@ -1179,7 +1206,7 @@ async function selectSymbol(symbol, livePrice = null) {
   })();
 
   try {
-    data = await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history');
+    data = chartInterval === '5m' ? await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history') : await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(chartInterval), 'FYERS HISTORY /api/history');
     if (!Array.isArray(data.candles) || !data.candles.length) {
       throw new Error(data.reason || 'Verified FYERS history is unavailable');
     }
@@ -1187,7 +1214,7 @@ async function selectSymbol(symbol, livePrice = null) {
 
     drawHistoryChart(data.candles);
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);
-    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED 5-MIN CANDLES';
+    title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED ' + chartInterval.toUpperCase() + ' CANDLES';
     await socketPinPromise;
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
     if (socketPinError) title.textContent += ' · LIVE FEED UNAVAILABLE · NO TRADE';
@@ -1243,6 +1270,7 @@ function selectUserSymbol(symbol, livePrice=null) {
 
 function drawHistoryChart(candles) {
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
+  if (chartInterval !== '5m') chartLiveCandle = null;
   // Keep the default viewport focused on current-session price action; users can zoom out for history.
   chartZoom = Math.max(1, chartCandles.length / 75);
   chartPan = 0;
@@ -1282,7 +1310,8 @@ function renderLiveCandleSummary(tick) {
   if (!panel) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = 'LIVE 5-MIN CANDLE';
+  heading.textContent = chartInterval === '5m' ? 'LIVE 5-MIN CANDLE' : chartInterval.toUpperCase() + ' · COMPLETED HISTORY ONLY';
+  if (chartInterval !== '5m') { const state=document.createElement('span'); state.className='live-candle-state'; state.dataset.state='stale'; state.textContent='NO SYNTHETIC LIVE CANDLE'; panel.append(heading,state); return; }
   const fresh = Boolean(tick?.fresh && tick.symbol === selectedSymbol && chartLiveCandle);
   const state = document.createElement('span');
   state.className = 'live-candle-state';
@@ -1362,7 +1391,7 @@ function renderChartViewport() {
   // not a substitute for verified completed FYERS history, especially on indices.
   if (!chartCandles.length) return;
   ensureChartControls(area);
-  const candles = chartLiveCandle && chartLiveCandle.time > 0 ? [...chartCandles, chartLiveCandle] : chartCandles;
+  const candles = chartInterval === '5m' && chartLiveCandle && chartLiveCandle.time > 0 ? [...chartCandles, chartLiveCandle] : chartCandles;
   area.replaceChildren();
   if (!candles.length) return;
   if (chartFollowLive) chartPan = 0;
@@ -1375,7 +1404,7 @@ function renderChartViewport() {
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 1200 620');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'FYERS completed five-minute candlestick chart with supply and demand structure zones');
+  svg.setAttribute('aria-label', 'FYERS '+chartInterval+' candlestick chart with supply and demand structure zones');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.style.touchAction = 'none';
   svg.style.userSelect = 'none';
@@ -1386,7 +1415,7 @@ function renderChartViewport() {
     .replace('-INDEX', '')
     .replace('NIFTY50', 'NIFTY 50')
     .replace('NIFTYBANK', 'BANK NIFTY');
-  svg.setAttribute('aria-label', chartSymbolLabel + ' FYERS five-minute candlestick chart with supply and demand structure zones');
+  svg.setAttribute('aria-label', chartSymbolLabel + ' FYERS '+chartInterval+' candlestick chart with supply and demand structure zones');
   const left=76,right=92,top=chartSetupLevels?118:28,bottom=100,plotW=1200-left-right,plotH=620-top-bottom;
   const highs=visible.map(c=>Number(c.high)), lows=visible.map(c=>Number(c.low));
   const max=Math.max(...highs),min=Math.min(...lows),range=Math.max(max-min,0.000001);
@@ -1579,13 +1608,13 @@ function renderChartViewport() {
     label.setAttribute('x',(xStart+xEnd)/2);label.setAttribute('y',568);
     label.setAttribute('text-anchor','middle');label.setAttribute('fill','#d3e0f2');
     label.setAttribute('font-size','12');label.setAttribute('font-weight','800');
-    label.textContent=new Date(day.date+'T00:00:00Z').toLocaleDateString('en-IN',{day:'2-digit',month:'short',timeZone:'UTC'})+' · '+(day.end-day.start+1)+'×5m';
+    label.textContent=new Date(day.date+'T00:00:00Z').toLocaleDateString('en-IN',{day:'2-digit',month:'short',timeZone:'UTC'})+' · '+(day.end-day.start+1)+'×'+chartInterval;
     svg.append(label);
   });
   const timeAxis=document.createElementNS(ns,'text');
   timeAxis.setAttribute('x',left);timeAxis.setAttribute('y',594);
   timeAxis.setAttribute('fill','#8fa6c2');timeAxis.setAttribute('font-size','11');
-  timeAxis.textContent='IST · 09:15 OPEN → 15:25 LAST 5-MIN BAR · HOVER / TAP A CANDLE FOR EXACT DATE & TIME';
+  timeAxis.textContent=chartInterval==='5m'?'IST · 09:15 OPEN → 15:25 LAST 5-MIN BAR · HOVER / TAP A CANDLE FOR EXACT DATE & TIME':chartInterval==='15m'?'IST · COMPLETED 15-MIN BARS · HOVER / TAP A CANDLE FOR EXACT DATE & TIME':'IST · COMPLETED DAILY BARS · HOVER / TAP A CANDLE FOR EXACT DATE';
   svg.append(timeAxis);
   const crossV=document.createElementNS(ns,'line');crossV.setAttribute('id','chart-crosshair-v');crossV.setAttribute('y1',top);crossV.setAttribute('y2',top+plotH);crossV.setAttribute('stroke','#c6d4e6');crossV.setAttribute('stroke-dasharray','4 5');crossV.setAttribute('opacity','0');
   const crossH=document.createElementNS(ns,'line');crossH.setAttribute('id','chart-crosshair-h');crossH.setAttribute('x1',left);crossH.setAttribute('x2',left+plotW);crossH.setAttribute('stroke','#c6d4e6');crossH.setAttribute('stroke-dasharray','4 5');crossH.setAttribute('opacity','0');
@@ -1736,7 +1765,7 @@ function renderChartViewport() {
   volumeHeading.setAttribute('fill', '#91a9c7'); volumeHeading.setAttribute('font-size', '11');
   volumeHeading.setAttribute('font-weight', '800');
   volumeHeading.textContent = volumeData.status === 'COMPLETE'
-    ? 'VERIFIED VOLUME · COMPLETED 5M BARS'
+    ? 'VERIFIED VOLUME · COMPLETED '+chartInterval.toUpperCase()+' BARS'
     : volumeData.status === 'PARTIAL'
       ? 'VERIFIED VOLUME · PARTIAL · ' + volumeData.missingCount + ' MISSING'
       : volumeData.status === 'NO_VOLUME' ? 'VERIFIED VOLUME · ZERO IN VISIBLE WINDOW'
@@ -1767,9 +1796,9 @@ function renderChartViewport() {
   chartStack.className = 'chart-stack';
   chartStack.append(svg, volumeSvg);
   area.append(chartStack);
-  const livePresent = Boolean(chartLiveCandle && visible.some(c=>c.time===chartLiveCandle.time));
+  const livePresent = Boolean(chartInterval==='5m' && chartLiveCandle && visible.some(c=>c.time===chartLiveCandle.time));
   const visibleCompletedCount=visible.length-(livePresent?1:0);
-  document.querySelector('#chart-candle-status').textContent=visibleCompletedCount+' VISIBLE COMPLETED CANDLES · '+chartCandles.length+' TOTAL LOADED · '+(livePresent?'LIVE 5-MIN CANDLE · TICK BUILT':'WAITING FOR LIVE UNDERLYING TICK');
+  document.querySelector('#chart-candle-status').textContent=visibleCompletedCount+' VISIBLE COMPLETED CANDLES · '+chartCandles.length+' TOTAL LOADED · '+(livePresent?'LIVE 5-MIN CANDLE · TICK BUILT':chartInterval==='5m'?'WAITING FOR LIVE UNDERLYING TICK':chartInterval.toUpperCase()+' · COMPLETED HISTORY ONLY');
 }
 
 async function clearSelectedOption() {

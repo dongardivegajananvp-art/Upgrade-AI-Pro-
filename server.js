@@ -1500,8 +1500,17 @@ const server = http.createServer(async (req,res) => {
       if (url.pathname === '/api/backtest/historical-fno') return send(res,410,{status:'BACKTEST_ISOLATED',reason:'Historical backtests are not available inside the live trading process'});
       if (url.pathname === '/api/history') {
         const symbol=String(url.searchParams.get('symbol')||'');
+        const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();
+        if(!['5m','15m','1d'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Chart interval must be 5m, 15m or 1D'});
         if(/-INDEX$/.test(symbol)&&!getIndexEngineState().enabled) return send(res,409,{status:'INDEX_ENGINE_OFF',reason:'Start the Index Engine before requesting Index chart history'});
-        return send(res,200,await getFiveMinuteSessionHistory(symbol,Date.now(),REST_PRIORITY.CHART,'chart-history'));
+        if(interval==='1d'&&/-INDEX$/.test(symbol)) return send(res,400,{status:'DAILY_INDEX_HISTORY_UNSUPPORTED',reason:'Daily chart history is currently supported for NSE equity symbols only'});
+        const now=Date.now();
+        const history=interval==='5m'
+          ? await getFiveMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history')
+          : interval==='15m'
+            ? await getFifteenMinuteHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-15m')
+            : await getDailyHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-daily');
+        return send(res,200,{...history,chartInterval:interval==='1d'?'1D':interval});
       }
       if (url.pathname === '/api/option-history') {
         const symbol=url.searchParams.get('symbol');

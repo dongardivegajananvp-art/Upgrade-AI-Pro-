@@ -67,6 +67,18 @@ test('retry persists exact deadline and wakes only at that deadline', async()=>{
   assert.equal(calls.claim.length,2,'no Redis polling occurs before the scheduled retry deadline');
 });
 
+test('option breakout retries are durably bounded to five seconds to avoid Redis claim churn', async()=>{
+  const {worker,calls,events}=harness({processResult:{status:'WAITING_FOR_OPTION_BREAKOUT',retryable:true,retryAfterMs:1_000,reason:'waiting for option breakout'}});
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.retry.length,1);
+  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_505_000);
+  assert.ok(events.some(row=>row[0]==='timer' && row[1].delay===5_000),'breakout retry timer is bounded at five seconds');
+  assert.equal(calls.claim.length,2,'no repeated durable claim before the bounded retry deadline');
+});
+
 test('storage claim failure pauses durable worker and never falls back to memory processing', async()=>{
   const {worker,calls}=harness({store:{claim:async()=>{throw new Error('Redis unavailable');}}});
   worker.start();

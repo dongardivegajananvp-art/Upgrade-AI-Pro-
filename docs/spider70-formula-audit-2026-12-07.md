@@ -81,7 +81,7 @@ A separate module, `src/independent-study-adaptations.js`, and deterministic tes
 |---|---|---|
 | Vortex | Rolling positive/negative movement divided by true-range sum | 14 |
 | WaveTrend | Typical price, EMA channel/deviation, CI, EMA WT1 and SMA WT2 | 10 / 21 / 4 |
-| RMI | Wilder RSI of close momentum over a configurable lag | momentum 5 / RSI 14 |
+| RMI | Wilder RSI of N-bar close momentum | momentum 5 / RSI 14 |
 | McGinley Dynamic | Recursive McGinley formula, SMA-seeded | 14 |
 | Chandelier Exit | Rolling HHV/LLV ± Wilder ATR multiple | 22 / 3 |
 | N-bar VWAP | Rolling volume-weighted typical price | 10 |

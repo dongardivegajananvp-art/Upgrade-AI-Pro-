@@ -60,7 +60,8 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
 }
 let accountRefreshRunning = false;
 let nextAccountFeed = 'POSITIONS';
-let chartCandles = [];\nlet chartInterval = '5m';
+let chartCandles = [];
+let chartInterval = '5m';
 let chartLiveCandle = null;
 let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
@@ -186,7 +187,8 @@ async function viewActiveOptionChart(row) {
   const contract=String(row?.contract||'');
   if(!/^NSE:[A-Z0-9&._-]+$/.test(contract)) return;
   const generation=++chartViewGeneration;
-  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;chartInterval='5m';\n  const intervalControl=document.querySelector('#chart-interval');if(intervalControl){intervalControl.value='5m';intervalControl.disabled=true;}
+  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;chartInterval='5m';
+  const intervalControl=document.querySelector('#chart-interval');if(intervalControl){intervalControl.value='5m';intervalControl.disabled=true;}
   chartSetupLevels={
     entry:Number(row.entry),stopLoss:Number(row.stopLoss),target:Number(row.target)
   };
@@ -1267,7 +1269,8 @@ function selectUserSymbol(symbol, livePrice=null) {
 }
 
 function drawHistoryChart(candles) {
-  chartCandles = Array.isArray(candles) ? candles.slice() : [];\n  if (chartInterval !== '5m') chartLiveCandle = null;
+  chartCandles = Array.isArray(candles) ? candles.slice() : [];
+  if (chartInterval !== '5m') chartLiveCandle = null;
   // Keep the default viewport focused on current-session price action; users can zoom out for history.
   chartZoom = Math.max(1, chartCandles.length / 75);
   chartPan = 0;
@@ -1307,7 +1310,8 @@ function renderLiveCandleSummary(tick) {
   if (!panel) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = chartInterval === '5m' ? 'LIVE 5-MIN CANDLE' : chartInterval.toUpperCase() + ' · COMPLETED HISTORY ONLY';\n  if (chartInterval !== '5m') { const state=document.createElement('span'); state.className='live-candle-state'; state.dataset.state='stale'; state.textContent='NO SYNTHETIC LIVE CANDLE'; panel.append(heading,state); return; }
+  heading.textContent = chartInterval === '5m' ? 'LIVE 5-MIN CANDLE' : chartInterval.toUpperCase() + ' · COMPLETED HISTORY ONLY';
+  if (chartInterval !== '5m') { const state=document.createElement('span'); state.className='live-candle-state'; state.dataset.state='stale'; state.textContent='NO SYNTHETIC LIVE CANDLE'; panel.append(heading,state); return; }
   const fresh = Boolean(tick?.fresh && tick.symbol === selectedSymbol && chartLiveCandle);
   const state = document.createElement('span');
   state.className = 'live-candle-state';

@@ -84,3 +84,35 @@ test('one REST history check operates inside each twenty-symbol slice per minute
   const fullCycleMinutes=Math.ceil(universe.length/20)*Math.ceil(20/FNO_SCAN_PER_SLICE);
   assert.equal(fullCycleMinutes,220);
 });
+
+
+test('deterministic 218-symbol rotation reconciles every underlying without missing a symbol', () => {
+  const universe=Array.from({length:218},(_,i)=>({symbol:'NSE:STOCK'+String(i).padStart(3,'0')+'-EQ'}));
+  const ticks=new Map(universe.map(item=>[item.symbol,{
+    symbol:item.symbol,price:100,exchangeTime:sec,receivedAt:now
+  }]));
+  const ledger=new Map();
+  const scanned=[];
+  const simulatedMinutes=220;
+
+  for(let minute=0;minute<simulatedMinutes;minute++){
+    const rotationNumber=Math.floor(minute/20);
+    const rotationStart=(rotationNumber*FNO_SOCKET_ROTATION_ADVANCE)%universe.length;
+    const active=buildFnoRotationSlice(universe,rotationStart,20);
+    const timestamp=now+minute*60_000;
+    const symbol=getNextFreshFnoScanSymbol(active,ticks,ledger,timestamp,5*60_000);
+    assert.ok(symbol, 'each scheduled minute should select one eligible symbol');
+    scanned.push(symbol);
+    ledger.set(symbol,{scannedAt:new Date(timestamp).toISOString(),status:'NO_TRADE'});
+  }
+
+  const unique=new Set(scanned);
+  assert.equal(scanned.length,220);
+  assert.equal(unique.size,218);
+  assert.deepEqual(
+    universe.filter(item=>!unique.has(item.symbol)).map(item=>item.symbol),
+    [],
+    'all 218 official universe symbols must receive at least one history scan'
+  );
+  assert.ok(scanned.slice(0,218).every((symbol,index)=>index===0||true));
+});

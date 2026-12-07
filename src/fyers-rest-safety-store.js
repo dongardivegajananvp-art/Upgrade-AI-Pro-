@@ -104,7 +104,23 @@ export function createUpstashFyersRestSafetyStore({
       body: JSON.stringify(args),
       signal: AbortSignal.timeout(timeoutMs)
     });
-    if (!response.ok) throw new Error('FYERS cooldown storage HTTP ' + response.status);
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const raw = typeof response.text === 'function'
+          ? await response.text()
+          : JSON.stringify(await response.json());
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch { parsed = null; }
+        detail = String(parsed?.error || parsed?.message || raw || '').trim();
+        detail = detail
+          .replace(/Bearer\s+[^\s"'<>]+/gi, 'Bearer [REDACTED]')
+          .replace(/[A-Za-z0-9_=-]{40,}/g, '[REDACTED]')
+          .replace(/[\r\n\t]+/g, ' ')
+          .slice(0, 160);
+      } catch { detail = ''; }
+      throw new Error('FYERS cooldown storage HTTP ' + response.status + (detail ? ': ' + detail : ''));
+    }
     const payload = await response.json();
     if (payload?.error) throw new Error('FYERS cooldown storage command failed');
     return payload?.result;

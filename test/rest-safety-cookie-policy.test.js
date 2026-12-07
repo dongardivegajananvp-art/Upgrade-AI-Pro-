@@ -16,7 +16,8 @@ test('REST cooldown persistence is encrypted and scoped to the authenticated bro
   assert.match(server,/Path=\/api/);
   assert.match(auth,/createCipheriv\('aes-256-gcm', restSafetyKey/);
   assert.match(auth,/createDecipheriv\('aes-256-gcm',restSafetyKey/);
-  assert.match(rest,/cooldownPersistence: 'ENCRYPTED_AUTHENTICATED_BROWSER_COOKIE_PER_SESSION'/);
+  assert.match(rest,/NO_SHARED_STORE; AUTHENTICATED_BROWSER_COOKIE_FALLBACK_ONLY/);
+  assert.match(rest,/restartSafe: Boolean\(sharedRestSafetyStore\)/);
 });
 
 test('safety cookie is refreshed only when this process has a newer active cooldown',()=>{

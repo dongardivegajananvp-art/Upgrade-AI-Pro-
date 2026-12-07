@@ -19,6 +19,7 @@ function emaSeries(input, period) {
   return out;
 }
 export function calculateRsi(rows, period = 14) {
+  if (!Number.isInteger(period) || period < 1) throw new RangeError('RSI period must be a positive integer');
   const error = validateCandles(rows, period + 1); if (error) return { status:'UNAVAILABLE', reason:error, values:[] };
   const close = values(rows), out = Array(close.length).fill(null);
   let gain=0, loss=0;
@@ -30,8 +31,8 @@ export function calculateRsi(rows, period = 14) {
   return {status:'COMPLETE',period,values:out};
 }
 export function calculateMacd(rows, fast=12, slow=26, signal=9) {
+  if (![fast, slow, signal].every(Number.isInteger) || !(fast > 0 && fast < slow && signal > 0)) throw new RangeError('MACD periods must be positive integers satisfying fast < slow');
   const error=validateCandles(rows,slow+signal); if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
-  if(!(fast>0&&fast<slow&&signal>0))throw new RangeError('MACD periods must satisfy 0 < fast < slow and signal > 0');
   const close=values(rows), f=emaSeries(close,fast), s=emaSeries(close,slow);
   const line=close.map((_,i)=>f[i]===null||s[i]===null?null:f[i]-s[i]);
   const valid=line.filter(v=>v!==null), sigValid=emaSeries(valid,signal);
@@ -39,8 +40,8 @@ export function calculateMacd(rows, fast=12, slow=26, signal=9) {
   return {status:'COMPLETE',fast,slow,signal,values:line.map((v,i)=>({macd:v,signal:signalLine[i],histogram:v===null||signalLine[i]===null?null:v-signalLine[i]}))};
 }
 export function calculateBollinger(rows, period=20, deviations=2) {
+  if (!Number.isInteger(period) || period < 2 || !Number.isFinite(deviations) || deviations <= 0) throw new RangeError('Bollinger period must be an integer >= 2 and deviations must be finite and positive');
   const error=validateCandles(rows,period);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
-  if(!(period>1&&deviations>0))throw new RangeError('invalid Bollinger parameters');
   const close=values(rows), out=close.map((_,i)=>{if(i+1<period)return null;const window=close.slice(i+1-period,i+1),mean=window.reduce((a,b)=>a+b,0)/period,variance=window.reduce((a,b)=>a+(b-mean)**2,0)/period,sd=Math.sqrt(variance);return{middle:mean,upper:mean+deviations*sd,lower:mean-deviations*sd,width:mean===0?null:(2*deviations*sd)/Math.abs(mean)};});
   return{status:'COMPLETE',period,deviations,values:out};
 }
@@ -72,7 +73,7 @@ export function calculateAdx(rows, period=14) {
 }
 export function calculateParabolicSar(rows, step=0.02, maximum=0.2) {
   const error=validateCandles(rows,3);if(error)return{status:'UNAVAILABLE',reason:error,values:[]};
-  if(!(step>0&&maximum>=step))throw new RangeError('invalid PSAR parameters');
+  if(!Number.isFinite(step)||!Number.isFinite(maximum)||!(step>0&&maximum>=step))throw new RangeError('PSAR step and maximum must be finite, positive, and maximum >= step');
   let bull=Number(rows[1].close)>=Number(rows[0].close),sar=bull?Number(rows[0].low):Number(rows[0].high),ep=bull?Number(rows[1].high):Number(rows[1].low),af=step;
   const out=Array(rows.length).fill(null);out[1]={sar,trend:bull?'UP':'DOWN'};
   for(let i=2;i<rows.length;i++){const prev=rows[i-1],prev2=rows[i-2];sar=sar+af*(ep-sar);if(bull){sar=Math.min(sar,Number(prev.low),Number(prev2.low));if(Number(rows[i].low)<sar){bull=false;sar=ep;ep=Number(rows[i].low);af=step;}else if(Number(rows[i].high)>ep){ep=Number(rows[i].high);af=Math.min(maximum,af+step);}}else{sar=Math.max(sar,Number(prev.high),Number(prev2.high));if(Number(rows[i].high)>sar){bull=true;sar=ep;ep=Number(rows[i].high);af=step;}else if(Number(rows[i].low)<ep){ep=Number(rows[i].low);af=Math.min(maximum,af+step);}}out[i]={sar,trend:bull?'UP':'DOWN'};}

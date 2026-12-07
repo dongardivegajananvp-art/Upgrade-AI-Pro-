@@ -8,7 +8,7 @@ const now = Date.parse('2026-12-07T04:35:00.000Z'); // 10:05 IST
 const candle = (time, open, high, low, close) => ({ time, open, high, low, close, volume: 1000 });
 const underlyingCandles = [
   candle(now / 1000 - 600, 99, 100, 98.5, 99.5),
-  candle(now / 1000 - 300, 99.5, 100.5, 99.2, 101)
+  candle(now / 1000 - 300, 99.5, 101.2, 99.2, 101)
 ];
 const underlyingTick = {
   symbol: 'NSE:ABC-EQ', price: 101.5,

@@ -114,9 +114,9 @@ export function createUpstashFyersRestSafetyStore({
         try { parsed = JSON.parse(raw); } catch { parsed = null; }
         detail = String(parsed?.error || parsed?.message || raw || '').trim();
         detail = detail
-          .replace(/Bearer\\s+[^\\s"'<>]+/gi, 'Bearer [REDACTED]')
+          .replace(/Bearer\s+[^\s"'<>]+/gi, 'Bearer [REDACTED]')
           .replace(/[A-Za-z0-9_=-]{40,}/g, '[REDACTED]')
-          .replace(/[\\r\\n\\t]+/g, ' ')
+          .replace(/[\r\n\t]+/g, ' ')
           .slice(0, 160);
       } catch { detail = ''; }
       throw new Error('FYERS cooldown storage HTTP ' + response.status + (detail ? ': ' + detail : ''));

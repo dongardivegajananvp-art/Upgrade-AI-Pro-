@@ -137,3 +137,38 @@ test('session VWAP and previous-session pivots match independent arithmetic fixt
   assert.deepEqual(pivots.pivots,{pivot:10,r1:12,s1:8,r2:14,s2:6});
   assert.equal(pivots.sourceSession,new Date((base+19800)*1000).toISOString().slice(0,10));
 });
+
+
+test('historical indicator values are prefix-stable and never change when future candles are appended',()=>{
+  const rows=Array.from({length:60},(_,i)=>{
+    const close=120+Math.sin(i/2)*3+i*.15;
+    return{time:1800000000+i*300,open:close-.25,high:close+1,low:close-1,close,volume:500+i*7};
+  });
+  const studies=[
+    ['RSI',15, r=>calculateRsi(r,14)],
+    ['MACD',35, r=>calculateMacd(r,12,26,9)],
+    ['Bollinger',20, r=>calculateBollinger(r,20,2)],
+    ['ADX',28, r=>calculateAdx(r,14)],
+    ['PSAR',3, r=>calculateParabolicSar(r)],
+    ['session VWAP',2, r=>calculateSessionVwap(r)],
+    ['candle anatomy',2, r=>calculateCandleBreakup(r)],
+    ['cumulative session volume',2, r=>calculateCumulativeSessionVolume(r)],
+    ['Ulcer Index',27, r=>calculateUlcerIndex(r,14)],
+    ['Keltner channels',10, r=>calculateKeltnerChannels(r,10)],
+    ['Disparity Index',13, r=>calculateDisparityIndex(r,13)],
+    ['Market Facilitation Index',2, r=>calculateMarketFacilitationIndex(r)],
+    ['Pain Indicator',2, r=>calculatePainIndicator(r)],
+    ['Aroon',15, r=>calculateAroon(r,14)],
+    ['Accumulation Distribution Line',2, r=>calculateAccumulationDistributionLine(r)],
+    ['Chaikin oscillator',10, r=>calculateChaikinOscillator(r,3,10)]
+  ];
+  for(const [name,firstIndex,calculate] of studies){
+    const full=calculate(rows);
+    assert.ok(Array.isArray(full.values),name+' must return a value series');
+    for(let index=firstIndex-1;index<rows.length;index++){
+      const prefix=calculate(rows.slice(0,index+1));
+      assert.notEqual(prefix.status,'UNAVAILABLE',name+' prefix '+index+' should be valid');
+      assert.deepEqual(prefix.values.at(-1),full.values[index],name+' changed historical value at index '+index);
+    }
+  }
+});

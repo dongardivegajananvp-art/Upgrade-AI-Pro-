@@ -100,6 +100,7 @@ test('deterministic 218-symbol rotation reconciles every underlying without miss
     const rotationStart=(rotationNumber*FNO_SOCKET_ROTATION_ADVANCE)%universe.length;
     const active=buildFnoRotationSlice(universe,rotationStart,20);
     const timestamp=now+minute*60_000;
+    for(const item of universe) ticks.set(item.symbol,{symbol:item.symbol,price:100,exchangeTime:timestamp/1000,receivedAt:timestamp});
     const symbol=getNextFreshFnoScanSymbol(active,ticks,ledger,timestamp,5*60_000);
     assert.ok(symbol, 'each scheduled minute should select one eligible symbol');
     scanned.push(symbol);
@@ -114,5 +115,4 @@ test('deterministic 218-symbol rotation reconciles every underlying without miss
     [],
     'all 218 official universe symbols must receive at least one history scan'
   );
-  assert.ok(scanned.slice(0,218).every((symbol,index)=>index===0||true));
 });

@@ -1571,7 +1571,8 @@ function renderChartViewport() {
         line.setAttribute('stroke-dasharray', item.dash); line.setAttribute('opacity', '.98');
         line.setAttribute('pointer-events', 'none'); svg.append(line);
         const label = document.createElementNS(ns, 'text');
-        label.setAttribute('x', left + plotW + 10); label.setAttribute('y', item.y - 5);
+        label.setAttribute('x', left + plotW + 82); label.setAttribute('y', item.y - 5);
+        label.setAttribute('text-anchor', 'end');
         label.setAttribute('fill', item.color); label.setAttribute('font-size', '12');
         label.setAttribute('font-weight', '900');
         label.textContent = item.label + ' ₹' + showNumber(item.value); svg.append(label);

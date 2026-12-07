@@ -5,6 +5,7 @@ import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
 import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
+import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -1416,9 +1417,13 @@ function renderChartViewport() {
     .replace('NIFTY50', 'NIFTY 50')
     .replace('NIFTYBANK', 'BANK NIFTY');
   svg.setAttribute('aria-label', chartSymbolLabel + ' FYERS '+chartInterval+' candlestick chart with supply and demand structure zones');
-  const left=76,right=92,top=chartSetupLevels?118:28,bottom=100,plotW=1200-left-right,plotH=620-top-bottom;
+  const optionPriceLevels = chartViewMode === 'OPTION' && chartSetupLevels
+    ? [chartSetupLevels.entry, chartSetupLevels.stopLoss, chartSetupLevels.target].map(Number).filter(value => Number.isFinite(value) && value > 0)
+    : [];
+  const showOptionPriceLevels = chartViewMode === 'OPTION' && optionPriceLevels.length === 3;
+  const left=76,right=92,top=chartSetupLevels&&!showOptionPriceLevels?118:28,bottom=100,plotW=1200-left-right,plotH=620-top-bottom;
   const highs=visible.map(c=>Number(c.high)), lows=visible.map(c=>Number(c.low));
-  const max=Math.max(...highs),min=Math.min(...lows),range=Math.max(max-min,0.000001);
+  const max=Math.max(...highs,...optionPriceLevels),min=Math.min(...lows,...optionPriceLevels),range=Math.max(max-min,0.000001);
   const pad=range*.08, center=(max+min)/2, span=(range+pad*2)/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
   const y=p=>top+(ceiling-p)/span*plotH;
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
@@ -1554,37 +1559,40 @@ function renderChartViewport() {
     }
   }
   // These levels are option-premium prices, not underlying-share prices.
-  // Show a dedicated arrow lane above the underlying chart to avoid mixing scales.
+  // OPTION ENTRY · OPTION STOP LOSS · OPTION TARGET remain explicit chart labels.
+  // They are price-aligned only on the exact option chart; underlying uses a separate lane.
   if (chartSetupLevels) {
-    const markers = [
-      { label: 'OPTION ENTRY', value: chartSetupLevels.entry, color: '#4c9aff' },
-      { label: 'OPTION STOP LOSS', value: chartSetupLevels.stopLoss, color: '#ea3943' },
-      { label: 'OPTION TARGET', value: chartSetupLevels.target, color: '#16c784' }
-    ];
-    markers.forEach((item, index) => {
-      const yy = 36 + index * 28;
-      const line = document.createElementNS(ns, 'line');
-      line.setAttribute('x1', left + 4); line.setAttribute('x2', left + plotW - 5);
-      line.setAttribute('y1', yy); line.setAttribute('y2', yy);
-      line.setAttribute('stroke', item.color); line.setAttribute('stroke-width', '2.5');
-      line.setAttribute('stroke-dasharray', index === 0 ? 'none' : '8 5');
-      line.setAttribute('opacity', '.95'); svg.append(line);
-      const arrow = document.createElementNS(ns, 'path');
-      arrow.setAttribute('d', 'M ' + (left + plotW - 15) + ' ' + (yy - 8) + ' L ' + (left + plotW - 4) + ' ' + yy + ' L ' + (left + plotW - 15) + ' ' + (yy + 8));
-      arrow.setAttribute('fill', 'none'); arrow.setAttribute('stroke', item.color);
-      arrow.setAttribute('stroke-width', '3'); arrow.setAttribute('stroke-linecap', 'round');
-      arrow.setAttribute('stroke-linejoin', 'round'); svg.append(arrow);
-      const bg = document.createElementNS(ns, 'rect');
-      bg.setAttribute('x', left + 12); bg.setAttribute('y', yy - 11);
-      bg.setAttribute('width', 210); bg.setAttribute('height', 22);
-      bg.setAttribute('rx', 5); bg.setAttribute('fill', '#091522');
-      bg.setAttribute('stroke', item.color); bg.setAttribute('stroke-width', '1'); svg.append(bg);
-      const label = document.createElementNS(ns, 'text');
-      label.setAttribute('x', left + 20); label.setAttribute('y', yy + 4);
-      label.setAttribute('fill', item.color); label.setAttribute('font-size', '12');
-      label.setAttribute('font-weight', '900');
-      label.textContent = item.label + '  ₹' + showNumber(item.value); svg.append(label);
-    });
+    if (showOptionPriceLevels) {
+      const markers = buildOptionPriceLevelMarkers(chartSetupLevels, y);
+      markers.forEach(item => {
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', left); line.setAttribute('x2', left + plotW);
+        line.setAttribute('y1', item.y); line.setAttribute('y2', item.y);
+        line.setAttribute('stroke', item.color); line.setAttribute('stroke-width', '2.4');
+        line.setAttribute('stroke-dasharray', item.dash); line.setAttribute('opacity', '.98');
+        line.setAttribute('pointer-events', 'none'); svg.append(line);
+        const label = document.createElementNS(ns, 'text');
+        label.setAttribute('x', left + plotW + 82); label.setAttribute('y', item.y - 5);
+        label.setAttribute('text-anchor', 'end');
+        label.setAttribute('fill', item.color); label.setAttribute('font-size', '12');
+        label.setAttribute('font-weight', '900');
+        label.textContent = item.label + ' ₹' + showNumber(item.value); svg.append(label);
+      });
+    } else {
+      const markers = buildOptionPriceLevelMarkers(chartSetupLevels, value => 36 + (value === Number(chartSetupLevels.entry) ? 0 : value === Number(chartSetupLevels.stopLoss) ? 28 : 56));
+      markers.forEach(item => {
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', left + 4); line.setAttribute('x2', left + plotW - 5);
+        line.setAttribute('y1', item.y); line.setAttribute('y2', item.y);
+        line.setAttribute('stroke', item.color); line.setAttribute('stroke-width', '2.5');
+        line.setAttribute('stroke-dasharray', item.dash); line.setAttribute('opacity', '.95'); svg.append(line);
+        const label = document.createElementNS(ns, 'text');
+        label.setAttribute('x', left + 20); label.setAttribute('y', item.y + 4);
+        label.setAttribute('fill', item.color); label.setAttribute('font-size', '12');
+        label.setAttribute('font-weight', '900');
+        label.textContent = item.label + ' ₹' + showNumber(item.value); svg.append(label);
+      });
+    }
   }
   // Day-wise partitions use the exchange's IST calendar date. Every candle's
   // native SVG tooltip carries its exact YYYY-MM-DD HH:mm IST timestamp.

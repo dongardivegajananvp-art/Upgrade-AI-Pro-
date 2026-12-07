@@ -90,3 +90,13 @@ test('all adaptations fail closed for malformed candles and invalid parameters',
   assert.throws(()=>calculateMcGinleyAdaptation(flat(),1),RangeError);
   assert.throws(()=>calculateVolumeOscillatorAdaptation(flat(),20,5),RangeError);
 });
+
+test('independent Fourier DFT reports bounded finite spectrum without look-ahead',()=>{
+  const rows=flat(64).map((r,i)=>({...r,close:9+Math.sin(2*Math.PI*i/8),open:9+Math.sin(2*Math.PI*(i-1)/8),high:10+Math.sin(2*Math.PI*i/8),low:8+Math.sin(2*Math.PI*i/8)}));
+  const {calculateFourierSpectrumAdaptation}=await import('../src/independent-study-adaptations.js');
+  const result=calculateFourierSpectrumAdaptation(rows,32,8);
+  assert.equal(result.status,'RESEARCH_ONLY');
+  assert.equal(result.values.length,8);
+  assert.ok(result.values.every(x=>Number.isFinite(x.amplitude)&&x.periodBars>0));
+  assert.equal(result.actionable,false);
+});

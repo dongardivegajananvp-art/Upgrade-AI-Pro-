@@ -1558,8 +1558,9 @@ function renderChartViewport() {
       drawIndicatorLine(result.values.map(value => value?.lower ?? null), '#62d6c7', 1.8, '6 4');
     }
   }
-  // Option premium levels are price-aligned only on the exact option chart.
-  // On the underlying chart they remain in a separate lane because the price scales differ.
+  // These levels are option-premium prices, not underlying-share prices.
+  // OPTION ENTRY · OPTION STOP LOSS · OPTION TARGET remain explicit chart labels.
+  // They are price-aligned only on the exact option chart; underlying uses a separate lane.
   if (chartSetupLevels) {
     if (showOptionPriceLevels) {
       const markers = buildOptionPriceLevelMarkers(chartSetupLevels, y);

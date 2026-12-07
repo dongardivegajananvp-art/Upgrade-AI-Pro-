@@ -186,7 +186,7 @@ async function viewActiveOptionChart(row) {
   const contract=String(row?.contract||'');
   if(!/^NSE:[A-Z0-9&._-]+$/.test(contract)) return;
   const generation=++chartViewGeneration;
-  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;
+  chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;chartInterval='5m';\n  const intervalControl=document.querySelector('#chart-interval');if(intervalControl){intervalControl.value='5m';intervalControl.disabled=true;}
   chartSetupLevels={
     entry:Number(row.entry),stopLoss:Number(row.stopLoss),target:Number(row.target)
   };

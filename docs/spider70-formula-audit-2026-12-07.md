@@ -73,11 +73,29 @@ The release notes point to a separate `User/Settings/CandlePattern.Ini` for the 
 
 A separate “boring candle” feature is described as a candle whose body is below a configured percentage. The exact percentage is user-configurable; support/resistance interpretation at prior tops/bottoms is descriptive, not a complete trading formula.
 
-## Named studies with insufficient formula detail
+## Independent generic formula adaptations (research-only)
 
-The release notes name Vortex, WaveTrend, GannLevels, VolumeOsc, RMI, McGinley Dynamic, and Fourier Transform. The retrieved unprotected material does not provide complete parameterized formulas for these studies. A separate feature list mentions Chandelier Exit, but the exact formula/parameters are also not established in the extracted manual set.
+A separate module, `src/independent-study-adaptations.js`, and deterministic tests were added on this audit branch. These are explicit textbook-style implementations with configurable parameters; they are **not Spider70 formula recovery**, are not wired to the Entry worker/scanner, and return `actionable:false`.
 
-Disposition: **RESEARCH / SPECIFICATION PENDING**. Do not implement guessed formulas under Spider names. If later adopted, document a canonical public formula, parameter defaults, source attribution, numerical fixtures, warm-up behaviour, missing-data semantics and out-of-sample validation; label it as an independent implementation, not Spider parity.
+| Study | Independent implementation | Default parameters |
+|---|---|---|
+| Vortex | Rolling positive/negative movement divided by true-range sum | 14 |
+| WaveTrend | Typical price, EMA channel/deviation, CI, EMA WT1 and SMA WT2 | 10 / 21 / 4 |
+| RMI | Wilder RSI of close momentum over a configurable lag | momentum 5 / RSI 14 |
+| McGinley Dynamic | Recursive McGinley formula, SMA-seeded | 14 |
+| Chandelier Exit | Rolling HHV/LLV ± Wilder ATR multiple | 22 / 3 |
+| N-bar VWAP | Rolling volume-weighted typical price | 10 |
+| Volume Oscillator | Percentage difference of fast/slow EMA volume | 5 / 20 |
+| Fourier spectrum | Bounded single-window DFT of demeaned closes | 32 bars / 8 harmonics |
+| Eight named candle patterns | Shape-only textbook candidates with explicit configurable body/shadow thresholds | body ≤35% range; long shadow ≥2× body; harami body ≤60% of prior body |
+
+All outputs are research-only. No pattern or indicator is allowed to filter or create live Entry candidates. The candle adaptations intentionally omit unknown source-specific trend, gap, colour and confirmation settings; they do not claim the missing `CandlePattern.Ini` thresholds. The N-bar VWAP uses typical price and volume weighting as a generic convention and is not claimed as Spider P6 parity.
+
+**Still intentionally unresolved:** GannLevels has multiple incompatible conventions (anchor, angle scale, price/time unit and projection rules); the source provides no usable parameter set. Exact Spider candle-pattern parity, exact P6 VWAP parity, and protected query logic cannot be inferred from names. These are not blockers for the independent generic module.
+
+## QRY5 disposition
+
+Per the user's explicit instruction, the 22 AES-256 protected QRY5 files are **SKIPPED**. No password, password recovery, cracking, bypass, reverse engineering or extraction attempt will be made. Exact QRY5 parity is out of scope and will not be requested again.
 
 ## Protected QRY5 and executable boundaries
 
@@ -103,13 +121,13 @@ Existing work remains unchanged:
 |---|---|---|
 | Split archive reconstruction and integrity | **COMPLETED** | No further work. Preserve original OneDrive parts. |
 | Unprotected formula workbook inventory | **COMPLETED** | No further work except the ambiguities listed above. |
-| Eight candle-pattern exact rules | **PENDING** | Obtain the missing CandlePattern.INI or a legitimate unprotected specification/export. |
-| Vortex / WaveTrend / GannLevels / VolumeOsc / RMI / McGinley / Fourier / Chandelier formulas | **PENDING** | Obtain full formula/parameter specifications; do not infer from names. |
-| N-bar VWAP P6 parity | **PENDING** | Confirm price basis, volume weighting, bar count, offset and zero-volume behaviour. |
+| Generic eight candle-pattern shapes | **COMPLETED (RESEARCH-ONLY)** | Independent configurable shape detection is tested; exact Spider thresholds remain unclaimed. |
+| Generic Vortex / WaveTrend / VolumeOsc / RMI / McGinley / Fourier / Chandelier adaptations | **COMPLETED (RESEARCH-ONLY)** | Independent formulas and deterministic tests added; no Spider parity or live wiring. |\n| GannLevels | **PENDING / NOT GUESSED** | Requires an explicit anchor, angle/price-time scale and projection convention. |
+| Generic rolling N-bar VWAP | **COMPLETED (RESEARCH-ONLY)** | Typical-price × volume / volume sum, configurable N; exact Spider P6 parity remains unclaimed. |
 | E1 formula parity | **PENDING** | Resolve multiply-vs-divide contradiction from an authoritative source. |
-| Protected QRY5 exact parity | **BLOCKED** | Legitimate password or unprotected query exports required. |
+| Protected QRY5 exact parity | **SKIPPED (USER DECISION)** | No further work; no password/export will be requested. |
 | Spider Strategy Tester parity | **NOT IMPLEMENTED** | Separate historical-testing scope; daily-only manual is not a live-entry spec. |
 
 ## Acceptance boundary
 
-This is a documentation-only audit. It makes no production code change and does not alter any previously completed feature. No PR should be merged or deployed on the basis of this document alone. Any future research implementation requires isolated deterministic tests and must remain non-actionable until separately reviewed.
+This audit branch contains an isolated generic research-only adaptation module and deterministic tests in addition to the source-audit documentation. No production strategy, Entry, scanner, FYERS, order, or previously completed indicator code is changed. The new studies are not imported by the live Entry path. Exact Spider parity remains unclaimed. Do not merge or deploy until branch CI/Verify checks pass and the diff is reviewed.

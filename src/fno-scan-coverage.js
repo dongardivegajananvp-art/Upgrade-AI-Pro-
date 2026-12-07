@@ -48,7 +48,8 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
   const strategyEvaluations=LIVE_FNO_STRATEGIES.map(strategy=>{
     const perSymbol=rows.filter(row=>row.historyVerified).flatMap(row=>{
       const matches=row.strategyLedger.filter(item=>item?.strategy===strategy);
-      if(!matches.length)return [];
+      // A missing strategy row on an otherwise history-verified symbol is a
+      // coverage miss, not an invisible omission. Keep it in the denominator.
       const status=matches.some(item=>item.status==='DETECTED')?'DETECTED':
         matches.some(item=>item.status==='REJECTED')?'REJECTED':'BLOCKED';
       return [{symbol:row.symbol,status}];

@@ -78,22 +78,18 @@ export function calculateWaveTrendAdaptation(rows, channelLength=10, averageLeng
 }
 
 export function calculateRmiAdaptation(rows, momentumLength=5, period=14) {
-  const error=validate(rows,momentumLength+period+1); if(error)return unavailable(error);
+  const error=validate(rows,momentumLength+period); if(error)return unavailable(error);
   if(!Number.isInteger(momentumLength)||!Number.isInteger(period)||momentumLength<1||period<2)throw new RangeError('invalid RMI periods');
-  const close=rows.map(r=>Number(r.close)),momentum=close.map((v,i)=>i<momentumLength?null:v-close[i-momentumLength]);
-  const gains=[],losses=[];
-  for(let i=0;i<momentum.length;i++){if(i===0||momentum[i]===null||momentum[i-1]===null){gains.push(null);losses.push(null);}else{const d=momentum[i]-momentum[i-1];gains.push(Math.max(0,d));losses.push(Math.max(0,-d));}}
-  const start=gains.findIndex((v,i)=>i>0&&v!==null&&gains.slice(i-period+1,i+1).length===period&&gains.slice(i-period+1,i+1).every(x=>x!==null));
-  const out=rows.map(()=>null);
-  if(start<0)return research('RMI_INDEPENDENT',{momentumLength,period},out,'RSI of close minus close N bars earlier');
+  const close=rows.map(r=>Number(r.close)),gains=rows.map((_,i)=>i<momentumLength?null:Math.max(0,close[i]-close[i-momentumLength]));
+  const losses=rows.map((_,i)=>i<momentumLength?null:Math.max(0,close[i-momentumLength]-close[i]));
+  const start=momentumLength+period-1,out=rows.map(()=>null);
   let ag=gains.slice(start-period+1,start+1).reduce((a,b)=>a+b,0)/period;
   let al=losses.slice(start-period+1,start+1).reduce((a,b)=>a+b,0)/period;
   const value=()=>al===0?(ag===0?50:100):100-100/(1+ag/al);
   out[start]=value();
   for(let i=start+1;i<rows.length;i++){ag=(ag*(period-1)+gains[i])/period;al=(al*(period-1)+losses[i])/period;out[i]=value();}
-  return research('RMI_INDEPENDENT',{momentumLength,period},out,'Wilder RSI applied to momentum = close[t] - close[t-momentumLength]');
+  return research('RMI_INDEPENDENT',{momentumLength,period},out,'Wilder RSI of N-bar price momentum: U=max(close[t]-close[t-N],0), D=max(close[t-N]-close[t],0)');
 }
-
 export function calculateMcGinleyAdaptation(rows, period=14) {
   const error=validate(rows,period); if(error)return unavailable(error);
   if(!Number.isInteger(period)||period<2)throw new RangeError('period must be >= 2');

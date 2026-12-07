@@ -1688,6 +1688,7 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{
       ...buildHealthStatus({
         market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(Date.now()), sessionDate:getNseSessionDate(),
+        indexEngineEnabled:getIndexEngineState().enabled,
         loadedDate:fnoUniverseLoadedDate, ordersEnabled:tradingEnabled(), authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
@@ -2031,6 +2032,7 @@ runtimeMonitor=createRuntimeMonitor({
     return {
       now,marketSessionOpen:isNseSignalWindow(now),authStatus:getAuthStatus(),market,
       indexFreshCount:countFreshIndexTicks(market.indices||{},now),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,
+      indexEngineEnabled:getIndexEngineState().enabled,
       masterCurrent:isFnoMasterCurrent(),scanner:fnoStrategyScanStats,
       worker:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},rest:getRestDiagnostics(now)
     };

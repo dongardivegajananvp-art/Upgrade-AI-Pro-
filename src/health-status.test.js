@@ -43,3 +43,13 @@ test('closed NSE session keeps market readiness at WAIT even when feed ticks are
   assert.ok(result.marketPipelineReadiness.blockers.includes('NSE_MARKET_CLOSED'));
   assert.equal(result.orders,'DISABLED');
 });
+
+
+test('stock-only readiness does not require index ticks while Index Engine is OFF',()=>{
+  const result=buildHealthStatus({market:{socketStatus:'CONNECTED',indices:{},selectedUnderlying:{fresh:true},selectedOption:{fresh:true}},
+    indexEngineEnabled:false,masterCurrent:true,marketSessionOpen:true,authStatus:{tokenStored:true},scanner:{status:'RUNNING'},
+    rest:{cooldownActive:false,recoveryProbeRequired:false}});
+  assert.equal(result.indexFeed.engineEnabled,false);
+  assert.equal(result.indexFeed.required,false);
+  assert.equal(result.marketPipelineReadiness.blockers.includes('THREE_FRESH_INDEX_TICKS_REQUIRED'),false);
+});

@@ -19,7 +19,7 @@ test('health endpoint reports actual connected feed and fresh index count', () =
   assert.equal(status.marketPipelineReadiness.status, 'WAIT');
   assert.ok(status.marketPipelineReadiness.blockers.includes('FYERS_AUTH_NOT_READY'));
   assert.equal(status.marketData, 'CONNECTED');
-  assert.deepEqual(status.indexFeed, { freshCount: 2, totalCount: 3 });
+  assert.deepEqual(status.indexFeed, { engineEnabled: true, required: true, freshCount: 2, totalCount: 3 });
   assert.equal(status.fnoMaster.status, 'CURRENT');
   assert.equal(status.fno.status, 'ROTATING_LIVE_COVERAGE');
   assert.equal(status.orders, 'DISABLED');
@@ -29,7 +29,7 @@ test('health endpoint does not misreport disconnected or missing feed as connect
   const status = buildHealthStatus({ market: { socketStatus: 'DISCONNECTED', indices: {} } });
   assert.equal(status.ok, true);
   assert.equal(status.marketData, 'DISCONNECTED');
-  assert.deepEqual(status.indexFeed, { freshCount: 0, totalCount: 0 });
+  assert.deepEqual(status.indexFeed, { engineEnabled: true, required: true, freshCount: 0, totalCount: 0 });
   assert.equal(status.fnoMaster.status, 'REFRESH_PENDING');
   assert.equal(status.orders, 'DISABLED');
 });

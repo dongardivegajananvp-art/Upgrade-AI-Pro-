@@ -144,7 +144,7 @@ test('a fresh ledger adapter restores multiple committed active option setups af
     const command = JSON.parse(init.body);
     const script = command[1];
     let result;
-    if (script.includes("redis.call('GET'")) {
+    if (!script.includes('ARGV[2]')) {
       result = { ok: true, ...persisted };
     } else {
       const expected = Number(command[4]);

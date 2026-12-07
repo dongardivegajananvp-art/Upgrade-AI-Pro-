@@ -741,6 +741,9 @@ test('strategy option gate rejects option tick symbol and completed candle times
   const wrongTick=evaluateNineStrategies({...base,optionTick:{...base.optionTick,symbol:'NSE:ABC26NOV150PE'}});
   assert.equal(wrongTick.status,'DATA_UNAVAILABLE_NO_TRADE');
   assert.match(wrongTick.reason,/tick symbol does not match/i);
+  const exchangeOld=evaluateNineStrategies({...base,optionTick:{...base.optionTick,exchangeTime:now/1000-12}});
+  assert.equal(exchangeOld.status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.match(exchangeOld.reason,/Fresh FYERS option premium tick/i);
   const unaligned=evaluateNineStrategies({...base,optionCandles:[{...optionCandles[0],time:optionCandles[0].time+60}]});
   assert.equal(unaligned.status,'DATA_UNAVAILABLE_NO_TRADE');
   assert.match(unaligned.reason,/session-aligned FYERS 5-minute candle/i);

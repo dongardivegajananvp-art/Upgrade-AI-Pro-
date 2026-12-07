@@ -94,7 +94,7 @@ test('indicators match independent hand-calculated reference fixtures',()=>{
   const rsi=calculateRsi(referenceCandles([10,11,12,11,12]),2);
   assert.deepEqual(rsi.values.slice(2),[100,50,75]);
 
-  const macd=calculateMacd(referenceCandles([1,2,4]),1,2,1);
+  const macd=calculateMacd(referenceCandles([1,2,4,8]),1,2,1);
   assert.ok(Math.abs(macd.values[2].macd-(5/6))<1e-12);
   assert.ok(Math.abs(macd.values[2].signal-(5/6))<1e-12);
   assert.ok(Math.abs(macd.values[2].histogram)<1e-12);

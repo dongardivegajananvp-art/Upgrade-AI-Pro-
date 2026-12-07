@@ -87,7 +87,7 @@ test('generic candle patterns identify shape candidates but remain non-actionabl
 test('all adaptations fail closed for malformed candles and invalid parameters',()=>{
   const bad=[{time:1,open:10,high:9,low:8,close:10,volume:1}];
   assert.equal(calculateVortexAdaptation(bad).status,'UNAVAILABLE');
-  assert.equal(calculateRollingNBarVwapAdaptation(flat(),0).status,'UNAVAILABLE');
+  assert.throws(()=>calculateRollingNBarVwapAdaptation(flat(),0),RangeError);
   assert.throws(()=>calculateMcGinleyAdaptation(flat(),1),RangeError);
   assert.throws(()=>calculateVolumeOscillatorAdaptation(flat(),20,5),RangeError);
 });

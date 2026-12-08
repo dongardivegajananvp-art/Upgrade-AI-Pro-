@@ -452,10 +452,13 @@ async function refreshUniverseScan() {
       const title=document.createElement('strong');title.textContent=(scored?'#'+(item.rank||'—'):'CANDIDATE '+(item.rank||'—'))+' '+item.symbol+' · '+item.strategy+' · '+item.side;
       const score=document.createElement('b');score.textContent=scored?item.qualityScore+'/100 · '+item.grade:'UNSCORED PRICE SETUP · OPTION CHECK PENDING';
       head.append(title,score);
+      const regime=String(item.marketRegime||'').toUpperCase();
+      const trend=document.createElement('small');
+      trend.textContent=regime==='TRENDING_BULLISH'?'MARKET TREND: BULLISH':regime==='TRENDING_BEARISH'?'MARKET TREND: BEARISH':regime==='RANGE/NEUTRAL'?'MARKET TREND: SIDEWAYS':regime==='MIXED'?'MARKET TREND: MIXED':'MARKET TREND: NOT CONFIRMED';
       const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
       const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
       const reason=document.createElement('small');reason.textContent='Invalidation: '+(item.invalidation||'Not supplied');
-      card.append(head,evidence,target,reason);
+      card.append(head,trend,evidence,target,reason);
       card.addEventListener('click',()=>void selectCandidateForEntry(item));
       container.append(card);
     }

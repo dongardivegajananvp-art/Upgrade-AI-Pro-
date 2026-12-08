@@ -197,3 +197,34 @@ test('FYERS orderbook readback refuses missing or mismatched protective prices',
   assert.equal(result.confirmed,false);
   assert.match(result.reason,/does not show both/);
 });
+
+test('broker position net quantity zero closes an already protected execution record',async()=>{
+  const journal=makeJournal(makeRecord('FILLED',{
+    filledQuantity:100,averageFillPrice:53.45,positionId:'FY-POS-1',
+    protectedQuantity:100,protectionStatus:'CONFIRMED'
+  }));
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),
+    getPositions:async()=>({positions:[position({netQuantity:0})]}),
+    protectPosition:async()=>{throw new Error('must not reattach protection');},
+    verifyProtection:async()=>({confirmed:true})
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'BROKER_POSITION_CLOSED');
+  assert.equal(journal.row.status,'CLOSED');
+});
+
+test('idle execution journal does not consume FYERS orderbook or position REST requests',async()=>{
+  const journal=makeJournal(makeRecord('PREPARED'));
+  let brokerReads=0;
+  const service=createFyersOrderReconciliationService({
+    journal,
+    getOrderbook:async()=>{brokerReads++;return{orders:[]};},
+    getPositions:async()=>{brokerReads++;return{positions:[]};},
+    protectPosition:async()=>({accepted:true}),
+    verifyProtection:async()=>({confirmed:true})
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.skippedBrokerRead,true);
+  assert.equal(brokerReads,0);
+});

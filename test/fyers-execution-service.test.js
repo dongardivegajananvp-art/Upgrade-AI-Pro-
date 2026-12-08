@@ -79,3 +79,23 @@ test('a prepared AUTO order can resume after readiness recovers without reservin
  const resumed=await service.resumeAuto({setup:setup(),contract:contract()});
  assert.equal(resumed.status,'ACKNOWLEDGED_FILL_NOT_CONFIRMED'); assert.equal(resumed.brokerOrderId,'FY-RESUMED'); assert.equal(submissions,1);
 });
+
+test('an unsubmitted PREPARED order can switch between AUTO and MANUAL without a second reservation',async()=>{
+ const journal=makeJournal(); let ready=false,submissions=0;
+ const service=createFyersExecutionService({
+  journal,getReadiness:async()=>({ready,reason:'WAIT_FOR_LIVE_SWITCH'}),
+  submitOrder:async()=>{submissions++;return{s:'ok',id:'FY-MODE-SWITCH'};}
+ });
+ const auto=await service.prepare({setup:setup(),contract:contract(),mode:'AUTO'});
+ assert.equal(auto.status,'BLOCKED_NOT_SUBMITTED');
+ const manual=await service.prepare({setup:setup(),contract:contract(),mode:'MANUAL'});
+ assert.equal(manual.status,'AWAITING_MANUAL_APPROVAL');
+ assert.equal(manual.record.mode,'MANUAL');
+ ready=true;
+ const approved=await service.approveManual({setup:setup(),contract:contract(),idempotencyKey:manual.prepared.idempotencyKey});
+ assert.equal(approved.status,'ACKNOWLEDGED_FILL_NOT_CONFIRMED');
+ assert.equal(submissions,1);
+ const locked=await service.prepare({setup:setup(),contract:contract(),mode:'AUTO'});
+ assert.equal(locked.status,'DUPLICATE_RESERVATION_NOT_SUBMITTED');
+ assert.equal(submissions,1);
+});

@@ -30,7 +30,7 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
   if (setup.status !== 'ACTIVE') throw new Error('Only an ACTIVE setup can be prepared for execution');
   const setupId = String(setup.id || '').trim();
   const sessionDate = String(setup.sessionDate || '').trim();
-  if (!setupId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(sessionDate)) throw new Error('A stable setup ID and NSE session date are required for idempotency');
+  if (!setupId || !/^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) throw new Error('A stable setup ID and NSE session date are required for idempotency');
   if (!contract || typeof contract !== 'object' || Array.isArray(contract)) {
     throw new TypeError('The current official NSE option contract is required');
   }

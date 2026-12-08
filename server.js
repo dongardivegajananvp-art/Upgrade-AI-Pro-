@@ -1534,6 +1534,72 @@ const server = http.createServer(async (req,res) => {
     });
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/execution/status') {
+    if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus,orderPlacementEnabled:tradingEnabled()});
+    try {
+      const snapshot=await fyersExecutionRuntime.journal.load();
+      const records=snapshot.records.map(row=>({
+        idempotencyKey:row.idempotencyKey,setupId:row.setupId,sessionDate:row.sessionDate,
+        mode:row.mode,status:row.status,orderTag:row.orderTag,symbol:row.symbol,
+        quantity:row.quantity,entry:row.entry,stopLoss:row.stopLoss,target:row.target,
+        brokerOrderId:row.brokerOrderId,filledQuantity:row.filledQuantity,
+        averageFillPrice:row.averageFillPrice,positionId:row.positionId,
+        protectedQuantity:row.protectedQuantity,protectionStatus:row.protectionStatus,
+        lastReason:row.lastReason,updatedAt:row.updatedAt
+      }));
+      return send(res,200,{
+        status:fyersExecutionRuntimeStatus,
+        mode:String(process.env.FYERS_EXECUTION_MODE||'AUTO').toUpperCase()==='MANUAL'?'MANUAL':'AUTO',
+        orderPlacementEnabled:tradingEnabled(),
+        durableJournal:{revision:snapshot.revision,recordCount:records.length},
+        records
+      });
+    } catch(error) {
+      return send(res,503,{status:'EXECUTION_JOURNAL_UNAVAILABLE',reason:String(error?.message||error).slice(0,160),orderPlacementEnabled:tradingEnabled()});
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/execution/prepare') {
+    try {
+      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
+      const body=await readJson(req);
+      const setup=activeSetupLedger.get(String(body.setupId||''));
+      if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND'});
+      const contract=getVerifiedOptionContract(setup.contract);
+      const mode=String(body.mode||process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase();
+      if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
+      const result=await fyersExecutionRuntime.execution.prepare({
+        setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},contract,mode
+      });
+      return send(res,200,{...result,orderPlacementEnabled:tradingEnabled()});
+    } catch(error) {
+      return send(res,400,{status:'EXECUTION_PREPARATION_FAILED',reason:String(error?.message||error).slice(0,180)});
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/execution/approve') {
+    try {
+      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
+      const body=await readJson(req);
+      const setup=activeSetupLedger.get(String(body.setupId||''));
+      if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND'});
+      const contract=getVerifiedOptionContract(setup.contract);
+      const result=await fyersExecutionRuntime.execution.approveManual({
+        setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},
+        contract,idempotencyKey:body.idempotencyKey
+      });
+      return send(res,200,{...result,orderPlacementEnabled:tradingEnabled()});
+    } catch(error) {
+      return send(res,400,{status:'MANUAL_APPROVAL_FAILED',reason:String(error?.message||error).slice(0,180)});
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/execution/reconcile') {
+    try {
+      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
+      const result=await fyersExecutionRuntime.reconciliation.reconcileAll();
+      return send(res,200,{status:'BROKER_RECONCILIATION_COMPLETE',...result});
+    } catch(error) {
+      return send(res,503,{status:'BROKER_RECONCILIATION_UNAVAILABLE',reason:String(error?.message||error).slice(0,180)});
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
   if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {

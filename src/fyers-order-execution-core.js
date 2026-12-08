@@ -28,6 +28,9 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
     throw new TypeError('An active setup is required');
   }
   if (setup.status !== 'ACTIVE') throw new Error('Only an ACTIVE setup can be prepared for execution');
+  const setupId = String(setup.id || '').trim();
+  const sessionDate = String(setup.sessionDate || '').trim();
+  if (!setupId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(sessionDate)) throw new Error('A stable setup ID and NSE session date are required for idempotency');
   if (!contract || typeof contract !== 'object' || Array.isArray(contract)) {
     throw new TypeError('The current official NSE option contract is required');
   }
@@ -38,7 +41,12 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
   }
   const lotSize = finitePositive(contract.lotSize, 'Official lot size');
   const tickSize = finitePositive(contract.tickSize, 'Official tick size');
+  const strike = finitePositive(contract.strike, 'Official strike');
+  const expiry = finitePositive(contract.expiry, 'Official expiry');
+  const side = String(contract.side || '').toUpperCase();
+  const underlying = String(contract.underlying || '').trim().toUpperCase();
   if (!Number.isInteger(lotSize)) throw new TypeError('Official lot size must be an integer');
+  if (!['CE', 'PE'].includes(side) || !underlying) throw new Error('Official option side and underlying must be verified');
 
   const entry = finitePositive(setup.entry, 'Entry');
   const stopLoss = finitePositive(setup.stopLoss, 'Stop loss');
@@ -53,7 +61,7 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
   if (rr < 2 - 1e-9) throw new Error('Minimum reward/risk of 1:2 is not met');
 
   const idempotencyKey = createHash('sha256')
-    .update([setup.id, setup.sessionDate, symbol, entry, stopLoss, target].join('|'))
+    .update([setupId, sessionDate, symbol, entry, stopLoss, target].join('|'))
     .digest('hex');
   const orderTag = 'UAP' + idempotencyKey.slice(0, 17);
 
@@ -61,14 +69,15 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
     mode: selectedMode,
     requiresUserApproval: selectedMode === 'MANUAL',
     idempotencyKey,
-    setupId: String(setup.id || ''),
+    setupId,
     contract: Object.freeze({
       symbol,
       lotSize,
       tickSize,
-      expiry: contract.expiry ?? null,
-      strike: contract.strike ?? null,
-      side: contract.side ?? null
+      expiry,
+      strike,
+      side,
+      underlying
     }),
     quantity: lotSize,
     entry,

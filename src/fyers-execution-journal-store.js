@@ -116,6 +116,10 @@ function validateRecord(row, sessionDate) {
     brokerOrderId: row.brokerOrderId == null ? null : String(row.brokerOrderId).slice(0, 128),
     filledQuantity: Number(row.filledQuantity ?? 0),
     averageFillPrice: row.averageFillPrice == null ? null : Number(row.averageFillPrice),
+    positionId: row.positionId == null ? null : String(row.positionId).slice(0, 128),
+    protectedQuantity: Number(row.protectedQuantity ?? 0),
+    protectionStatus: row.protectionStatus == null ? null : String(row.protectionStatus).slice(0, 40),
+    lastBrokerStatus: row.lastBrokerStatus == null ? null : String(row.lastBrokerStatus).slice(0, 64),
     lastReason: row.lastReason == null ? null : String(row.lastReason).slice(0, 180)
   };
   if (!record.mode || !Number.isFinite(record.createdAt) || !Number.isFinite(record.updatedAt) ||
@@ -126,6 +130,7 @@ function validateRecord(row, sessionDate) {
   if (!Number.isFinite(record.filledQuantity) || record.filledQuantity < 0 || record.filledQuantity > record.quantity) {
     throw new TypeError('Execution filled quantity is invalid');
   }
+  if (!Number.isFinite(record.protectedQuantity) || record.protectedQuantity < 0 || record.protectedQuantity > record.filledQuantity) throw new TypeError('Execution protected quantity is invalid');
   if (record.averageFillPrice !== null && (!Number.isFinite(record.averageFillPrice) || record.averageFillPrice <= 0)) {
     throw new TypeError('Execution average fill price is invalid');
   }
@@ -196,7 +201,7 @@ export function createUpstashExecutionJournalStore({
       if (!Array.isArray(expectedStatuses) || !expectedStatuses.length ||
           expectedStatuses.some(status => !VALID_STATUSES.has(status))) throw new TypeError('Expected execution statuses are invalid');
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new TypeError('Execution transition patch is invalid');
-      const allowedPatch = new Set(['status', 'updatedAt', 'brokerOrderId', 'filledQuantity', 'averageFillPrice', 'lastReason']);
+      const allowedPatch = new Set(['status', 'updatedAt', 'brokerOrderId', 'filledQuantity', 'averageFillPrice', 'positionId', 'protectedQuantity', 'protectionStatus', 'lastBrokerStatus', 'lastReason']);
       for (const field of Object.keys(patch)) if (!allowedPatch.has(field)) throw new TypeError('Execution transition field is not permitted: ' + field);
       if (patch.status !== undefined && !VALID_STATUSES.has(patch.status)) throw new TypeError('Execution transition status is invalid');
       const result = await command(TRANSITION_EXECUTION_SCRIPT, [

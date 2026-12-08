@@ -96,7 +96,8 @@ export function createPaperJournal({ store } = {}) {
         if(!setup?.id) continue;
         const existing=bySetup.get(String(setup.id));
         if(!existing && setup.lastObservedPrice && setup.feedStatus==='FRESH') {
-          const row=createPaperTradeFromSetup(setup);
+          let row=createPaperTradeFromSetup(setup);
+          if(TERMINAL.has(setup.status)) row=closePaperTrade(row,setup);
           bySetup.set(row.setupId,row); changed=true;
         } else if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
           bySetup.set(existing.setupId,closePaperTrade(existing,setup)); changed=true;

@@ -288,14 +288,14 @@ function renderActiveSetups() {
     const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';
     observed.style.color='#9fb1c9';
     const executionRecord=executionStatusCache?.records?.find(item=>item.setupId===row.id)||null;
+    let execution=null;
     if (executionRecord) {
-      const execution=document.createElement('div');
+      execution=document.createElement('div');
       execution.textContent='BROKER EXECUTION · '+executionRecord.mode+' · '+executionRecord.status.replaceAll('_',' ')+
         (executionRecord.filledQuantity>0?' · FILLED '+executionRecord.filledQuantity+'/'+executionRecord.quantity:'')+
         (executionRecord.protectionStatus?' · PROTECTION '+executionRecord.protectionStatus.replaceAll('_',' '):'');
       execution.style.color=executionRecord.protectionStatus==='CONFIRMED'?'#72e5c0':'#f5c46a';
-      card.append(title,status,levels,observed,execution);
-    } else card.append(title,status,levels,observed);
+    }
     if (executionRecord?.mode==='MANUAL' && executionRecord.status==='PREPARED') {
       const approval=document.createElement('div');
       approval.textContent=executionStatusCache?.orderPlacementEnabled
@@ -313,7 +313,9 @@ function renderActiveSetups() {
     }
     const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';
     view.addEventListener('click',()=>void viewActiveOptionChart(row));
-    card.append(title,status,levels,observed,view);panel.append(card);
+    card.append(title,status,levels,observed);
+    if (execution) card.append(execution);
+    card.append(view);panel.append(card);
   }
 }
 function showNumber(value, digits=2) {

@@ -7,6 +7,7 @@ export function createFyersExecutionReadinessEvaluator({
   getFiveMinuteHistory,
   getRestState,
   isAuthenticated,
+  isTradingEnabled,
   isLedgerReady,
   isNseSessionOpen,
   validateCompletedHistory,
@@ -14,7 +15,7 @@ export function createFyersExecutionReadinessEvaluator({
 } = {}) {
   const required = {
     getActiveSetup, getOfficialContract, getMarketTick, getFiveMinuteHistory,
-    getRestState, isAuthenticated, isLedgerReady, isNseSessionOpen,
+    getRestState, isAuthenticated, isTradingEnabled, isLedgerReady, isNseSessionOpen,
     validateCompletedHistory
   };
   for (const [name, fn] of Object.entries(required)) {
@@ -25,6 +26,7 @@ export function createFyersExecutionReadinessEvaluator({
     const at = now();
     if (!isNseSessionOpen(at)) return { ready:false, reason:'OUTSIDE_NSE_SIGNAL_SESSION' };
     if (!isAuthenticated()) return { ready:false, reason:'FYERS_SESSION_NOT_AUTHENTICATED' };
+    if (!isTradingEnabled()) return { ready:false, reason:'LIVE_ORDER_PLACEMENT_SWITCH_OFF' };
     if (!isLedgerReady()) return { ready:false, reason:'DURABLE_ACTIVE_SETUP_LEDGER_NOT_READY' };
 
     const setup = getActiveSetup(String(setupId || ''));

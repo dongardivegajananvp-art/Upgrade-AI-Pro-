@@ -362,6 +362,13 @@ function startFnoStrategyScanner() {
     fnoStrategyScanStats.lastPollAt=new Date().toISOString();
     if (fnoStrategyScanBusy) return;
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
+    if (isNseSignalWindow(Date.now())) {
+      const socketState=getMarketData().socketStatus;
+      if (!['CONNECTING','CONNECTED'].includes(socketState)) {
+        const restarted=startMarketSocket();
+        console.info('[FYERS_SCANNER] NSE session active; market socket start checked:', JSON.stringify({priorStatus:socketState,status:restarted.status}));
+      }
+    }
     if (!isNseSignalWindow(Date.now())) {
       fnoStrategyScanStats.status='OUTSIDE_NSE_SESSION';
       fnoStrategyScanStats.lastReason='Signal generation is paused outside the regular NSE session; active setup monitoring continues until market close';

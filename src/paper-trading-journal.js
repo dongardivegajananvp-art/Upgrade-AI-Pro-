@@ -1,0 +1,111 @@
+// Independent paper-trading journal. This module has no broker transport or broker-state dependency.
+const TERMINAL = new Set(['TARGET_HIT','STOP_LOSS_HIT']);
+const clone = value => JSON.parse(JSON.stringify(value));
+function validText(value, field) {
+  const text=String(value??'').trim();
+  if (!text) throw new TypeError(field+' is required');
+  return text;
+}
+function finitePrice(value, field) {
+  const price=Number(value);
+  if (!Number.isFinite(price)||price<=0) throw new TypeError(field+' must be a positive finite price');
+  return price;
+}
+export function createPaperTradeFromSetup(setup, { createdAt = new Date().toISOString() } = {}) {
+  if (!setup || typeof setup!=='object') throw new TypeError('A verified active setup is required');
+  const id=validText(setup.id,'setup id');
+  const contract=validText(setup.contract,'option contract');
+  const underlying=validText(setup.underlying,'underlying');
+  const entry=finitePrice(setup.entry,'entry');
+  const stopLoss=finitePrice(setup.stopLoss,'stop loss');
+  const target=finitePrice(setup.target,'target');
+  const risk=entry-stopLoss, reward=target-entry;
+  if (!(risk>0&&reward/risk>=2)) throw new Error('Paper trade requires a valid minimum 1:2 fixed risk plan');
+  return {
+    id:'PAPER:'+id, setupId:id, sessionDate:validText(setup.sessionDate,'session date'),
+    underlying, contract, strategy:validText(setup.strategy||'VERIFIED_STRATEGY','strategy'),
+    optionSide:setup.optionSide||null, strike:setup.strike??null, expiry:setup.expiry??null,
+    quantity:Math.max(1,Number(setup.lotSize)||1),
+    entryPrice:entry, stopLoss, target, rr:Number((reward/risk).toFixed(4)),
+    entryAt:createdAt, exitPrice:null, exitAt:null, exitReason:null,
+    status:'OPEN', pnlPoints:null, fillModel:'SIMULATED_AT_STRATEGY_ENTRY',
+    broker:'NONE', brokerOrderId:null, updatedAt:createdAt
+  };
+}
+export function closePaperTrade(trade, setup, { closedAt = new Date().toISOString() } = {}) {
+  if (!trade || trade.status!=='OPEN' || !setup || !TERMINAL.has(setup.status)) return trade;
+  const exit=finitePrice(setup.exitPrice,'paper exit');
+  return {
+    ...trade, status:setup.status, exitPrice:exit, exitAt:setup.closedAt||closedAt,
+    exitReason:setup.status, pnlPoints:Number((exit-trade.entryPrice).toFixed(4)),
+    updatedAt:closedAt
+  };
+}
+export function calculatePaperAnalytics(trades=[]) {
+  const rows=Array.isArray(trades)?trades:[];
+  const closed=rows.filter(row=>row.status!=='OPEN'&&Number.isFinite(Number(row.pnlPoints)));
+  const wins=closed.filter(row=>Number(row.pnlPoints)>0);
+  const losses=closed.filter(row=>Number(row.pnlPoints)<0);
+  const grossProfit=wins.reduce((sum,row)=>sum+Number(row.pnlPoints),0);
+  const grossLoss=Math.abs(losses.reduce((sum,row)=>sum+Number(row.pnlPoints),0));
+  const pnl=closed.reduce((sum,row)=>sum+Number(row.pnlPoints),0);
+  const byStrategy={};
+  for(const row of closed) {
+    const key=String(row.strategy||'UNKNOWN');
+    const group=byStrategy[key]||(byStrategy[key]={trades:0,wins:0,losses:0,pnlPoints:0});
+    group.trades++; if(Number(row.pnlPoints)>0)group.wins++; if(Number(row.pnlPoints)<0)group.losses++;
+    group.pnlPoints=Number((group.pnlPoints+Number(row.pnlPoints)).toFixed(4));
+  }
+  for(const group of Object.values(byStrategy)) group.winRate=group.trades?Number((group.wins/group.trades*100).toFixed(2)):null;
+  return {
+    totalTrades:rows.length, openTrades:rows.filter(row=>row.status==='OPEN').length,
+    closedTrades:closed.length,wins:wins.length,losses:losses.length,
+    winRate:closed.length?Number((wins.length/closed.length*100).toFixed(2)):null,
+    netPnlPoints:Number(pnl.toFixed(4)),grossProfitPoints:Number(grossProfit.toFixed(4)),
+    grossLossPoints:Number(grossLoss.toFixed(4)),
+    profitFactor:grossLoss>0?Number((grossProfit/grossLoss).toFixed(3)):grossProfit>0?null:null,
+    strategies:byStrategy
+  };
+}
+export function createPaperJournal({ store } = {}) {
+  if(!store||typeof store.load!=='function'||typeof store.replace!=='function') throw new TypeError('A durable paper journal store is required');
+  let revision=null, trades=[], ready=false, queue=Promise.resolve();
+  const state=()=>({ready,revision,trades:clone(trades),analytics:calculatePaperAnalytics(trades)});
+  async function restore() {
+    const loaded=await store.load();
+    revision=loaded.revision; trades=loaded.trades; ready=true;
+    return state();
+  }
+  function serialize(work) {
+    const next=queue.then(work);
+    queue=next.catch(()=>{});
+    return next;
+  }
+  async function persist(next) {
+    const result=await store.replace({expectedRevision:revision,trades:next});
+    if(!result.ok) { ready=false; throw new Error(result.reason||'PAPER_JOURNAL_WRITE_FAILED'); }
+    revision=result.revision; trades=result.trades;
+    return state();
+  }
+  async function syncSetups(setups=[]) {
+    return serialize(async()=>{
+      if(!ready) throw new Error('PAPER_JOURNAL_NOT_READY');
+      const bySetup=new Map(trades.map(row=>[row.setupId,row]));
+      let changed=false;
+      for(const setup of setups) {
+        if(!setup?.id) continue;
+        const existing=bySetup.get(String(setup.id));
+        if(!existing && setup.lastObservedPrice && setup.feedStatus==='FRESH') {
+          const row=createPaperTradeFromSetup(setup);
+          bySetup.set(row.setupId,row); changed=true;
+        } else if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
+          bySetup.set(existing.setupId,closePaperTrade(existing,setup)); changed=true;
+        }
+      }
+      if(!changed) return state();
+      const next=[...bySetup.values()].sort((a,b)=>String(a.entryAt).localeCompare(String(b.entryAt)));
+      return persist(next);
+    });
+  }
+  return Object.freeze({state,restore,syncSetups});
+}

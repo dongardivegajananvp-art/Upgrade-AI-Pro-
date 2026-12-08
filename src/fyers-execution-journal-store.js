@@ -28,6 +28,19 @@ local existing = state.records[row.idempotencyKey]
 if existing then
   return cjson.encode({ ok=true, inserted=false, record=existing, revision=tonumber(state.revision or 0) })
 end
+local brokerActiveStatuses = {
+  SUBMISSION_STARTED=true, SUBMISSION_UNCERTAIN=true, ACKNOWLEDGED=true,
+  PARTIALLY_FILLED=true, FILLED=true, EXIT_PENDING=true, RECONCILIATION_REQUIRED=true
+}
+for existingId, existingRow in pairs(state.records) do
+  if existingId ~= row.idempotencyKey and existingRow.symbol == row.symbol and brokerActiveStatuses[existingRow.status] then
+    return cjson.encode({
+      ok=true, inserted=false, conflict=true,
+      reason='CONTRACT_ALREADY_HAS_BROKER_EXECUTION',
+      record=existingRow, revision=tonumber(state.revision or 0)
+    })
+  end
+end
 local count = 0
 for _ in pairs(state.records) do count = count + 1 end
 if count >= tonumber(ARGV[2]) then
@@ -192,7 +205,7 @@ export function createUpstashExecutionJournalStore({
         throw new Error('EXECUTION_JOURNAL_CAPACITY_REACHED');
       }
       if (!result.ok) throw new Error('Execution journal reserve failed: ' + String(result.reason || 'UNKNOWN'));
-      return { inserted: Boolean(result.inserted), record: validateRecord(result.record, session), revision: Number(result.revision) };
+      return { inserted: Boolean(result.inserted), conflict:Boolean(result.conflict), reason:result.reason||null, record: validateRecord(result.record, session), revision: Number(result.revision) };
     },
     async transition({ idempotencyKey, expectedVersion, expectedStatuses, patch } = {}) {
       const id = requiredText(idempotencyKey, 'idempotency key', 128);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoginUrl, verifyLoginState, consumeLoginState, getAuthStatus, exchangeAuthCode, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, createRestSafetyCookie, restoreRestSafetyCookie } from './fyers-auth.js';
+import { createLoginUrl, verifyLoginState, consumeLoginState, getAuthStatus, exchangeAuthCode, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, createRestSafetyCookie, restoreRestSafetyCookie, shouldReuseAuthenticatedSession } from './fyers-auth.js';
 
 test('FYERS login URL includes configured redirect and cryptographic state',()=>{
  const login=createLoginUrl({appId:'TEST-100',redirectUri:'https://example.test/api/fyers/auth/callback'});
@@ -21,6 +21,12 @@ test('missing OAuth configuration is rejected',()=>{
 test('auth status never claims market data is connected before authentication',()=>{
  assert.equal(getAuthStatus().status,'NOT_AUTHENTICATED');
 });
+test('valid browser access session is reusable without a refresh token',()=>{
+ assert.equal(shouldReuseAuthenticatedSession({hasSession:true,auth:{tokenStored:true,refreshTokenStored:false}}),true);
+ assert.equal(shouldReuseAuthenticatedSession({hasSession:false,auth:{tokenStored:true,refreshTokenStored:true}}),false);
+ assert.equal(shouldReuseAuthenticatedSession({hasSession:true,auth:{tokenStored:false,refreshTokenStored:true}}),false);
+});
+
 test('FYERS session survives process-memory loss through an encrypted HttpOnly cookie payload',async()=>{
  const originalFetch=globalThis.fetch;
  let requestCount=0;

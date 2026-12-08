@@ -308,7 +308,9 @@ export function getAuthStatus(now = Date.now()) {
 }
 
 export function shouldReuseAuthenticatedSession({ auth, hasSession } = {}) {
-  return Boolean(hasSession && auth?.tokenStored && auth?.refreshTokenStored);
+  // A valid encrypted access-session cookie is sufficient for this trading day.
+  // Do not require a refresh token: FYERS may disable refresh-token API access.
+  return Boolean(hasSession && auth?.tokenStored);
 }
 
 export function getAccessTokenForServer() { return accessToken; }

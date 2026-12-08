@@ -5,7 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed, tradingEnabled } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
-import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, restoreRefreshSessionCookie, refreshAccessToken, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
+import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
@@ -101,8 +101,6 @@ let fnoUniverseLoadRetryAt = 0;
 let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
 let activeSetupMonitorTimer = null;
-let fyersRefreshRetryAt = 0;
-let fyersRefreshMonitorTimer = null;
 let fyersRefreshSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
@@ -1354,50 +1352,10 @@ async function restoreFyersRuntimeAtStartup() {
     return;
   } else sharedFyersSafetyStateReady=true;
 
-  const store=fyersAuthSessionStoreConfiguration.store;
-  if (!store) {
-    console.info('[FYERS_OAUTH] no durable server refresh-session store configured; encrypted browser-cookie recovery remains available');
-    return;
-  }
-  try {
-    const encrypted=await store.read();
-    if (!encrypted) {
-      console.info('[FYERS_OAUTH] no saved server refresh session; awaiting one-time FYERS OAuth login');
-      return;
-    }
-    const restored=restoreRefreshSessionCookie(encrypted,{appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
-    if (!restored) {
-      console.warn('[FYERS_OAUTH] saved refresh session is expired or invalid; fresh FYERS OAuth login required');
-      return;
-    }
-    const refreshed=await refreshAccessToken({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,pin:process.env.FYERS_PIN});
-    await persistFyersRefreshSession('startup-refresh');
-    const market=ensureFyersMarketStarted();
-    console.info('[FYERS_OAUTH] server-side session recovery completed:',JSON.stringify({refreshed:Boolean(refreshed.refreshed),marketStatus:market.status,tokenValue:'WITHHELD'}));
-  } catch(error) {
-    console.error('[FYERS_OAUTH] startup session recovery failed; live market startup remains held:',String(error?.message||error).slice(0,180));
-  }
-}
-function startFyersRefreshMonitor() {
-  if(fyersRefreshMonitorTimer || !process.env.FYERS_PIN?.trim()) return;
-  fyersRefreshMonitorTimer=setInterval(async()=>{
-    if(Date.now()<fyersRefreshRetryAt) return;
-    const auth=getAuthStatus();
-    if(!auth.refreshTokenStored) return;
-    try {
-      const result=await refreshAccessToken({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,pin:process.env.FYERS_PIN});
-      if(result.refreshed) {
-        fyersRefreshRetryAt=0;
-        await persistFyersRefreshSession('background-refresh');
-        console.info('[FYERS_OAUTH] background access-token refresh succeeded; token value withheld');
-      }
-    } catch(error) {
-      const message=String(error?.message||error);
-      if(!/already in progress/.test(message)) fyersRefreshRetryAt=Date.now()+5*60*1000;
-      console.warn('[FYERS_OAUTH] background refresh unavailable; OAuth reconnect may be required:',message.slice(0,180));
-    }
-  },60_000);
-  fyersRefreshMonitorTimer.unref?.();
+  // FYERS currently disables its refresh-token endpoint for this app's compliance context.
+  // Never call the unsupported endpoint during startup. The authenticated browser restores
+  // the still-valid encrypted access-session cookie; if it is absent/expired, require OAuth.
+  console.info('[FYERS_OAUTH] startup ready; waiting for a valid encrypted browser access-session cookie or official OAuth login; refresh-token API is not called');
 }
 
 function ensureFyersMarketStarted() {
@@ -1405,7 +1363,6 @@ function ensureFyersMarketStarted() {
   const hasDurableUrl=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim());
   const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
-  startFyersRefreshMonitor();
   const market = startMarketSocket();
   // Stock Engine is continuous. Index Engine is explicitly opt-in per user request.
   startActiveSetupMonitor();
@@ -1489,33 +1446,7 @@ const server = http.createServer(async (req,res) => {
   const requestCookies = parseCookies(req.headers.cookie || '');
   const appId=process.env.FYERS_APP_ID, appSecret=process.env.FYERS_SECRET_KEY;
   let hasFyersSession=Boolean(requestCookies.fyers_session && restoreSessionCookie(requestCookies.fyers_session,{appId,appSecret}));
-  const hasRefreshSession=Boolean(requestCookies.fyers_refresh && restoreRefreshSessionCookie(requestCookies.fyers_refresh,{appId,appSecret}));
-  let refreshedThisRequest=false;
-  if(hasRefreshSession && process.env.FYERS_PIN?.trim() && Date.now()>=fyersRefreshRetryAt) {
-    // refreshAccessToken enforces the five-minute expiry safety window and single-flight guard.
-    try {
-      const result=await refreshAccessToken({appId,appSecret,pin:process.env.FYERS_PIN});
-      refreshedThisRequest=Boolean(result.refreshed);
-      if(refreshedThisRequest) {
-        fyersRefreshRetryAt=0;
-        hasFyersSession=true;
-        await persistFyersRefreshSession('browser-request-refresh');
-        console.info('[FYERS_OAUTH] access token refreshed from encrypted browser refresh session; token value withheld');
-      }
-    } catch(error) {
-      const message=String(error?.message||error);
-      if(!/already in progress/.test(message)) fyersRefreshRetryAt=Date.now()+5*60*1000;
-      console.warn('[FYERS_OAUTH] automatic refresh unavailable; OAuth reconnect required:',message.slice(0,180));
-    }
-  }
   if (hasFyersSession) {
-    if (hasRefreshSession) await persistFyersRefreshSession('browser-session-restore');
-    if(refreshedThisRequest) {
-      res.__fyersSessionCookieFactory=()=>{
-        const session=createSessionCookie({appId,appSecret});
-        return `fyers_session=${session.value}; Max-Age=${session.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax`;
-      };
-    }
     const restoredSafety=restoreRestSafetyCookie(requestCookies.fyers_rest_safety,{appId,appSecret});
     if (restoredSafety) {
       restoreRestSafetyState(restoredSafety);

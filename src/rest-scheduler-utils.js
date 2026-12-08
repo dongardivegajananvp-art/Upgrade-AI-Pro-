@@ -249,6 +249,21 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     optionChain.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return optionChain[0].index;
   }
+  // Once no Entry, aged Account Feed or option-chain request is waiting,
+  // promote the oldest chart that has waited 15s ahead of research and
+  // background scanner work. This gives a user-opened Active Setup chart the
+  // next available shared slot without bypassing any REST budget.
+  const agedCharts = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.CHART &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
+  );
+  if (agedCharts.length) {
+    agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedCharts[0].index;
+  }
+
   // Keep Stock/F&O coverage moving when a continuous stream of display-only
   // chart refreshes is queued. Entry, aged Account Feed and option-chain work
   // remain ahead; scanner jobs are still subject to every shared REST budget.
@@ -261,18 +276,6 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     agedStockScans.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedStockScans[0].index;
-  }
-  // Once no Entry, aged Account Feed, option-chain or aged Stock/F&O scan is
-  // waiting, promote the oldest chart that has waited 15s ahead of research.
-  const agedCharts = eligible.filter(({ job }) =>
-    Number(job.priority || 0) === REST_PRIORITY.CHART &&
-    Number.isFinite(Number(job.enqueuedAt)) &&
-    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
-  );
-  if (agedCharts.length) {
-    agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return agedCharts[0].index;
   }
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {

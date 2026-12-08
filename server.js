@@ -108,7 +108,7 @@ let activeSetupLedgerController = null;
 let fyersExecutionRuntime = null;
 let fyersExecutionReadinessEvaluator = null;
 let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
-let fyersExecutionMode = String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase()==='MANUAL'?'MANUAL':'AUTO';
+let fyersExecutionMode = 'MANUAL'; // User-selected workflow: broker app orders only; API submission is not approved.
 let fyersExecutionResumeBusy = false;
 let fyersExecutionResumeNextAtMs = 0;
 let fyersExecutionReconcileTimer = null;
@@ -1612,34 +1612,11 @@ const server = http.createServer(async (req,res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/execution/mode') {
-    try {
-      const body=await readJson(req);
-      const mode=String(body.mode||'').trim().toUpperCase();
-      if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
-      fyersExecutionMode=mode;
-      let preparedSetups=0;
-      if (fyersExecutionRuntime) {
-        for (const setup of activeSetupLedger.values()) {
-          if (setup.status!=='ACTIVE') continue;
-          try {
-            const contract=getVerifiedOptionContract(setup.contract);
-            await fyersExecutionRuntime.execution.prepare({
-              setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},
-              contract,mode
-            });
-            preparedSetups++;
-          } catch(error) {
-            console.warn('[FYERS_EXECUTION] mode change could not re-prepare active setup:',JSON.stringify({
-              setupId:setup.id,reason:String(error?.message||error).slice(0,140)
-            }));
-          }
-        }
-      }
-      console.info('[FYERS_EXECUTION] execution mode changed:',JSON.stringify({mode,preparedSetups}));
-      return send(res,200,{status:'EXECUTION_MODE_UPDATED',mode:fyersExecutionMode,preparedSetups,orderPlacementEnabled:tradingEnabled()});
-    } catch(error) {
-      return send(res,400,{status:'EXECUTION_MODE_UPDATE_FAILED',reason:String(error?.message||error).slice(0,140)});
-    }
+    const body=await readJson(req);
+    const mode=String(body.mode||'').trim().toUpperCase();
+    if (mode!=='MANUAL') return send(res,409,{status:'API_ORDER_SUBMISSION_DISABLED',mode:'MANUAL',orderPlacementEnabled:false});
+    fyersExecutionMode='MANUAL';
+    return send(res,200,{status:'MANUAL_BROKER_APP_ONLY',mode:'MANUAL',orderPlacementEnabled:false});
   }
   if (req.method === 'GET' && url.pathname === '/api/execution/status') {
     if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus,orderPlacementEnabled:tradingEnabled()});
@@ -1683,20 +1660,7 @@ const server = http.createServer(async (req,res) => {
     }
   }
   if (req.method === 'POST' && url.pathname === '/api/execution/approve') {
-    try {
-      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
-      const body=await readJson(req);
-      const setup=activeSetupLedger.get(String(body.setupId||''));
-      if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND'});
-      const contract=getVerifiedOptionContract(setup.contract);
-      const result=await fyersExecutionRuntime.execution.approveManual({
-        setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},
-        contract,idempotencyKey:body.idempotencyKey
-      });
-      return send(res,200,{...result,orderPlacementEnabled:tradingEnabled()});
-    } catch(error) {
-      return send(res,400,{status:'MANUAL_APPROVAL_FAILED',reason:String(error?.message||error).slice(0,180)});
-    }
+    return send(res,410,{status:'DISABLED_MANUAL_BROKER_APP_ONLY',reason:'Place orders directly in the FYERS app/web UI. This endpoint never submits broker orders.',orderPlacementEnabled:false});
   }
   if (req.method === 'POST' && url.pathname === '/api/execution/reconcile') {
     try {

@@ -120,16 +120,26 @@ export function createFyersOrderReconciliationService({
     }
 
     const positionMatches = positions.filter(position =>
-      position.symbol === record.symbol && position.netQuantity > 0
+      (record.positionId && position.id === record.positionId) ||
+      (!record.positionId && position.symbol === record.symbol && position.productType === 'INTRADAY')
     );
-    if (positionMatches.length !== 1) {
+    if (positionMatches.length === 1 && positionMatches[0].netQuantity === 0 &&
+        record.protectionStatus === 'CONFIRMED') {
+      const result = await transition(record, [record.status], {
+        ...basePatch, status:'CLOSED', positionId:positionMatches[0].id,
+        lastReason:'FYERS position readback confirms net quantity is zero after protected exit'
+      });
+      return { status:result.ok?'BROKER_POSITION_CLOSED':'JOURNAL_TRANSITION_CONFLICT', record:result.record||record };
+    }
+    const openPositions = positionMatches.filter(position => position.netQuantity > 0);
+    if (openPositions.length !== 1) {
       const result = await transition(record,
         [record.status],
         { ...basePatch, status: 'EXIT_PENDING', protectionStatus: 'POSITION_NOT_UNIQUELY_CONFIRMED',
           lastReason: 'Filled quantity observed but matching broker position is not uniquely confirmed' });
       return { status: result.ok ? 'PROTECTIVE_EXIT_POSITION_UNCONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
-    const position = positionMatches[0];
+    const position = openPositions[0];
     const protectQuantity = Math.min(filledQuantity, position.netQuantity);
     if (!position.id || protectQuantity <= 0) {
       const result = await transition(record, [record.status], {
@@ -214,20 +224,24 @@ export function createFyersOrderReconciliationService({
 
   return Object.freeze({
     async reconcileAll() {
-      const [snapshot, orderbook, positionBook] = await Promise.all([journal.load(), getOrderbook(), getPositions()]);
+      const snapshot = await journal.load();
+      const eligible = snapshot.records.filter(record =>
+        ['SUBMISSION_STARTED', 'SUBMISSION_UNCERTAIN', 'ACKNOWLEDGED', 'PARTIALLY_FILLED', 'FILLED', 'EXIT_PENDING', 'RECONCILIATION_REQUIRED'].includes(record.status)
+      );
+      if (!eligible.length) {
+        return { checkedAt:new Date(now()).toISOString(), brokerOrderCount:0, brokerPositionCount:0, results:[], skippedBrokerRead:true };
+      }
+      const [orderbook, positionBook] = await Promise.all([getOrderbook(), getPositions()]);
       const orders = rowsFrom(orderbook, ORDER_ROWS).map(normalizeOrder);
       const positions = rowsFrom(positionBook, POSITION_ROWS).map(normalizePosition);
       const results = [];
-      for (const record of snapshot.records) {
-        if (['SUBMISSION_STARTED', 'SUBMISSION_UNCERTAIN', 'ACKNOWLEDGED', 'PARTIALLY_FILLED', 'FILLED', 'EXIT_PENDING', 'RECONCILIATION_REQUIRED'].includes(record.status)) {
-          results.push(await reconcileRecord(record, orders, positions));
-        }
-      }
+      for (const record of eligible) results.push(await reconcileRecord(record, orders, positions));
       return {
         checkedAt: new Date(now()).toISOString(),
         brokerOrderCount: orders.length,
         brokerPositionCount: positions.length,
-        results
+        results,
+        skippedBrokerRead:false
       };
     }
   });

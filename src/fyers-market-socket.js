@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -312,6 +312,12 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
   const waitMs = Math.max(0, Number(delayMs) || 0);
   socketRateLimitRecoveryTimer = setTimeout(() => {
     socketRateLimitRecoveryTimer = null;
+    const desiredNow = desiredSocketSubscriptions();
+    if (!shouldReconnectSocketForDesiredSubscriptions(desiredNow)) {
+      socketStatus = 'DISCONNECTED';
+      console.info('[FYERS_DATA] reconnect suppressed: no active NSE market subscriptions are desired');
+      return;
+    }
     const now = Date.now();
     if (now < socketRateLimitUntil) {
       scheduleSocketRateLimitRecovery(socketRateLimitUntil - now);
@@ -987,7 +993,10 @@ export function startMarketSocket() {
         rateLimitWaitMs:Math.max(0,socketRateLimitUntil-Date.now())
       }));
       const waitMs=Math.max(0,socketRateLimitUntil-Date.now());
-      if(waitMs>0)scheduleSocketRateLimitRecovery(waitMs);
+      if (!shouldReconnectSocketForDesiredSubscriptions(desiredSocketSubscriptions())) {
+        socketStatus='DISCONNECTED';
+        console.info('[FYERS_DATA] reconnect suppressed after close: no active NSE market subscriptions are desired');
+      } else if(waitMs>0)scheduleSocketRateLimitRecovery(waitMs);
       else {
         socketReconnectAttempt+=1;
         const retryMs=getRecoveryProbeRetryDelayMs(socketReconnectAttempt,2_000,60_000);

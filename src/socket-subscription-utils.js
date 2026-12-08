@@ -315,3 +315,10 @@ export function requeueRejectedSocketSubscriptionOperation(operation, pendingUns
   if (operation?.type === 'subscribe') return { pendingUnsubscribeSymbols: [...new Set(unsubscribe)], pendingSubscribeSymbols: [...new Set([...symbols, ...subscribe])] };
   return { pendingUnsubscribeSymbols: [...new Set(unsubscribe)], pendingSubscribeSymbols: [...new Set(subscribe)] };
 }
+
+
+// Do not reconnect an idle socket when the NSE session is closed and no
+// index/stock/option feeds are desired. This avoids empty connect/close loops.
+export function shouldReconnectSocketForDesiredSubscriptions(desiredSymbols = []) {
+  return Array.isArray(desiredSymbols) && desiredSymbols.some(symbol => typeof symbol === 'string' && symbol.trim().length > 0);
+}

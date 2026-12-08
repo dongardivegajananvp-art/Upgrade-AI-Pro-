@@ -750,6 +750,7 @@ function updateActiveSetupLifecycle(market) {
       .then(result=>{
         if (!result.ok) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
         else for (const item of terminalUpdates) console.info('[OPPORTUNITY_CYCLE] terminal setup durably committed before option pin release:',JSON.stringify({id:item.id,underlying:item.setup.underlying,contract:item.setup.contract,status:item.updated.status,revision:result.revision}));
+        if (result.ok && paperJournal?.state().ready) void paperJournal.syncSetups([...activeSetupLedger.values()]).catch(error=>{paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';console.error('[PAPER_JOURNAL] terminal commit sync failed:',String(error?.message||error).slice(0,140));});
       }).catch(error=>{
         activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
         console.error('[ACTIVE_SETUPS] terminal lifecycle persistence failed; setup remains active and pinned:',String(error?.message||error).slice(0,180));

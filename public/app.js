@@ -58,8 +58,6 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
   if(underlyingNode) underlyingNode.textContent=raw ? display+' · '+raw : '—';
   if(contractNode) contractNode.textContent=contract?.symbol || 'WAITING FOR VERIFIED OPTION CONTRACT';
 }
-let accountRefreshRunning = false;
-let nextAccountFeed = 'POSITIONS';
 let chartCandles = [];
 let chartInterval = '5m';
 let chartLiveCandle = null;

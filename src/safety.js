@@ -18,7 +18,7 @@ export function buildRiskPlan({entry,stopLoss,target,tickSize=0.05}) {
   if(rr<MIN_REWARD_RISK-1e-9)return{status:'NO_TRADE',reason:'Minimum reward/risk 1:2 not met'};
   return{status:'RISK_PLAN_VALID',entry:e,stopLoss:s,target:t,risk,reward,rr:Number(rr.toFixed(2))};
 }
-export function tradingEnabled(){return false;}
+export function tradingEnabled(){return String(process.env.FYERS_LIVE_ORDERS_ENABLED||'').trim().toLowerCase()==='true';}
 export function canAdvanceSetup({underlyingTick,optionTick,contractVerified,candlesComplete,strategyConfirmed,riskPlan,now=Date.now()}){
  const underlying=assessFeed(underlyingTick,now),option=assessFeed(optionTick,now);
  if(!underlying.fresh||!option.fresh)return{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Both underlying and option ticks must be fresh'};

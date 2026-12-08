@@ -428,8 +428,12 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
     const normalizedPriority = Number(priority) || 0;
     const requestMethod=String(options?.method||'GET').toUpperCase();
     const authorization=new Headers(options?.headers||{}).get('authorization')||'';
-    const coalesceKey=buildRestCoalesceKey({method:requestMethod,url:url.href,authorization});
-    const duplicateIndex = findRestQueueDuplicate(restQueue, coalesceKey);
+    // GET requests may be coalesced. Never coalesce POST requests: two distinct
+    // order bodies sent to the same FYERS endpoint must remain independent jobs.
+    const coalesceKey=requestMethod === 'GET'
+      ? buildRestCoalesceKey({method:requestMethod,url:url.href,authorization})
+      : null;
+    const duplicateIndex = coalesceKey ? findRestQueueDuplicate(restQueue, coalesceKey) : -1;
     if (duplicateIndex >= 0) {
       const existing = restQueue[duplicateIndex];
       existing.waiters.push({ resolve, reject });
@@ -440,7 +444,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       }
       return;
     }
-    const inFlight = inFlightRestJobs.get(coalesceKey);
+    const inFlight = coalesceKey ? inFlightRestJobs.get(coalesceKey) : null;
     if (inFlight) {
       inFlight.waiters.push({ resolve, reject });
       return;
@@ -467,6 +471,78 @@ async function fyersGet(base, path, params = {}, priority = 0, source = 'UNCLASS
   if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no upstream request was sent');
   const url = buildFyersUrl(base, path, params);
   return scheduledFetch(url, { method: 'GET', headers: { Authorization: `${appId}:${token}`, Accept: 'application/json' } }, priority, source);
+}
+
+// Submit one explicitly requested FYERS transaction through the same paced,
+// cooldown-aware queue as market data. POSTs are never coalesced or auto-retried.
+// A timeout is therefore an uncertain broker outcome and must be reconciled
+// against the FYERS order book before the caller considers another submission.
+export async function postFyersOrderSync(order) {
+  if (!order || typeof order !== 'object' || Array.isArray(order)) {
+    throw new TypeError('A validated FYERS order payload is required');
+  }
+  const token = getAccessTokenForServer();
+  const appId = process.env.FYERS_APP_ID?.trim();
+  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
+  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no order request was sent');
+  const url = buildFyersUrl(API_BASE, '/orders/sync');
+  return scheduledFetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `${appId}:${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(order)
+  }, REST_PRIORITY.ENTRY, 'fyers-order-submit');
+}
+
+// FYERS position TPSL values are offsets when legType=1. The caller supplies
+// the broker-confirmed average fill and absolute strategy levels; this adapter
+// converts them to offsets and never assumes the planned limit was filled.
+export function buildFyersPositionProtectionRequest({
+  positionId, quantity, averageFillPrice, stopLoss, target
+} = {}) {
+  const id = String(positionId || '').trim();
+  const qty = Number(quantity), fill = Number(averageFillPrice);
+  const sl = Number(stopLoss), tp = Number(target);
+  if (!id) throw new TypeError('A broker-confirmed FYERS positionId is required');
+  if (!Number.isSafeInteger(qty) || qty <= 0) throw new TypeError('Protective quantity must be a positive integer');
+  if (![fill, sl, tp].every(Number.isFinite) || fill <= 0 || sl <= 0 || tp <= fill || sl >= fill) {
+    throw new TypeError('Protective levels must be valid relative to the broker-confirmed average fill');
+  }
+  return {
+    positionId: id,
+    qty,
+    stopLoss: Number((fill - sl).toFixed(8)),
+    takeProfit: Number((tp - fill).toFixed(8)),
+    legType: 1
+  };
+}
+
+export async function patchFyersPositionProtection(input = {}) {
+  const payload = buildFyersPositionProtectionRequest(input);
+  const token = getAccessTokenForServer();
+  const appId = process.env.FYERS_APP_ID?.trim();
+  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
+  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; protective exit request was not sent');
+  const url = buildFyersUrl(API_BASE, '/positions');
+  const response = await scheduledFetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `${appId}:${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      ...payload
+    })
+  }, REST_PRIORITY.ENTRY, 'fyers-position-protection');
+  return {
+    accepted: response?.s === 'ok' && Number(response?.code) === 1102,
+    brokerResponse: response,
+    reason: response?.message || (response?.s === 'ok' ? 'FYERS protective exit response not confirmed' : 'FYERS rejected protective exit')
+  };
 }
 export function buildFyersUrl(base, path, params = {}) {
   const url = new URL(path.replace(/^\/+/, ''), base.endsWith('/') ? base : base + '/');

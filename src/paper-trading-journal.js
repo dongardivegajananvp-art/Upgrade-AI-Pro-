@@ -46,21 +46,22 @@ export function calculatePaperAnalytics(trades=[]) {
   const closed=rows.filter(row=>row.status!=='OPEN'&&Number.isFinite(Number(row.pnlPoints)));
   const wins=closed.filter(row=>Number(row.pnlPoints)>0);
   const losses=closed.filter(row=>Number(row.pnlPoints)<0);
+  const breakeven=closed.filter(row=>Number(row.pnlPoints)===0);
   const grossProfit=wins.reduce((sum,row)=>sum+Number(row.pnlPoints),0);
   const grossLoss=Math.abs(losses.reduce((sum,row)=>sum+Number(row.pnlPoints),0));
   const pnl=closed.reduce((sum,row)=>sum+Number(row.pnlPoints),0);
   const byStrategy={};
   for(const row of closed) {
     const key=String(row.strategy||'UNKNOWN');
-    const group=byStrategy[key]||(byStrategy[key]={trades:0,wins:0,losses:0,pnlPoints:0});
-    group.trades++; if(Number(row.pnlPoints)>0)group.wins++; if(Number(row.pnlPoints)<0)group.losses++;
+    const group=byStrategy[key]||(byStrategy[key]={trades:0,wins:0,losses:0,breakeven:0,pnlPoints:0});
+    group.trades++; if(Number(row.pnlPoints)>0)group.wins++; else if(Number(row.pnlPoints)<0)group.losses++; else group.breakeven++;
     group.pnlPoints=Number((group.pnlPoints+Number(row.pnlPoints)).toFixed(4));
   }
-  for(const group of Object.values(byStrategy)) group.winRate=group.trades?Number((group.wins/group.trades*100).toFixed(2)):null;
+  for(const group of Object.values(byStrategy)) group.winRate=(group.wins+group.losses)?Number((group.wins/(group.wins+group.losses)*100).toFixed(2)):null;
   return {
     totalTrades:rows.length, openTrades:rows.filter(row=>row.status==='OPEN').length,
-    closedTrades:closed.length,wins:wins.length,losses:losses.length,
-    winRate:closed.length?Number((wins.length/closed.length*100).toFixed(2)):null,
+    closedTrades:closed.length,wins:wins.length,losses:losses.length,breakeven:breakeven.length,
+    winRate:(wins.length+losses.length)?Number((wins.length/(wins.length+losses.length)*100).toFixed(2)):null,
     netPnlPoints:Number(pnl.toFixed(4)),grossProfitPoints:Number(grossProfit.toFixed(4)),
     grossLossPoints:Number(grossLoss.toFixed(4)),
     profitFactor:grossLoss>0?Number((grossProfit/grossLoss).toFixed(3)):grossProfit>0?null:null,

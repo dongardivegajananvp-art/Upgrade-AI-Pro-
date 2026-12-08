@@ -7,7 +7,7 @@ test('Upstash paper store loads empty journal and uses a dedicated paper namespa
  const commands=[];
  const fetchImpl=async(url,init)=>{
   const cmd=JSON.parse(init.body);commands.push(cmd);
-  const result=cmd[1].includes("redis.call('GET'")?{ok:true,revision:0,trades:[]}:{ok:true,revision:1,trades:[trade]};
+  const result=cmd[1].includes('nextState')?{ok:true,revision:1,trades:[trade]}:{ok:true,revision:0,trades:[]};
   return {ok:true,status:200,async json(){return{result:JSON.stringify(result)}}};
  };
  const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl});

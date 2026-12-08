@@ -69,3 +69,13 @@ test('manual approval cannot change the prepared setup identity',async()=>{
  const changed=setup(); changed.entry=53.50;
  await assert.rejects(()=>service.approveManual({setup:changed,contract:contract(),idempotencyKey:prepared.prepared.idempotencyKey}),/does not match/);
 });
+
+test('a prepared AUTO order can resume after readiness recovers without reserving a second order',async()=>{
+ const journal=makeJournal(); let ready=false; let submissions=0;
+ const service=createFyersExecutionService({journal,getReadiness:async()=>({ready,reason:'WAIT_FOR_FRESH_FEED'}),submitOrder:async()=>{submissions++;return{s:'ok',id:'FY-RESUMED'};}});
+ const first=await service.prepare({setup:setup(),contract:contract(),mode:'AUTO'});
+ assert.equal(first.status,'BLOCKED_NOT_SUBMITTED'); assert.equal(submissions,0);
+ ready=true;
+ const resumed=await service.resumeAuto({setup:setup(),contract:contract()});
+ assert.equal(resumed.status,'ACKNOWLEDGED_FILL_NOT_CONFIRMED'); assert.equal(resumed.brokerOrderId,'FY-RESUMED'); assert.equal(submissions,1);
+});

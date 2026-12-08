@@ -106,6 +106,8 @@ let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
 let fyersExecutionRuntime = null;
 let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
+let fyersExecutionResumeBusy = false;
+let fyersExecutionResumeNextAtMs = 0;
 let activeSetupLedgerRestorePromise = null;
 let activeSetupLedgerDurabilityStatus = 'LEGACY_BROWSER_RESTORE_REQUIRED';
 let durableLedgerMutationQueue = Promise.resolve();
@@ -780,6 +782,29 @@ function updateActiveSetupLifecycle(market) {
   market.activeSetupLedgerDurability={status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null};
   return market;
 }
+async function resumePendingAutoExecution() {
+  if (!tradingEnabled() || !fyersExecutionRuntime || fyersExecutionResumeBusy ||
+      Date.now() < fyersExecutionResumeNextAtMs) return;
+  fyersExecutionResumeBusy=true;
+  fyersExecutionResumeNextAtMs=Date.now()+15_000;
+  try {
+    const snapshot=await fyersExecutionRuntime.journal.load();
+    const pending=snapshot.records.find(row=>row.mode==='AUTO'&&row.status==='PREPARED'&&activeSetupLedger.get(row.setupId)?.status==='ACTIVE');
+    if (!pending) return;
+    const setup=activeSetupLedger.get(pending.setupId);
+    const contract=getVerifiedOptionContract(setup.contract);
+    const result=await fyersExecutionRuntime.execution.resumeAuto({
+      setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},contract
+    });
+    console.info('[FYERS_EXECUTION] pending AUTO execution re-evaluated:',JSON.stringify({
+      setupId:pending.setupId,status:result.status,orderSwitch:tradingEnabled()?'ENABLED':'DISABLED'
+    }));
+  } catch(error) {
+    console.error('[FYERS_EXECUTION] pending AUTO execution re-evaluation failed:',String(error?.message||error).slice(0,180));
+  } finally {
+    fyersExecutionResumeBusy=false;
+  }
+}
 function startActiveSetupMonitor() {
   if (activeSetupMonitorTimer) return;
   activeSetupMonitorTimer = setInterval(() => {
@@ -788,6 +813,7 @@ function startActiveSetupMonitor() {
     if (![...activeSetupLedger.values()].some(row => row.status === 'ACTIVE')) return;
     // Tick-driven exit monitoring is server-side and independent of browser polling.
     updateActiveSetupLifecycle(getMarketData());
+    void resumePendingAutoExecution();
   }, 1000);
   activeSetupMonitorTimer.unref?.();
 }

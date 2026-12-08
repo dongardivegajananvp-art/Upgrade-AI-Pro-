@@ -70,3 +70,12 @@ test('readiness cannot submit while the production live-order master switch is o
   assert.equal((await disabled.evaluator({setupId:'setup-1',contract})).reason,'LIVE_ORDER_PLACEMENT_SWITCH_OFF');
   assert.equal(disabled.calls.length,0);
 });
+
+test('preflight checks all live gates while keeping the production order switch disabled',async()=>{
+  const disabled=create({isTradingEnabled:()=>false});
+  const result=await disabled.evaluator({setupId:'setup-1',contract,preflight:true});
+  assert.equal(result.ready,true);
+  assert.equal(result.preflightOnly,true);
+  assert.equal(result.orderSwitch,'DISABLED');
+  assert.deepEqual(disabled.calls,['NSE:BHARATFORG','NSE:BHARATFORG26DEC2000CE']);
+});

@@ -15,9 +15,10 @@ const contract = {
   symbol: 'NSE:ABC26DEC100CE',
   lotSize: 25,
   tickSize: 0.05,
-  expiry: '2026-12-31',
+  expiry: 1798675200,
   strike: 100,
-  side: 'CE'
+  side: 'CE',
+  underlying: 'ABC'
 };
 
 test('prepares exactly one official lot with tick-aligned fixed risk and 2R exits', () => {

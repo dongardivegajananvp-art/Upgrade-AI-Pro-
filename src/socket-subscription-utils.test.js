@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize } from './socket-subscription-utils.js';
+import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, shouldReconnectSocketForDesiredSubscriptions, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize } from './socket-subscription-utils.js';
 
 test('20-symbol F&O slice is sent in one bounded SDK batch at the existing one-minute cadence', () => {
   const symbols=Array.from({length:20},(_,i)=>'NSE:SYMBOL'+i+'-EQ');
@@ -36,4 +36,12 @@ test('setup evaluation feed pin helper ignores invalid and duplicate symbols', (
   assert.deepEqual(buildSetupEvaluationSubscriptionSymbols([
     {symbols:['NSE:ABC-EQ','NSE:ABC-EQ','not-a-fyers-symbol',null]}
   ]),['NSE:ABC-EQ']);
+});
+
+
+test('idle socket does not reconnect when no market subscriptions are desired', () => {
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions([]), false);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions(null), false);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:NIFTY50-INDEX']), true);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions(['', 'NSE:ABC-EQ']), true);
 });

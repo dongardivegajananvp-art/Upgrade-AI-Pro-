@@ -326,25 +326,27 @@ function renderActiveSetups() {
         (executionRecord.protectionStatus?' · PROTECTION '+executionRecord.protectionStatus.replaceAll('_',' '):'');
       execution.style.color=executionRecord.protectionStatus==='CONFIRMED'?'#72e5c0':'#f5c46a';
     }
+    let approval=null, approve=null;
     if (executionRecord?.mode==='MANUAL' && executionRecord.status==='PREPARED') {
-      const approval=document.createElement('div');
+      approval=document.createElement('div');
       approval.textContent=executionStatusCache?.orderPlacementEnabled
         ?'MANUAL ORDER · REVIEW LEVELS ABOVE, THEN APPROVE'
         :'MANUAL ORDER PREPARED · LIVE ORDER SWITCH OFF';
       approval.style.cssText='margin-top:6px;color:#f5c46a;font-size:10px;';
       card.append(approval);
       if (executionStatusCache?.orderPlacementEnabled) {
-        const approve=document.createElement('button');
+        approve=document.createElement('button');
         approve.type='button';approve.textContent='APPROVE & SUBMIT';
         approve.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #d6a94b;border-radius:7px;background:#332812;color:#ffe1a3;font-weight:700;font-size:10px;cursor:pointer;';
         approve.addEventListener('click',()=>void approveManualExecution(row,executionRecord,approve));
-        card.append(approve);
       }
     }
     const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';
     view.addEventListener('click',()=>void viewActiveOptionChart(row));
     card.append(title,status,levels,observed);
     if (execution) card.append(execution);
+    if (approval) card.append(approval);
+    if (approve) card.append(approve);
     card.append(view);panel.append(card);
   }
 }

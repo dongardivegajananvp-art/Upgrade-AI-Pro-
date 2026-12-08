@@ -553,11 +553,11 @@ function applyFnoRotation(advance = false) {
       // coverage diagnostics but must not hold scarce socket slots or delay
       // replacement by newly moving symbols.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions(buildIndexEngineSocketSubscriptions({
+      syncSocketSubscriptions([...buildIndexEngineSocketSubscriptions({
         enabled:indexEngineEnabled,indexSymbols:INDEX_SYMBOLS,
         activeStockSymbols:[...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)],
         selectedStockOptionSymbol:selectedOptionSymbol,indexOptionSymbol:indexOptionWatchSymbol,sessionReady:true
-      }), advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      }), ...activeTradeOptionSymbols], advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';

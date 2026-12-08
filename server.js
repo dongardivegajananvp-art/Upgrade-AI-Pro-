@@ -106,6 +106,7 @@ let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
 let fyersExecutionRuntime = null;
 let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
+let fyersExecutionMode = String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase()==='MANUAL'?'MANUAL':'AUTO';
 let fyersExecutionResumeBusy = false;
 let fyersExecutionResumeNextAtMs = 0;
 let activeSetupLedgerRestorePromise = null;
@@ -1053,8 +1054,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   if (fyersExecutionRuntime) {
     try {
       const officialContract=getVerifiedOptionContract(retained.contract);
-      const configuredMode=String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase();
-      const mode=configuredMode==='MANUAL'?'MANUAL':'AUTO';
+      const mode=fyersExecutionMode;
       const executionResult=await fyersExecutionRuntime.execution.prepare({
         setup:{...retained,status:'ACTIVE',sessionDate:getNseSessionDate()},
         contract:officialContract,
@@ -1560,6 +1560,18 @@ const server = http.createServer(async (req,res) => {
     });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/execution/mode') {
+    try {
+      const body=await readJson(req);
+      const mode=String(body.mode||'').trim().toUpperCase();
+      if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
+      fyersExecutionMode=mode;
+      console.info('[FYERS_EXECUTION] execution mode changed:',mode);
+      return send(res,200,{status:'EXECUTION_MODE_UPDATED',mode:fyersExecutionMode,orderPlacementEnabled:tradingEnabled()});
+    } catch(error) {
+      return send(res,400,{status:'EXECUTION_MODE_UPDATE_FAILED',reason:String(error?.message||error).slice(0,140)});
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/execution/status') {
     if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus,orderPlacementEnabled:tradingEnabled()});
     try {
@@ -1575,7 +1587,7 @@ const server = http.createServer(async (req,res) => {
       }));
       return send(res,200,{
         status:fyersExecutionRuntimeStatus,
-        mode:String(process.env.FYERS_EXECUTION_MODE||'AUTO').toUpperCase()==='MANUAL'?'MANUAL':'AUTO',
+        mode:fyersExecutionMode,
         orderPlacementEnabled:tradingEnabled(),
         durableJournal:{revision:snapshot.revision,recordCount:records.length},
         records
@@ -1591,7 +1603,7 @@ const server = http.createServer(async (req,res) => {
       const setup=activeSetupLedger.get(String(body.setupId||''));
       if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND'});
       const contract=getVerifiedOptionContract(setup.contract);
-      const mode=String(body.mode||process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase();
+      const mode=String(body.mode||fyersExecutionMode).trim().toUpperCase();
       if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
       const result=await fyersExecutionRuntime.execution.prepare({
         setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},contract,mode
@@ -1924,7 +1936,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, execution:{status:fyersExecutionRuntimeStatus,mode:String(process.env.FYERS_EXECUTION_MODE||'AUTO').toUpperCase()==='MANUAL'?'MANUAL':'AUTO',orderPlacementEnabled:tradingEnabled()}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, execution:{status:fyersExecutionRuntimeStatus,mode:fyersExecutionMode,orderPlacementEnabled:tradingEnabled()}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

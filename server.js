@@ -1235,12 +1235,14 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));
-    return { retryable:true,retryAfterMs:2_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
+    // FYERS socket subscriptions are paced in bounded batches. Polling the durable queue every two seconds while waiting for that provider-paced subscription creates needless Redis claim/retry churn; ten seconds keeps the feed responsive without hammering the queue.
+    return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
   }
 
   const optionTick = getMarketTick(pending.contract.symbol,now);
   if (!isFreshFnoTick(optionTick,now)) {
-    return { retryable:true,retryAfterMs:2_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
+    // The option symbol may still be waiting in FYERS' paced subscription queue; avoid a two-second durable Redis retry loop while its fresh tick is pending.
+    return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Exact option contract has no fresh FYERS exchange tick yet' };
   }
   const currentBucket = Math.floor(Number(optionTick.exchangeTime)/300)*300;
   // Only use the one-second same-candle shortcut after a valid option

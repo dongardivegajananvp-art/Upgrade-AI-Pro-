@@ -686,7 +686,14 @@ export function pinSetupEvaluationSymbols(key, symbols = []) {
   if(!id||next.length!==2) return {status:'REJECTED',reason:'A setup pin requires one verified NSE underlying and one verified NSE option contract'};
   const current=setupEvaluationPins.get(id);
   if(current&&current.symbols.some((symbol,index)=>symbol!==next[index])) return {status:'REJECTED',reason:'Setup pin key is already bound to different symbols'};
-  if(!current&&setupEvaluationPins.size>=2) return {status:'REJECTED',reason:'At most two concurrent setup evaluations may pin live feed symbols'};
+  // Do not impose an arbitrary two-setup ceiling. Admit every distinct verified
+  // setup pin that fits inside FYERS' actual 100-symbol socket limit. Count unique
+  // symbols so multiple strategies sharing one exact option contract consume one
+  // pair of feed slots, not one pair per strategy.
+  if(!current) {
+    const projected=new Set([...desiredSocketSubscriptions(),...next]);
+    if(projected.size>100) return {status:'REJECTED',reason:'FYERS 100-symbol socket capacity is fully allocated; setup pin will retry when feed slots are available'};
+  }
   setupEvaluationPins.set(id,{symbols:next,refCount:(current?.refCount||0)+1});
   pruneSocketSymbolState();
   try {

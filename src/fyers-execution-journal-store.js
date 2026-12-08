@@ -202,9 +202,10 @@ export function createUpstashExecutionJournalStore({
       if (!Array.isArray(expectedStatuses) || !expectedStatuses.length ||
           expectedStatuses.some(status => !VALID_STATUSES.has(status))) throw new TypeError('Expected execution statuses are invalid');
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new TypeError('Execution transition patch is invalid');
-      const allowedPatch = new Set(['status', 'updatedAt', 'brokerOrderId', 'filledQuantity', 'averageFillPrice', 'positionId', 'protectedQuantity', 'protectionStatus', 'lastBrokerStatus', 'lastReason']);
+      const allowedPatch = new Set(['status', 'updatedAt', 'mode', 'brokerOrderId', 'filledQuantity', 'averageFillPrice', 'positionId', 'protectedQuantity', 'protectionStatus', 'lastBrokerStatus', 'lastReason']);
       for (const field of Object.keys(patch)) if (!allowedPatch.has(field)) throw new TypeError('Execution transition field is not permitted: ' + field);
       if (patch.status !== undefined && !VALID_STATUSES.has(patch.status)) throw new TypeError('Execution transition status is invalid');
+      if (patch.mode !== undefined && !['AUTO','MANUAL'].includes(patch.mode)) throw new TypeError('Execution transition mode is invalid');
       const result = await command(TRANSITION_EXECUTION_SCRIPT, [
         id, version, JSON.stringify(expectedStatuses), JSON.stringify(patch), ttlSeconds
       ]);

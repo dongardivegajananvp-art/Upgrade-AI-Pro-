@@ -11,13 +11,6 @@ export function canResumeSocketSubscriptionRecovery({ transportConnected = false
     Number.isFinite(Number(now)) && Number.isFinite(Number(cooldownUntil)) && Number(now) >= Number(cooldownUntil);
 }
 
-// Do not run an idle reconnect loop when the desired feed is empty (for example,
-// outside NSE regular hours with the Index Engine disabled). The session scanner
-// starts the socket again when NSE opens.
-export function shouldScheduleSocketReconnect(desiredSubscriptionCount = 0) {
-  return Number.isFinite(Number(desiredSubscriptionCount)) && Number(desiredSubscriptionCount) > 0;
-}
-
 export function getSocketSubscriptionDelta(currentSymbols = [], desiredSymbols = []) {
   const current = [...new Set((Array.isArray(currentSymbols) ? currentSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];
   const desired = [...new Set((Array.isArray(desiredSymbols) ? desiredSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];
@@ -328,4 +321,9 @@ export function requeueRejectedSocketSubscriptionOperation(operation, pendingUns
 // index/stock/option feeds are desired. This avoids empty connect/close loops.
 export function shouldReconnectSocketForDesiredSubscriptions(desiredSymbols = []) {
   return Array.isArray(desiredSymbols) && desiredSymbols.some(symbol => typeof symbol === 'string' && symbol.trim().length > 0);
+}
+
+// Setup-evaluation pins are useful only while NSE can publish fresh ticks.
+export function buildSessionSetupEvaluationSubscriptionSymbols(pins, sessionOpen = true) {
+  return sessionOpen ? buildSetupEvaluationSubscriptionSymbols(pins) : [];
 }

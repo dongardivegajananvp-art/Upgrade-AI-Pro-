@@ -45,7 +45,7 @@ test('full broker fill is protected for exact confirmed quantity before journal 
   assert.equal(journal.row.status,'FILLED');
   assert.equal(journal.row.protectedQuantity,100);
   assert.equal(journal.row.protectionStatus,'CONFIRMED');
-  assert.deepEqual(protectionCalls[0],{positionId:'FY-POS-1',symbol:'NSE:BHARATFORG26DEC2000CE',quantity:100,averageFillPrice:53.45,stopLoss:50.95,target:58.45});
+  assert.deepEqual(protectionCalls[0],{positionId:'FY-POS-1',brokerOrderId:'FY-100',symbol:'NSE:BHARATFORG26DEC2000CE',quantity:100,tickSize:0.05,averageFillPrice:53.45,stopLoss:50.95,target:58.45});
 });
 
 test('partial fill protects only actual broker-confirmed filled quantity', async () => {

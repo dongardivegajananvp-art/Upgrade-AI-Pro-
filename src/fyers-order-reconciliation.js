@@ -1,0 +1,189 @@
+const ORDER_ROWS = ['orderBook', 'orders', 'data'];
+const POSITION_ROWS = ['netPositions', 'positions', 'positionBook', 'data'];
+
+function rowsFrom(payload, keys) {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== 'object') return [];
+  for (const key of keys) if (Array.isArray(payload[key])) return payload[key];
+  return [];
+}
+
+function text(value) { return String(value ?? '').trim(); }
+function number(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeOrder(row) {
+  return {
+    id: text(row.id || row.orderId || row.order_id),
+    orderTag: text(row.orderTag || row.order_tag),
+    symbol: text(row.symbol || row.tradingSymbol).toUpperCase(),
+    status: text(row.status || row.orderStatus || row.order_status).toUpperCase(),
+    quantity: number(row.qty ?? row.quantity),
+    filledQuantity: number(row.filledQty ?? row.filledQuantity ?? row.filled_qty),
+    remainingQuantity: number(row.remainingQuantity ?? row.remainingQty ?? row.remaining_quantity),
+    averageFillPrice: number(row.tradedPrice ?? row.averagePrice ?? row.avgPrice ?? row.traded_price, 0)
+  };
+}
+
+function normalizePosition(row) {
+  return {
+    id: text(row.id || row.positionId || row.position_id),
+    symbol: text(row.symbol || row.tradingSymbol).toUpperCase(),
+    netQuantity: number(row.netQty ?? row.netQuantity ?? row.net_qty ?? row.qty),
+    productType: text(row.productType || row.product_type).toUpperCase()
+  };
+}
+
+function isTerminalRejected(status) {
+  return /REJECT|CANCEL|EXPIRED/.test(status);
+}
+
+/**
+ * Reconcile journal records against normalized broker snapshots.
+ * The adapters must map FYERS response fields to {orders:[...]} and
+ * {positions:[...]}; no order is resubmitted from this service.
+ */
+export function createFyersOrderReconciliationService({
+  journal,
+  getOrderbook,
+  getPositions,
+  protectPosition,
+  now = () => Date.now()
+} = {}) {
+  if (!journal || typeof journal.load !== 'function' || typeof journal.transition !== 'function') {
+    throw new TypeError('A durable execution journal is required');
+  }
+  for (const [name, fn] of Object.entries({ getOrderbook, getPositions, protectPosition })) {
+    if (typeof fn !== 'function') throw new TypeError(name + ' adapter is required');
+  }
+
+  async function transition(record, expectedStatuses, patch) {
+    return journal.transition({
+      idempotencyKey: record.idempotencyKey,
+      expectedVersion: record.version,
+      expectedStatuses,
+      patch: { ...patch, updatedAt: now() }
+    });
+  }
+
+  async function reconcileRecord(record, orders, positions) {
+    if (!['SUBMISSION_STARTED', 'SUBMISSION_UNCERTAIN', 'ACKNOWLEDGED', 'PARTIALLY_FILLED', 'FILLED', 'EXIT_PENDING', 'RECONCILIATION_REQUIRED'].includes(record.status)) {
+      return { status: 'SKIPPED', record };
+    }
+
+    const matches = orders.filter(order =>
+      (record.brokerOrderId && order.id === record.brokerOrderId) ||
+      (order.orderTag && order.orderTag === record.orderTag)
+    );
+    if (matches.length !== 1) {
+      return { status: matches.length ? 'AMBIGUOUS_BROKER_ORDER_MATCH' : 'BROKER_ORDER_NOT_FOUND_RECONCILE_LATER', record };
+    }
+    const order = matches[0];
+    if (order.symbol !== record.symbol || (order.quantity && order.quantity !== record.quantity)) {
+      return { status: 'BROKER_ORDER_IDENTITY_MISMATCH', record };
+    }
+    const filledQuantity = Math.max(0, Math.min(record.quantity, order.filledQuantity));
+    const basePatch = {
+      brokerOrderId: order.id || record.brokerOrderId,
+      filledQuantity,
+      averageFillPrice: order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice,
+      lastBrokerStatus: order.status || 'UNKNOWN',
+      lastReason: null
+    };
+
+    if (filledQuantity === 0 && isTerminalRejected(order.status)) {
+      const result = await transition(record,
+        ['SUBMISSION_STARTED', 'SUBMISSION_UNCERTAIN', 'ACKNOWLEDGED', 'RECONCILIATION_REQUIRED'],
+        { ...basePatch, status: 'REJECTED', lastReason: 'FYERS order reached terminal state: ' + order.status });
+      return { status: result.ok ? 'BROKER_ORDER_TERMINAL_NO_FILL' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+    }
+    if (filledQuantity === 0) {
+      if (record.status === 'SUBMISSION_STARTED' || record.status === 'SUBMISSION_UNCERTAIN') {
+        const result = await transition(record, [record.status], {
+          ...basePatch,
+          status: 'ACKNOWLEDGED',
+          lastReason: 'Order found in broker order book; no fill confirmed yet'
+        });
+        return { status: result.ok ? 'ORDER_ACKNOWLEDGED_NO_FILL' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+      }
+      return { status: 'ORDER_OPEN_NO_FILL', record };
+    }
+
+    const positionMatches = positions.filter(position =>
+      position.symbol === record.symbol && position.netQuantity > 0
+    );
+    if (positionMatches.length !== 1) {
+      const result = await transition(record,
+        [record.status],
+        { ...basePatch, status: 'EXIT_PENDING', protectionStatus: 'POSITION_NOT_UNIQUELY_CONFIRMED',
+          lastReason: 'Filled quantity observed but matching broker position is not uniquely confirmed' });
+      return { status: result.ok ? 'PROTECTIVE_EXIT_POSITION_UNCONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+    }
+    const position = positionMatches[0];
+    const protectQuantity = Math.min(filledQuantity, position.netQuantity);
+    if (!position.id || protectQuantity <= 0) {
+      const result = await transition(record, [record.status], {
+        ...basePatch, status: 'EXIT_PENDING', protectionStatus: 'POSITION_ID_OR_QUANTITY_MISSING',
+        lastReason: 'Filled position lacks a verified broker position ID or quantity'
+      });
+      return { status: result.ok ? 'PROTECTION_NOT_CONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+    }
+
+    let protection;
+    try {
+      protection = await protectPosition({
+        positionId: position.id,
+        symbol: record.symbol,
+        quantity: protectQuantity,
+        stopLoss: record.stopLoss,
+        target: record.target
+      });
+    } catch (error) {
+      protection = { ok: false, reason: String(error?.message || 'Protective exit request failed') };
+    }
+    if (protection?.ok !== true) {
+      const result = await transition(record, [record.status], {
+        ...basePatch, status: 'EXIT_PENDING', positionId: position.id,
+        protectedQuantity: 0, protectionStatus: 'FAILED',
+        lastReason: String(protection?.reason || 'FYERS protective exit was not confirmed').slice(0, 180)
+      });
+      return { status: result.ok ? 'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+    }
+
+    const fullFill = filledQuantity >= record.quantity;
+    const result = await transition(record, [record.status], {
+      ...basePatch,
+      status: fullFill ? 'FILLED' : 'PARTIALLY_FILLED',
+      positionId: position.id,
+      protectedQuantity: protectQuantity,
+      protectionStatus: 'CONFIRMED',
+      lastReason: fullFill ? 'Broker fill and protective SL/target confirmed' : 'Partial fill and protective SL/target confirmed for filled quantity'
+    });
+    return {
+      status: result.ok ? (fullFill ? 'FILLED_AND_PROTECTED' : 'PARTIALLY_FILLED_AND_PROTECTED') : 'JOURNAL_TRANSITION_CONFLICT',
+      record: result.record || record
+    };
+  }
+
+  return Object.freeze({
+    async reconcileAll() {
+      const [snapshot, orderbook, positionBook] = await Promise.all([journal.load(), getOrderbook(), getPositions()]);
+      const orders = rowsFrom(orderbook, ORDER_ROWS).map(normalizeOrder);
+      const positions = rowsFrom(positionBook, POSITION_ROWS).map(normalizePosition);
+      const results = [];
+      for (const record of snapshot.records) {
+        if (['SUBMISSION_STARTED', 'SUBMISSION_UNCERTAIN', 'ACKNOWLEDGED', 'PARTIALLY_FILLED', 'FILLED', 'EXIT_PENDING', 'RECONCILIATION_REQUIRED'].includes(record.status)) {
+          results.push(await reconcileRecord(record, orders, positions));
+        }
+      }
+      return {
+        checkedAt: new Date(now()).toISOString(),
+        brokerOrderCount: orders.length,
+        brokerPositionCount: positions.length,
+        results
+      };
+    }
+  });
+}

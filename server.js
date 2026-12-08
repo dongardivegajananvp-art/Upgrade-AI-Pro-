@@ -1592,8 +1592,26 @@ const server = http.createServer(async (req,res) => {
       const mode=String(body.mode||'').trim().toUpperCase();
       if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
       fyersExecutionMode=mode;
-      console.info('[FYERS_EXECUTION] execution mode changed:',mode);
-      return send(res,200,{status:'EXECUTION_MODE_UPDATED',mode:fyersExecutionMode,orderPlacementEnabled:tradingEnabled()});
+      let preparedSetups=0;
+      if (fyersExecutionRuntime) {
+        for (const setup of activeSetupLedger.values()) {
+          if (setup.status!=='ACTIVE') continue;
+          try {
+            const contract=getVerifiedOptionContract(setup.contract);
+            await fyersExecutionRuntime.execution.prepare({
+              setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},
+              contract,mode
+            });
+            preparedSetups++;
+          } catch(error) {
+            console.warn('[FYERS_EXECUTION] mode change could not re-prepare active setup:',JSON.stringify({
+              setupId:setup.id,reason:String(error?.message||error).slice(0,140)
+            }));
+          }
+        }
+      }
+      console.info('[FYERS_EXECUTION] execution mode changed:',JSON.stringify({mode,preparedSetups}));
+      return send(res,200,{status:'EXECUTION_MODE_UPDATED',mode:fyersExecutionMode,preparedSetups,orderPlacementEnabled:tradingEnabled()});
     } catch(error) {
       return send(res,400,{status:'EXECUTION_MODE_UPDATE_FAILED',reason:String(error?.message||error).slice(0,140)});
     }

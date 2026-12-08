@@ -12,7 +12,7 @@ import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-m
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, configureRestSafetyStore } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersPositions, getFyersOrderbook, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, getFiveMinuteEntryHistory, postFyersOrderSync, patchFyersPositionProtection, validateNseSymbol, configureRestSafetyStore } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -41,6 +41,8 @@ import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-q
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
+import { createFyersExecutionReadinessEvaluator } from './src/fyers-execution-readiness.js';
+import { createFyersExecutionRuntime } from './src/fyers-execution-runtime.js';
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
@@ -102,6 +104,8 @@ let fyersRefreshMonitorTimer = null;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
+let fyersExecutionRuntime = null;
+let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
 let activeSetupLedgerRestorePromise = null;
 let activeSetupLedgerDurabilityStatus = 'LEGACY_BROWSER_RESTORE_REQUIRED';
 let durableLedgerMutationQueue = Promise.resolve();
@@ -124,6 +128,8 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   durableWorkerStartedAtMs=0;
   activeSetupLedgerController=null;
   activeSetupLedgerRestorePromise=null;
+  fyersExecutionRuntime=null;
+  fyersExecutionRuntimeStatus='SESSION_ROLLOVER_REINITIALIZATION_PENDING';
   durableLedgerMutationQueue=Promise.resolve();
   durableLifecycleCommitPending=false;
   const hasDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
@@ -646,6 +652,55 @@ function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   durableLedgerMutationQueue=run.catch(()=>{});
   return run;
 }
+function initializeFyersExecutionRuntime() {
+  if (fyersExecutionRuntime) return true;
+  const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
+  const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
+  if (!url || !token) {
+    fyersExecutionRuntimeStatus='DURABLE_EXECUTION_JOURNAL_NOT_CONFIGURED';
+    return false;
+  }
+  try {
+    const getReadiness=createFyersExecutionReadinessEvaluator({
+      getActiveSetup:id=>activeSetupLedger.get(id)||null,
+      getOfficialContract:symbol=>{
+        try { return getVerifiedOptionContract(symbol); } catch { return null; }
+      },
+      getMarketTick:(symbol,now)=>getMarketTick(symbol,now),
+      getFiveMinuteHistory:symbol=>getFiveMinuteEntryHistory(symbol,Date.now(),REST_PRIORITY.ENTRY,'fyers-execution-readiness',1),
+      getRestState:()=>{
+        const diagnostics=getRestDiagnostics();
+        return {
+          cooldownActive:diagnostics.cooldownActive,
+          recoveryProbeRequired:diagnostics.recoveryProbeRequired,
+          sharedSafetyStoreReady:Boolean(sharedFyersSafetyStateReady&&diagnostics.restartSafe&&diagnostics.cooldownPersistence?.healthy)
+        };
+      },
+      isAuthenticated:()=>Boolean(getAuthStatus().tokenStored),
+      isTradingEnabled:()=>tradingEnabled(),
+      isLedgerReady:()=>Boolean(activeSetupLedgerController?.state().status==='READY'&&activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY'),
+      isNseSessionOpen:now=>isNseSignalWindow(now),
+      validateCompletedHistory:(candles,now,minCount)=>getFiveMinuteEntryHistoryFreshness(candles,now,minCount,600)
+    });
+    fyersExecutionRuntime=createFyersExecutionRuntime({
+      env:process.env,
+      sessionDate:getNseSessionDate(),
+      getReadiness,
+      submitOrder:postFyersOrderSync,
+      getOrderbook:getFyersOrderbook,
+      getPositions:getFyersPositions,
+      protectPosition:patchFyersPositionProtection
+    });
+    fyersExecutionRuntimeStatus='DURABLE_RUNTIME_READY_ORDER_SWITCH_OFF';
+    console.info('[FYERS_EXECUTION] durable execution runtime initialized; order switch state:',tradingEnabled()?'ENABLED':'DISABLED');
+    return true;
+  } catch(error) {
+    fyersExecutionRuntime=null;
+    fyersExecutionRuntimeStatus='INITIALIZATION_FAILED';
+    console.error('[FYERS_EXECUTION] durable execution runtime initialization failed:',String(error?.message||error).slice(0,180));
+    return false;
+  }
+}
 function initializeDurableActiveSetupLedger() {
   const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
   const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
@@ -665,6 +720,7 @@ function initializeDurableActiveSetupLedger() {
       startWorker:()=>startAutonomousEntryWorker(),
       onCommit:applyDurableActiveSetupSnapshot
     });
+    initializeFyersExecutionRuntime();
     activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_RESTORE_PENDING';
     activeSetupLedgerRestorePromise=activeSetupLedgerController.restore().then(result=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_READY';

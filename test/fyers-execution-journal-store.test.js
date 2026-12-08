@@ -20,7 +20,10 @@ function createRedisMock() {
       const max = Number(args[1]);
       const existingState = state.get(key) || { revision: 0, records: {} };
       const existing = existingState.records[row.idempotencyKey];
+      const activeStatuses=new Set(['SUBMISSION_STARTED','SUBMISSION_UNCERTAIN','ACKNOWLEDGED','PARTIALLY_FILLED','FILLED','EXIT_PENDING','RECONCILIATION_REQUIRED']);
+      const exposure=Object.values(existingState.records).find(item=>item.idempotencyKey!==row.idempotencyKey&&item.symbol===row.symbol&&activeStatuses.has(item.status));
       if (existing) result = { ok: true, inserted: false, record: existing, revision: existingState.revision };
+      else if (exposure) result = { ok:true, inserted:false, conflict:true, reason:'CONTRACT_ALREADY_HAS_BROKER_EXECUTION', record:exposure, revision:existingState.revision };
       else if (Object.keys(existingState.records).length >= max) result = { ok: false, reason: 'EXECUTION_JOURNAL_CAPACITY_REACHED' };
       else {
         row.version = 1;
@@ -144,4 +147,28 @@ test('load after a new store instance recovers the same durable record', async (
   const recovered = await restartedProcess.load();
   assert.equal(recovered.records[0].idempotencyKey, baseRecord.idempotencyKey);
   assert.equal(recovered.records[0].status, 'PREPARED');
+});
+
+test('atomic journal reservation blocks same option while broker exposure remains open',async()=>{
+  const mock=createRedisMock();
+  const store=makeStore(mock.fetchImpl);
+  const first=await store.reserve(baseRecord);
+  const filled=await store.transition({
+    idempotencyKey:baseRecord.idempotencyKey,expectedVersion:first.record.version,
+    expectedStatuses:['PREPARED'],
+    patch:{status:'FILLED',brokerOrderId:'FY-OPEN-1',filledQuantity:25,averageFillPrice:50,updatedAt:Date.now()}
+  });
+  assert.equal(filled.ok,true);
+  const blocked=await store.reserve({...baseRecord,idempotencyKey:'b'.repeat(64),setupId:'setup-2'});
+  assert.equal(blocked.inserted,false);
+  assert.equal(blocked.conflict,true);
+  assert.equal(blocked.reason,'CONTRACT_ALREADY_HAS_BROKER_EXECUTION');
+  assert.equal(blocked.record.status,'FILLED');
+  const closed=await store.transition({
+    idempotencyKey:baseRecord.idempotencyKey,expectedVersion:filled.record.version,
+    expectedStatuses:['FILLED'],patch:{status:'CLOSED',updatedAt:Date.now()}
+  });
+  assert.equal(closed.ok,true);
+  const next=await store.reserve({...baseRecord,idempotencyKey:'b'.repeat(64),setupId:'setup-2'});
+  assert.equal(next.inserted,true);
 });

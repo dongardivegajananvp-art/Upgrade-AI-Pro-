@@ -32,8 +32,8 @@ test('frontend pauses full polling while hidden but keeps an authenticated light
   assert.match(app,/fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
 });
 
-test('Account Feed polling remains separately rate-limited to 120 seconds and single-flight',()=>{
-  assert.match(app,/const ACCOUNT_REFRESH_INTERVAL_MS = 120_000/);
-  assert.match(app,/if \(accountRefreshRunning\) return/);
-  assert.match(app,/lastAccountRefresh = Date\.now\(\)/);
+test('paper journal is polled independently and broker account feeds are absent',()=>{
+  assert.match(app,/fetch\('\/api\/paper-journal'/);
+  assert.doesNotMatch(app,/getAccountFeedPath|getNextAccountFeed|refreshAccount/);
+  assert.doesNotMatch(app,/\/api\/(?:positions|orderbook)/);
 });

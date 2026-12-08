@@ -483,6 +483,16 @@ test('triggered setup history is scoped to the current NSE session and resets on
 });
 
 
+
+test('Top 3 research cards display the existing market regime without changing entry scoring', () => {
+  assert.match(app,/item\.marketRegime/);
+  assert.match(app,/MARKET TREND: BULLISH/);
+  assert.match(app,/MARKET TREND: BEARISH/);
+  assert.match(app,/MARKET TREND: SIDEWAYS/);
+  assert.match(app,/MARKET TREND: NOT CONFIRMED/);
+  assert.match(app,/qualityScore!==null/);
+});
+
 test('active setup panel removes both stop-loss and target terminal outcomes',()=>{
   assert.match(app,/terminal outcomes \(SL and target\) immediately/);
   assert.match(app,/return rows\.filter\(row=>row&&row\.status==='ACTIVE'/);

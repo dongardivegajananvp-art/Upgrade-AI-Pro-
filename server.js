@@ -41,9 +41,11 @@ import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-q
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
+import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
 import { createFyersExecutionReadinessEvaluator } from './src/fyers-execution-readiness.js';
 import { createFyersExecutionRuntime } from './src/fyers-execution-runtime.js';
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
+const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
 let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
@@ -1315,6 +1317,61 @@ function getSessionMarketData() {
   }
   return updateActiveSetupLifecycle(market);
 }
+async function persistFyersRefreshSession(reason='refresh') {
+  const store=fyersAuthSessionStoreConfiguration.store;
+  if (!store) return false;
+  const snapshot=createRefreshSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
+  if (!snapshot?.value) return false;
+  try {
+    await store.persist(snapshot.value,snapshot.maxAge);
+    console.info('[FYERS_OAUTH] encrypted refresh session persisted:',JSON.stringify({reason,expiresAt:snapshot.expiresAt}));
+    return true;
+  } catch(error) {
+    console.error('[FYERS_OAUTH] encrypted refresh-session persistence failed:',String(error?.message||error).slice(0,160));
+    return false;
+  }
+}
+async function restoreFyersRuntimeAtStartup() {
+  if (fyersRestSafetyStoreConfiguration.store) {
+    try {
+      const shared=await fyersRestSafetyStoreConfiguration.store.read();
+      if (shared) { restoreRestSafetyState(shared); restoreSocketRateLimitState(shared); }
+      sharedFyersSafetyStateReady=true;
+    } catch(error) {
+      sharedFyersSafetyStateReady=false;
+      console.error('[FYERS_DATA] startup cooldown restore failed; market socket remains held:',String(error?.message||error).slice(0,160));
+      return;
+    }
+  } else if (fyersRestSafetyStoreConfiguration.mode==='FAIL_CLOSED') {
+    sharedFyersSafetyStateReady=false;
+    console.error('[FYERS_DATA] startup held: shared cooldown store configuration is incomplete');
+    return;
+  } else sharedFyersSafetyStateReady=true;
+
+  const store=fyersAuthSessionStoreConfiguration.store;
+  if (!store) {
+    console.info('[FYERS_OAUTH] no durable server refresh-session store configured; encrypted browser-cookie recovery remains available');
+    return;
+  }
+  try {
+    const encrypted=await store.read();
+    if (!encrypted) {
+      console.info('[FYERS_OAUTH] no saved server refresh session; awaiting one-time FYERS OAuth login');
+      return;
+    }
+    const restored=restoreRefreshSessionCookie(encrypted,{appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
+    if (!restored) {
+      console.warn('[FYERS_OAUTH] saved refresh session is expired or invalid; fresh FYERS OAuth login required');
+      return;
+    }
+    const refreshed=await refreshAccessToken({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,pin:process.env.FYERS_PIN});
+    await persistFyersRefreshSession('startup-refresh');
+    const market=ensureFyersMarketStarted();
+    console.info('[FYERS_OAUTH] server-side session recovery completed:',JSON.stringify({refreshed:Boolean(refreshed.refreshed),marketStatus:market.status,tokenValue:'WITHHELD'}));
+  } catch(error) {
+    console.error('[FYERS_OAUTH] startup session recovery failed; live market startup remains held:',String(error?.message||error).slice(0,180));
+  }
+}
 function startFyersRefreshMonitor() {
   if(fyersRefreshMonitorTimer || !process.env.FYERS_PIN?.trim()) return;
   fyersRefreshMonitorTimer=setInterval(async()=>{
@@ -1325,6 +1382,7 @@ function startFyersRefreshMonitor() {
       const result=await refreshAccessToken({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,pin:process.env.FYERS_PIN});
       if(result.refreshed) {
         fyersRefreshRetryAt=0;
+        await persistFyersRefreshSession('background-refresh');
         console.info('[FYERS_OAUTH] background access-token refresh succeeded; token value withheld');
       }
     } catch(error) {
@@ -1435,6 +1493,7 @@ const server = http.createServer(async (req,res) => {
       if(refreshedThisRequest) {
         fyersRefreshRetryAt=0;
         hasFyersSession=true;
+        await persistFyersRefreshSession('browser-request-refresh');
         console.info('[FYERS_OAUTH] access token refreshed from encrypted browser refresh session; token value withheld');
       }
     } catch(error) {
@@ -2023,6 +2082,7 @@ const server = http.createServer(async (req,res) => {
     }
     try {
       await exchangeAuthCode({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,authCode});
+      await persistFyersRefreshSession('oauth-callback');
       console.info('[FYERS_OAUTH] token exchange succeeded; token value withheld');
       const session = createSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
       const sessionCookie = `fyers_session=${session.value}; Max-Age=${session.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax`;
@@ -2294,4 +2354,5 @@ runtimeMonitor=createRuntimeMonitor({
 server.listen(port,'0.0.0.0',()=>{
   runtimeMonitor.start();
   console.log(`Upgrade AI Pro listening on ${port}`);
+  void restoreFyersRuntimeAtStartup();
 });

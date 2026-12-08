@@ -1148,6 +1148,11 @@ function startAutonomousEntryWorker() {
         const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=10*60*1000;
         return scannerRevalidated||candidateExpired;
       },
+      onCandidateNoLongerCurrent:row=>{
+        const key=String(row?.candidateKey||'');
+        if(key) releaseAutonomousCandidate(key);
+        console.info('[AUTONOMOUS_ENTRY] stale durable candidate local state released:',JSON.stringify({key,orders:'DISABLED'}));
+      },
       workerId:'upgrade-ai-pro:'+process.pid+':'+randomUUID(),
       onEvent:event=>console.info('[AUTONOMOUS_ENTRY_DURABLE_WORKER]',JSON.stringify(event))
     });

@@ -728,9 +728,9 @@ function initializeFyersExecutionRuntime() {
       getPositions:getFyersPositions,
       protectPosition:patchFyersPositionProtection
     });
-    fyersExecutionRuntimeStatus=tradingEnabled()?'DURABLE_RUNTIME_READY_ORDER_SWITCH_ON':'DURABLE_RUNTIME_READY_ORDER_SWITCH_OFF';
+    fyersExecutionRuntimeStatus='DURABLE_RUNTIME_READY_MANUAL_ONLY';
     // Manual broker-app workflow: never submit, modify, protect or reconcile broker orders from the server.
-    console.info('[FYERS_EXECUTION] durable execution runtime initialized; order switch state:',tradingEnabled()?'ENABLED':'DISABLED');
+    console.info('[FYERS_EXECUTION] durable journal initialized; broker API order submission disabled; FYERS manual app workflow active');
     return true;
   } catch(error) {
     fyersExecutionRuntime=null;

@@ -28,7 +28,9 @@ function normalizeOrder(row) {
     quantity: number(row.qty ?? row.quantity),
     filledQuantity: number(row.filledQty ?? row.filledQuantity ?? row.filled_qty),
     remainingQuantity: number(row.remainingQuantity ?? row.remainingQty ?? row.remaining_quantity),
-    averageFillPrice: number(row.tradedPrice ?? row.averagePrice ?? row.avgPrice ?? row.traded_price, 0)
+    averageFillPrice: number(row.tradedPrice ?? row.averagePrice ?? row.avgPrice ?? row.traded_price, 0),
+    stopLossPrice: number(row.stopLoss, 0),
+    takeProfitPrice: number(row.takeProfit, 0)
   };
 }
 
@@ -143,7 +145,8 @@ export function createFyersOrderReconciliationService({
 
     const averageFillPrice = order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice || record.entry;
     const protectionArgs = {
-      positionId: position.id, symbol: record.symbol, quantity: protectQuantity,
+      positionId: position.id, brokerOrderId: order.id || record.brokerOrderId,
+      symbol: record.symbol, quantity: protectQuantity, tickSize: record.tickSize,
       averageFillPrice, stopLoss: record.stopLoss, target: record.target
     };
     if (record.protectionStatus === 'CONFIRMED' &&
@@ -228,4 +231,48 @@ export function createFyersOrderReconciliationService({
       };
     }
   });
+}
+
+/**
+ * FYERS order-book readback verifier. FYERS documents stopLoss/takeProfit as
+ * absolute prices in order-book rows. A missing/zero value, wrong parent order,
+ * wrong symbol, or level mismatch is never treated as protected.
+ */
+export function createFyersOrderbookProtectionVerifier({ getOrderbook } = {}) {
+  if (typeof getOrderbook !== 'function') throw new TypeError('A FYERS order-book reader is required');
+  return async function verifyProtection({
+    brokerOrderId, symbol, stopLoss, target, tickSize
+  } = {}) {
+    const id = text(brokerOrderId);
+    const expectedSymbol = text(symbol).toUpperCase();
+    const tick = number(tickSize, 0);
+    if (!id || !expectedSymbol || tick <= 0) {
+      return { confirmed: false, reason: 'Protection readback identity or official tick size is missing' };
+    }
+    const snapshot = await getOrderbook();
+    const matches = rowsFrom(snapshot, ORDER_ROWS).filter(row => text(row.id || row.orderId || row.order_id) === id);
+    if (matches.length !== 1) {
+      return { confirmed: false, reason: matches.length ? 'Protection parent order match is ambiguous' : 'Protection parent order is not visible in FYERS order book' };
+    }
+    const row = matches[0];
+    if (text(row.symbol || row.tradingSymbol).toUpperCase() !== expectedSymbol) {
+      return { confirmed: false, reason: 'Protection readback symbol does not match the filled order' };
+    }
+    const actualStop = number(row.stopLoss, 0);
+    const actualTarget = number(row.takeProfit, 0);
+    const tolerance = Math.max(1e-7, tick / 2);
+    if (actualStop <= 0 || actualTarget <= 0) {
+      return { confirmed: false, reason: 'FYERS order book does not show both protective exit prices' };
+    }
+    if (Math.abs(actualStop - Number(stopLoss)) > tolerance ||
+        Math.abs(actualTarget - Number(target)) > tolerance) {
+      return {
+        confirmed: false,
+        reason: 'FYERS order-book protective prices do not match the strategy SL/target',
+        actualStopLoss: actualStop,
+        actualTarget
+      };
+    }
+    return { confirmed: true, actualStopLoss: actualStop, actualTarget };
+  };
 }

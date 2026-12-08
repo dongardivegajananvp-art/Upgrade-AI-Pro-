@@ -108,6 +108,7 @@ let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
 let fyersExecutionRuntime = null;
+let fyersExecutionReadinessEvaluator = null;
 let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
 let fyersExecutionMode = String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase()==='MANUAL'?'MANUAL':'AUTO';
 let fyersExecutionResumeBusy = false;
@@ -692,7 +693,7 @@ function initializeFyersExecutionRuntime() {
     return false;
   }
   try {
-    const getReadiness=createFyersExecutionReadinessEvaluator({
+    fyersExecutionReadinessEvaluator=createFyersExecutionReadinessEvaluator({
       getActiveSetup:id=>activeSetupLedger.get(id)||null,
       getOfficialContract:symbol=>{
         try { return getVerifiedOptionContract(symbol); } catch { return null; }
@@ -716,7 +717,7 @@ function initializeFyersExecutionRuntime() {
     fyersExecutionRuntime=createFyersExecutionRuntime({
       env:process.env,
       sessionDate:getNseSessionDate(),
-      getReadiness,
+      getReadiness:fyersExecutionReadinessEvaluator,
       submitOrder:postFyersOrderSync,
       getOrderbook:getFyersOrderbook,
       getPositions:getFyersPositions,
@@ -1647,6 +1648,27 @@ const server = http.createServer(async (req,res) => {
       scans:scans.map(row=>({...row,scanReady:inSession&&Boolean(row.tickFresh)})),restBudget:'SHARED_BACKGROUND_MAX_2_PER_MINUTE',
       note:'Each index strategy scan requires only its own fresh official FYERS index tick and recent completed FYERS 5-minute candles. Other index feeds are monitored independently and do not block this index. Ten independent NSE strategies; any detected setup still requires independent fresh CE/PE tick and completed option-candle confirmation. No Entry/SL/Target or orders are produced by this index scan.'
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/execution/readiness') {
+    try {
+      if (!fyersExecutionRuntime || typeof fyersExecutionReadinessEvaluator !== 'function') {
+        return send(res,503,{status:fyersExecutionRuntimeStatus,preflightOnly:true,orderPlacementEnabled:tradingEnabled()});
+      }
+      const setupId=String(url.searchParams.get('setupId')||'').trim();
+      const setup=activeSetupLedger.get(setupId);
+      if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND',preflightOnly:true,orderPlacementEnabled:tradingEnabled()});
+      const contract=getVerifiedOptionContract(setup.contract);
+      const readiness=await fyersExecutionReadinessEvaluator({setupId,contract,preflight:true});
+      return send(res,200,{
+        status:readiness.ready?(tradingEnabled()?'PREFLIGHT_READY':'PREFLIGHT_READY_ORDER_SWITCH_OFF'):'PREFLIGHT_BLOCKED',
+        preflightOnly:true,
+        orderPlacementEnabled:tradingEnabled(),
+        readiness
+      });
+    } catch(error) {
+      return send(res,503,{status:'EXECUTION_READINESS_PREFLIGHT_FAILED',preflightOnly:true,orderPlacementEnabled:tradingEnabled(),reason:String(error?.message||error).slice(0,160)});
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/execution/mode') {

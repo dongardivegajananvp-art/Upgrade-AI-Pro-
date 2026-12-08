@@ -110,6 +110,7 @@ function validateRecord(row, sessionDate) {
     symbol: requiredText(row.symbol, 'NSE option symbol', 64),
     quantity: Number(row.quantity),
     entry: Number(row.entry),
+    tickSize: Number(row.tickSize),
     stopLoss: Number(row.stopLoss),
     target: Number(row.target),
     mode: row.mode === 'AUTO' ? 'AUTO' : row.mode === 'MANUAL' ? 'MANUAL' : null,
@@ -124,7 +125,7 @@ function validateRecord(row, sessionDate) {
   };
   if (!record.mode || !Number.isFinite(record.createdAt) || !Number.isFinite(record.updatedAt) ||
       !Number.isSafeInteger(record.quantity) || record.quantity <= 0 ||
-      ![record.entry, record.stopLoss, record.target].every(Number.isFinite)) {
+      ![record.entry, record.tickSize, record.stopLoss, record.target].every(Number.isFinite) || record.tickSize <= 0) {
     throw new TypeError('Execution journal record fields failed validation');
   }
   if (!Number.isFinite(record.filledQuantity) || record.filledQuantity < 0 || record.filledQuantity > record.quantity) {

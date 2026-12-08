@@ -257,3 +257,45 @@ test('temporary missing position snapshot preserves confirmed protection and lat
   assert.equal(closed.results[0].status,'BROKER_POSITION_CLOSED');
   assert.equal(journal.row.status,'CLOSED');
 });
+
+test('position readback gap preserves REQUEST_ACCEPTED_UNVERIFIED and verifies without resending PATCH',async()=>{
+  const journal=makeJournal(makeRecord());
+  let positionState='OPEN',patchCalls=0,verifyCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),
+    getPositions:async()=>({positions:positionState==='MISSING'?[]:[position()]}),
+    protectPosition:async()=>{patchCalls++;return{accepted:true};},
+    verifyProtection:async()=>{verifyCalls++;return{confirmed:true};}
+  });
+  const accepted=await service.reconcileAll();
+  assert.equal(accepted.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
+  positionState='MISSING';
+  const gap=await service.reconcileAll();
+  assert.equal(gap.results[0].status,'PROTECTIVE_EXIT_POSITION_UNCONFIRMED');
+  assert.equal(journal.row.protectionStatus,'REQUEST_ACCEPTED_UNVERIFIED');
+  positionState='OPEN';
+  const recovered=await service.reconcileAll();
+  assert.equal(recovered.results[0].status,'FILLED_AND_PROTECTED');
+  assert.equal(patchCalls,1);
+  assert.equal(verifyCalls,1);
+});
+
+test('position readback gap does not erase FAILED protection state or retry rejected PATCH',async()=>{
+  const journal=makeJournal(makeRecord());
+  let positionState='OPEN',patchCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),
+    getPositions:async()=>({positions:positionState==='MISSING'?[]:[position()]}),
+    protectPosition:async()=>{patchCalls++;return{accepted:false,reason:'FYERS rejected protection'};},
+    verifyProtection:async()=>({confirmed:false})
+  });
+  const failed=await service.reconcileAll();
+  assert.equal(failed.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
+  positionState='MISSING';
+  await service.reconcileAll();
+  assert.equal(journal.row.protectionStatus,'FAILED');
+  positionState='OPEN';
+  const recovered=await service.reconcileAll();
+  assert.equal(recovered.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
+  assert.equal(patchCalls,1);
+});

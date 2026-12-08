@@ -1024,6 +1024,25 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     activeSetupLedger.set(retained.id,retained);
     updateActiveSetupLifecycle(getMarketData());
   }
+  if (fyersExecutionRuntime) {
+    try {
+      const officialContract=getVerifiedOptionContract(retained.contract);
+      const configuredMode=String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase();
+      const mode=configuredMode==='MANUAL'?'MANUAL':'AUTO';
+      const executionResult=await fyersExecutionRuntime.execution.prepare({
+        setup:{...retained,status:'ACTIVE',sessionDate:getNseSessionDate()},
+        contract:officialContract,
+        mode
+      });
+      console.info('[FYERS_EXECUTION] setup prepared:',JSON.stringify({
+        setupId:retained.id,mode,status:executionResult.status,
+        brokerSubmission:executionResult.status==='ACKNOWLEDGED_FILL_NOT_CONFIRMED'?'ACKNOWLEDGED':'NOT_SUBMITTED',
+        orderSwitch:tradingEnabled()?'ENABLED':'DISABLED'
+      }));
+    } catch(error) {
+      console.error('[FYERS_EXECUTION] setup preparation failed; setup remains retained but no broker order was sent:',String(error?.message||error).slice(0,180));
+    }
+  }
   console.info('[AUTONOMOUS_ENTRY] setup retained:',JSON.stringify({
     id:retained.id,underlying:retained.underlying,contract:retained.contract,
     strategy:retained.strategy,entry:retained.entry,stopLoss:retained.stopLoss,

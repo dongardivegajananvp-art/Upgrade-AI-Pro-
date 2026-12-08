@@ -37,7 +37,8 @@ test('full broker fill is protected for exact confirmed quantity before journal 
   const protectionCalls=[];
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[position()]}),
-    protectPosition:async args=>{protectionCalls.push(args);return{ok:true};}
+    protectPosition:async args=>{protectionCalls.push(args);return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
@@ -53,7 +54,8 @@ test('partial fill protects only actual broker-confirmed filled quantity', async
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[order({status:'PARTIALLY_FILLED',filledQuantity:40,remainingQuantity:60})]}),
     getPositions:async()=>({positions:[position({netQuantity:40})]}),
-    protectPosition:async args=>{protectedQty=args.quantity;return{ok:true};}
+    protectPosition:async args=>{protectedQty=args.quantity;return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'PARTIALLY_FILLED_AND_PROTECTED');
@@ -67,7 +69,8 @@ test('filled order without a uniquely confirmed position is not marked protected
   let protectionCalls=0;
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[]}),
-    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+    protectPosition:async()=>{protectionCalls++;return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'PROTECTIVE_EXIT_POSITION_UNCONFIRMED');
@@ -79,7 +82,8 @@ test('protective exit failure leaves filled order in EXIT_PENDING', async () => 
   const journal=makeJournal(makeRecord());
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[position()]}),
-    protectPosition:async()=>({ok:false,reason:'FYERS rejected protection'})
+    protectPosition:async()=>({accepted:false,reason:'FYERS rejected protection'}),
+    verifyProtection:async()=>({confirmed:false})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
@@ -93,7 +97,8 @@ test('ambiguous order-tag matches are not reconciled or protected', async () => 
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[order(),order({id:'FY-101'})]}),
     getPositions:async()=>({positions:[position()]}),
-    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+    protectPosition:async()=>{protectionCalls++;return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'AMBIGUOUS_BROKER_ORDER_MATCH');
@@ -105,7 +110,7 @@ test('timeout outcome absent from order book stays uncertain and is never resubm
   const journal=makeJournal(makeRecord('SUBMISSION_UNCERTAIN'));
   const service=createFyersOrderReconciliationService({
     journal, getOrderbook:async()=>({orders:[]}), getPositions:async()=>({positions:[]}),
-    protectPosition:async()=>({ok:true})
+    protectPosition:async()=>({accepted:true}), verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'BROKER_ORDER_NOT_FOUND_RECONCILE_LATER');
@@ -138,4 +143,22 @@ test('repeated broker snapshot does not resubmit protection after confirmed full
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'ALREADY_RECONCILED_AND_PROTECTED');
   assert.equal(protectionCalls,0);
+});
+
+test('accepted protection is not called confirmed until broker readback verifies it', async () => {
+  const journal=makeJournal(makeRecord());
+  let patchCalls=0, verifyCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),getPositions:async()=>({positions:[position()]}),
+    protectPosition:async()=>{patchCalls++;return{accepted:true};},
+    verifyProtection:async()=>{verifyCalls++;return{confirmed:false};}
+  });
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
+  assert.equal(journal.row.status,'EXIT_PENDING');
+  assert.equal(journal.row.protectionStatus,'REQUEST_ACCEPTED_UNVERIFIED');
+  const second=await service.reconcileAll();
+  assert.equal(second.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
+  assert.equal(patchCalls,1);
+  assert.equal(verifyCalls,2);
 });

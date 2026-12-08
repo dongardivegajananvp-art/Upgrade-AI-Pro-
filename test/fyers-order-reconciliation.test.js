@@ -299,3 +299,26 @@ test('position readback gap does not erase FAILED protection state or retry reje
   assert.equal(recovered.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
   assert.equal(patchCalls,1);
 });
+
+test('real orderbook verifier confirms protection on a later broker snapshot without a third REST read',async()=>{
+  const { createFyersOrderbookProtectionVerifier } = await import('../src/fyers-order-reconciliation.js');
+  const journal=makeJournal(makeRecord());
+  let patchAccepted=false,orderbookReads=0;
+  const getOrderbook=async()=>{
+    orderbookReads++;
+    return {orderBook:[order({
+      stopLoss:patchAccepted?50.95:0,
+      takeProfit:patchAccepted?58.45:0
+    })]};
+  };
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook,getPositions:async()=>({netPositions:[position()]}),
+    protectPosition:async()=>{patchAccepted=true;return{accepted:true};},
+    verifyProtection:createFyersOrderbookProtectionVerifier({getOrderbook})
+  });
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
+  const second=await service.reconcileAll();
+  assert.equal(second.results[0].status,'FILLED_AND_PROTECTED');
+  assert.equal(orderbookReads,2);
+});

@@ -15,11 +15,16 @@ function number(value, fallback = 0) {
 }
 
 function normalizeOrder(row) {
+  const rawStatus = text(row.status ?? row.orderStatus ?? row.order_status).toUpperCase();
+  const status = ({
+    '1': 'CANCELLED', '2': 'TRADED', '4': 'TRANSIT',
+    '5': 'REJECTED', '6': 'PENDING', '7': 'EXPIRED'
+  })[rawStatus] || rawStatus;
   return {
     id: text(row.id || row.orderId || row.order_id),
     orderTag: text(row.orderTag || row.order_tag),
     symbol: text(row.symbol || row.tradingSymbol).toUpperCase(),
-    status: text(row.status || row.orderStatus || row.order_status).toUpperCase(),
+    status,
     quantity: number(row.qty ?? row.quantity),
     filledQuantity: number(row.filledQty ?? row.filledQuantity ?? row.filled_qty),
     remainingQuantity: number(row.remainingQuantity ?? row.remainingQty ?? row.remaining_quantity),
@@ -75,7 +80,7 @@ export function createFyersOrderReconciliationService({
 
     const matches = orders.filter(order =>
       (record.brokerOrderId && order.id === record.brokerOrderId) ||
-      (order.orderTag && order.orderTag === record.orderTag)
+      (order.orderTag && (order.orderTag === record.orderTag || order.orderTag.endsWith(':' + record.orderTag)))
     );
     if (matches.length !== 1) {
       return { status: matches.length ? 'AMBIGUOUS_BROKER_ORDER_MATCH' : 'BROKER_ORDER_NOT_FOUND_RECONCILE_LATER', record };
@@ -131,12 +136,22 @@ export function createFyersOrderReconciliationService({
       return { status: result.ok ? 'PROTECTION_NOT_CONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
 
+    if (record.protectionStatus === 'CONFIRMED' &&
+        record.positionId === position.id &&
+        record.protectedQuantity >= protectQuantity) {
+      const status = filledQuantity >= record.quantity ? 'FILLED' : 'PARTIALLY_FILLED';
+      if (record.status === status && record.filledQuantity === filledQuantity) {
+        return { status: 'ALREADY_RECONCILED_AND_PROTECTED', record };
+      }
+    }
+
     let protection;
     try {
       protection = await protectPosition({
         positionId: position.id,
         symbol: record.symbol,
         quantity: protectQuantity,
+        averageFillPrice: order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice || record.entry,
         stopLoss: record.stopLoss,
         target: record.target
       });

@@ -62,3 +62,14 @@ test('permanent pinned-strategy direction mismatch is terminal instead of repeat
   assert.match(evaluate,/const directionMismatch = \/Selected option side does not match the confirmed underlying direction\/i\.test\(retryReason\)/);
   assert.match(evaluate,/const retryable = !directionMismatch && result\.status === 'DATA_UNAVAILABLE_NO_TRADE'/);
 });
+
+
+test('terminal durable candidate rediscovery releases process-local option feed pins',()=>{
+  assert.match(worker,/onCandidateNoLongerCurrent = \(\) => \{\}/);
+  const terminal=worker.indexOf("onCandidateNoLongerCurrent(claimed, {key, reason:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE'})");
+  const completion=worker.indexOf("result = { status:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE'",terminal);
+  assert.ok(terminal>=0&&completion>terminal,'local pin cleanup must run before the stale durable candidate is completed');
+  const start=server.indexOf('createDurableAutonomousEntryWorker({');
+  const end=server.indexOf('workerId:',start);
+  assert.match(server.slice(start,end),/onCandidateNoLongerCurrent:row=>[\s\S]*?releaseAutonomousCandidate\(key\)/);
+});

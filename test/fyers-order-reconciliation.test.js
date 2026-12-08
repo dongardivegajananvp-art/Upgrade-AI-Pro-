@@ -123,7 +123,8 @@ test('numeric FYERS order status and prefixed orderTag are reconciled', async ()
     journal,
     getOrderbook:async()=>({orderBook:[order({status:2,orderTag:'1:UAP12345678901234567'})]}),
     getPositions:async()=>({netPositions:[position()]}),
-    protectPosition:async()=>({ok:true})
+    protectPosition:async()=>({accepted:true}),
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
@@ -138,7 +139,8 @@ test('repeated broker snapshot does not resubmit protection after confirmed full
   let protectionCalls=0;
   const service=createFyersOrderReconciliationService({
     journal,getOrderbook:async()=>({orders:[order()]}),getPositions:async()=>({positions:[position()]}),
-    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+    protectPosition:async()=>{protectionCalls++;return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
   });
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'ALREADY_RECONCILED_AND_PROTECTED');

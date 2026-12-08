@@ -167,3 +167,32 @@ test('rolling candidate identity uses the last completed candle, never the formi
   assert.ok(result.candidates.length>0);
   assert.ok(result.candidates.every(item=>item.lastCompletedCandleTime===currentBucket-300));
 });
+
+test('deterministic 218-symbol engine simulation evaluates all valid symbols and exposes every missed symbol',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
+  });
+  const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:SIM${String(i+1).padStart(3,'0')}-EQ`}));
+  const ticks=new Map(universe.map((item,index)=>[item.symbol,{
+    symbol:item.symbol,price:151,exchangeTime:now/1000-(index===216?12:1),
+    receivedAt:now-(index===216?8_000:0)
+  }]));
+  const fiveMinute=new Map(universe.map(item=>[item.symbol,{candles}]));
+  fiveMinute.delete(universe[217].symbol);
+  const result=evaluateRollingFnoUniverse({universe,ticks,fiveMinute,now});
+  assert.equal(result.universeCount,218);
+  assert.equal(result.evaluations.length,218);
+  assert.equal(result.evaluatedCount,216);
+  assert.equal(result.blockedCount,2);
+  assert.equal(result.candidateCount,432);
+  assert.equal(result.candidates.length,432);
+  assert.equal(result.top3.length,3);
+  assert.equal(result.evaluations.find(row=>row.symbol===universe[216].symbol).fresh,false);
+  assert.equal(result.evaluations.find(row=>row.symbol===universe[217].symbol).status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.ok(result.evaluations.filter(row=>row.fresh).every(row=>row.strategyLedger.length===10));
+  assert.ok(result.candidates.every(row=>row.symbol!==universe[216].symbol&&row.symbol!==universe[217].symbol));
+  assert.equal(new Set(result.candidates.map(row=>[row.symbol,row.strategy,row.side,row.lastCompletedCandleTime].join('|')).size,432);
+});

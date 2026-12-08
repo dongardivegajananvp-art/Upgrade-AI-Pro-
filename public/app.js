@@ -286,7 +286,7 @@ function buildFyersManualOrderText(setup, record) {
     'TARGET (TRACKING ONLY): '+String(record?.target??setup?.target??''),
     'SETUP ID: '+String(setup?.id||''),
     'NOTE: SL/Target are not broker orders. Place/manage them separately in FYERS.'
-  ].join('\\n');
+  ].join('\n');
 }
 async function copyFyersManualOrder(setup, record, button) {
   const text=buildFyersManualOrderText(setup,record);

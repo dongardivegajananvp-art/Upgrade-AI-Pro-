@@ -458,7 +458,7 @@ async function refreshUniverseScan() {
       const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
       const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
       const reason=document.createElement('small');reason.textContent='Invalidation: '+(item.invalidation||'Not supplied');
-      card.append(head,evidence,target,reason);
+      card.append(head,trend,evidence,target,reason);
       card.addEventListener('click',()=>void selectCandidateForEntry(item));
       container.append(card);
     }

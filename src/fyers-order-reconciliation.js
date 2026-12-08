@@ -123,11 +123,12 @@ export function createFyersOrderReconciliationService({
       (record.positionId && position.id === record.positionId) ||
       (!record.positionId && position.symbol === record.symbol && position.productType === 'INTRADAY')
     );
-    if (positionMatches.length === 1 && positionMatches[0].netQuantity === 0 &&
-        record.protectionStatus === 'CONFIRMED') {
+    if (positionMatches.length === 1 && positionMatches[0].netQuantity === 0) {
       const result = await transition(record, [record.status], {
         ...basePatch, status:'CLOSED', positionId:positionMatches[0].id,
-        lastReason:'FYERS position readback confirms net quantity is zero after protected exit'
+        lastReason:record.protectionStatus === 'CONFIRMED'
+          ? 'FYERS position readback confirms net quantity is zero after protected exit'
+          : 'FYERS position readback confirms net quantity is zero; protective exit confirmation status remains recorded'
       });
       return { status:result.ok?'BROKER_POSITION_CLOSED':'JOURNAL_TRANSITION_CONFLICT', record:result.record||record };
     }
@@ -135,8 +136,8 @@ export function createFyersOrderReconciliationService({
     if (openPositions.length !== 1) {
       const result = await transition(record,
         [record.status],
-        { ...basePatch, status: 'EXIT_PENDING', protectionStatus: 'POSITION_NOT_UNIQUELY_CONFIRMED',
-          lastReason: 'Filled quantity observed but matching broker position is not uniquely confirmed' });
+        { ...basePatch, status: 'EXIT_PENDING', protectionStatus: record.protectionStatus === 'CONFIRMED' ? 'CONFIRMED' : 'POSITION_NOT_UNIQUELY_CONFIRMED',
+          lastReason: 'Filled quantity observed but matching broker position is not uniquely confirmed');
       return { status: result.ok ? 'PROTECTIVE_EXIT_POSITION_UNCONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
     const position = openPositions[0];

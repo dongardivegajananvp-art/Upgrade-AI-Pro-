@@ -55,12 +55,13 @@ export function createFyersOrderReconciliationService({
   getOrderbook,
   getPositions,
   protectPosition,
+  verifyProtection,
   now = () => Date.now()
 } = {}) {
   if (!journal || typeof journal.load !== 'function' || typeof journal.transition !== 'function') {
     throw new TypeError('A durable execution journal is required');
   }
-  for (const [name, fn] of Object.entries({ getOrderbook, getPositions, protectPosition })) {
+  for (const [name, fn] of Object.entries({ getOrderbook, getPositions, protectPosition, verifyProtection })) {
     if (typeof fn !== 'function') throw new TypeError(name + ' adapter is required');
   }
 
@@ -136,6 +137,11 @@ export function createFyersOrderReconciliationService({
       return { status: result.ok ? 'PROTECTION_NOT_CONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
 
+    const averageFillPrice = order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice || record.entry;
+    const protectionArgs = {
+      positionId: position.id, symbol: record.symbol, quantity: protectQuantity,
+      averageFillPrice, stopLoss: record.stopLoss, target: record.target
+    };
     if (record.protectionStatus === 'CONFIRMED' &&
         record.positionId === position.id &&
         record.protectedQuantity >= protectQuantity) {
@@ -145,36 +151,53 @@ export function createFyersOrderReconciliationService({
       }
     }
 
-    let protection;
-    try {
-      protection = await protectPosition({
-        positionId: position.id,
-        symbol: record.symbol,
-        quantity: protectQuantity,
-        averageFillPrice: order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice || record.entry,
-        stopLoss: record.stopLoss,
-        target: record.target
+    if (record.protectionStatus === 'REQUEST_ACCEPTED_UNVERIFIED' && record.positionId === position.id) {
+      let verification;
+      try { verification = await verifyProtection(protectionArgs); }
+      catch (error) { verification = { confirmed: false, reason: String(error?.message || 'Protection readback failed') }; }
+      if (verification?.confirmed !== true) {
+        return { status: 'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK', record };
+      }
+      const fullFill = filledQuantity >= record.quantity;
+      const result = await transition(record, [record.status], {
+        ...basePatch, status: fullFill ? 'FILLED' : 'PARTIALLY_FILLED',
+        positionId: position.id, protectedQuantity: protectQuantity,
+        protectionStatus: 'CONFIRMED',
+        lastReason: 'FYERS protective SL/target independently confirmed by broker readback'
       });
-    } catch (error) {
-      protection = { ok: false, reason: String(error?.message || 'Protective exit request failed') };
+      return { status: result.ok ? (fullFill ? 'FILLED_AND_PROTECTED' : 'PARTIALLY_FILLED_AND_PROTECTED') : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
-    if (protection?.ok !== true) {
+
+    let protection;
+    try { protection = await protectPosition(protectionArgs); }
+    catch (error) { protection = { accepted: false, reason: String(error?.message || 'Protective exit request failed') }; }
+    if (protection?.accepted !== true) {
       const result = await transition(record, [record.status], {
         ...basePatch, status: 'EXIT_PENDING', positionId: position.id,
         protectedQuantity: 0, protectionStatus: 'FAILED',
-        lastReason: String(protection?.reason || 'FYERS protective exit was not confirmed').slice(0, 180)
+        lastReason: String(protection?.reason || 'FYERS protective exit request was not accepted').slice(0, 180)
       });
       return { status: result.ok ? 'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
 
+    let verification;
+    try { verification = await verifyProtection(protectionArgs); }
+    catch (error) { verification = { confirmed: false, reason: String(error?.message || 'Protection readback failed') }; }
+    if (verification?.confirmed !== true) {
+      const result = await transition(record, [record.status], {
+        ...basePatch, status: 'EXIT_PENDING', positionId: position.id,
+        protectedQuantity: 0, protectionStatus: 'REQUEST_ACCEPTED_UNVERIFIED',
+        lastReason: 'FYERS accepted the protective exit request; broker readback is still pending'
+      });
+      return { status: result.ok ? 'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
+    }
+
     const fullFill = filledQuantity >= record.quantity;
     const result = await transition(record, [record.status], {
-      ...basePatch,
-      status: fullFill ? 'FILLED' : 'PARTIALLY_FILLED',
-      positionId: position.id,
-      protectedQuantity: protectQuantity,
+      ...basePatch, status: fullFill ? 'FILLED' : 'PARTIALLY_FILLED',
+      positionId: position.id, protectedQuantity: protectQuantity,
       protectionStatus: 'CONFIRMED',
-      lastReason: fullFill ? 'Broker fill and protective SL/target confirmed' : 'Partial fill and protective SL/target confirmed for filled quantity'
+      lastReason: fullFill ? 'Broker fill and protective SL/target independently confirmed' : 'Partial fill and protective SL/target independently confirmed for filled quantity'
     });
     return {
       status: result.ok ? (fullFill ? 'FILLED_AND_PROTECTED' : 'PARTIALLY_FILLED_AND_PROTECTED') : 'JOURNAL_TRANSITION_CONFLICT',

@@ -40,6 +40,11 @@ test('full broker fill is protected for exact confirmed quantity before journal 
     protectPosition:async args=>{protectionCalls.push(args);return{accepted:true};},
     verifyProtection:async()=>({confirmed:true})
   });
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
+  assert.equal(journal.row.status,'EXIT_PENDING');
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
   assert.equal(journal.row.status,'FILLED');
@@ -57,6 +62,8 @@ test('partial fill protects only actual broker-confirmed filled quantity', async
     protectPosition:async args=>{protectedQty=args.quantity;return{accepted:true};},
     verifyProtection:async()=>({confirmed:true})
   });
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'PARTIALLY_FILLED_AND_PROTECTED');
   assert.equal(protectedQty,40);
@@ -161,10 +168,11 @@ test('accepted protection is not called confirmed until broker readback verifies
   assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   assert.equal(journal.row.status,'EXIT_PENDING');
   assert.equal(journal.row.protectionStatus,'REQUEST_ACCEPTED_UNVERIFIED');
+  assert.equal(verifyCalls,0);
   const second=await service.reconcileAll();
   assert.equal(second.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   assert.equal(patchCalls,1);
-  assert.equal(verifyCalls,2);
+  assert.equal(verifyCalls,1);
 });
 
 test('FYERS orderbook readback confirms exact linked protective prices only', async () => {

@@ -124,7 +124,7 @@ test('transitions require the expected version and status and preserve fill stat
 test('journal refuses invalid session dates, insecure storage and unsafe transitions', async () => {
   const mock = createRedisMock();
   assert.throws(() => createUpstashExecutionJournalStore({ url: 'http://redis.example.test', token: 'x', sessionDate: '2026-12-08', fetchImpl: mock.fetchImpl }), /HTTPS/);
-  await assert.rejects(() => makeStore(mock.fetchImpl).reserve({ ...baseRecord, sessionDate: '2026-12-07' }), /session date/);
+  assert.throws(() => createUpstashExecutionJournalStore({ url: 'https://redis.example.test', token: 'x', sessionDate: '2026-02-30', fetchImpl: mock.fetchImpl }), /valid NSE session date/);
   const store = makeStore(mock.fetchImpl);
   await assert.rejects(() => store.reserve({ ...baseRecord, quantity: 0 }), /failed validation/);
   await assert.rejects(() => store.transition({

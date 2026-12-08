@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, shouldReconnectSocketForDesiredSubscriptions, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize } from './socket-subscription-utils.js';
+import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, shouldReconnectSocketForDesiredSubscriptions, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
 
 test('20-symbol F&O slice is sent in one bounded SDK batch at the existing one-minute cadence', () => {
   const symbols=Array.from({length:20},(_,i)=>'NSE:SYMBOL'+i+'-EQ');
@@ -44,4 +44,10 @@ test('idle socket does not reconnect when no market subscriptions are desired', 
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(null), false);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:NIFTY50-INDEX']), true);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(['', 'NSE:ABC-EQ']), true);
+});
+
+test('setup-evaluation pins are not subscribed outside NSE regular hours and resume in-session', () => {
+  const pins=new Map([['NSE:ABC-EQ|NSE:ABC26DEC100CE',{symbols:['NSE:ABC-EQ','NSE:ABC26DEC100CE'],refCount:1}]]);
+  assert.deepEqual(buildSessionSetupEvaluationSubscriptionSymbols(pins,false),[]);
+  assert.deepEqual(buildSessionSetupEvaluationSubscriptionSymbols(pins,true),['NSE:ABC-EQ','NSE:ABC26DEC100CE']);
 });

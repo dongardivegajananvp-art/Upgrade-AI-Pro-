@@ -322,3 +322,8 @@ export function requeueRejectedSocketSubscriptionOperation(operation, pendingUns
 export function shouldReconnectSocketForDesiredSubscriptions(desiredSymbols = []) {
   return Array.isArray(desiredSymbols) && desiredSymbols.some(symbol => typeof symbol === 'string' && symbol.trim().length > 0);
 }
+
+// Setup-evaluation pins are useful only while NSE can publish fresh ticks.
+export function buildSessionSetupEvaluationSubscriptionSymbols(pins, sessionOpen = true) {
+  return sessionOpen ? buildSetupEvaluationSubscriptionSymbols(pins) : [];
+}

@@ -163,10 +163,19 @@ export function createFyersOrderReconciliationService({
     if (record.protectionStatus === 'CONFIRMED' &&
         record.positionId === position.id &&
         record.protectedQuantity >= protectQuantity) {
-      const status = filledQuantity >= record.quantity ? 'FILLED' : 'PARTIALLY_FILLED';
-      if (record.status === status && record.filledQuantity === filledQuantity) {
+      const protectedStatus = filledQuantity >= record.quantity ? 'FILLED' : 'PARTIALLY_FILLED';
+      if (record.status === protectedStatus && record.filledQuantity === filledQuantity) {
         return { status: 'ALREADY_RECONCILED_AND_PROTECTED', record };
       }
+      const result=await transition(record,[record.status],{
+        ...basePatch,status:protectedStatus,positionId:position.id,
+        protectedQuantity:protectQuantity,protectionStatus:'CONFIRMED',
+        lastReason:'Previously confirmed protective exits retained through broker position snapshot recovery'
+      });
+      return {
+        status:result.ok?(protectedStatus==='FILLED'?'FILLED_AND_PROTECTED':'PARTIALLY_FILLED_AND_PROTECTED'):'JOURNAL_TRANSITION_CONFLICT',
+        record:result.record||record
+      };
     }
 
     if (record.protectionStatus === 'REQUEST_ACCEPTED_UNVERIFIED' && record.positionId === position.id) {

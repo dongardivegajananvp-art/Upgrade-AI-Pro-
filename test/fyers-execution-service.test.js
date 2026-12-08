@@ -66,7 +66,7 @@ test('MANUAL waits for approval then follows the same readiness and broker lifec
 test('manual approval cannot change the prepared setup identity',async()=>{
  const service=createFyersExecutionService({journal:makeJournal(),getReadiness:async()=>({ready:true}),submitOrder:async()=>({s:'ok',id:'NO'})});
  const prepared=await service.prepare({setup:setup(),contract:contract(),mode:'MANUAL'});
- const changed=setup(); changed.entry=53.50;
+ const changed=setup(); changed.id='setup-bharatforg-other';
  await assert.rejects(()=>service.approveManual({setup:changed,contract:contract(),idempotencyKey:prepared.prepared.idempotencyKey}),/does not match/);
 });
 

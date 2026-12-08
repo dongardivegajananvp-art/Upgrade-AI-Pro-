@@ -274,22 +274,27 @@ async function changeExecutionMode(mode, button) {
     renderActiveSetups();
   }
 }
-async function approveManualExecution(setup, record, button) {
-  if (!setup || !record?.idempotencyKey || !executionStatusCache?.orderPlacementEnabled) return;
-  button.disabled=true;
-  button.textContent='CHECKING READINESS…';
+function buildFyersManualOrderText(setup, record) {
+  return [
+    'UPGRADE AI PRO · FYERS MANUAL ORDER',
+    'OPTION: '+String(record?.symbol||setup?.contract||''),
+    'SIDE: BUY',
+    'QUANTITY: '+String(record?.quantity||''),
+    'ORDER TYPE: LIMIT (confirm live price in FYERS before placing)',
+    'REFERENCE ENTRY: '+String(record?.entry??setup?.entry??''),
+    'STRUCTURAL SL (TRACKING ONLY): '+String(record?.stopLoss??setup?.stopLoss??''),
+    'TARGET (TRACKING ONLY): '+String(record?.target??setup?.target??''),
+    'SETUP ID: '+String(setup?.id||''),
+    'NOTE: SL/Target are not broker orders. Place/manage them separately in FYERS.'
+  ].join('\\n');
+}
+async function copyFyersManualOrder(setup, record, button) {
+  const text=buildFyersManualOrderText(setup,record);
   try {
-    const response=await fetch('/api/execution/approve',{
-      method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({setupId:setup.id,idempotencyKey:record.idempotencyKey})
-    });
-    const result=await response.json().catch(()=>({status:'MANUAL_APPROVAL_FAILED'}));
-    button.textContent=result.status||'APPROVAL RESULT';
-    await refreshExecutionStatus(true);
+    await navigator.clipboard.writeText(text);
+    button.textContent='ORDER DETAILS COPIED';
   } catch {
-    button.textContent='APPROVAL STATUS UNKNOWN · RECONCILE';
-  } finally {
-    button.disabled=false;
+    button.textContent='COPY FAILED · SELECT DETAILS';
   }
 }
 function renderActiveSetups() {
@@ -298,15 +303,9 @@ function renderActiveSetups() {
   if(!panel) { panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling); }
   panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;letter-spacing:.3px;';panel.append(heading);
   const modeRow=document.createElement('div');modeRow.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;';
-  const modeLabel=document.createElement('span');modeLabel.textContent='BROKER MODE · '+(executionStatusCache?.mode||'AUTO')+' · '+(executionStatusCache?.orderPlacementEnabled?'LIVE ORDERS ENABLED':'LIVE ORDERS DISABLED');modeLabel.style.cssText='font-size:10px;color:#9fb1c9;margin-right:4px;';
+  const modeLabel=document.createElement('span');modeLabel.textContent='BROKER · FYERS · USER-PLACED MANUAL ORDERS ONLY · API SUBMISSION DISABLED';modeLabel.style.cssText='font-size:10px;color:#9fb1c9;margin-right:4px;';
   modeRow.append(modeLabel);
-  for(const mode of ['AUTO','MANUAL']) {
-    const toggle=document.createElement('button');toggle.type='button';toggle.textContent=mode;
-    toggle.disabled=!executionStatusCache||executionStatusCache.mode===mode;
-    toggle.style.cssText='padding:5px 9px;border:1px solid '+(executionStatusCache?.mode===mode?'#4c8bda':'#31445f')+';border-radius:6px;background:'+(executionStatusCache?.mode===mode?'#17345a':'#101d30')+';color:#dceaff;font-weight:700;font-size:10px;cursor:pointer;';
-    toggle.addEventListener('click',()=>void changeExecutionMode(mode,toggle));
-    modeRow.append(toggle);
-  }
+  const brokerLink=document.createElement('a');brokerLink.href='https://my.fyers.in/';brokerLink.target='_blank';brokerLink.rel='noopener noreferrer';brokerLink.textContent='OPEN FYERS';brokerLink.style.cssText='padding:5px 9px;border:1px solid #4c8bda;border-radius:6px;background:#17345a;color:#dceaff;font-weight:700;font-size:10px;text-decoration:none;';modeRow.append(brokerLink);
   panel.append(modeRow);
   if(!activeSetups.length) { const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);return; }
   for(const row of [...activeSetups].reverse()) {
@@ -326,26 +325,22 @@ function renderActiveSetups() {
         (executionRecord.protectionStatus?' · PROTECTION '+executionRecord.protectionStatus.replaceAll('_',' '):'');
       execution.style.color=executionRecord.protectionStatus==='CONFIRMED'?'#72e5c0':'#f5c46a';
     }
-    let approval=null, approve=null;
+    let approval=null, copyOrder=null;
     if (executionRecord?.mode==='MANUAL' && executionRecord.status==='PREPARED') {
       approval=document.createElement('div');
-      approval.textContent=executionStatusCache?.orderPlacementEnabled
-        ?'MANUAL ORDER · REVIEW LEVELS ABOVE, THEN APPROVE'
-        :'MANUAL ORDER PREPARED · LIVE ORDER SWITCH OFF';
+      approval.textContent='READY TO PLACE MANUALLY IN FYERS · NO ORDER HAS BEEN SENT · SL/TARGET ARE TRACKING LEVELS ONLY';
       approval.style.cssText='margin-top:6px;color:#f5c46a;font-size:10px;';
-      if (executionStatusCache?.orderPlacementEnabled) {
-        approve=document.createElement('button');
-        approve.type='button';approve.textContent='APPROVE & SUBMIT';
-        approve.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #d6a94b;border-radius:7px;background:#332812;color:#ffe1a3;font-weight:700;font-size:10px;cursor:pointer;';
-        approve.addEventListener('click',()=>void approveManualExecution(row,executionRecord,approve));
-      }
+      copyOrder=document.createElement('button');
+      copyOrder.type='button';copyOrder.textContent='COPY FYERS ORDER DETAILS';
+      copyOrder.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #4c8bda;border-radius:7px;background:#17345a;color:#dceaff;font-weight:700;font-size:10px;cursor:pointer;';
+      copyOrder.addEventListener('click',()=>void copyFyersManualOrder(row,executionRecord,copyOrder));
     }
     const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';
     view.addEventListener('click',()=>void viewActiveOptionChart(row));
     card.append(title,status,levels,observed);
     if (execution) card.append(execution);
     if (approval) card.append(approval);
-    if (approve) card.append(approve);
+    if (copyOrder) card.append(copyOrder);
     card.append(view);panel.append(card);
   }
 }

@@ -103,6 +103,7 @@ let fnoStrategyScanTimer = null;
 let activeSetupMonitorTimer = null;
 let fyersRefreshRetryAt = 0;
 let fyersRefreshMonitorTimer = null;
+let fyersRefreshSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
@@ -1320,10 +1321,12 @@ function getSessionMarketData() {
 async function persistFyersRefreshSession(reason='refresh') {
   const store=fyersAuthSessionStoreConfiguration.store;
   if (!store) return false;
+  if (reason==='browser-session-restore' && Date.now()-fyersRefreshSessionPersistedAtMs<60*60*1000) return true;
   const snapshot=createRefreshSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
   if (!snapshot?.value) return false;
   try {
     await store.persist(snapshot.value,snapshot.maxAge);
+    fyersRefreshSessionPersistedAtMs=Date.now();
     console.info('[FYERS_OAUTH] encrypted refresh session persisted:',JSON.stringify({reason,expiresAt:snapshot.expiresAt}));
     return true;
   } catch(error) {
@@ -1503,6 +1506,7 @@ const server = http.createServer(async (req,res) => {
     }
   }
   if (hasFyersSession) {
+    if (hasRefreshSession) await persistFyersRefreshSession('browser-session-restore');
     if(refreshedThisRequest) {
       res.__fyersSessionCookieFactory=()=>{
         const session=createSessionCookie({appId,appSecret});

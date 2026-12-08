@@ -119,10 +119,26 @@ export function createFyersExecutionService({
         mode: prepared.mode
       });
       if (!reservation.inserted) {
+        const existing=reservation.record;
+        if (existing.status === 'PREPARED' && existing.mode !== prepared.mode) {
+          const switched=await journal.transition({
+            idempotencyKey:prepared.idempotencyKey,
+            expectedVersion:existing.version,
+            expectedStatuses:['PREPARED'],
+            patch:{mode:prepared.mode,updatedAt:now(),lastReason:null}
+          });
+          if (!switched.ok) {
+            return { status:'EXECUTION_MODE_SWITCH_CONFLICT', prepared, record:switched.record||existing };
+          }
+          if (prepared.mode === 'MANUAL') {
+            return { status:'AWAITING_MANUAL_APPROVAL', prepared, record:switched.record };
+          }
+          return { ...(await submitPrepared(prepared,switched.record)), prepared };
+        }
         return {
           status: 'DUPLICATE_RESERVATION_NOT_SUBMITTED',
           prepared,
-          record: reservation.record
+          record: existing
         };
       }
       if (prepared.mode === 'MANUAL') {

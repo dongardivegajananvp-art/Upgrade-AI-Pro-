@@ -43,8 +43,6 @@ test('full broker fill is protected for exact confirmed quantity before journal 
   const first=await service.reconcileAll();
   assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   assert.equal(journal.row.status,'EXIT_PENDING');
-  const first=await service.reconcileAll();
-  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
   assert.equal(journal.row.status,'FILLED');
@@ -135,6 +133,8 @@ test('numeric FYERS order status and prefixed orderTag are reconciled', async ()
     protectPosition:async()=>({accepted:true}),
     verifyProtection:async()=>({confirmed:true})
   });
+  const first=await service.reconcileAll();
+  assert.equal(first.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
   assert.equal(journal.row.status,'FILLED');

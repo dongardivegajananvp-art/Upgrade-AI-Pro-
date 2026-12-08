@@ -109,6 +109,8 @@ let fyersExecutionRuntimeStatus = 'NOT_INITIALIZED';
 let fyersExecutionMode = String(process.env.FYERS_EXECUTION_MODE||'AUTO').trim().toUpperCase()==='MANUAL'?'MANUAL':'AUTO';
 let fyersExecutionResumeBusy = false;
 let fyersExecutionResumeNextAtMs = 0;
+let fyersExecutionReconcileTimer = null;
+let fyersExecutionReconcileBusy = false;
 let activeSetupLedgerRestorePromise = null;
 let activeSetupLedgerDurabilityStatus = 'LEGACY_BROWSER_RESTORE_REQUIRED';
 let durableLedgerMutationQueue = Promise.resolve();
@@ -655,6 +657,29 @@ function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   durableLedgerMutationQueue=run.catch(()=>{});
   return run;
 }
+async function runFyersExecutionReconciliation() {
+  if (!fyersExecutionRuntime || fyersExecutionReconcileBusy || !getAuthStatus().tokenStored) return;
+  fyersExecutionReconcileBusy=true;
+  try {
+    const result=await fyersExecutionRuntime.reconciliation.reconcileAll();
+    if (result.results.length) {
+      console.info('[FYERS_EXECUTION] scheduled broker reconciliation:',JSON.stringify({
+        checkedAt:result.checkedAt,results:result.results.map(row=>row.status),
+        brokerOrderCount:result.brokerOrderCount,brokerPositionCount:result.brokerPositionCount
+      }));
+    }
+  } catch(error) {
+    console.error('[FYERS_EXECUTION] scheduled broker reconciliation deferred:',String(error?.message||error).slice(0,180));
+  } finally {
+    fyersExecutionReconcileBusy=false;
+  }
+}
+function startFyersExecutionReconciliationMonitor() {
+  if (fyersExecutionReconcileTimer) return;
+  fyersExecutionReconcileTimer=setInterval(()=>void runFyersExecutionReconciliation(),60_000);
+  fyersExecutionReconcileTimer.unref?.();
+  void runFyersExecutionReconciliation();
+}
 function initializeFyersExecutionRuntime() {
   if (fyersExecutionRuntime) return true;
   const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
@@ -694,7 +719,8 @@ function initializeFyersExecutionRuntime() {
       getPositions:getFyersPositions,
       protectPosition:patchFyersPositionProtection
     });
-    fyersExecutionRuntimeStatus='DURABLE_RUNTIME_READY_ORDER_SWITCH_OFF';
+    fyersExecutionRuntimeStatus=tradingEnabled()?'DURABLE_RUNTIME_READY_ORDER_SWITCH_ON':'DURABLE_RUNTIME_READY_ORDER_SWITCH_OFF';
+    startFyersExecutionReconciliationMonitor();
     console.info('[FYERS_EXECUTION] durable execution runtime initialized; order switch state:',tradingEnabled()?'ENABLED':'DISABLED');
     return true;
   } catch(error) {

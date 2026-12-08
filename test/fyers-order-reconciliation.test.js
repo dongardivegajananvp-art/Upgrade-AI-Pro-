@@ -228,3 +228,24 @@ test('idle execution journal does not consume FYERS orderbook or position REST r
   assert.equal(result.skippedBrokerRead,true);
   assert.equal(brokerReads,0);
 });
+
+test('temporary missing position snapshot preserves confirmed protection and later closes cleanly',async()=>{
+  const journal=makeJournal(makeRecord('FILLED',{
+    filledQuantity:100,averageFillPrice:53.45,positionId:'FY-POS-1',
+    protectedQuantity:100,protectionStatus:'CONFIRMED'
+  }));
+  let includePosition=false;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),
+    getPositions:async()=>({positions:includePosition?[position({netQuantity:0})]:[]}),
+    protectPosition:async()=>({accepted:true}),
+    verifyProtection:async()=>({confirmed:true})
+  });
+  const missing=await service.reconcileAll();
+  assert.equal(missing.results[0].status,'PROTECTIVE_EXIT_POSITION_UNCONFIRMED');
+  assert.equal(journal.row.protectionStatus,'CONFIRMED');
+  includePosition=true;
+  const closed=await service.reconcileAll();
+  assert.equal(closed.results[0].status,'BROKER_POSITION_CLOSED');
+  assert.equal(journal.row.status,'CLOSED');
+});

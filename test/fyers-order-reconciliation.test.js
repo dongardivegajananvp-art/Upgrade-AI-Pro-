@@ -322,3 +322,24 @@ test('real orderbook verifier confirms protection on a later broker snapshot wit
   assert.equal(second.results[0].status,'FILLED_AND_PROTECTED');
   assert.equal(orderbookReads,2);
 });
+
+test('confirmed protection is not PATCHed again when a temporary position snapshot gap recovers',async()=>{
+  const journal=makeJournal(makeRecord('FILLED',{
+    filledQuantity:100,averageFillPrice:53.45,positionId:'FY-POS-1',
+    protectedQuantity:100,protectionStatus:'CONFIRMED'
+  }));
+  let positionVisible=false,patchCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),
+    getPositions:async()=>({positions:positionVisible?[position()]:[]}),
+    protectPosition:async()=>{patchCalls++;return{accepted:true};},
+    verifyProtection:async()=>({confirmed:true})
+  });
+  const missing=await service.reconcileAll();
+  assert.equal(missing.results[0].status,'PROTECTIVE_EXIT_POSITION_UNCONFIRMED');
+  positionVisible=true;
+  const recovered=await service.reconcileAll();
+  assert.equal(recovered.results[0].status,'FILLED_AND_PROTECTED');
+  assert.equal(journal.row.status,'FILLED');
+  assert.equal(patchCalls,0);
+});

@@ -255,6 +255,25 @@ async function refreshExecutionStatus(force=false) {
     executionStatusRefreshBusy=false;
   }
 }
+async function changeExecutionMode(mode, button) {
+  if (!['AUTO','MANUAL'].includes(mode) || !executionStatusCache) return;
+  button.disabled=true;
+  try {
+    const response=await fetch('/api/execution/mode',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode})
+    });
+    const result=await response.json().catch(()=>({}));
+    if (response.ok && result.mode) {
+      executionStatusCache.mode=result.mode;
+      await refreshExecutionStatus(true);
+    }
+  } catch {
+    // The existing server mode remains authoritative if the update fails.
+  } finally {
+    button.disabled=false;
+    renderActiveSetups();
+  }
+}
 async function approveManualExecution(setup, record, button) {
   if (!setup || !record?.idempotencyKey || !executionStatusCache?.orderPlacementEnabled) return;
   button.disabled=true;
@@ -278,6 +297,17 @@ function renderActiveSetups() {
   let panel=document.getElementById('active-setups-panel');
   if(!panel) { panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling); }
   panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;letter-spacing:.3px;';panel.append(heading);
+  const modeRow=document.createElement('div');modeRow.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;';
+  const modeLabel=document.createElement('span');modeLabel.textContent='BROKER MODE · '+(executionStatusCache?.mode||'AUTO')+' · '+(executionStatusCache?.orderPlacementEnabled?'LIVE ORDERS ENABLED':'LIVE ORDERS DISABLED');modeLabel.style.cssText='font-size:10px;color:#9fb1c9;margin-right:4px;';
+  modeRow.append(modeLabel);
+  for(const mode of ['AUTO','MANUAL']) {
+    const toggle=document.createElement('button');toggle.type='button';toggle.textContent=mode;
+    toggle.disabled=!executionStatusCache||executionStatusCache.mode===mode;
+    toggle.style.cssText='padding:5px 9px;border:1px solid '+(executionStatusCache?.mode===mode?'#4c8bda':'#31445f')+';border-radius:6px;background:'+(executionStatusCache?.mode===mode?'#17345a':'#101d30')+';color:#dceaff;font-weight:700;font-size:10px;cursor:pointer;';
+    toggle.addEventListener('click',()=>void changeExecutionMode(mode,toggle));
+    modeRow.append(toggle);
+  }
+  panel.append(modeRow);
   if(!activeSetups.length) { const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);return; }
   for(const row of [...activeSetups].reverse()) {
     const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';

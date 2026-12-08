@@ -333,7 +333,6 @@ function renderActiveSetups() {
         ?'MANUAL ORDER · REVIEW LEVELS ABOVE, THEN APPROVE'
         :'MANUAL ORDER PREPARED · LIVE ORDER SWITCH OFF';
       approval.style.cssText='margin-top:6px;color:#f5c46a;font-size:10px;';
-      card.append(approval);
       if (executionStatusCache?.orderPlacementEnabled) {
         approve=document.createElement('button');
         approve.type='button';approve.textContent='APPROVE & SUBMIT';

@@ -136,7 +136,7 @@ export function createFyersOrderReconciliationService({
     if (openPositions.length !== 1) {
       const result = await transition(record,
         [record.status],
-        { ...basePatch, status: 'EXIT_PENDING', protectionStatus: record.protectionStatus === 'CONFIRMED' ? 'CONFIRMED' : 'POSITION_NOT_UNIQUELY_CONFIRMED',
+        { ...basePatch, status: 'EXIT_PENDING', protectionStatus: record.protectionStatus || 'POSITION_NOT_UNIQUELY_CONFIRMED',
           lastReason: 'Filled quantity observed but matching broker position is not uniquely confirmed' });
       return { status: result.ok ? 'PROTECTIVE_EXIT_POSITION_UNCONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }

@@ -7,7 +7,7 @@ function makeRecord(status = 'ACKNOWLEDGED', patch = {}) {
     idempotencyKey: 'a'.repeat(64), setupId: 'setup-1', sessionDate: '2026-12-08',
     status, version: 1, orderTag: 'UAP12345678901234567', brokerOrderId: 'FY-100',
     symbol: 'NSE:BHARATFORG26DEC2000CE', quantity: 100, filledQuantity: 0,
-    averageFillPrice: null, entry: 53.45, stopLoss: 50.95, target: 58.45,
+    averageFillPrice: null, entry: 53.45, tickSize: 0.05, stopLoss: 50.95, target: 58.45,
     mode: 'AUTO', protectedQuantity: 0, protectionStatus: null, ...patch
   };
 }
@@ -165,4 +165,35 @@ test('accepted protection is not called confirmed until broker readback verifies
   assert.equal(second.results[0].status,'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK');
   assert.equal(patchCalls,1);
   assert.equal(verifyCalls,2);
+});
+
+test('FYERS orderbook readback confirms exact linked protective prices only', async () => {
+  const { createFyersOrderbookProtectionVerifier } = await import('../src/fyers-order-reconciliation.js');
+  const verify = createFyersOrderbookProtectionVerifier({
+    getOrderbook:async()=>({orderBook:[{
+      id:'FY-100',symbol:'NSE:BHARATFORG26DEC2000CE',status:2,
+      stopLoss:50.95,takeProfit:58.45
+    }]})
+  });
+  const result=await verify({
+    brokerOrderId:'FY-100',symbol:'NSE:BHARATFORG26DEC2000CE',
+    stopLoss:50.95,target:58.45,tickSize:0.05
+  });
+  assert.equal(result.confirmed,true);
+});
+
+test('FYERS orderbook readback refuses missing or mismatched protective prices', async () => {
+  const { createFyersOrderbookProtectionVerifier } = await import('../src/fyers-order-reconciliation.js');
+  const verify = createFyersOrderbookProtectionVerifier({
+    getOrderbook:async()=>({orderBook:[{
+      id:'FY-100',symbol:'NSE:BHARATFORG26DEC2000CE',status:2,
+      stopLoss:0,takeProfit:58.45
+    }]})
+  });
+  const result=await verify({
+    brokerOrderId:'FY-100',symbol:'NSE:BHARATFORG26DEC2000CE',
+    stopLoss:50.95,target:58.45,tickSize:0.05
+  });
+  assert.equal(result.confirmed,false);
+  assert.match(result.reason,/does not show both/);
 });

@@ -105,3 +105,20 @@ The current normalized active setup record does not persist verified lot size, c
 
 ### Main reconciliation — 2026-12-04
 - Current main Entry queue TTL correction (#286) and latest ZIP/production audit are included; no changes to this PR's activation boundaries.
+
+
+### Main reconciliation — 2026-12-08
+
+The earlier design decision above is historical and does **not** describe the current main-branch Entry behavior. The current implementation and its integration regression test establish the following:
+
+- Different verified option contracts on the same underlying may be retained as independent active setups.
+- Only an exact duplicate active option contract is rejected at the retention gate.
+- The desired FYERS option subscriptions are preflighted as a complete set; a failed pin prevents retaining the new setup.
+- The application does not impose a fixed daily-entry or simultaneous-setup count cap.
+- This is setup discovery and monitoring behavior only; broker order placement remains disabled.
+
+The old statement that the autonomous worker rejects every candidate when any setup already exists for the same underlying is superseded by the current source. The current code does not activate the isolated aggregate-INR portfolio-risk design described above. No user risk budget, lot quantity policy, or fee/slippage reserve is inferred or invented. Any future real broker-order/position-risk activation must define and validate those controls separately before orders can be enabled.
+
+**Current source evidence:** `server.js` checks duplicate active setups by exact `contract` identity before retention; `test/autonomous-entry-worker-integration.test.js` asserts that an existing setup on the same underlying must not block a different option contract. The current P1 acceptance matrix also records that independent contracts may coexist and that there is no fixed daily or simultaneous-entry cap.
+
+This reconciliation is documentation-only. It does not change Entry logic, risk limits, subscriptions, orders, or production configuration.

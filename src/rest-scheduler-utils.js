@@ -249,6 +249,21 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     optionChain.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return optionChain[0].index;
   }
+  // A user-opened retained Active Setup option chart is promoted after
+  // 15s ahead of background scans, while Entry, Account Feed aging and
+  // official option-chain discovery remain ahead. This is queue ordering only.
+  const agedRetainedOptionCharts = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.CHART &&
+    String(job.source || '').toLowerCase() === 'retained-option-chart-history' &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
+  );
+  if (agedRetainedOptionCharts.length) {
+    agedRetainedOptionCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedRetainedOptionCharts[0].index;
+  }
+
   // Keep Stock/F&O coverage moving when a continuous stream of display-only
   // chart refreshes is queued. Entry, aged Account Feed and option-chain work
   // remain ahead; scanner jobs are still subject to every shared REST budget.

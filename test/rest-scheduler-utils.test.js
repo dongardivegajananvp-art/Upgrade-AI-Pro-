@@ -459,3 +459,16 @@ test('Account Feed is not promoted before its 45-second aging threshold', () => 
   ];
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'option-chain');
 });
+
+
+test('aged Active Setup charts are served before aged background F&O scans', () => {
+  const now=Date.UTC(2026,11,8,7,5,0);
+  const jobs=[
+    {id:'aged-stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-scanner',sequence:1,enqueuedAt:now-90000},
+    {id:'aged-chart',priority:REST_PRIORITY.CHART,source:'retained-option-chart-history',sequence:2,enqueuedAt:now-20000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'aged-chart');
+  // Once the chart is dispatched, the scanner remains eligible for the next
+  // available shared slot; this changes queue order only, not request budgets.
+  assert.equal(jobs[findFairRestQueueIndex([jobs[0]],[],now,()=>true)].id,'aged-stock-scan');
+});

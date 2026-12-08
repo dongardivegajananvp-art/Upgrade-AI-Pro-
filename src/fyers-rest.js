@@ -500,7 +500,7 @@ export async function postFyersOrderSync(order) {
 // FYERS position TPSL values are offsets when legType=1. The caller supplies
 // the broker-confirmed average fill and absolute strategy levels; this adapter
 // converts them to offsets and never assumes the planned limit was filled.
-export async function patchFyersPositionProtection({
+export function buildFyersPositionProtectionRequest({
   positionId, quantity, averageFillPrice, stopLoss, target
 } = {}) {
   const id = String(positionId || '').trim();
@@ -511,8 +511,17 @@ export async function patchFyersPositionProtection({
   if (![fill, sl, tp].every(Number.isFinite) || fill <= 0 || sl <= 0 || tp <= fill || sl >= fill) {
     throw new TypeError('Protective levels must be valid relative to the broker-confirmed average fill');
   }
-  const stopLossOffset = Number((fill - sl).toFixed(8));
-  const takeProfitOffset = Number((tp - fill).toFixed(8));
+  return {
+    positionId: id,
+    qty,
+    stopLoss: Number((fill - sl).toFixed(8)),
+    takeProfit: Number((tp - fill).toFixed(8)),
+    legType: 1
+  };
+}
+
+export async function patchFyersPositionProtection(input = {}) {
+  const payload = buildFyersPositionProtectionRequest(input);
   const token = getAccessTokenForServer();
   const appId = process.env.FYERS_APP_ID?.trim();
   if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
@@ -526,11 +535,7 @@ export async function patchFyersPositionProtection({
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      positionId: id,
-      qty,
-      stopLoss: stopLossOffset,
-      takeProfit: takeProfitOffset,
-      legType: 1
+      ...payload
     })
   }, REST_PRIORITY.ENTRY, 'fyers-position-protection');
   return {

@@ -729,7 +729,7 @@ function initializeFyersExecutionRuntime() {
       protectPosition:patchFyersPositionProtection
     });
     fyersExecutionRuntimeStatus=tradingEnabled()?'DURABLE_RUNTIME_READY_ORDER_SWITCH_ON':'DURABLE_RUNTIME_READY_ORDER_SWITCH_OFF';
-    startFyersExecutionReconciliationMonitor();
+    // Manual broker-app workflow: never submit, modify, protect or reconcile broker orders from the server.
     console.info('[FYERS_EXECUTION] durable execution runtime initialized; order switch state:',tradingEnabled()?'ENABLED':'DISABLED');
     return true;
   } catch(error) {
@@ -819,6 +819,7 @@ function updateActiveSetupLifecycle(market) {
   return market;
 }
 async function resumePendingAutoExecution() {
+  return; // Programmatic broker order submission is disabled by the manual FYERS workflow.
   if (!tradingEnabled() || !fyersExecutionRuntime || fyersExecutionResumeBusy ||
       Date.now() < fyersExecutionResumeNextAtMs) return;
   fyersExecutionResumeBusy=true;
@@ -1644,15 +1645,16 @@ const server = http.createServer(async (req,res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/execution/prepare') {
     try {
-      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
       const body=await readJson(req);
+      const requestedMode=String(body.mode||'MANUAL').trim().toUpperCase();
+      if (requestedMode!=='MANUAL') return send(res,409,{status:'API_ORDER_SUBMISSION_DISABLED',mode:'MANUAL',orderPlacementEnabled:false});
+
+      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
       const setup=activeSetupLedger.get(String(body.setupId||''));
       if (!setup || setup.status!=='ACTIVE') return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND'});
       const contract=getVerifiedOptionContract(setup.contract);
-      const mode=String(body.mode||fyersExecutionMode).trim().toUpperCase();
-      if (!['AUTO','MANUAL'].includes(mode)) return send(res,400,{status:'INVALID_EXECUTION_MODE'});
       const result=await fyersExecutionRuntime.execution.prepare({
-        setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},contract,mode
+        setup:{...setup,status:'ACTIVE',sessionDate:getNseSessionDate()},contract,mode:'MANUAL'
       });
       return send(res,200,{...result,orderPlacementEnabled:tradingEnabled()});
     } catch(error) {
@@ -1663,13 +1665,7 @@ const server = http.createServer(async (req,res) => {
     return send(res,410,{status:'DISABLED_MANUAL_BROKER_APP_ONLY',reason:'Place orders directly in the FYERS app/web UI. This endpoint never submits broker orders.',orderPlacementEnabled:false});
   }
   if (req.method === 'POST' && url.pathname === '/api/execution/reconcile') {
-    try {
-      if (!fyersExecutionRuntime) return send(res,503,{status:fyersExecutionRuntimeStatus});
-      const result=await fyersExecutionRuntime.reconciliation.reconcileAll();
-      return send(res,200,{status:'BROKER_RECONCILIATION_COMPLETE',...result});
-    } catch(error) {
-      return send(res,503,{status:'BROKER_RECONCILIATION_UNAVAILABLE',reason:String(error?.message||error).slice(0,180)});
-    }
+    return send(res,410,{status:'DISABLED_MANUAL_BROKER_APP_ONLY',reason:'Broker order reconciliation and protection actions are disabled in manual broker-app mode.'});
   }
   if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
   if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }

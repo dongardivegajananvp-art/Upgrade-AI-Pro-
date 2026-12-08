@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFyersOrderReconciliationService } from '../src/fyers-order-reconciliation.js';
+
+function makeRecord(status = 'ACKNOWLEDGED', patch = {}) {
+  return {
+    idempotencyKey: 'a'.repeat(64), setupId: 'setup-1', sessionDate: '2026-12-08',
+    status, version: 1, orderTag: 'UAP12345678901234567', brokerOrderId: 'FY-100',
+    symbol: 'NSE:BHARATFORG26DEC2000CE', quantity: 100, filledQuantity: 0,
+    averageFillPrice: null, entry: 53.45, stopLoss: 50.95, target: 58.45,
+    mode: 'AUTO', protectedQuantity: 0, protectionStatus: null, ...patch
+  };
+}
+function makeJournal(record) {
+  let row = { ...record };
+  return {
+    async load() { return { revision: row.version, records: [{ ...row }] }; },
+    async transition({ idempotencyKey, expectedVersion, expectedStatuses, patch }) {
+      assert.equal(idempotencyKey, row.idempotencyKey);
+      if (row.version !== expectedVersion || !expectedStatuses.includes(row.status)) return { ok:false, reason:'CONFLICT', record:{...row} };
+      row = { ...row, ...patch, version: row.version + 1 };
+      return { ok:true, record:{...row} };
+    },
+    get row() { return row; }
+  };
+}
+const order = (patch = {}) => ({
+  id:'FY-100', orderTag:'UAP12345678901234567', symbol:'NSE:BHARATFORG26DEC2000CE',
+  status:'TRADED', quantity:100, filledQuantity:100, remainingQuantity:0, averageFillPrice:53.45, ...patch
+});
+const position = (patch = {}) => ({
+  id:'FY-POS-1', symbol:'NSE:BHARATFORG26DEC2000CE', netQuantity:100, productType:'INTRADAY', ...patch
+});
+
+test('full broker fill is protected for exact confirmed quantity before journal marks FILLED', async () => {
+  const journal=makeJournal(makeRecord());
+  const protectionCalls=[];
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[position()]}),
+    protectPosition:async args=>{protectionCalls.push(args);return{ok:true};}
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
+  assert.equal(journal.row.status,'FILLED');
+  assert.equal(journal.row.protectedQuantity,100);
+  assert.equal(journal.row.protectionStatus,'CONFIRMED');
+  assert.deepEqual(protectionCalls[0],{positionId:'FY-POS-1',symbol:'NSE:BHARATFORG26DEC2000CE',quantity:100,stopLoss:50.95,target:58.45});
+});
+
+test('partial fill protects only actual broker-confirmed filled quantity', async () => {
+  const journal=makeJournal(makeRecord('ACKNOWLEDGED'));
+  let protectedQty=0;
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[order({status:'PARTIALLY_FILLED',filledQuantity:40,remainingQuantity:60})]}),
+    getPositions:async()=>({positions:[position({netQuantity:40})]}),
+    protectPosition:async args=>{protectedQty=args.quantity;return{ok:true};}
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'PARTIALLY_FILLED_AND_PROTECTED');
+  assert.equal(protectedQty,40);
+  assert.equal(journal.row.status,'PARTIALLY_FILLED');
+  assert.equal(journal.row.protectedQuantity,40);
+});
+
+test('filled order without a uniquely confirmed position is not marked protected', async () => {
+  const journal=makeJournal(makeRecord());
+  let protectionCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[]}),
+    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'PROTECTIVE_EXIT_POSITION_UNCONFIRMED');
+  assert.equal(journal.row.status,'EXIT_PENDING');
+  assert.equal(protectionCalls,0);
+});
+
+test('protective exit failure leaves filled order in EXIT_PENDING', async () => {
+  const journal=makeJournal(makeRecord());
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[order()]}), getPositions:async()=>({positions:[position()]}),
+    protectPosition:async()=>({ok:false,reason:'FYERS rejected protection'})
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
+  assert.equal(journal.row.status,'EXIT_PENDING');
+  assert.equal(journal.row.protectionStatus,'FAILED');
+});
+
+test('ambiguous order-tag matches are not reconciled or protected', async () => {
+  const journal=makeJournal(makeRecord('SUBMISSION_UNCERTAIN'));
+  let protectionCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[order(),order({id:'FY-101'})]}),
+    getPositions:async()=>({positions:[position()]}),
+    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'AMBIGUOUS_BROKER_ORDER_MATCH');
+  assert.equal(protectionCalls,0);
+  assert.equal(journal.row.status,'SUBMISSION_UNCERTAIN');
+});
+
+test('timeout outcome absent from order book stays uncertain and is never resubmitted', async () => {
+  const journal=makeJournal(makeRecord('SUBMISSION_UNCERTAIN'));
+  const service=createFyersOrderReconciliationService({
+    journal, getOrderbook:async()=>({orders:[]}), getPositions:async()=>({positions:[]}),
+    protectPosition:async()=>({ok:true})
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'BROKER_ORDER_NOT_FOUND_RECONCILE_LATER');
+  assert.equal(journal.row.status,'SUBMISSION_UNCERTAIN');
+});

@@ -490,6 +490,7 @@ test('Top 3 research cards display the existing market regime without changing e
   assert.match(app,/MARKET TREND: BEARISH/);
   assert.match(app,/MARKET TREND: SIDEWAYS/);
   assert.match(app,/MARKET TREND: NOT CONFIRMED/);
+  assert.match(app,/card\.append\(head,trend,evidence,target,reason\)/);
   assert.match(app,/qualityScore!==null/);
 });
 

@@ -89,6 +89,8 @@ test('protective exit failure leaves filled order in EXIT_PENDING', async () => 
   assert.equal(result.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
   assert.equal(journal.row.status,'EXIT_PENDING');
   assert.equal(journal.row.protectionStatus,'FAILED');
+  const second=await service.reconcileAll();
+  assert.equal(second.results[0].status,'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION');
 });
 
 test('ambiguous order-tag matches are not reconciled or protected', async () => {

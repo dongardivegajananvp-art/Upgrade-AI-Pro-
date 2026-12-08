@@ -534,7 +534,7 @@ export async function patchFyersPositionProtection({
     })
   }, REST_PRIORITY.ENTRY, 'fyers-position-protection');
   return {
-    ok: response?.s === 'ok' && Number(response?.code) === 1102,
+    accepted: response?.s === 'ok' && Number(response?.code) === 1102,
     brokerResponse: response,
     reason: response?.message || (response?.s === 'ok' ? 'FYERS protective exit response not confirmed' : 'FYERS rejected protective exit')
   };

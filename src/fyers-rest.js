@@ -496,6 +496,49 @@ export async function postFyersOrderSync(order) {
     body: JSON.stringify(order)
   }, REST_PRIORITY.ENTRY, 'fyers-order-submit');
 }
+
+// FYERS position TPSL values are offsets when legType=1. The caller supplies
+// the broker-confirmed average fill and absolute strategy levels; this adapter
+// converts them to offsets and never assumes the planned limit was filled.
+export async function patchFyersPositionProtection({
+  positionId, quantity, averageFillPrice, stopLoss, target
+} = {}) {
+  const id = String(positionId || '').trim();
+  const qty = Number(quantity), fill = Number(averageFillPrice);
+  const sl = Number(stopLoss), tp = Number(target);
+  if (!id) throw new TypeError('A broker-confirmed FYERS positionId is required');
+  if (!Number.isSafeInteger(qty) || qty <= 0) throw new TypeError('Protective quantity must be a positive integer');
+  if (![fill, sl, tp].every(Number.isFinite) || fill <= 0 || sl <= 0 || tp <= fill || sl >= fill) {
+    throw new TypeError('Protective levels must be valid relative to the broker-confirmed average fill');
+  }
+  const stopLossOffset = Number((fill - sl).toFixed(8));
+  const takeProfitOffset = Number((tp - fill).toFixed(8));
+  const token = getAccessTokenForServer();
+  const appId = process.env.FYERS_APP_ID?.trim();
+  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
+  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; protective exit request was not sent');
+  const url = buildFyersUrl(API_BASE, '/positions');
+  const response = await scheduledFetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `${appId}:${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      positionId: id,
+      qty,
+      stopLoss: stopLossOffset,
+      takeProfit: takeProfitOffset,
+      legType: 1
+    })
+  }, REST_PRIORITY.ENTRY, 'fyers-position-protection');
+  return {
+    ok: response?.s === 'ok' && Number(response?.code) === 1102,
+    brokerResponse: response,
+    reason: response?.message || (response?.s === 'ok' ? 'FYERS protective exit response not confirmed' : 'FYERS rejected protective exit')
+  };
+}
 export function buildFyersUrl(base, path, params = {}) {
   const url = new URL(path.replace(/^\/+/, ''), base.endsWith('/') ? base : base + '/');
   for (const [key, value] of Object.entries(params)) {

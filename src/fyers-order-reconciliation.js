@@ -137,6 +137,10 @@ export function createFyersOrderReconciliationService({
       return { status: result.ok ? 'PROTECTION_NOT_CONFIRMED' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
 
+    if (record.protectionStatus === 'FAILED') {
+      return { status: 'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION', record };
+    }
+
     const averageFillPrice = order.averageFillPrice > 0 ? order.averageFillPrice : record.averageFillPrice || record.entry;
     const protectionArgs = {
       positionId: position.id, symbol: record.symbol, quantity: protectQuantity,

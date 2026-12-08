@@ -171,7 +171,7 @@ export function createFyersOrderReconciliationService({
 
     if (record.protectionStatus === 'REQUEST_ACCEPTED_UNVERIFIED' && record.positionId === position.id) {
       let verification;
-      try { verification = await verifyProtection(protectionArgs); }
+      try { verification = await verifyProtection({ ...protectionArgs, orderbook:orders }); }
       catch (error) { verification = { confirmed: false, reason: String(error?.message || 'Protection readback failed') }; }
       if (verification?.confirmed !== true) {
         return { status: 'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK', record };
@@ -198,28 +198,14 @@ export function createFyersOrderReconciliationService({
       return { status: result.ok ? 'PROTECTIVE_EXIT_FAILED_REQUIRES_ATTENTION' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
     }
 
-    let verification;
-    try { verification = await verifyProtection(protectionArgs); }
-    catch (error) { verification = { confirmed: false, reason: String(error?.message || 'Protection readback failed') }; }
-    if (verification?.confirmed !== true) {
-      const result = await transition(record, [record.status], {
-        ...basePatch, status: 'EXIT_PENDING', positionId: position.id,
-        protectedQuantity: 0, protectionStatus: 'REQUEST_ACCEPTED_UNVERIFIED',
-        lastReason: 'FYERS accepted the protective exit request; broker readback is still pending'
-      });
-      return { status: result.ok ? 'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK' : 'JOURNAL_TRANSITION_CONFLICT', record: result.record || record };
-    }
-
-    const fullFill = filledQuantity >= record.quantity;
     const result = await transition(record, [record.status], {
-      ...basePatch, status: fullFill ? 'FILLED' : 'PARTIALLY_FILLED',
-      positionId: position.id, protectedQuantity: protectQuantity,
-      protectionStatus: 'CONFIRMED',
-      lastReason: fullFill ? 'Broker fill and protective SL/target independently confirmed' : 'Partial fill and protective SL/target independently confirmed for filled quantity'
+      ...basePatch, status:'EXIT_PENDING', positionId:position.id,
+      protectedQuantity:0, protectionStatus:'REQUEST_ACCEPTED_UNVERIFIED',
+      lastReason:'FYERS accepted protective SL/target request; independent order-book readback is pending'
     });
     return {
-      status: result.ok ? (fullFill ? 'FILLED_AND_PROTECTED' : 'PARTIALLY_FILLED_AND_PROTECTED') : 'JOURNAL_TRANSITION_CONFLICT',
-      record: result.record || record
+      status:result.ok?'PROTECTIVE_EXIT_ACCEPTED_AWAITING_BROKER_READBACK':'JOURNAL_TRANSITION_CONFLICT',
+      record:result.record||record
     };
   }
 
@@ -256,7 +242,7 @@ export function createFyersOrderReconciliationService({
 export function createFyersOrderbookProtectionVerifier({ getOrderbook } = {}) {
   if (typeof getOrderbook !== 'function') throw new TypeError('A FYERS order-book reader is required');
   return async function verifyProtection({
-    brokerOrderId, symbol, stopLoss, target, tickSize
+    brokerOrderId, symbol, stopLoss, target, tickSize, orderbook
   } = {}) {
     const id = text(brokerOrderId);
     const expectedSymbol = text(symbol).toUpperCase();
@@ -264,8 +250,8 @@ export function createFyersOrderbookProtectionVerifier({ getOrderbook } = {}) {
     if (!id || !expectedSymbol || tick <= 0) {
       return { confirmed: false, reason: 'Protection readback identity or official tick size is missing' };
     }
-    const snapshot = await getOrderbook();
-    const matches = rowsFrom(snapshot, ORDER_ROWS).filter(row => text(row.id || row.orderId || row.order_id) === id);
+    const snapshotRows=Array.isArray(orderbook)?orderbook:rowsFrom(await getOrderbook(),ORDER_ROWS);
+    const matches = snapshotRows.filter(row => text(row.id || row.orderId || row.order_id) === id);
     if (matches.length !== 1) {
       return { confirmed: false, reason: matches.length ? 'Protection parent order match is ambiguous' : 'Protection parent order is not visible in FYERS order book' };
     }
@@ -273,8 +259,8 @@ export function createFyersOrderbookProtectionVerifier({ getOrderbook } = {}) {
     if (text(row.symbol || row.tradingSymbol).toUpperCase() !== expectedSymbol) {
       return { confirmed: false, reason: 'Protection readback symbol does not match the filled order' };
     }
-    const actualStop = number(row.stopLoss, 0);
-    const actualTarget = number(row.takeProfit, 0);
+    const actualStop = number(row.stopLoss ?? row.stopLossPrice, 0);
+    const actualTarget = number(row.takeProfit ?? row.takeProfitPrice, 0);
     const tolerance = Math.max(1e-7, tick / 2);
     if (actualStop <= 0 || actualTarget <= 0) {
       return { confirmed: false, reason: 'FYERS order book does not show both protective exit prices' };

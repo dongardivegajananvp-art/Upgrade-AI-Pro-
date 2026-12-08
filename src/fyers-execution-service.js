@@ -113,7 +113,7 @@ export function createFyersExecutionService({
         symbol: prepared.contract.symbol,
         quantity: prepared.quantity,
         entry: prepared.entry,
-        tickSize: prepared.tickSize,
+        tickSize: prepared.contract.tickSize,
         stopLoss: prepared.stopLoss,
         target: prepared.target,
         mode: prepared.mode

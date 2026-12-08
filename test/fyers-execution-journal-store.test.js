@@ -62,6 +62,7 @@ const baseRecord = {
   symbol: 'NSE:ABC26DEC100CE',
   quantity: 25,
   entry: 50,
+  tickSize: 0.05,
   stopLoss: 47.5,
   target: 55,
   mode: 'AUTO'

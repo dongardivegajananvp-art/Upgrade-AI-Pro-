@@ -194,5 +194,5 @@ test('deterministic 218-symbol engine simulation evaluates all valid symbols and
   assert.equal(result.evaluations.find(row=>row.symbol===universe[217].symbol).status,'DATA_UNAVAILABLE_NO_TRADE');
   assert.ok(result.evaluations.filter(row=>row.fresh).every(row=>row.strategyLedger.length===10));
   assert.ok(result.candidates.every(row=>row.symbol!==universe[216].symbol&&row.symbol!==universe[217].symbol));
-  assert.equal(new Set(result.candidates.map(row=>[row.symbol,row.strategy,row.side,row.lastCompletedCandleTime].join('|')).size,432);
+  assert.equal(new Set(result.candidates.map(row=>[row.symbol,row.strategy,row.side,row.lastCompletedCandleTime].join('|')).size),432);
 });

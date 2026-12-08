@@ -79,3 +79,11 @@ test('broker rejection remains non-retryable until reconciliation', () => {
   assert.equal(result.reason, 'Invalid order');
   assert.equal(result.retryAllowed, false);
 });
+
+test('accepts the server active-setup NSE: underlying format after normalization',()=>{
+  const result=buildFyersOptionEntryRequest({
+    setup:{...setup,underlying:'NSE:ABC'},
+    contract
+  });
+  assert.equal(result.contract.underlying,'ABC');
+});

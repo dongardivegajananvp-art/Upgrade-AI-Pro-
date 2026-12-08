@@ -7,6 +7,7 @@ export function createDurableAutonomousEntryWorker({
   processCandidate,
   isSessionOpen,
   isCandidateRediscoveryReady = () => true,
+  onCandidateNoLongerCurrent = () => {},
   workerId,
   now = Date.now,
   setTimeoutFn = setTimeout,
@@ -220,6 +221,10 @@ export function createDurableAutonomousEntryWorker({
       if (!candidate && !isCandidateRediscoveryReady(claimed, now())) {
         result = { status:'WAITING_FOR_CURRENT_FYERS_REDISCOVERY', retryable:true, retryAfterMs:60_000, reason:'Waiting for the current-session scanner to revalidate this candidate after restart' };
       } else if (!candidate) {
+        // The durable row can outlive its process-local candidate. Release any
+        // exact-option socket pin before terminally completing that stale row;
+        // otherwise the two setup-evaluation pin slots can leak until restart.
+        onCandidateNoLongerCurrent(claimed, {key, reason:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE'});
         result = { status:'CANDIDATE_NO_LONGER_CURRENT_NO_TRADE', reason:'Current FYERS-backed scanner no longer confirms this candidate key' };
       } else {
         try {

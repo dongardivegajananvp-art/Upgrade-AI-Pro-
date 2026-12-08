@@ -22,11 +22,11 @@ export function createFyersExecutionReadinessEvaluator({
     if (typeof fn !== 'function') throw new TypeError(name + ' readiness dependency is required');
   }
 
-  return async function getReadiness({ setupId, contract } = {}) {
+  return async function getReadiness({ setupId, contract, preflight = false } = {}) {
     const at = now();
     if (!isNseSessionOpen(at)) return { ready:false, reason:'OUTSIDE_NSE_SIGNAL_SESSION' };
     if (!isAuthenticated()) return { ready:false, reason:'FYERS_SESSION_NOT_AUTHENTICATED' };
-    if (!isTradingEnabled()) return { ready:false, reason:'LIVE_ORDER_PLACEMENT_SWITCH_OFF' };
+    if (!preflight && !isTradingEnabled()) return { ready:false, reason:'LIVE_ORDER_PLACEMENT_SWITCH_OFF' };
     if (!isLedgerReady()) return { ready:false, reason:'DURABLE_ACTIVE_SETUP_LEDGER_NOT_READY' };
 
     const setup = getActiveSetup(String(setupId || ''));
@@ -97,7 +97,9 @@ export function createFyersExecutionReadinessEvaluator({
       optionCandleTime:optionHistoryCheck.lastCompletedCandleTime,
       contractMaster:'OFFICIAL_FYERS_NSE_FO',
       durableLedger:'READY',
-      restSafety:'READY'
+      restSafety:'READY',
+      preflightOnly:preflight === true,
+      orderSwitch:isTradingEnabled()?'ENABLED':'DISABLED'
     };
   };
 }

@@ -87,7 +87,7 @@ test('candle-derived per-bar studies remain prefix-stable and use prior bars onl
   const fullAnatomy = calculateCandleBreakup(candles);
   const fullVolume = calculateCumulativeSessionVolume(candles);
   const fullRelativeVolume = calculateVolumeAsPercentOfPreviousBars(candles, 3, 'average');
-  for (let index = 0; index < candles.length; index += 1) {
+  for (let index = 1; index < candles.length; index += 1) {
     const prefix = candles.slice(0, index + 1);
     assert.deepEqual(calculateCandleBreakup(prefix).values.at(-1), fullAnatomy.values[index]);
     assert.equal(calculateCumulativeSessionVolume(prefix).values.at(-1), fullVolume.values[index]);

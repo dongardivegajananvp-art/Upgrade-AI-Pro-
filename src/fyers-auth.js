@@ -135,8 +135,9 @@ export async function refreshAccessToken({ appId, appSecret, pin, now = Date.now
     }
     accessToken=body.access_token;
     tokenReceivedAt=Date.now();
+    if (typeof body.refresh_token==='string' && body.refresh_token) { refreshToken=body.refresh_token; refreshTokenIssuedAt=tokenReceivedAt; }
     lastAuthError=null;
-    return {refreshed:true,receivedAt:tokenReceivedAt};
+    return {refreshed:true,receivedAt:tokenReceivedAt,refreshTokenRotated:Boolean(body.refresh_token)};
   } catch(error) {
     lastAuthError=String(error?.message||error).slice(0,480);
     throw error;

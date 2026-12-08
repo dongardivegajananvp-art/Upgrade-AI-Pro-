@@ -51,14 +51,24 @@ test('numeric formula catalogue is prefix-stable as future values are appended',
   assertPrefixStable('relative difference', values => calculateRelativeDifference(values, values.map(value => value - 1)));
   assertPrefixStable('multiply transform', values => transformNumericSeries(values, { operation: 'multiply', factor: 1.5 }));
   assertPrefixStable('threshold', values => evaluateSeriesThreshold(values, { operation: 'above', level: 15 }));
-  assertPrefixStable('crossover', values => calculateSeriesCrossover(values, values.map(value => value - 1)));
+  const fullCrossovers = calculateSeriesCrossover(source, source.map(value => value - 1));
+  for (let index = 0; index < source.length; index += 1) {
+    const prefix = calculateSeriesCrossover(source.slice(0, index + 1), source.slice(0, index + 1).map(value => value - 1));
+    assert.equal(prefix.state.at(-1), fullCrossovers.state[index], 'crossover state changed at prefix ' + index);
+    assert.equal(prefix.crossovers.at(-1), fullCrossovers.crossovers[index], 'crossover event changed at prefix ' + index);
+  }
   assertPrefixStable('range position', values => calculateSeriesRangePosition(
     values.map(value => value + 2),
     values.map(value => value - 2),
     values,
     3
   ), 4);
-  assertPrefixStable('EMA trend', values => calculateSeriesTrend(values, 3), 3);
+  const fullTrend = calculateSeriesTrend(source, 3);
+  for (let index = 2; index < source.length; index += 1) {
+    const prefix = calculateSeriesTrend(source.slice(0, index + 1), 3);
+    assert.equal(prefix.average.at(-1), fullTrend.average[index], 'EMA trend average changed at prefix ' + index);
+    assert.equal(prefix.direction.at(-1), fullTrend.direction[index], 'EMA trend direction changed at prefix ' + index);
+  }
   assertPrefixStable('rolling sum', values => calculateRollingAggregate(values, 3, 'sum'), 3);
   assertPrefixStable('lagged values', values => calculateLaggedSeries(values, 2), 3);
   assertPrefixStable('combined series', values => combineNumericSeries(

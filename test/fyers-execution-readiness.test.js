@@ -16,6 +16,7 @@ function create(overrides={}) {
     getFiveMinuteHistory:async symbol=>{calls.push(symbol);return history;},
     getRestState:()=>({cooldownActive:false,recoveryProbeRequired:false,sharedSafetyStoreReady:true}),
     isAuthenticated:()=>true,
+    isTradingEnabled:()=>true,
     isLedgerReady:()=>true,
     isNseSessionOpen:()=>true,
     validateCompletedHistory:()=>({ok:true,lastCompletedCandleTime:600}),
@@ -62,4 +63,10 @@ test('readiness rechecks ticks and REST state after sequential history validatio
     getMarketTick:()=>++reads<=2?tick():null
   });
   assert.equal((await changed.evaluator({setupId:'setup-1',contract})).reason,'LIVE_TICKS_BECAME_STALE_DURING_READINESS_CHECK');
+});
+
+test('readiness cannot submit while the production live-order master switch is off',async()=>{
+  const disabled=create({isTradingEnabled:()=>false});
+  assert.equal((await disabled.evaluator({setupId:'setup-1',contract})).reason,'LIVE_ORDER_PLACEMENT_SWITCH_OFF');
+  assert.equal(disabled.calls.length,0);
 });

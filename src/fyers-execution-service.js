@@ -130,6 +130,16 @@ export function createFyersExecutionService({
       return { ...(await submitPrepared(prepared, reservation.record)), prepared };
     },
 
+    async resumeAuto({ setup, contract } = {}) {
+      const prepared = buildFyersOptionEntryRequest({ setup, contract, mode: 'AUTO' });
+      const snapshot = await journal.load();
+      const record = snapshot.records.find(row => row.idempotencyKey === prepared.idempotencyKey);
+      if (!record || record.mode !== 'AUTO' || record.status !== 'PREPARED') {
+        return { status: 'AUTO_RESUME_NOT_AVAILABLE', record: record || null };
+      }
+      return { ...(await submitPrepared(prepared, record)), prepared };
+    },
+
     async approveManual({ setup, contract, idempotencyKey } = {}) {
       const prepared = buildFyersOptionEntryRequest({ setup, contract, mode: 'MANUAL' });
       if (prepared.idempotencyKey !== String(idempotencyKey || '')) {

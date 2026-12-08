@@ -2116,6 +2116,8 @@ runtimeMonitor=createRuntimeMonitor({
   onAlert:event=>console.warn('[RUNTIME_MONITOR]',JSON.stringify(event)),
   intervalMs:15_000
 });
+// Restore the paper journal independently of FYERS login, F&O master loading, or market hours.
+initializePaperJournal();
 server.listen(port,'0.0.0.0',()=>{
   runtimeMonitor.start();
   console.log(`Upgrade AI Pro listening on ${port}`);

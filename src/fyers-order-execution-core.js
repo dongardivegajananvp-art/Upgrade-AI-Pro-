@@ -46,7 +46,9 @@ export function buildFyersOptionEntryRequest({ setup, contract, mode = 'MANUAL' 
   const side = String(contract.side || '').toUpperCase();
   const underlying = String(contract.underlying || '').trim().toUpperCase();
   if (!Number.isInteger(lotSize)) throw new TypeError('Official lot size must be an integer');
-  if (!['CE', 'PE'].includes(side) || !underlying) throw new Error('Official option side and underlying must be verified');
+  if (!['CE', 'PE'].includes(side) || !symbol.endsWith(side) || !underlying) throw new Error('Official option side and underlying must be verified');
+  if (contract.expiry <= Math.floor(Date.now() / 1000)) throw new Error('Official option contract is expired');
+  if (setup.underlying && String(setup.underlying).trim().toUpperCase() !== underlying) throw new Error('Setup underlying does not match the official option contract');
 
   const entry = finitePositive(setup.entry, 'Entry');
   const stopLoss = finitePositive(setup.stopLoss, 'Stop loss');

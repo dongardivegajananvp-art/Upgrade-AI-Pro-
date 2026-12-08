@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assessFeed, tradingEnabled } from './src/safety.js';
+import { assessFeed } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
@@ -1014,24 +1014,6 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     activeSetupLedger.set(retained.id,retained);
     updateActiveSetupLifecycle(getMarketData());
   }
-  if (fyersExecutionRuntime) {
-    try {
-      const officialContract=getVerifiedOptionContract(retained.contract);
-      const mode=fyersExecutionMode;
-      const executionResult=await fyersExecutionRuntime.execution.prepare({
-        setup:{...retained,status:'ACTIVE',sessionDate:getNseSessionDate()},
-        contract:officialContract,
-        mode
-      });
-      console.info('[FYERS_EXECUTION] setup prepared:',JSON.stringify({
-        setupId:retained.id,mode,status:executionResult.status,
-        brokerSubmission:executionResult.status==='ACKNOWLEDGED_FILL_NOT_CONFIRMED'?'ACKNOWLEDGED':'NOT_SUBMITTED',
-        orderSwitch:tradingEnabled()?'ENABLED':'DISABLED'
-      }));
-    } catch(error) {
-      console.error('[FYERS_EXECUTION] setup preparation failed; setup remains retained but no broker order was sent:',String(error?.message||error).slice(0,180));
-    }
-  }
   console.info('[AUTONOMOUS_ENTRY] setup retained:',JSON.stringify({
     id:retained.id,underlying:retained.underlying,contract:retained.contract,
     strategy:retained.strategy,entry:retained.entry,stopLoss:retained.stopLoss,
@@ -1806,7 +1788,7 @@ const server = http.createServer(async (req,res) => {
           optionSubscription:{status:'SESSION_REQUIRED'},
           fno:{status:'SESSION_REQUIRED',topGainers:[]}
         },
-        orderPlacementEnabled:false, marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+        marketSession:'NSE 09:15-15:30 Asia/Kolkata'
       });
     }
     const market = getSessionMarketData();
@@ -1821,7 +1803,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, execution:{status:fyersExecutionRuntimeStatus,mode:fyersExecutionMode,orderPlacementEnabled:tradingEnabled()}, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', orderPlacementEnabled:tradingEnabled(), marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno, indexScanner:{mode:'OFFICIAL_INDEX_SPOT_MASTER_MAPPED_TEN_STRATEGY',status:indexStrategyScannerStatus,indexFeedMapping:getIndexSpotSymbolMap(),freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))}, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

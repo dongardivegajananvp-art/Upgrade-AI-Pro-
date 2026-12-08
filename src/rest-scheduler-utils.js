@@ -363,10 +363,11 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // behind one in-flight request and a prior rolling-window slot. Keep one
   // pending request coalesced rather than expiring it and causing a retry storm.
   if (value >= REST_PRIORITY.OPTION_CHAIN) return 90_000;
-  // Chart requests can legitimately wait for the next slot under the
-  // shared two-request/minute and six-request/five-minute governors. The UI
-  // keeps its display-only cached chart visible while this request is queued.
-  if (value >= REST_PRIORITY.CHART) return 90_000;
+  // User-opened charts share the same conservative global REST budget as
+  // Entry and scanner traffic. Keep the interactive history request queued
+  // across three rolling windows rather than expiring it during a busy scan;
+  // this changes queue lifetime only, never the upstream request budget.
+  if (value >= REST_PRIORITY.CHART) return 180_000;
   // CONTEXT and RESEARCH (priorities 30/40) often need two sequential
   // history requests. They must not inherit the shorter ACCOUNT queue TTL.
   // Positions and orderbook are read-only and limited to one combined Account

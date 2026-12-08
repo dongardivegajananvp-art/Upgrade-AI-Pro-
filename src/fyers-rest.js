@@ -428,8 +428,12 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
     const normalizedPriority = Number(priority) || 0;
     const requestMethod=String(options?.method||'GET').toUpperCase();
     const authorization=new Headers(options?.headers||{}).get('authorization')||'';
-    const coalesceKey=buildRestCoalesceKey({method:requestMethod,url:url.href,authorization});
-    const duplicateIndex = findRestQueueDuplicate(restQueue, coalesceKey);
+    // GET requests may be coalesced. Never coalesce POST requests: two distinct
+    // order bodies sent to the same FYERS endpoint must remain independent jobs.
+    const coalesceKey=requestMethod === 'GET'
+      ? buildRestCoalesceKey({method:requestMethod,url:url.href,authorization})
+      : null;
+    const duplicateIndex = coalesceKey ? findRestQueueDuplicate(restQueue, coalesceKey) : -1;
     if (duplicateIndex >= 0) {
       const existing = restQueue[duplicateIndex];
       existing.waiters.push({ resolve, reject });
@@ -440,7 +444,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       }
       return;
     }
-    const inFlight = inFlightRestJobs.get(coalesceKey);
+    const inFlight = coalesceKey ? inFlightRestJobs.get(coalesceKey) : null;
     if (inFlight) {
       inFlight.waiters.push({ resolve, reject });
       return;
@@ -467,6 +471,30 @@ async function fyersGet(base, path, params = {}, priority = 0, source = 'UNCLASS
   if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no upstream request was sent');
   const url = buildFyersUrl(base, path, params);
   return scheduledFetch(url, { method: 'GET', headers: { Authorization: `${appId}:${token}`, Accept: 'application/json' } }, priority, source);
+}
+
+// Submit one explicitly requested FYERS transaction through the same paced,
+// cooldown-aware queue as market data. POSTs are never coalesced or auto-retried.
+// A timeout is therefore an uncertain broker outcome and must be reconciled
+// against the FYERS order book before the caller considers another submission.
+export async function postFyersOrderSync(order) {
+  if (!order || typeof order !== 'object' || Array.isArray(order)) {
+    throw new TypeError('A validated FYERS order payload is required');
+  }
+  const token = getAccessTokenForServer();
+  const appId = process.env.FYERS_APP_ID?.trim();
+  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
+  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no order request was sent');
+  const url = buildFyersUrl(API_BASE, '/orders/sync');
+  return scheduledFetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `${appId}:${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(order)
+  }, REST_PRIORITY.ENTRY, 'fyers-order-submit');
 }
 export function buildFyersUrl(base, path, params = {}) {
   const url = new URL(path.replace(/^\/+/, ''), base.endsWith('/') ? base : base + '/');

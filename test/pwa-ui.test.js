@@ -149,7 +149,9 @@ test('verified history chart survives option-chain and research failures', () =>
 
 
 test('broker order and account polling are absent; paper journal is independent', () => {
-  assert.doesNotMatch(app, /\\/api\\/(?:positions|orderbook|execution)\\//);
+  assert.equal(app.includes('/api/positions'), false);
+  assert.equal(app.includes('/api/orderbook'), false);
+  assert.equal(app.includes('/api/execution/'), false);
   assert.doesNotMatch(app, /getAccountFeedPath|getNextAccountFeed|refreshAccount/);
   assert.doesNotMatch(app, /APPROVE & SUBMIT|BROKER EXECUTION/);
   assert.match(app, /refreshPaperJournal/);

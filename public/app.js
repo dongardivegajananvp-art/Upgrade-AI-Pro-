@@ -2,7 +2,6 @@ import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
-import { getNextAccountFeed, getAccountFeedPath } from './account-feed-cycle.js';
 import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
@@ -84,8 +83,6 @@ let researchContextReadySymbol = null;
 let researchContextLoadingSymbol = null;
 let researchContextLoadingPromise = null;
 let researchContextRetryAt = 0;
-const ACCOUNT_REFRESH_INTERVAL_MS = 120_000;
-let lastAccountRefresh = 0;
 let lastUniverseScanRefresh = 0;
 let universeScanRunning = false;
 const chartIntervalSelect=document.querySelector('#chart-interval');
@@ -909,77 +906,6 @@ document.addEventListener('visibilitychange', () => {
 if (document.hidden) startBackgroundHeartbeat();
 else startStatusPolling();
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
-
-function appendLine(container, text) {
-  const line = document.createElement('div');
-  line.className = 'account-line';
-  line.textContent = text;
-  container.append(line);
-}
-async function refreshAccount() {
-  if (accountRefreshRunning) return;
-  accountRefreshRunning = true;
-  lastAccountRefresh = Date.now();
-  const feed = nextAccountFeed;
-  nextAccountFeed = getNextAccountFeed(feed);
-  const positionsEl = document.querySelector('#positions-data');
-  const ordersEl = document.querySelector('#orders-data');
-  const accountStatus = document.querySelector('#account-feed-status');
-  if (accountStatus) accountStatus.textContent = 'CHECKING FYERS ' + feed + ' · READ-ONLY';
-  try {
-    // FYERS Account Feed endpoints share one conservative upstream slot/minute.
-    // Poll exactly one endpoint per refresh; concurrent positions + orderbook
-    // requests used to force the second call to wait ~60s and congest the queue.
-    const response = await fetch(getAccountFeedPath(feed), { cache: 'no-store' });
-    const payload = await response.json();
-    const target = feed === 'POSITIONS' ? positionsEl : ordersEl;
-    target.replaceChildren();
-    if (accountStatus) {
-      if (response.ok) {
-        accountStatus.textContent = 'FYERS ACCOUNT FEED · CONNECTED · ' + feed + ' UPDATED · READ-ONLY';
-        accountStatus.dataset.state = 'connected';
-      } else {
-        accountStatus.textContent = response.status === 429
-          ? 'FYERS ACCOUNT FEED · RATE LIMITED'
-          : response.status === 401 || response.status === 403
-            ? 'FYERS ACCOUNT FEED · AUTHORIZATION REQUIRED'
-            : 'FYERS ACCOUNT FEED · UNAVAILABLE · HTTP ' + response.status;
-        accountStatus.dataset.state = 'stale';
-      }
-    }
-    if (!response.ok) {
-      appendLine(target, payload.reason || 'FYERS ' + feed.toLowerCase() + ' are unavailable.');
-      return;
-    }
-    if (feed === 'POSITIONS') {
-      const rows = payload.netPositions || payload.data?.netPositions || [];
-      const total = payload.overall?.pl;
-      appendLine(target, 'CURRENT-DAY POSITIONS · ' + rows.length);
-      if (Number.isFinite(Number(total))) appendLine(target, `Overall P&L: ₹${showNumber(total)}`);
-      if (!rows.length) appendLine(target, 'No open or closed positions returned for today.');
-      for (const row of rows.slice(0, 20)) {
-        appendLine(target, `${row.symbol || 'Unknown'} · Net Qty ${showNumber(row.netQty,0)} · Avg ${showNumber(row.netAvg)} · P&L ₹${showNumber(row.pl)}`);
-      }
-    } else {
-      const rows = payload.orderBook || [];
-      const statusNames = {1:'CANCELLED',2:'FILLED',4:'TRANSIT',5:'REJECTED',6:'PENDING',7:'EXPIRED'};
-      appendLine(target, `TODAY’S ORDERS · ${rows.length} · READ-ONLY`);
-      if (!rows.length) appendLine(target, 'No orders returned for today.');
-      for (const row of rows.slice(0, 20)) {
-        appendLine(target, `${row.symbol || 'Unknown'} · ${row.side === 1 ? 'BUY' : row.side === -1 ? 'SELL' : '—'} · ${statusNames[row.status] || 'STATUS ' + row.status} · Filled ${showNumber(row.filledQty,0)}/${showNumber(row.qty,0)}`);
-      }
-    }
-  } catch {
-    const target = feed === 'POSITIONS' ? positionsEl : ordersEl;
-    target.textContent = 'Account snapshot unavailable; no data is assumed.';
-    if (accountStatus) {
-      accountStatus.textContent = 'FYERS ACCOUNT FEED · REQUEST FAILED';
-      accountStatus.dataset.state = 'stale';
-    }
-  } finally {
-    accountRefreshRunning = false;
-  }
-}
 
 function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }

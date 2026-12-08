@@ -99,3 +99,22 @@ test('an unsubmitted PREPARED order can switch between AUTO and MANUAL without a
  assert.equal(locked.status,'DUPLICATE_RESERVATION_NOT_SUBMITTED');
  assert.equal(submissions,1);
 });
+
+test('does not submit a new setup while the same option contract has unresolved broker exposure',async()=>{
+ const journal=makeJournal();
+ const originalReserve=journal.reserve.bind(journal);
+ const existing={idempotencyKey:'b'.repeat(64),setupId:'older-setup',status:'FILLED',mode:'AUTO',symbol:'NSE:BHARATFORG26DEC2000CE',version:2};
+ journal.reserve=async row=>{
+  if(row.setupId==='setup-bharatforg-001') return {inserted:false,conflict:true,reason:'CONTRACT_ALREADY_HAS_BROKER_EXECUTION',record:existing};
+  return originalReserve(row);
+ };
+ let submissions=0;
+ const service=createFyersExecutionService({
+  journal,getReadiness:async()=>({ready:true}),
+  submitOrder:async()=>{submissions++;return{s:'ok',id:'SHOULD-NOT-SUBMIT'};}
+ });
+ const result=await service.prepare({setup:setup(),contract:contract(),mode:'AUTO'});
+ assert.equal(result.status,'CONTRACT_ALREADY_HAS_BROKER_EXECUTION');
+ assert.equal(result.record.setupId,'older-setup');
+ assert.equal(submissions,0);
+});

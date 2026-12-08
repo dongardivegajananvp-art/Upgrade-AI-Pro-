@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPaperTradeFromSetup,closePaperTrade,calculatePaperAnalytics,createPaperJournal} from './paper-trading-journal.js';
+
+const setup={id:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',entry:100,stopLoss:90,target:120,rr:2,lastObservedPrice:101,feedStatus:'FRESH'};
+test('paper trade is isolated from broker orders and captures a valid plan',()=>{
+ const trade=createPaperTradeFromSetup(setup);
+ assert.equal(trade.id,'PAPER:s1');assert.equal(trade.status,'OPEN');assert.equal(trade.broker,'NONE');assert.equal(trade.brokerOrderId,null);assert.equal(trade.entryPrice,100);
+});
+test('paper journal closes only on the active setup terminal state',()=>{
+ const trade=createPaperTradeFromSetup(setup);
+ const closed=closePaperTrade(trade,{status:'TARGET_HIT',exitPrice:120,closedAt:'2026-12-08T10:00:00.000Z'});
+ assert.equal(closed.status,'TARGET_HIT');assert.equal(closed.pnlPoints,20);
+ assert.equal(closePaperTrade(trade,{status:'ACTIVE',exitPrice:105}),trade);
+});
+test('paper analytics uses closed trades only and reports sample size',()=>{
+ const rows=[createPaperTradeFromSetup(setup),{...createPaperTradeFromSetup({...setup,id:'s2'}),status:'TARGET_HIT',pnlPoints:20},{...createPaperTradeFromSetup({...setup,id:'s3'}),status:'STOP_LOSS_HIT',pnlPoints:-10}];
+ const a=calculatePaperAnalytics(rows);
+ assert.equal(a.openTrades,1);assert.equal(a.closedTrades,2);assert.equal(a.winRate,50);assert.equal(a.netPnlPoints,10);assert.equal(a.profitFactor,2);
+});
+test('paper journal is idempotent and persists open and closed lifecycle',async()=>{
+ let data={revision:0,trades:[]};
+ const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
+ const journal=createPaperJournal({store});await journal.restore();
+ await journal.syncSetups([setup]);await journal.syncSetups([setup]);
+ assert.equal(journal.state().trades.length,1);
+ await journal.syncSetups([{...setup,status:'TARGET_HIT',exitPrice:120,closedAt:'2026-12-08T10:00:00.000Z'}]);
+ assert.equal(journal.state().trades[0].pnlPoints,20);assert.equal(data.revision,2);
+});

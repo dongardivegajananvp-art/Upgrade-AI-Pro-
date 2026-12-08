@@ -148,14 +148,14 @@ test('verified history chart survives option-chain and research failures', () =>
 });
 
 
-test('read-only positions and orderbook REST polling is throttled and staggered one request per cycle', () => {
-  assert.match(app, /const ACCOUNT_REFRESH_INTERVAL_MS = 120_000/);
-  assert.match(app, /Date\.now\(\) - lastAccountRefresh >= ACCOUNT_REFRESH_INTERVAL_MS/);
-  assert.match(app, /getAccountFeedPath\(feed\)/);
-  assert.match(app, /getNextAccountFeed\(feed\)/);
-  const accountRefresh = app.slice(app.indexOf('async function refreshAccount()'), app.indexOf('function readTopGainersSnapshot()'));
-  assert.equal((accountRefresh.match(/fetch\(/g) || []).length, 1);
-  assert.doesNotMatch(accountRefresh, /Promise\.all/);
+test('broker order and account polling are absent; paper journal is independent', () => {
+  assert.equal(app.includes('/api/positions'), false);
+  assert.equal(app.includes('/api/orderbook'), false);
+  assert.equal(app.includes('/api/execution/'), false);
+  assert.doesNotMatch(app, /getAccountFeedPath|getNextAccountFeed|refreshAccount/);
+  assert.doesNotMatch(app, /APPROVE & SUBMIT|BROKER EXECUTION/);
+  assert.match(app, /refreshPaperJournal/);
+  assert.match(app, /PAPER TRADING JOURNAL · NO REAL ORDERS/);
 });
 
 

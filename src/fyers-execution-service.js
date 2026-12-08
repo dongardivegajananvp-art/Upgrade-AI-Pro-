@@ -120,6 +120,9 @@ export function createFyersExecutionService({
       });
       if (!reservation.inserted) {
         const existing=reservation.record;
+        if (reservation.conflict) {
+          return { status:'CONTRACT_ALREADY_HAS_BROKER_EXECUTION', reason:reservation.reason, prepared, record:existing };
+        }
         if (existing.status === 'PREPARED' && existing.mode !== prepared.mode) {
           const switched=await journal.transition({
             idempotencyKey:prepared.idempotencyKey,

@@ -37,6 +37,9 @@ const CHART_SNAPSHOT_KEY = 'upgrade-ai-pro:last-verified-chart:v1';
 const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
+let executionStatusCache = null;
+let executionStatusRefreshAt = 0;
+let executionStatusRefreshBusy = false;
 let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
 function ensureActiveSetupSessionDate() {
   const current=nseSetupSessionDate();
@@ -237,6 +240,39 @@ function updateOptionChartLiveStatus(market,contract) {
     if(panel) panel.textContent='OPTION CHART · LIVE TICK '+(tick?'STALE':'NOT PINNED')+' · NO LIVE CANDLE IS SYNTHESIZED';
   }
 }
+async function refreshExecutionStatus(force=false) {
+  if (executionStatusRefreshBusy || (!force && Date.now()-executionStatusRefreshAt<5000)) return;
+  executionStatusRefreshBusy=true;
+  executionStatusRefreshAt=Date.now();
+  try {
+    const response=await fetch('/api/execution/status',{cache:'no-store'});
+    if (!response.ok) return;
+    executionStatusCache=await response.json();
+    renderActiveSetups();
+  } catch {
+    // A failed execution status read never changes an order state or enables controls.
+  } finally {
+    executionStatusRefreshBusy=false;
+  }
+}
+async function approveManualExecution(setup, record, button) {
+  if (!setup || !record?.idempotencyKey || !executionStatusCache?.orderPlacementEnabled) return;
+  button.disabled=true;
+  button.textContent='CHECKING READINESS…';
+  try {
+    const response=await fetch('/api/execution/approve',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({setupId:setup.id,idempotencyKey:record.idempotencyKey})
+    });
+    const result=await response.json().catch(()=>({status:'MANUAL_APPROVAL_FAILED'}));
+    button.textContent=result.status||'APPROVAL RESULT';
+    await refreshExecutionStatus(true);
+  } catch {
+    button.textContent='APPROVAL STATUS UNKNOWN · RECONCILE';
+  } finally {
+    button.disabled=false;
+  }
+}
 function renderActiveSetups() {
   ensureActiveSetupSessionDate();
   let panel=document.getElementById('active-setups-panel');
@@ -251,6 +287,30 @@ function renderActiveSetups() {
     const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2);
     const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';
     observed.style.color='#9fb1c9';
+    const executionRecord=executionStatusCache?.records?.find(item=>item.setupId===row.id)||null;
+    if (executionRecord) {
+      const execution=document.createElement('div');
+      execution.textContent='BROKER EXECUTION · '+executionRecord.mode+' · '+executionRecord.status.replaceAll('_',' ')+
+        (executionRecord.filledQuantity>0?' · FILLED '+executionRecord.filledQuantity+'/'+executionRecord.quantity:'')+
+        (executionRecord.protectionStatus?' · PROTECTION '+executionRecord.protectionStatus.replaceAll('_',' '):'');
+      execution.style.color=executionRecord.protectionStatus==='CONFIRMED'?'#72e5c0':'#f5c46a';
+      card.append(title,status,levels,observed,execution);
+    } else card.append(title,status,levels,observed);
+    if (executionRecord?.mode==='MANUAL' && executionRecord.status==='PREPARED') {
+      const approval=document.createElement('div');
+      approval.textContent=executionStatusCache?.orderPlacementEnabled
+        ?'MANUAL ORDER · REVIEW LEVELS ABOVE, THEN APPROVE'
+        :'MANUAL ORDER PREPARED · LIVE ORDER SWITCH OFF';
+      approval.style.cssText='margin-top:6px;color:#f5c46a;font-size:10px;';
+      card.append(approval);
+      if (executionStatusCache?.orderPlacementEnabled) {
+        const approve=document.createElement('button');
+        approve.type='button';approve.textContent='APPROVE & SUBMIT';
+        approve.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #d6a94b;border-radius:7px;background:#332812;color:#ffe1a3;font-weight:700;font-size:10px;cursor:pointer;';
+        approve.addEventListener('click',()=>void approveManualExecution(row,executionRecord,approve));
+        card.append(approve);
+      }
+    }
     const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';
     view.addEventListener('click',()=>void viewActiveOptionChart(row));
     card.append(title,status,levels,observed,view);panel.append(card);
@@ -660,7 +720,10 @@ async function refresh() {
     const md = s.marketData || {};
     void restoreSelectedFeedPins(md);
     applyServerActiveSetups(md.activeSetups||[],md.activeSetupLedgerDurability?.status||'');
-    if(s.auth?.tokenStored) void syncActiveSetups();
+    if(s.auth?.tokenStored) {
+      void syncActiveSetups();
+      void refreshExecutionStatus();
+    }
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
     if(s.auth?.tokenStored && indexEngineUiEnabled && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();
     renderMovers(md.fno || {});

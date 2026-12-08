@@ -44,7 +44,7 @@ test('full broker fill is protected for exact confirmed quantity before journal 
   assert.equal(journal.row.status,'FILLED');
   assert.equal(journal.row.protectedQuantity,100);
   assert.equal(journal.row.protectionStatus,'CONFIRMED');
-  assert.deepEqual(protectionCalls[0],{positionId:'FY-POS-1',symbol:'NSE:BHARATFORG26DEC2000CE',quantity:100,stopLoss:50.95,target:58.45});
+  assert.deepEqual(protectionCalls[0],{positionId:'FY-POS-1',symbol:'NSE:BHARATFORG26DEC2000CE',quantity:100,averageFillPrice:53.45,stopLoss:50.95,target:58.45});
 });
 
 test('partial fill protects only actual broker-confirmed filled quantity', async () => {
@@ -110,4 +110,32 @@ test('timeout outcome absent from order book stays uncertain and is never resubm
   const result=await service.reconcileAll();
   assert.equal(result.results[0].status,'BROKER_ORDER_NOT_FOUND_RECONCILE_LATER');
   assert.equal(journal.row.status,'SUBMISSION_UNCERTAIN');
+});
+
+test('numeric FYERS order status and prefixed orderTag are reconciled', async () => {
+  const journal=makeJournal(makeRecord('SUBMISSION_UNCERTAIN'));
+  const service=createFyersOrderReconciliationService({
+    journal,
+    getOrderbook:async()=>({orderBook:[order({status:2,orderTag:'1:UAP12345678901234567'})]}),
+    getPositions:async()=>({netPositions:[position()]}),
+    protectPosition:async()=>({ok:true})
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'FILLED_AND_PROTECTED');
+  assert.equal(journal.row.status,'FILLED');
+});
+
+test('repeated broker snapshot does not resubmit protection after confirmed full fill', async () => {
+  const journal=makeJournal(makeRecord('FILLED',{
+    filledQuantity:100,averageFillPrice:53.45,positionId:'FY-POS-1',
+    protectedQuantity:100,protectionStatus:'CONFIRMED',lastBrokerStatus:'TRADED'
+  }));
+  let protectionCalls=0;
+  const service=createFyersOrderReconciliationService({
+    journal,getOrderbook:async()=>({orders:[order()]}),getPositions:async()=>({positions:[position()]}),
+    protectPosition:async()=>{protectionCalls++;return{ok:true};}
+  });
+  const result=await service.reconcileAll();
+  assert.equal(result.results[0].status,'ALREADY_RECONCILED_AND_PROTECTED');
+  assert.equal(protectionCalls,0);
 });

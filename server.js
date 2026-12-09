@@ -32,6 +32,7 @@ import { INDEX_STRATEGY_SYMBOLS, INDEX_STRATEGY_LABELS, setIndexStrategySymbols,
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
+import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
@@ -1358,7 +1359,7 @@ function ensureFyersMarketStarted() {
       Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
-    fnoUniverseLoadPromise = loadFnoEquityUniverse().then(({ date, universe, diagnostics, indexSpotSymbolMap }) => {
+    fnoUniverseLoadPromise = loadFnoEquityUniverse().then(async ({ date, universe, diagnostics, indexSpotSymbolMap }) => {
       if (date !== getNseSessionDate()) throw new Error('Official symbol master completed for a different IST session; current-session ranking remains blocked');
       const officialIndexSpotMap=indexSpotSymbolMap||getIndexSpotSymbolMap();
       const indexSocketConfig=setVerifiedIndexSymbols(officialIndexSpotMap);
@@ -1372,7 +1373,31 @@ function ensureFyersMarketStarted() {
         };
       }
       indexStrategyScanCursor=0;
-      const coverage = setFnoUniverse(universe);
+      const rotationStoreConfig=createFnoRotationStoreFromEnv(process.env,{sessionDate:date});
+      let rotationCheckpoint={rotationIndex:0,lastRotationAt:Date.now(),restored:false};
+      if(rotationStoreConfig.configured) {
+        try {
+          rotationCheckpoint=await rotationStoreConfig.store.load({universe});
+          console.info('[FYERS_SCANNER] durable F&O rotation checkpoint:',JSON.stringify({
+            restored:rotationCheckpoint.restored,rotationIndex:rotationCheckpoint.rotationIndex,
+            lastRotationAt:new Date(rotationCheckpoint.lastRotationAt).toISOString(),
+            universeCount:universe.length,reason:rotationCheckpoint.reason
+          }));
+        } catch(error) {
+          console.error('[FYERS_SCANNER] durable F&O rotation checkpoint restore failed:',JSON.stringify({
+            reason:String(error?.message||error).slice(0,180),fallback:'START_AT_FIRST_SLICE'
+          }));
+        }
+      } else {
+        console.warn('[FYERS_SCANNER] durable F&O rotation checkpoint unavailable:',rotationStoreConfig.reason);
+      }
+      const coverage = setFnoUniverse(universe,{
+        rotationIndex:rotationCheckpoint.rotationIndex,
+        lastRotationAt:rotationCheckpoint.lastRotationAt,
+        onRotationChange:rotationStoreConfig.store
+          ? checkpoint=>rotationStoreConfig.store.save(checkpoint)
+          : null
+      });
       // A new official NSE session starts a new audit ledger; yesterday's scan
       // results must never appear as today's coverage.
       fnoSymbolScanLedger.clear();

@@ -90,6 +90,49 @@ export function createPaperJournal({ store } = {}) {
     revision=result.revision; trades=result.trades;
     return state();
   }
+  function quoteTimestampMs(value, unit=1) {
+    if(typeof value==='number'&&Number.isFinite(value)) return value*unit;
+    const parsed=Date.parse(value||'');
+    return Number.isFinite(parsed)?parsed:NaN;
+  }
+  function validateFreshQuote(quote, now) {
+    if(!quote||quote.fresh!==true) throw new Error('A fresh FYERS option tick is required');
+    const receivedAt=quoteTimestampMs(quote.receivedAt);
+    const exchangeAt=quoteTimestampMs(quote.exchangeTime,1_000);
+    if(!Number.isFinite(receivedAt)||!Number.isFinite(exchangeAt)||
+       now-receivedAt>10_000||now-exchangeAt>10_000||receivedAt>now+1_000||exchangeAt>now+1_000||
+       receivedAt-exchangeAt<0||receivedAt-exchangeAt>5_000)
+      throw new Error('FYERS option quote is stale or has invalid timestamps');
+    return finitePrice(quote.price,'fresh option quote');
+  }
+  async function openFromFreshQuote(setup, quote, { now=Date.now() } = {}) {
+    return serialize(async()=>{
+      if(!ready) throw new Error('PAPER_JOURNAL_NOT_READY');
+      const setupId=validText(setup?.id,'setup id');
+      const existing=trades.find(row=>row.setupId===setupId);
+      if(existing) return {created:false,trade:clone(existing),journal:state()};
+      const entry=validateFreshQuote(quote,now);
+      const row=createPaperTradeFromSetup({...setup,entry},{createdAt:new Date(quoteTimestampMs(quote.receivedAt)).toISOString()});
+      row.fillModel='SIMULATED_AT_FRESH_FYERS_OPTION_TICK';
+      const journal=await persist([...trades,row]);
+      return {created:true,trade:clone(row),journal};
+    });
+  }
+  async function exitAtFreshQuote(setupId, quote, { now=Date.now() } = {}) {
+    return serialize(async()=>{
+      if(!ready) throw new Error('PAPER_JOURNAL_NOT_READY');
+      const id=validText(setupId,'setup id');
+      const existing=trades.find(row=>row.setupId===id);
+      if(!existing) throw new Error('No paper trade exists for this setup');
+      if(existing.status!=='OPEN') return {closed:false,trade:clone(existing),journal:state()};
+      const exit=validateFreshQuote(quote,now);
+      const closedAt=new Date(quoteTimestampMs(quote.receivedAt)).toISOString();
+      const updated={...existing,status:'MANUAL_EXIT',exitPrice:exit,exitAt:closedAt,
+        exitReason:'MANUAL_PAPER_EXIT',pnlPoints:Number((exit-existing.entryPrice).toFixed(4)),updatedAt:closedAt};
+      const journal=await persist(trades.map(row=>row.setupId===id?updated:row));
+      return {closed:true,trade:clone(updated),journal};
+    });
+  }
   async function syncSetups(setups=[]) {
     return serialize(async()=>{
       if(!ready) throw new Error('PAPER_JOURNAL_NOT_READY');
@@ -98,11 +141,9 @@ export function createPaperJournal({ store } = {}) {
       for(const setup of setups) {
         if(!setup?.id) continue;
         const existing=bySetup.get(String(setup.id));
-        if(!existing && setup.lastObservedPrice && setup.feedStatus==='FRESH') {
-          let row=createPaperTradeFromSetup(setup);
-          if(TERMINAL.has(setup.status)) row=closePaperTrade(row,setup);
-          bySetup.set(row.setupId,row); changed=true;
-        } else if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
+        // A retained setup is not a paper position until the user explicitly
+        // presses PAPER BUY. This sync path only closes an existing journal row.
+        if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
           bySetup.set(existing.setupId,closePaperTrade(existing,setup)); changed=true;
         }
       }
@@ -111,5 +152,5 @@ export function createPaperJournal({ store } = {}) {
       return persist(next);
     });
   }
-  return Object.freeze({state,restore,syncSetups});
+  return Object.freeze({state,restore,syncSetups,openFromFreshQuote,exitAtFreshQuote});
 }

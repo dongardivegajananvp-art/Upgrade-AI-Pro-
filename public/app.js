@@ -236,9 +236,22 @@ let paperJournalCache=null,paperJournalRefreshAt=0,paperJournalRefreshBusy=false
 async function refreshPaperJournal(force=false){
  if(paperJournalRefreshBusy||(!force&&Date.now()-paperJournalRefreshAt<5000))return;
  paperJournalRefreshBusy=true;paperJournalRefreshAt=Date.now();
- try{const response=await fetch('/api/paper-journal',{cache:'no-store'});paperJournalCache=await response.json();renderPaperJournal();}
+ try{const response=await fetch('/api/paper-journal',{cache:'no-store'});paperJournalCache=await response.json();renderPaperJournal();renderActiveSetups();}
  catch{const panel=document.getElementById('paper-journal-panel');if(panel)panel.textContent='PAPER JOURNAL · WAITING FOR DURABLE STORAGE';}
  finally{paperJournalRefreshBusy=false;}
+}
+async function submitPaperAction(setup,action,button){
+ const original=button.textContent;button.disabled=true;button.textContent=action==='enter'?'VERIFYING FRESH QUOTE…':'VERIFYING EXIT QUOTE…';
+ try{
+  const response=await fetch('/api/paper-journal/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setupId:setup.id})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.reason||result.status||'Paper action rejected');
+  paperJournalCache={status:'PAPER_JOURNAL_READY',mode:'PAPER_ONLY',broker:'NONE',journal:result.journal};
+  renderPaperJournal();renderActiveSetups();
+ }catch(error){
+  button.disabled=false;button.textContent=original;button.title=String(error.message||'Paper action rejected');
+  const note=document.createElement('div');note.textContent='PAPER ONLY · '+button.title;note.style.cssText='font-size:10px;color:#ffbd83;margin-top:5px;';button.parentNode?.append(note);
+ }
 }
 function renderActiveSetups(){
  ensureActiveSetupSessionDate();
@@ -254,8 +267,15 @@ function renderActiveSetups(){
   const status=document.createElement('span');status.textContent='  ·  '+(row.status==='ACTIVE'?'ACTIVE · '+(row.feedStatus||'WAITING FOR TICK'):row.status.replaceAll('_',' '));status.style.color=row.status==='ACTIVE'?'#72e5c0':row.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
   const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2);
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
+  const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
+  const paperAction=document.createElement('button');paperAction.type='button';
+  const action=paperTrade?.status==='OPEN'?'exit':'enter';
+  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'PAPER BUY';
+  paperAction.disabled=!paperJournalCache?.journal?.ready||row.status!=='ACTIVE'||Boolean(paperTrade&&paperTrade.status!=='OPEN');
+  paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
+  if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
-  card.append(title,status,levels,observed,view);panel.append(card);
+  card.append(title,status,levels,observed,paperAction,view);panel.append(card);
  }
 }
 function renderPaperJournal(){
@@ -264,7 +284,7 @@ function renderPaperJournal(){
  panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const journal=paperJournalCache?.journal;if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
  const a=journal.analytics||{};const stats=document.createElement('div');stats.textContent='TRADES '+(a.totalTrades??0)+' · OPEN '+(a.openTrades??0)+' · CLOSED '+(a.closedTrades??0)+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET '+showNumber(a.netPnlPoints,2)+' POINTS';stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
- const note=document.createElement('div');note.textContent='Simulated at strategy Entry; no broker fills, positions, or order IDs are imported.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
+ const note=document.createElement('div');note.textContent='PAPER BUY records the fresh FYERS option LTP only after your click; PAPER SELL exits at a fresh FYERS tick. No broker fills, positions or order IDs.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
  for(const trade of [...(journal.trades||[])].reverse().slice(0,25)){const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:6px 0;font-size:10px;line-height:1.6;';row.textContent=trade.underlying+' · '+trade.strategy+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · ENTRY ₹'+showNumber(trade.entryPrice)+' · '+(trade.exitPrice==null?'OPEN':'EXIT ₹'+showNumber(trade.exitPrice)+' · P&L '+showNumber(trade.pnlPoints,2)+' pts');panel.append(row);}
 }
 function showNumber(value, digits=2) {

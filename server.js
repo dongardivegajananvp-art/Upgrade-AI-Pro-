@@ -1508,6 +1508,46 @@ const server = http.createServer(async (req,res) => {
     const journal=paperJournal?.state()||null;
     return send(res,paperJournalStatus==='PAPER_JOURNAL_READY'?200:503,{status:paperJournalStatus,mode:'PAPER_ONLY',broker:'NONE',journal});
   }
+  if (req.method === 'POST' && (url.pathname === '/api/paper-journal/enter' || url.pathname === '/api/paper-journal/exit')) {
+    try {
+      if (!hasFyersSession || !getAuthStatus().tokenStored) return send(res,401,{status:'FYERS_SESSION_REQUIRED',reason:'Restore the existing FYERS browser session before paper trading'});
+      if (paperJournalRestorePromise) await paperJournalRestorePromise;
+      if (paperJournalStatus!=='PAPER_JOURNAL_READY' || !paperJournal?.state().ready) return send(res,503,{status:'PAPER_JOURNAL_NOT_READY',reason:'Durable paper journal is not ready; no paper order was recorded'});
+      const now=Date.now();
+      if (!isNseSignalWindow(now)) return send(res,409,{status:'OUTSIDE_NSE_SESSION_NO_TRADE',reason:'Paper entry/exit requires the regular NSE session and fresh exchange quotes'});
+      if (!(await waitForCurrentFnoMaster({loadPromise:fnoUniverseLoadPromise,isCurrent:isFnoMasterCurrent}))) return send(res,503,{status:'OFFICIAL_FNO_MASTER_NOT_READY',reason:'Current-session official NSE F&O master is required'});
+      const body=await readJson(req);
+      const setupId=String(body.setupId||'').trim();
+      if (!setupId) return send(res,400,{status:'PAPER_SETUP_ID_REQUIRED'});
+      resetActiveSetupSessionIfNeeded(now);
+      const setup=activeSetupLedger.get(setupId);
+      if (!setup || setup.sessionDate!==getNseSessionDate(now)) return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND',reason:'The requested setup is not in the current server-side NSE session ledger'});
+      if (setup.status!=='ACTIVE') return send(res,409,{status:'SETUP_NOT_ACTIVE',reason:'Only a currently active retained setup can be paper-entered or manually exited'});
+      const contract=getVerifiedOptionContract(setup.contract);
+      const expectedUnderlying=String(setup.underlying).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
+      if (!contract || contract.symbol!==setup.contract || contract.underlying!==expectedUnderlying ||
+          !['CE','PE'].includes(contract.side) || !(Number(contract.lotSize)>0) || !(Number(contract.tickSize)>0))
+        return send(res,409,{status:'OFFICIAL_OPTION_CONTRACT_NOT_VERIFIED',reason:'Exact option contract no longer matches the current official NSE F&O master'});
+      const underlyingTick=getMarketTick(setup.underlying,now);
+      const optionTick=getMarketTick(setup.contract,now);
+      if (!isFreshFnoTick(underlyingTick,now)) return send(res,409,{status:'UNDERLYING_TICK_STALE_NO_TRADE',reason:'Fresh underlying FYERS tick is required'});
+      if (!isFreshFnoTick(optionTick,now) || optionTick.symbol!==contract.symbol) return send(res,409,{status:'OPTION_TICK_STALE_NO_TRADE',reason:'Fresh exact option-contract FYERS tick is required'});
+      let result;
+      if (url.pathname==='/api/paper-journal/enter') {
+        const plan=validateFixedRiskPlan({entry:optionTick.price,stopLoss:setup.stopLoss,target:setup.target,minRR:2,tickSize:contract.tickSize});
+        if (!plan.ok) return send(res,409,{status:'LIVE_QUOTE_RISK_PLAN_REJECTED',reason:plan.reason||'Fresh option quote no longer supports the retained minimum 1:2 risk plan',rr:plan.rr??null});
+        result=await paperJournal.openFromFreshQuote({...setup,lotSize:contract.lotSize},optionTick,{now});
+      } else {
+        result=await paperJournal.exitAtFreshQuote(setupId,optionTick,{now});
+      }
+      paperJournalStatus='PAPER_JOURNAL_READY';
+      console.info('[PAPER_JOURNAL] manual paper action committed:',JSON.stringify({action:url.pathname.endsWith('/enter')?'PAPER_BUY':'PAPER_SELL',setupId,contract:contract.symbol,price:optionTick.price,created:result.created??null,closed:result.closed??null,broker:'NONE'}));
+      return send(res,200,{status:url.pathname.endsWith('/enter')?(result.created?'PAPER_ENTRY_RECORDED':'PAPER_ENTRY_ALREADY_EXISTS'):(result.closed?'PAPER_EXIT_RECORDED':'PAPER_TRADE_ALREADY_CLOSED'),mode:'PAPER_ONLY',broker:'NONE',trade:result.trade,journal:result.journal});
+    } catch(error) {
+      console.warn('[PAPER_JOURNAL] manual paper action rejected:',String(error?.message||error).slice(0,160));
+      return send(res,409,{status:'PAPER_ACTION_REJECTED_NO_TRADE',reason:String(error?.message||'Paper action failed').slice(0,180),broker:'NONE'});
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
     resetActiveSetupSessionIfNeeded();

@@ -68,9 +68,9 @@ test('historical Top Gainer membership cannot be inferred from current gainers',
 });
 
 
-test('historical replay reports PARTIAL when timestamp-matched Top Gainer snapshots are absent', () => {
+test('historical replay isolates missing Top Gainer snapshots from the other strategies', () => {
   const result = runHistoricalSignalReplay(neutralData());
-  assert.equal(result.status, 'PARTIAL');
+  assert.equal(result.status, 'COMPLETE');
   assert.equal(result.topGainerCoverage.status, 'NOT_EVALUATED');
   assert.equal(result.topGainerCoverage.matchedSnapshots, 0);
   assert.ok(result.topGainerCoverage.missingSnapshots > 0);

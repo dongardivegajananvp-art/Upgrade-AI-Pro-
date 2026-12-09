@@ -1,5 +1,8 @@
+import { STRATEGIES as LIVE_STRATEGIES } from './strategy-engine.js';
 const BAR=300, OFFSET=19800;
-const STRATEGIES=new Set(['EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK','DAY_HIGH_LOW_BREAK_RETEST','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST','BULLISH_CONTINUATION','BEARISH_CONTINUATION','FLAG_BREAKOUT_VOLUME','OPENING_RANGE_BREAKOUT']);
+// Keep the offline option replay allowlist identical to the live ten-strategy engine.
+// A duplicate local list previously rejected FLAG_BREAKOUT_PRICE_STRUCTURE and DAY_LOW_REVERSAL_BREAKOUT.
+const STRATEGIES=new Set(LIVE_STRATEGIES);
 const finite=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
 const istDate=t=>new Date((Number(t)+OFFSET)*1000).toISOString().slice(0,10);
 const up=(v,t)=>Number((Math.ceil(v/t-1e-9)*t).toFixed(8));

@@ -141,3 +141,21 @@ test('offline option replay blocks missing official NSE daily master provenance'
  assert.equal(result.status,'DATA_UNAVAILABLE');
  assert.match(result.reason,/Same-session official NSE daily F&O contract-master/);
 });
+
+
+test('offline option replay accepts every live strategy identifier',()=>{
+ for(const strategy of [
+  'EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK',
+  'DAY_HIGH_LOW_BREAK_RETEST','DAY_LOW_REVERSAL_BREAKOUT','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST',
+  'BULLISH_CONTINUATION','BEARISH_CONTINUATION','FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT'
+ ]) {
+  const {dataset,contractSpec}=fixture();
+  const result=simulateExpiredOptionSignal({signal:{...signal,strategy},optionDataset:dataset,contractSpec});
+  assert.notEqual(result.reason,'A valid completed-candle nine-strategy signal with exact evaluation timestamp is required',strategy);
+ }
+ for(const strategy of ['DAY_LOW_REVERSAL_BREAKOUT','FLAG_BREAKOUT_PRICE_STRUCTURE']) {
+  const {dataset,contractSpec}=fixture();
+  const result=simulateExpiredOptionSignal({signal:{...signal,strategy},optionDataset:dataset,contractSpec});
+  assert.equal(result.status,'TRADE_CLOSED',strategy+' must pass the live strategy allowlist');
+ }
+});

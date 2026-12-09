@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
+import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
@@ -776,7 +777,7 @@ function updateActiveSetupLifecycle(market) {
           breachPrice:updated.exitPrice??null,
           breachReceivedAt:breachTick?.receivedAt??updated.lastObservedAt??null,
           breachExchangeTime:breachTick?.exchangeTime??updated.lastObservedExchangeTime??null,
-          exchangeToReceiptMs:breachTick&&Number.isFinite(Number(breachTick.receivedAt))&&Number.isFinite(Number(breachTick.exchangeTime))?Number(breachTick.receivedAt)-Number(breachTick.exchangeTime):null
+          exchangeToReceiptMs:breachTick?getExchangeToReceiptDelayMs(breachTick.receivedAt,breachTick.exchangeTime):null
         }));
       }
       if (durableMode) terminalUpdates.push({id,setup,updated});

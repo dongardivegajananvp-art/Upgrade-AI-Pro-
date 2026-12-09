@@ -232,13 +232,14 @@ test('scanner wait diagnostics distinguish missing, stale, and fresh ticks',()=>
   const symbols=['NSE:FRESH-EQ','NSE:STALE-EQ','NSE:MISSING-EQ'];
   const fresh={symbol:symbols[0],price:100,receivedAt:now,exchangeTime:now/1000};
   const stale={symbol:symbols[1],price:100,receivedAt:now-20_000,exchangeTime:now/1000-20};
-  const result=getFnoScanWaitDiagnostics(symbols,new Map([[symbols[0],fresh],[symbols[1],stale]]),new Map(),now);
+  const ledger=new Map([[symbols[0],{scannedAt:new Date(now-60_000).toISOString()}]]);
+  const result=getFnoScanWaitDiagnostics(symbols,new Map([[symbols[0],fresh],[symbols[1],stale]]),ledger,now);
   assert.equal(result.activeCount,3);
   assert.equal(result.freshCount,1);
   assert.equal(result.staleCount,1);
   assert.equal(result.missingCount,1);
-  assert.equal(result.freshUnscannedCount,1);
-  assert.equal(result.reason,'NO_ELIGIBLE_FRESH_SYMBOL');
+  assert.equal(result.freshCoolingCount,1);
+  assert.equal(result.reason,'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN');
 });
 
 test('scanner wait diagnostics expose next eligible time during rescan cooldown',()=>{

@@ -40,7 +40,7 @@ test('manual paper entry uses only a fresh option tick, recalculates RR and is i
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
- const now=Date.now(),quote={price:101,fresh:true,receivedAt:new Date(now).toISOString(),exchangeTime:new Date(now).toISOString()};
+ const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
  const first=await journal.openFromFreshQuote(setup,quote,{now});
  assert.equal(first.created,true);assert.equal(first.trade.entryPrice,101);assert.equal(first.trade.fillModel,'SIMULATED_AT_FRESH_FYERS_OPTION_TICK');
  assert.equal(first.trade.broker,'NONE');assert.equal(first.trade.quantity,1);
@@ -53,7 +53,7 @@ test('manual paper exit requires a fresh tick and records a paper-only close',as
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
- const now=Date.now(),quote={price:101,fresh:true,receivedAt:new Date(now).toISOString(),exchangeTime:new Date(now).toISOString()};
+ const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
  await journal.openFromFreshQuote(setup,quote,{now});
  const exit=await journal.exitAtFreshQuote('s1',{...quote,price:105},{now});
  assert.equal(exit.closed,true);assert.equal(exit.trade.status,'MANUAL_EXIT');assert.equal(exit.trade.pnlPoints,4);

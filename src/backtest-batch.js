@@ -183,7 +183,7 @@ export function createHistoricalFnoBacktestRunner({
         blockedCount: 0,
         signalCount: 0,
         strategySummary: Object.fromEntries(STRATEGIES.map(strategy => [strategy, 0])),
-        strategyDiagnostics: Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0 }])),
+        strategyDiagnostics: Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0, notEvaluated:0 }])),
         signals: [],
         failures: [],
         failureCount: 0,

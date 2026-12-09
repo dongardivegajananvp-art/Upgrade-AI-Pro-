@@ -473,7 +473,7 @@ export function needsDailyTrendPullbackHistory(candles=[],exchangeTime) {
   return false;
 }
 
-export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null, requiredStrategy=null }) {
+export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, topGainerEvaluationAvailable=true, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null, requiredStrategy=null }) {
   const fail=(reason)=>({status:'DATA_UNAVAILABLE_NO_TRADE',reason,strategyLedger:STRATEGIES.map(strategy=>({strategy,status:'BLOCKED',reason}))});
   const tickFresh=t=>Boolean(t&&finite(t.price)&&number(t.price)>0&&isFreshFnoTick(t,now));
   const historicalRows=Array.isArray(underlyingCandles)?underlyingCandles:[];
@@ -485,10 +485,16 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   const rows=u.rows,last=u.last;
   const candidates=[], evaluated=[], blocked=[], strategyLedger=[];
   const triggerRejected=[];
-  const consider=(name,eligible,detect,blockedReason,rejectedReason='Latest completed candle does not meet this strategy pattern/trigger conditions')=>{
+  const consider=(name,eligible,detect,blockedReason,rejectedReason='Latest completed candle does not meet this strategy pattern/trigger conditions',notEvaluatedReason=null)=>{
+    // Historical research can lack point-in-time Top Gainer membership. Record
+    // that strategy as NOT_EVALUATED without blocking independent detectors.
+    if(notEvaluatedReason){
+      strategyLedger.push({strategy:name,status:'NOT_EVALUATED',reason:notEvaluatedReason});
+      return;
+    }
     // Evaluate every independent strategy for this symbol. Candidate selection
     // happens only after all strategy-specific checks have populated the ledger.
-    if(!eligible){
+    if(!eligible);
       blocked.push(name);
       strategyLedger.push({strategy:name,status:'BLOCKED',reason:blockedReason});
       return;
@@ -522,7 +528,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   const w2=contiguousWindow(rows,2,sessionStartMinute,sessionCloseMinute);
   // Evaluate all ten independent strategies before selecting the candidate
   // that proceeds to option/Entry verification.
-  consider('TOP_GAINER_MOMENTUM_BREAKOUT',isTopGainer&&w2,()=>detectTopGainerMomentum(rows,isTopGainer),!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set':'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)','Latest completed 5-minute close did not break the previous completed candle high');
+  consider('TOP_GAINER_MOMENTUM_BREAKOUT',isTopGainer&&w2,()=>detectTopGainerMomentum(rows,isTopGainer),!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set':'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)','Latest completed 5-minute close did not break the previous completed candle high',topGainerEvaluationAvailable?null:'Timestamp-matched historical Top Gainer membership snapshot is missing');
   consider('DAILY_TREND_5M_PULLBACK',w23,()=>detectDailyTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
   const sessionRows=currentSessionRows(rows);
   const sessionContiguous=sessionRows.length>0&&contiguousWindow(sessionRows,sessionRows.length,sessionStartMinute,sessionCloseMinute);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -224,4 +224,40 @@ test('scanner and rolling leaderboard reject exchange-age above ten seconds even
   assert.equal(board.freshCount,0);
   assert.equal(board.topGainers.length,0);
   assert.equal(board.observedCount,1);
+});
+
+
+test('scanner wait diagnostics distinguish missing, stale, and fresh ticks',()=>{
+  const now=Date.parse('2026-12-09T09:00:00Z');
+  const symbols=['NSE:FRESH-EQ','NSE:STALE-EQ','NSE:MISSING-EQ'];
+  const fresh={symbol:symbols[0],price:100,receivedAt:now,exchangeTime:now/1000};
+  const stale={symbol:symbols[1],price:100,receivedAt:now-20_000,exchangeTime:now/1000-20};
+  const ledger=new Map([[symbols[0],{scannedAt:new Date(now-60_000).toISOString()}]]);
+  const result=getFnoScanWaitDiagnostics(symbols,new Map([[symbols[0],fresh],[symbols[1],stale]]),ledger,now);
+  assert.equal(result.activeCount,3);
+  assert.equal(result.freshCount,1);
+  assert.equal(result.staleCount,1);
+  assert.equal(result.missingCount,1);
+  assert.equal(result.freshCoolingCount,1);
+  assert.equal(result.reason,'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN');
+});
+
+test('scanner wait diagnostics expose next eligible time during rescan cooldown',()=>{
+  const now=Date.parse('2026-12-09T09:00:00Z');
+  const symbol='NSE:COOLDOWN-EQ';
+  const tick={symbol,price:100,receivedAt:now,exchangeTime:now/1000};
+  const ledger=new Map([[symbol,{scannedAt:new Date(now-60_000).toISOString()}]]);
+  const result=getFnoScanWaitDiagnostics([symbol],new Map([[symbol,tick]]),ledger,now);
+  assert.equal(result.reason,'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN');
+  assert.equal(result.freshCount,1);
+  assert.equal(result.freshCoolingCount,1);
+  assert.equal(result.nextEligibleAt,new Date(now-60_000+FNO_SYMBOL_RESCAN_COOLDOWN_MS).toISOString());
+});
+
+test('scanner wait diagnostics identify when the active slice has no fresh ticks',()=>{
+  const now=Date.parse('2026-12-09T09:00:00Z');
+  const result=getFnoScanWaitDiagnostics(['NSE:MISSING-EQ'],new Map(),new Map(),now);
+  assert.equal(result.reason,'NO_FRESH_ACTIVE_TICKS');
+  assert.equal(result.freshCount,0);
+  assert.equal(result.missingCount,1);
 });

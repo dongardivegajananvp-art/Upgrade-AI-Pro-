@@ -115,6 +115,35 @@ export function getNextFreshFnoScanSymbol(activeSymbols, ticks = new Map(), scan
   return due[0];
 }
 
+export function getFnoScanWaitDiagnostics(activeSymbols=[], ticks=new Map(), scanLedger=new Map(), now=Date.now(), minRescanIntervalMs=FNO_SYMBOL_RESCAN_COOLDOWN_MS) {
+  const symbols=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
+  let freshCount=0,staleCount=0,missingCount=0,freshUnscannedCount=0,freshCoolingCount=0;
+  let nextEligibleAt=null;
+  for(const symbol of symbols){
+    const tick=ticks instanceof Map?ticks.get(symbol):null;
+    if(!tick){missingCount++;continue;}
+    if(!isFreshFnoTick(tick,now)){staleCount++;continue;}
+    freshCount++;
+    const row=scanLedger instanceof Map?scanLedger.get(symbol):null;
+    const stamp=Date.parse(row?.scannedAt||row?.attemptedAt||'');
+    if(!Number.isFinite(stamp)){freshUnscannedCount++;continue;}
+    const eligibleAt=stamp+Math.max(0,Number(minRescanIntervalMs)||0);
+    if(now>=eligibleAt)freshUnscannedCount++;
+    else {
+      freshCoolingCount++;
+      if(nextEligibleAt===null||eligibleAt<nextEligibleAt)nextEligibleAt=eligibleAt;
+    }
+  }
+  const reason=freshCount===0?'NO_FRESH_ACTIVE_TICKS':
+    freshUnscannedCount===0&&freshCoolingCount>0?'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN':'NO_FRESH_UNSCANNED_SYMBOL';
+  return {
+    activeCount:symbols.length,freshCount,staleCount,missingCount,
+    freshUnscannedCount,freshCoolingCount,
+    nextEligibleAt:nextEligibleAt===null?null:new Date(nextEligibleAt).toISOString(),
+    reason
+  };
+}
+
 export function getFnoScanBatchSize(universeCount, startIndex = 0, scanPerSlice = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   if (!total) return 0;

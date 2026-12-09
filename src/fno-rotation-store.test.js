@@ -45,13 +45,25 @@ test('F&O rotation checkpoint rejects a changed official universe and starts at 
   assert.equal(loaded.reason, 'UNIVERSE_CHANGED');
 });
 
-test('F&O rotation checkpoint rejects malformed and out-of-range values', async () => {
-  for (const raw of ['not-json', JSON.stringify({ rotationIndex: -20, lastRotationAt: 1 })]) {
-    const store = createUpstashFnoRotationStore({
-      ...base, fetchImpl: async () => ({ ok: true, json: async () => ({ result: raw }) })
-    });
+test('F&O rotation checkpoint rejects malformed, negative, misaligned and out-of-range cursors', async () => {
+  let stored = null;
+  const fetchImpl = async (_url, options) => {
+    const [command, , value] = JSON.parse(options.body);
+    if (command === 'GET') return { ok: true, json: async () => ({ result: stored }) };
+    if (command === 'SET') { stored = value; return { ok: true, json: async () => ({ result: 'OK' }) }; }
+    throw new Error('unexpected command');
+  };
+  const store = createUpstashFnoRotationStore({ ...base, fetchImpl });
+  await store.save({ rotationIndex: 40, lastRotationAt: 1796800000000, universe });
+  const valid = JSON.parse(stored);
+  for (const rotationIndex of [-20, 30, 220]) {
+    stored = JSON.stringify({ ...valid, rotationIndex });
     const loaded = await store.load({ universe });
     assert.equal(loaded.restored, false);
     assert.equal(loaded.rotationIndex, 0);
   }
+  stored = 'not-json';
+  const malformed = await store.load({ universe });
+  assert.equal(malformed.restored, false);
+  assert.equal(malformed.rotationIndex, 0);
 });

@@ -25,7 +25,10 @@ function normalizeCheckpoint(value, expectedSignature) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const rotationIndex = Number(value.rotationIndex);
   const lastRotationAt = Number(value.lastRotationAt);
-  if (!Number.isSafeInteger(rotationIndex) || rotationIndex < 0 ||
+  const universeCount = Number(expectedSignature.count);
+  const indexAligned = rotationIndex % 20 === 0 &&
+    (universeCount <= 20 ? rotationIndex === 0 : rotationIndex < universeCount);
+  if (!Number.isSafeInteger(rotationIndex) || rotationIndex < 0 || !indexAligned ||
       !Number.isFinite(lastRotationAt) || lastRotationAt <= 0 ||
       value.universeSignature?.count !== expectedSignature.count ||
       value.universeSignature?.hash !== expectedSignature.hash) return null;

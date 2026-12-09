@@ -236,9 +236,22 @@ let paperJournalCache=null,paperJournalRefreshAt=0,paperJournalRefreshBusy=false
 async function refreshPaperJournal(force=false){
  if(paperJournalRefreshBusy||(!force&&Date.now()-paperJournalRefreshAt<5000))return;
  paperJournalRefreshBusy=true;paperJournalRefreshAt=Date.now();
- try{const response=await fetch('/api/paper-journal',{cache:'no-store'});paperJournalCache=await response.json();renderPaperJournal();}
+ try{const response=await fetch('/api/paper-journal',{cache:'no-store'});paperJournalCache=await response.json();renderPaperJournal();renderActiveSetups();}
  catch{const panel=document.getElementById('paper-journal-panel');if(panel)panel.textContent='PAPER JOURNAL · WAITING FOR DURABLE STORAGE';}
  finally{paperJournalRefreshBusy=false;}
+}
+async function submitPaperAction(setup,action,button){
+ const original=button.textContent;button.disabled=true;button.textContent=action==='enter'?'VERIFYING FRESH QUOTE…':'VERIFYING EXIT QUOTE…';
+ try{
+  const response=await fetch('/api/paper-journal/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setupId:setup.id})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.reason||result.status||'Paper action rejected');
+  paperJournalCache={status:'PAPER_JOURNAL_READY',mode:'PAPER_ONLY',broker:'NONE',journal:result.journal};
+  renderPaperJournal();renderActiveSetups();
+ }catch(error){
+  button.disabled=false;button.textContent=original;button.title=String(error.message||'Paper action rejected');
+  const note=document.createElement('div');note.textContent='PAPER ONLY · '+button.title;note.style.cssText='font-size:10px;color:#ffbd83;margin-top:5px;';button.parentNode?.append(note);
+ }
 }
 function renderActiveSetups(){
  ensureActiveSetupSessionDate();
@@ -254,8 +267,15 @@ function renderActiveSetups(){
   const status=document.createElement('span');status.textContent='  ·  '+(row.status==='ACTIVE'?'ACTIVE · '+(row.feedStatus||'WAITING FOR TICK'):row.status.replaceAll('_',' '));status.style.color=row.status==='ACTIVE'?'#72e5c0':row.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
   const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2);
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
+  const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
+  const paperAction=document.createElement('button');paperAction.type='button';
+  const action=paperTrade?.status==='OPEN'?'exit':'enter';
+  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'PAPER BUY';
+  paperAction.disabled=!paperJournalCache?.journal?.ready||row.status!=='ACTIVE'||Boolean(paperTrade&&paperTrade.status!=='OPEN');
+  paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
+  if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
-  card.append(title,status,levels,observed,view);panel.append(card);
+  card.append(title,status,levels,observed,paperAction,view);panel.append(card);
  }
 }
 function renderPaperJournal(){

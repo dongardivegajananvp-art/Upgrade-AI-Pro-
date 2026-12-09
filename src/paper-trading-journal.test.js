@@ -29,7 +29,9 @@ test('paper journal is idempotent and persists open and closed lifecycle',async(
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
  await journal.syncSetups([setup]);await journal.syncSetups([setup]);
- assert.equal(journal.state().trades.length,1);
+ assert.equal(journal.state().trades.length,0,'a setup tick alone must not create a paper position');
+ const now=Date.now(),quote={price:100,fresh:true,receivedAt:new Date(now).toISOString(),exchangeTime:new Date(now).toISOString()};
+ await journal.openFromFreshQuote(setup,quote,{now});
  await journal.syncSetups([{...setup,status:'TARGET_HIT',exitPrice:120,closedAt:'2026-12-08T10:00:00.000Z'}]);
  assert.equal(journal.state().trades[0].pnlPoints,20);assert.equal(data.revision,2);
 });

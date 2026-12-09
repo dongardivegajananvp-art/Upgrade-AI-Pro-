@@ -153,4 +153,9 @@ test('offline option replay accepts every live strategy identifier',()=>{
   const result=simulateExpiredOptionSignal({signal:{...signal,strategy},optionDataset:dataset,contractSpec});
   assert.notEqual(result.reason,'A valid completed-candle nine-strategy signal with exact evaluation timestamp is required',strategy);
  }
+ for(const strategy of ['DAY_LOW_REVERSAL_BREAKOUT','FLAG_BREAKOUT_PRICE_STRUCTURE']) {
+  const {dataset,contractSpec}=fixture();
+  const result=simulateExpiredOptionSignal({signal:{...signal,strategy},optionDataset:dataset,contractSpec});
+  assert.equal(result.status,'TRADE_CLOSED',strategy+' must pass the live strategy allowlist');
+ }
 });

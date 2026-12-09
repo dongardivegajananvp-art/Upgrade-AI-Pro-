@@ -494,7 +494,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
     }
     // Evaluate every independent strategy for this symbol. Candidate selection
     // happens only after all strategy-specific checks have populated the ledger.
-    if(!eligible);
+    if(!eligible){
       blocked.push(name);
       strategyLedger.push({strategy:name,status:'BLOCKED',reason:blockedReason});
       return;

@@ -5,6 +5,7 @@ import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
+import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -61,6 +62,8 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
 let chartCandles = [];
 let chartInterval = '5m';
 let chartLiveCandle = null;
+let chartHistoryRefreshAt = 0;
+let chartHistoryRefreshRunning = false;
 let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
@@ -718,6 +721,7 @@ async function refresh() {
         ? 'STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE'
         : 'STOCK HISTORY · WAITING FOR SELECTED FYERS TICK · NO LIVE CANDLE';
     }
+    void refreshCompletedChartHistory(Boolean(s.auth?.tokenStored));
     if(chartViewMode==='OPTION'&&chartViewSymbol) updateOptionChartLiveStatus(md,chartViewSymbol);
     else renderLiveCandleSummary(underlyingTick);
     const optionLtp = document.querySelector('#option-ltp');
@@ -1053,6 +1057,66 @@ async function fetchVerifiedHistoryWithQueueRetry(url, endpoint) {
   if (!response.ok) throw new Error(payload?.reason || endpoint + ' failed · HTTP ' + response.status);
   return payload;
 }
+async function refreshCompletedChartHistory(tokenStored) {
+  const now = Date.now();
+  if (!tokenStored || document.hidden || chartViewMode !== 'UNDERLYING' || !selectedSymbol ||
+      !chartCandles.length || !isNseRegularSession(now)) return;
+  const intervalSeconds = chartInterval === '5m' ? 300 : chartInterval === '15m' ? 900 : 0;
+  if (!intervalSeconds) return;
+  if (!chartHistoryRefreshAt) chartHistoryRefreshAt = getNextChartHistoryRefreshAt(now, intervalSeconds);
+  if (now < chartHistoryRefreshAt || chartHistoryRefreshRunning) return;
+
+  const symbol = selectedSymbol;
+  const interval = chartInterval;
+  const generation = symbolSelectionGeneration;
+  chartHistoryRefreshRunning = true;
+  try {
+    const data = await fetchVerifiedHistoryWithQueueRetry(
+      '/api/history?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(interval),
+      'FYERS AUTO CHART HISTORY'
+    );
+    if (selectedSymbol !== symbol || symbolSelectionGeneration !== generation ||
+        chartViewMode !== 'UNDERLYING' || chartInterval !== interval) return;
+    if (!Array.isArray(data.candles) || !data.candles.length) {
+      throw new Error(data.reason || 'No completed FYERS candles returned');
+    }
+    const merged = mergeCompletedChartCandles(chartCandles, data.candles, {
+      intervalSeconds, now: Date.now(), maxCandles: 2000
+    });
+    if (!merged.length) throw new Error('No valid completed FYERS candles available to reconcile');
+
+    chartCandles = merged;
+    if (chartFollowLive) {
+      chartPan = 0;
+    } else {
+      const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
+      chartPan = Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount));
+    }
+    try {
+      const snapshot = normalizeChartSnapshot({ symbol, savedAt: Date.now(), candles: chartCandles });
+      if (snapshot) localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
+    } catch {}
+    if (!chartGestureActive) renderChartViewport();
+
+    const latestCompletedTime = Math.floor(Date.now() / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
+    const caughtUp = Number(chartCandles.at(-1)?.time) >= latestCompletedTime;
+    const status = document.querySelector('#chart-candle-status');
+    if (status) status.textContent = caughtUp
+      ? 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · AUTO-REFRESHED'
+      : 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · CATCH-UP PENDING · LAST VERIFIED CANDLES SHOWN';
+  } catch (error) {
+    if (selectedSymbol === symbol && symbolSelectionGeneration === generation) {
+      const status = document.querySelector('#chart-candle-status');
+      if (status) status.textContent = 'COMPLETED HISTORY · AUTO-REFRESH WAITING · ' +
+        String(error.message || 'FYERS history unavailable').slice(0, 140);
+    }
+  } finally {
+    chartHistoryRefreshRunning = false;
+    if (selectedSymbol === symbol && symbolSelectionGeneration === generation) {
+      chartHistoryRefreshAt = getNextChartHistoryRefreshAt(Date.now(), intervalSeconds);
+    }
+  }
+}
 async function ensureResearchContext(symbol) {
   if (!symbol) return;
   // Index charts do not require equity 15m/5m trend context context. Mark them
@@ -1117,6 +1181,7 @@ async function selectSymbol(symbol, livePrice = null) {
   setupEvaluationDone = false;
   setupEvaluationRunning = false;
   chartLiveCandle = null;
+  chartHistoryRefreshAt = 0;
   // A prior index selection must not leave index-only labels visible while a
   // stock is loading. Reset every dependent panel immediately on symbol change.
   document.querySelector('#setup-state').textContent = 'STOCK SELECTED · VERIFYING LIVE DATA';
@@ -1228,6 +1293,9 @@ function selectUserSymbol(symbol, livePrice=null) {
 
 function drawHistoryChart(candles) {
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
+  chartHistoryRefreshAt = chartViewMode === 'UNDERLYING' && ['5m','15m'].includes(chartInterval)
+    ? getNextChartHistoryRefreshAt(Date.now(), chartInterval === '5m' ? 300 : 900)
+    : 0;
   if (chartInterval !== '5m') chartLiveCandle = null;
   // Keep the default viewport focused on current-session price action; users can zoom out for history.
   chartZoom = Math.max(1, chartCandles.length / 75);

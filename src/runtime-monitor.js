@@ -58,12 +58,15 @@ export function buildRuntimeMonitorReport({
     const busyAgeMs = Number.isFinite(busySince) ? Math.max(0, Number(now) - busySince) : Infinity;
     const leaseHeartbeat = Date.parse(worker.lastLeaseRenewedAt || (eventDriven ? worker.lastClaimAt : '') || '');
     const leaseHeartbeatAgeMs = Number.isFinite(leaseHeartbeat) ? Math.max(0, Number(now) - leaseHeartbeat) : Infinity;
-    // Durable workers renew their Redis lease while processCandidate awaits
-    // deliberately paced FYERS history calls. A fresh lease renewal proves the
-    // claimed job is alive; claim age alone must not create a false stale alert.
-    // If lease renewals stop for >30s, fail closed and alert even if busy remains true.
+    // Durable workers expose their actual renewal cadence. Alert only after two
+    // missed renewal windows plus a 15s scheduling/network margin; the old fixed
+    // 30s threshold falsely alerted while a valid 60s renewal timer was pending.
+    const renewalIntervalMs = Number(worker.leaseRenewalIntervalMs);
+    const leaseHeartbeatStaleAfterMs = Number.isFinite(renewalIntervalMs) && renewalIntervalMs > 0
+      ? Math.max(30_000, renewalIntervalMs * 2 + 15_000)
+      : 30_000;
     const stale = eventDriven
-      ? worker.busy === true && leaseHeartbeatAgeMs > 30_000
+      ? worker.busy === true && leaseHeartbeatAgeMs > leaseHeartbeatStaleAfterMs
       : worker.busy === true ? busyAgeMs > 120_000 : heartbeatAgeMs > 30_000;
     if (stale) {
       const ageMs = eventDriven && worker.busy === true ? leaseHeartbeatAgeMs : worker.busy === true ? busyAgeMs : heartbeatAgeMs;

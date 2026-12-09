@@ -7,6 +7,12 @@ test('paper trade is isolated from broker orders and captures a valid plan',()=>
  const trade=createPaperTradeFromSetup(setup);
  assert.equal(trade.id,'PAPER:s1');assert.equal(trade.status,'OPEN');assert.equal(trade.broker,'NONE');assert.equal(trade.brokerOrderId,null);assert.equal(trade.entryPrice,100);
 });
+test('paper journal accepts decimal premium plans at the same 1e-9 boundary as active setup validation',()=>{
+ const decimalSetup={...setup,id:'decimal-rr',entry:9.21,stopLoss:8.79,target:10.05};
+ const trade=createPaperTradeFromSetup(decimalSetup);
+ assert.equal(trade.rr,2);
+ assert.throws(()=>createPaperTradeFromSetup({...decimalSetup,id:'below-boundary',target:10.049999999}),/minimum 1:2/);
+});
 test('paper journal closes only on the active setup terminal state',()=>{
  const trade=createPaperTradeFromSetup(setup);
  const closed=closePaperTrade(trade,{status:'TARGET_HIT',exitPrice:120,closedAt:'2026-12-08T10:00:00.000Z'});

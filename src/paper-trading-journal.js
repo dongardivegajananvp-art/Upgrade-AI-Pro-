@@ -90,12 +90,18 @@ export function createPaperJournal({ store } = {}) {
     revision=result.revision; trades=result.trades;
     return state();
   }
+  function quoteTimestampMs(value, unit=1) {
+    if(typeof value==='number'&&Number.isFinite(value)) return value*unit;
+    const parsed=Date.parse(value||'');
+    return Number.isFinite(parsed)?parsed:NaN;
+  }
   function validateFreshQuote(quote, now) {
     if(!quote||quote.fresh!==true) throw new Error('A fresh FYERS option tick is required');
-    const receivedAt=Date.parse(quote.receivedAt||'');
-    const exchangeAt=Date.parse(quote.exchangeTime||'');
+    const receivedAt=quoteTimestampMs(quote.receivedAt);
+    const exchangeAt=quoteTimestampMs(quote.exchangeTime,1_000);
     if(!Number.isFinite(receivedAt)||!Number.isFinite(exchangeAt)||
-       now-receivedAt>5_000||now-exchangeAt>5_000||receivedAt>now+1_000||exchangeAt>now+1_000)
+       now-receivedAt>10_000||now-exchangeAt>10_000||receivedAt>now+1_000||exchangeAt>now+1_000||
+       receivedAt-exchangeAt<0||receivedAt-exchangeAt>5_000)
       throw new Error('FYERS option quote is stale or has invalid timestamps');
     return finitePrice(quote.price,'fresh option quote');
   }
@@ -106,7 +112,7 @@ export function createPaperJournal({ store } = {}) {
       const existing=trades.find(row=>row.setupId===setupId);
       if(existing) return {created:false,trade:clone(existing),journal:state()};
       const entry=validateFreshQuote(quote,now);
-      const row=createPaperTradeFromSetup({...setup,entry},{createdAt:quote.receivedAt});
+      const row=createPaperTradeFromSetup({...setup,entry},{createdAt:new Date(quoteTimestampMs(quote.receivedAt)).toISOString()});
       row.fillModel='SIMULATED_AT_FRESH_FYERS_OPTION_TICK';
       const journal=await persist([...trades,row]);
       return {created:true,trade:clone(row),journal};
@@ -120,7 +126,7 @@ export function createPaperJournal({ store } = {}) {
       if(!existing) throw new Error('No paper trade exists for this setup');
       if(existing.status!=='OPEN') return {closed:false,trade:clone(existing),journal:state()};
       const exit=validateFreshQuote(quote,now);
-      const closedAt=quote.receivedAt;
+      const closedAt=new Date(quoteTimestampMs(quote.receivedAt)).toISOString();
       const updated={...existing,status:'MANUAL_EXIT',exitPrice:exit,exitAt:closedAt,
         exitReason:'MANUAL_PAPER_EXIT',pnlPoints:Number((exit-existing.entryPrice).toFixed(4)),updatedAt:closedAt};
       const journal=await persist(trades.map(row=>row.setupId===id?updated:row));

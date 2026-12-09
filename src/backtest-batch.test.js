@@ -109,3 +109,28 @@ test('batch pauses without skipping symbols on a FYERS cooldown and resumes at t
   assert.equal(final.processedCount, 2);
   assert.deepEqual(fetched, ['NSE:RELIANCE-EQ', 'NSE:RELIANCE-EQ', 'NSE:SBIN-EQ']);
 });
+
+
+test('batch retains non-Top-Gainer diagnostics when historical membership is unavailable', async () => {
+  const runner = createHistoricalFnoBacktestRunner({
+    now: () => fixedNow,
+    fetchHistory: async () => ({ dataProvenance: 'FYERS_HISTORICAL_API', fiveMinuteCandles: [], dailyCandles: [] }),
+    replay: () => ({
+      status: 'COMPLETE', actionable: false, signalCount: 2,
+      summary: { EMA20_EMA50_TREND: 1, DAILY_TREND_5M_PULLBACK: 1 },
+      strategyDiagnostics: {
+        TOP_GAINER_MOMENTUM_BREAKOUT: { blocked: 0, rejected: 0, detected: 0, notEvaluated: 12 },
+        EMA20_EMA50_TREND: { blocked: 2, rejected: 3, detected: 1, notEvaluated: 0 }
+      },
+      signals: [{ symbol: 'NSE:SBIN-EQ' }, { symbol: 'NSE:SBIN-EQ' }]
+    })
+  });
+  const started = runner.start({ universe: [{ symbol: 'NSE:SBIN-EQ' }] });
+  const final = await waitForTerminal(runner, started.job.id);
+  assert.equal(final.status, 'COMPLETE');
+  assert.equal(final.completedCount, 1);
+  assert.equal(final.blockedCount, 0);
+  assert.equal(final.signalCount, 2);
+  assert.equal(final.strategyDiagnostics.TOP_GAINER_MOMENTUM_BREAKOUT.notEvaluated, 12);
+  assert.equal(final.strategyDiagnostics.EMA20_EMA50_TREND.detected, 1);
+});

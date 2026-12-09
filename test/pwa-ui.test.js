@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [app, css, html, manifest, serviceWorker, server] = await Promise.all([
+const [app, css, html, manifest, serviceWorker, server, fyersRest] = await Promise.all([
   readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/style.css', import.meta.url), 'utf8'),
   readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
   readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8').then(JSON.parse),
   readFile(new URL('../public/sw.js', import.meta.url), 'utf8'),
-  readFile(new URL('../server.js', import.meta.url), 'utf8')
+  readFile(new URL('../server.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8')
 ]);
 
 test('background scanner panels are hidden without disabling their refresh jobs', () => {
@@ -154,6 +155,9 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.equal(app.includes('/api/execution/'), false);
   assert.doesNotMatch(app, /getAccountFeedPath|getNextAccountFeed|refreshAccount/);
   assert.doesNotMatch(app, /APPROVE & SUBMIT|BROKER EXECUTION/);
+  assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
+  assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
+  assert.match(server, /url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
   assert.match(app, /refreshPaperJournal/);
   assert.match(app, /PAPER TRADING JOURNAL · NO REAL ORDERS/);
 });

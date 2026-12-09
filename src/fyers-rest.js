@@ -1,9 +1,8 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
-const API_BASE = 'https://api-t1.fyers.in/api/v3';
 const MIN_REST_GAP_MS = 12_000;
 const MAX_REST_QUEUE_SIZE = 100;
 let nextRequestAt = 0;
@@ -227,21 +226,17 @@ async function drainRestQueue() {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
         // Keep one shared rolling-minute slot available for Entry/official
-        // option-chain verification. All other priorities, including chart and
-        // Account Feed, share the non-reserved slot and cannot consume both.
+        // option-chain verification. Background market-data work uses the other slot.
         const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
           ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
-        const accountWindowWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
-          ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
-          : 0;
-        if (totalWindowWait > 0 || nonReservedWindowWait > 0 || accountWindowWait > 0) return false;
+        if (totalWindowWait > 0 || nonReservedWindowWait > 0) return false;
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (isFyersHistoryPath(job.url.pathname)) {
           const historyWindowWait = getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2);
           const historyBackgroundWait = isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
             : 0;
           return historyWindowWait === 0 && historyBackgroundWait === 0;
         }
@@ -257,12 +252,9 @@ async function drainRestQueue() {
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2)
             : 0;
           const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
             : 0;
-          const accountWait = Number(job.priority) === REST_PRIORITY.ACCOUNT
-            ? getRestAccountWindowWaitMs(recentUpstreamRequests, Date.now())
-            : 0;
-          return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait, accountWait);
+          return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait);
         }).filter(value => value > 0);
         const budgetWait = waits.length ? Math.min(...waits) : 1;
         const expiryWait = getRestQueueExpiryWaitMs(restQueue, Date.now());
@@ -473,77 +465,6 @@ async function fyersGet(base, path, params = {}, priority = 0, source = 'UNCLASS
   return scheduledFetch(url, { method: 'GET', headers: { Authorization: `${appId}:${token}`, Accept: 'application/json' } }, priority, source);
 }
 
-// Submit one explicitly requested FYERS transaction through the same paced,
-// cooldown-aware queue as market data. POSTs are never coalesced or auto-retried.
-// A timeout is therefore an uncertain broker outcome and must be reconciled
-// against the FYERS order book before the caller considers another submission.
-export async function postFyersOrderSync(order) {
-  if (!order || typeof order !== 'object' || Array.isArray(order)) {
-    throw new TypeError('A validated FYERS order payload is required');
-  }
-  const token = getAccessTokenForServer();
-  const appId = process.env.FYERS_APP_ID?.trim();
-  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
-  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no order request was sent');
-  const url = buildFyersUrl(API_BASE, '/orders/sync');
-  return scheduledFetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `${appId}:${token}`,
-      Accept: 'application/json',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(order)
-  }, REST_PRIORITY.ENTRY, 'fyers-order-submit');
-}
-
-// FYERS position TPSL values are offsets when legType=1. The caller supplies
-// the broker-confirmed average fill and absolute strategy levels; this adapter
-// converts them to offsets and never assumes the planned limit was filled.
-export function buildFyersPositionProtectionRequest({
-  positionId, quantity, averageFillPrice, stopLoss, target
-} = {}) {
-  const id = String(positionId || '').trim();
-  const qty = Number(quantity), fill = Number(averageFillPrice);
-  const sl = Number(stopLoss), tp = Number(target);
-  if (!id) throw new TypeError('A broker-confirmed FYERS positionId is required');
-  if (!Number.isSafeInteger(qty) || qty <= 0) throw new TypeError('Protective quantity must be a positive integer');
-  if (![fill, sl, tp].every(Number.isFinite) || fill <= 0 || sl <= 0 || tp <= fill || sl >= fill) {
-    throw new TypeError('Protective levels must be valid relative to the broker-confirmed average fill');
-  }
-  return {
-    positionId: id,
-    qty,
-    stopLoss: Number((fill - sl).toFixed(8)),
-    takeProfit: Number((tp - fill).toFixed(8)),
-    legType: 1
-  };
-}
-
-export async function patchFyersPositionProtection(input = {}) {
-  const payload = buildFyersPositionProtectionRequest(input);
-  const token = getAccessTokenForServer();
-  const appId = process.env.FYERS_APP_ID?.trim();
-  if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
-  if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; protective exit request was not sent');
-  const url = buildFyersUrl(API_BASE, '/positions');
-  const response = await scheduledFetch(url, {
-    method: 'PATCH',
-    headers: {
-      Authorization: `${appId}:${token}`,
-      Accept: 'application/json',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      ...payload
-    })
-  }, REST_PRIORITY.ENTRY, 'fyers-position-protection');
-  return {
-    accepted: response?.s === 'ok' && Number(response?.code) === 1102,
-    brokerResponse: response,
-    reason: response?.message || (response?.s === 'ok' ? 'FYERS protective exit response not confirmed' : 'FYERS rejected protective exit')
-  };
-}
 export function buildFyersUrl(base, path, params = {}) {
   const url = new URL(path.replace(/^\/+/, ''), base.endsWith('/') ? base : base + '/');
   for (const [key, value] of Object.entries(params)) {
@@ -850,8 +771,6 @@ export async function getFyersOptionChain(symbol, strikecount = 10, timestamp = 
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error('Option-chain strike count must be from 1 to 50');
   return fyersGet(DATA_BASE, '/options-chain-v3', { symbol, strikecount: count, timestamp, greeks: '0' }, REST_PRIORITY.OPTION_CHAIN, source);
 }
-export async function getFyersPositions() { return fyersGet(API_BASE, '/positions', {}, REST_PRIORITY.ACCOUNT, 'account-positions'); }
-export async function getFyersOrderbook() { return fyersGet(API_BASE, '/orders', {}, REST_PRIORITY.ACCOUNT, 'account-orderbook'); }
 export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path = '/history', now = Date.now()) {
   const background = Number(priority) < REST_PRIORITY.CHART;
   const recoveryProbeAllowed = canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority });
@@ -867,7 +786,7 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
     totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6)),
     backgroundWindowWaitMs: background
-      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+      ? getRestRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
       : 0,
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
@@ -943,8 +862,6 @@ export function getRestDiagnostics(now = Date.now()) {
     nonEntryRollingWindowLimitPerMinute: 1,
     entryReservedSlotsPerMinute: 1,
     backgroundRollingWindowLimitPerMinute: 1,
-    accountRollingWindowLimitPerMinute: 1,
-    accountTrafficUsesNonEntryGlobalBudget: true,
     rollingWindowScope: 'ALL_FYERS_REST_ENDPOINTS_PROCESS_LOCAL',
     queueDepth: restQueue.length,
     queueCapacity: MAX_REST_QUEUE_SIZE,

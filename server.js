@@ -94,6 +94,7 @@ function parseCookies(header='') {
 const consumedOAuthStates = new Set();
 const setupEvaluationFlight = createSingleFlight();
 const activeSetupLedger = new Map();
+const activeSetupExitTraceLogged = new Set();
 const recentlyClosedSetupByUnderlying = new Map();
 let fnoUniverseLoadPromise = null;
 let fnoUniverseLoadedDate = null;
@@ -731,6 +732,21 @@ function updateActiveSetupLifecycle(market) {
     if (setup.status!=='ACTIVE') continue;
     const updated=updateActiveSetupFromTick(setup,ticksBySymbol.get(setup.contract),Date.now());
     if (updated.status!=='ACTIVE') {
+      if (!activeSetupExitTraceLogged.has(id)) {
+        activeSetupExitTraceLogged.add(id);
+        const breachTick=ticksBySymbol.get(setup.contract)||null;
+        console.info('[ACTIVE_SETUP_EXIT_TICK_TRACE]',JSON.stringify({
+          id,underlying:setup.underlying,contract:setup.contract,status:updated.status,
+          stopLoss:setup.stopLoss,target:setup.target,
+          previousObservedPrice:setup.lastObservedPrice??null,
+          previousObservedAt:setup.lastObservedAt??null,
+          previousObservedExchangeTime:setup.lastObservedExchangeTime??null,
+          breachPrice:updated.exitPrice??null,
+          breachReceivedAt:breachTick?.receivedAt??updated.lastObservedAt??null,
+          breachExchangeTime:breachTick?.exchangeTime??updated.lastObservedExchangeTime??null,
+          exchangeToReceiptMs:breachTick&&Number.isFinite(Number(breachTick.receivedAt))&&Number.isFinite(Number(breachTick.exchangeTime))?Number(breachTick.receivedAt)-Number(breachTick.exchangeTime):null
+        }));
+      }
       if (durableMode) terminalUpdates.push({id,setup,updated});
       else activeSetupLedger.set(id,updated);
       if (!durableMode) {

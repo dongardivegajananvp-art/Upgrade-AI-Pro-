@@ -667,8 +667,10 @@ export function setFnoUniverse(items, options = {}) {
         return;
       }
       const advance=activeFnoSymbols.length>0 && universe.length>MAX_UNDERLYING_SLOTS && Date.now()-lastRotationAt>=ROTATION_INTERVAL_MS;
+      const previousRotationIndex=rotationIndex;
       applyFnoRotation(advance);
-      if(advance) {
+      const rotationAdvanced=advance && rotationIndex!==previousRotationIndex;
+      if(rotationAdvanced) {
         lastRotationAt=Date.now();
         const checkpoint={rotationIndex,lastRotationAt,universe:universe.map(item=>item.symbol)};
         if(rotationCheckpointWriter) {

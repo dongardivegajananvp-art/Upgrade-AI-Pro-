@@ -143,8 +143,9 @@ export function runHistoricalSignalReplay({
     });
     for (const row of result.strategyLedger || []) {
       const diagnostic = strategyDiagnostics[row.strategy];
-      if (diagnostic && Object.prototype.hasOwnProperty.call(diagnostic, String(row.status || '').toLowerCase())) {
-        diagnostic[String(row.status).toLowerCase()] += 1;
+      const statusKey = String(row.status || '').toUpperCase() === 'NOT_EVALUATED' ? 'notEvaluated' : String(row.status || '').toLowerCase();
+      if (diagnostic && Object.prototype.hasOwnProperty.call(diagnostic, statusKey)) {
+        diagnostic[statusKey] += 1;
       }
     }
     if (result.status !== 'UNDERLYING_SETUP_CONFIRMED') continue;

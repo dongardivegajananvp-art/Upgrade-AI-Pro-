@@ -525,3 +525,17 @@ test('index chart history helper does not reference the removed fetch response',
   assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
   assert.ok(!flow.includes('response.ok'), 'the helper returns parsed payload and owns HTTP status handling');
 });
+
+test('order controls are explicitly paper-only and require fresh quote entry/exit routes',()=>{
+  assert.match(app,/PAPER BUY/);
+  assert.match(app,/PAPER SELL/);
+  assert.match(app,/submitPaperAction\(row,action,paperAction\)/);
+  assert.match(app,/\/api\/paper-journal\/'\+action/);
+  assert.match(server,/url\.pathname === '\/api\/paper-journal\/enter'/);
+  assert.match(server,/url\.pathname === '\/api\/paper-journal\/exit'/);
+  assert.match(server,/isFreshFnoTick\(underlyingTick,now\)/);
+  assert.match(server,/isFreshFnoTick\(optionTick,now\)/);
+  assert.match(server,/validateFixedRiskPlan\(\{entry:optionTick\.price,stopLoss:setup\.stopLoss,target:setup\.target,minRR:2/);
+  assert.match(server,/url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
+  assert.match(server,/broker:'NONE'/);
+});

@@ -314,7 +314,12 @@ test('queued REST work has strict freshness deadlines by request class', () => {
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CHART), 180_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CONTEXT), 120_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.RESEARCH), 120_000);
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER), 75_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER), 90_000);
+  const scannerQueueStartedAt=Date.UTC(2026,11,9,9,22,6);
+  assert.equal(isRestQueueExpired(scannerQueueStartedAt,scannerQueueStartedAt+80_000,getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER)),false,
+    'a scanner must survive until the next background slot after another background request consumes the current slot');
+  assert.equal(isRestQueueExpired(scannerQueueStartedAt,scannerQueueStartedAt+90_000,getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER)),true,
+    'scanner queue lifetime remains bounded');
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.WARMUP), 120_000);
 });
 

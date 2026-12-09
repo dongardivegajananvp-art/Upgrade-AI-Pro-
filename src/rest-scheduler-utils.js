@@ -357,12 +357,12 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // across three rolling windows rather than expiring it during a busy scan;
   // this changes queue lifetime only, never the upstream request budget.
   if (value >= REST_PRIORITY.CHART) return 180_000;
-  // CONTEXT and RESEARCH (priorities 30/40) often need sequential
-  // history requests; keep them within the shared bounded queue lifetime.
-  // Scanner history runs under the two-requests/minute background cap.
-  // Allow one full 30s budget interval plus pacing/jitter; callers revalidate
-  // exchange-time freshness and completed-candle continuity after the wait.
-  if (value === REST_PRIORITY.SCANNER) return 75_000;
+  // Scanner history shares one non-reserved background slot with chart,
+  // research and context traffic. A different background request can consume
+  // that slot after the scan is queued, so 75s can expire just before the next
+  // 60s rolling-window slot opens. Keep one additional 15s scheduling margin;
+  // the scanner revalidates its underlying tick after the wait before evaluating.
+  if (value === REST_PRIORITY.SCANNER) return 90_000;
   return 120_000;
 }
 

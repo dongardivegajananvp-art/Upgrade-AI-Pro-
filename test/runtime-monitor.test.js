@@ -142,3 +142,16 @@ test('event-driven durable Entry worker still alerts when a claimed candidate is
   const result=buildRuntimeMonitorReport(input);
   assert.ok(result.alerts.some(alert=>alert.code==='ENTRY_WORKER_HEARTBEAT_STALE'));
 });
+
+
+test('event-driven durable worker uses lease renewals as its in-flight liveness heartbeat',()=>{
+  const input=healthy();
+  input.worker={
+    status:'PROCESSING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:true,
+    lastClaimAt:'2026-11-30T04:57:00.000Z',
+    lastLeaseRenewedAt:'2026-11-30T04:59:55.000Z'
+  };
+  assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),false);
+  input.worker.lastLeaseRenewedAt='2026-11-30T04:59:20.000Z';
+  assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),true);
+});

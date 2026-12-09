@@ -4,7 +4,8 @@ export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:8
 
 // All priorities below Chart are background work and share the same guarded budget.
 export function isRestBackgroundPriority(priority = 0) {
-  return Number(priority) < REST_PRIORITY.CHART;
+  const value = Number(priority) || 0;
+  return value < REST_PRIORITY.CHART;
 }
 
 // Only verified interactive market-data or Entry work may perform the single recovery probe.
@@ -230,8 +231,8 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return optionChain[0].index;
   }
   // A user-opened retained Active Setup option chart is promoted after
-  // 15s ahead of background scans, while Entry and
-  // official option-chain discovery remain ahead. This is queue ordering only.
+  // 15s ahead of background scans, while Entry and official option-chain
+  // discovery remain ahead. This is queue ordering only.
   const agedRetainedOptionCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
     String(job.source || '').toLowerCase() === 'retained-option-chart-history' &&
@@ -245,8 +246,8 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
   }
 
   // Keep Stock/F&O coverage moving when a continuous stream of display-only
-  // chart refreshes is queued. Entry and option-chain work
-  // remain ahead; scanner jobs are still subject to every shared REST budget.
+  // chart refreshes is queued. Entry and option-chain work remain ahead;
+  // scanner jobs are still subject to every shared REST budget.
   const agedStockScans = eligible.filter(({ job }) =>
     getRestRequestClass(job) === 'STOCK_SCANNER' &&
     Number.isFinite(Number(job.enqueuedAt)) &&

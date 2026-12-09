@@ -61,6 +61,11 @@ test('retry persists exact deadline and wakes only at that deadline', async()=>{
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.retry.length,1);
   assert.equal(calls.retry[0].nextAttemptAt,1_796_287_512_345);
+  const retryEvent=events.find(row=>row[0]==='event' && row[1].event==='DURABLE_CANDIDATE_RETRY_SCHEDULED')?.[1];
+  assert.equal(retryEvent.status,'WAITING_FOR_OPTION_CANDLE_CONFIRMATION');
+  assert.equal(retryEvent.reason,'next completed option candle');
+  assert.equal(retryEvent.attempt,1);
+  assert.equal(retryEvent.delayMs,12_345);
   const timerEvent=events.find(row=>row[0]==='timer' && row[1].delay===12_345);
   assert.ok(timerEvent,'retry deadline timer must be scheduled independently of lease renewal');
   assert.equal(timerEvent[1].delay,12_345);

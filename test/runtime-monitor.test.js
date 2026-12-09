@@ -144,6 +144,21 @@ test('event-driven durable Entry worker still alerts when a claimed candidate is
 });
 
 
+test('event-driven durable worker does not alert before its configured lease-renewal cadence',()=>{
+  const input=healthy();
+  input.worker={
+    status:'PROCESSING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:true,
+    lastClaimAt:'2026-11-30T04:57:00.000Z',
+    lastLeaseRenewedAt:'2026-11-30T04:59:09.000Z',
+    leaseRenewalIntervalMs:60_000
+  };
+  // 51 seconds since renewal is expected during a 60-second cadence.
+  assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),false);
+  input.worker.lastLeaseRenewedAt='2026-11-30T04:57:44.000Z';
+  // 136 seconds exceeds two renewal windows plus the 15-second margin.
+  assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),true);
+});
+
 test('event-driven durable worker uses lease renewals as its in-flight liveness heartbeat',()=>{
   const input=healthy();
   input.worker={

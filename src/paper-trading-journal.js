@@ -19,14 +19,16 @@ export function createPaperTradeFromSetup(setup, { createdAt = new Date().toISOS
   const entry=finitePrice(setup.entry,'entry');
   const stopLoss=finitePrice(setup.stopLoss,'stop loss');
   const target=finitePrice(setup.target,'target');
-  const risk=entry-stopLoss, reward=target-entry;
-  if (!(risk>0&&reward/risk>=2)) throw new Error('Paper trade requires a valid minimum 1:2 fixed risk plan');
+  const risk=entry-stopLoss, reward=target-entry, rr=reward/risk;
+  // Match active-setup validation's 1e-9 floating-point tolerance. Decimal
+  // option premiums such as 9.21 / 8.79 / 10.05 can evaluate to 1.9999999999999916.
+  if (!(risk>0&&rr>=2-1e-9)) throw new Error('Paper trade requires a valid minimum 1:2 fixed risk plan');
   return {
     id:'PAPER:'+id, setupId:id, sessionDate:validText(setup.sessionDate,'session date'),
     underlying, contract, strategy:validText(setup.strategy||'VERIFIED_STRATEGY','strategy'),
     optionSide:setup.optionSide||null, strike:setup.strike??null, expiry:setup.expiry??null,
     quantity:Math.max(1,Number(setup.lotSize)||1),
-    entryPrice:entry, stopLoss, target, rr:Number((reward/risk).toFixed(4)),
+    entryPrice:entry, stopLoss, target, rr:Number(rr.toFixed(4)),
     entryAt:createdAt, exitPrice:null, exitAt:null, exitReason:null,
     status:'OPEN', pnlPoints:null, fillModel:'SIMULATED_AT_STRATEGY_ENTRY',
     broker:'NONE', brokerOrderId:null, updatedAt:createdAt

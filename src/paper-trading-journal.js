@@ -135,11 +135,9 @@ export function createPaperJournal({ store } = {}) {
       for(const setup of setups) {
         if(!setup?.id) continue;
         const existing=bySetup.get(String(setup.id));
-        if(!existing && setup.lastObservedPrice && setup.feedStatus==='FRESH') {
-          let row=createPaperTradeFromSetup(setup);
-          if(TERMINAL.has(setup.status)) row=closePaperTrade(row,setup);
-          bySetup.set(row.setupId,row); changed=true;
-        } else if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
+        // A retained setup is not a paper position until the user explicitly
+        // presses PAPER BUY. This sync path only closes an existing journal row.
+        if(existing?.status==='OPEN'&&TERMINAL.has(setup.status)) {
           bySetup.set(existing.setupId,closePaperTrade(existing,setup)); changed=true;
         }
       }

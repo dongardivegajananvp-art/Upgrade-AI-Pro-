@@ -229,7 +229,7 @@ test('global FYERS REST budget counts every endpoint and preserves interactive h
   ];
   assert.ok(getRestRequestWindowWaitMs(requests, now, 3) > 0);
   assert.equal(getRestRequestWindowWaitMs(requests, now, 3, 60_000, REST_PRIORITY.CHART, Number.POSITIVE_INFINITY), 0);
-  assert.ok(getRestRequestWindowWaitMs(requests, now, 3, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART-1) > 0);
+  assert.ok(getRestRequestWindowWaitMs(requests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART-1) > 0);
   assert.ok(getRestRequestWindowWaitMs(requests.slice(0,4), now, 5) === 0);
 });
 

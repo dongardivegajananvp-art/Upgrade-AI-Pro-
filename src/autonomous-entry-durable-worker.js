@@ -263,7 +263,11 @@ export function createDurableAutonomousEntryWorker({
         if (!retry?.ok) throw new Error(retry?.reason || 'Durable queue retry commit failed');
         retried++;
         lastResult = 'RETRY_SCHEDULED_DURABLY';
-        emit('DURABLE_CANDIDATE_RETRY_SCHEDULED', { key, nextAttemptAt, delayMs:delay });
+        emit('DURABLE_CANDIDATE_RETRY_SCHEDULED', {
+          key, status:String(result?.status || 'UNKNOWN'),
+          reason:String(result?.reason || result?.status || 'RETRY_REQUESTED').slice(0,180),
+          attempt:Number(claimed.attempts || 1), nextAttemptAt, delayMs:delay
+        });
         if (retry.nextWakeAt) scheduleWake(retry.nextWakeAt);
       } else {
         const complete = await store.complete({ candidateKey:key, workerId, completedAt:now() });

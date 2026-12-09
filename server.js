@@ -20,7 +20,7 @@ import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanne
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -148,6 +148,7 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
+let fnoStrategyScanWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
 // Strategy candidates remain independent, but nearby candidates for the same
@@ -446,7 +447,11 @@ function startFnoStrategyScanner() {
       publishDurableEntryCandidates();
       return;
     }
-    if (fnoStrategyScanCursor>=scanLimit) return;
+    if (fnoStrategyScanCursor>=scanLimit) {
+      fnoStrategyScanStats.status='SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION';
+      fnoStrategyScanStats.lastReason='All history-scan slots for the active WebSocket slice are consumed; waiting for the next official 20-symbol rotation';
+      return;
+    }
     if (Date.now()<fnoStrategyScanNextAllowedAt) {
       fnoStrategyScanStats.status='WAITING_FOR_SCAN_INTERVAL';
       fnoStrategyScanStats.lastReason='Global scanner cadence: one new underlying history scan every '+Math.round(FNO_SCAN_MIN_INTERVAL_MS/1000)+' seconds';
@@ -455,7 +460,34 @@ function startFnoStrategyScanner() {
     const normalSymbol=getNextFreshFnoScanSymbol(scanCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const retryCandidate=retryPendingActive;
     const symbol=retryCandidate ? fnoStrategyScanRetrySymbol : normalSymbol;
-    if(!symbol) return;
+    if(!symbol) {
+      const waitDiagnostics=getFnoScanWaitDiagnostics(
+        scanCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now()
+      );
+      const waitingForCooldown=waitDiagnostics.reason==='FRESH_SYMBOLS_IN_RESCAN_COOLDOWN';
+      fnoStrategyScanStats.status=waitingForCooldown
+        ?'WAITING_FOR_SYMBOL_RESCAN_COOLDOWN':'WAITING_FOR_FRESH_FNO_TICKS';
+      fnoStrategyScanStats.lastReason=waitingForCooldown
+        ?'Fresh active-slice symbols were already scanned; next eligible rescan at '+(waitDiagnostics.nextEligibleAt||'the next cooldown boundary')
+        :'No active-slice symbol currently has a fresh official FYERS tick; missing='+waitDiagnostics.missingCount+', stale='+waitDiagnostics.staleCount;
+      const diagnosticNow=Date.now();
+      if(diagnosticNow-fnoStrategyScanWaitLoggedAt>=30_000) {
+        fnoStrategyScanWaitLoggedAt=diagnosticNow;
+        console.info('[FYERS_SCANNER] scan wait:',JSON.stringify({
+          rotationIndex:snapshot.rotationIndex,
+          status:fnoStrategyScanStats.status,
+          reason:waitDiagnostics.reason,
+          activeCount:waitDiagnostics.activeCount,
+          freshCount:waitDiagnostics.freshCount,
+          staleCount:waitDiagnostics.staleCount,
+          missingCount:waitDiagnostics.missingCount,
+          freshUnscannedCount:waitDiagnostics.freshUnscannedCount,
+          freshCoolingCount:waitDiagnostics.freshCoolingCount,
+          nextEligibleAt:waitDiagnostics.nextEligibleAt
+        }));
+      }
+      return;
+    }
     let scanTick=snapshot.ticks.get(symbol)||null;
     if(!isFreshFnoTick(scanTick,Date.now())) {
       fnoStrategyScanRetrySymbol=symbol;

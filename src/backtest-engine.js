@@ -1,5 +1,5 @@
 import { isValidOhlcvCandle } from './candle-validation.js';
-import { detectNineStrategySetup, STRATEGIES } from './strategy-engine.js';
+import { detectNineStrategySetup, requiresDailyHistoryForStrategy, STRATEGIES } from './strategy-engine.js';
 
 const NSE_OPEN_MINUTE = 555;
 const NSE_CLOSE_MINUTE = 930;
@@ -67,7 +67,7 @@ export function runHistoricalSignalReplay({
     reason,
     signals: [],
     summary: Object.fromEntries(STRATEGIES.map(strategy => [strategy, 0])),
-    strategyDiagnostics: Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0 }])),
+    strategyDiagnostics: Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0, notEvaluated:0 }])),
     tradePerformance: null
   });
 
@@ -79,11 +79,15 @@ export function runHistoricalSignalReplay({
   }
   const fiveMinuteError = validateSeries(fiveMinuteCandles, '5-minute', FIVE_MINUTES);
   if (fiveMinuteError) return fail(fiveMinuteError);
-  if (!Array.isArray(dailyCandles) || dailyCandles.length < 50) {
-    return fail('At least 50 FYERS daily candles are required for the ten-strategy warm-up and daily trend gate');
+  if (!Array.isArray(dailyCandles)) return fail('Daily candle input must be an array when supplied');
+  const dailyHistoryRequired = STRATEGIES.some(requiresDailyHistoryForStrategy);
+  if (dailyHistoryRequired && dailyCandles.length < 50) {
+    return fail('At least 50 FYERS daily candles are required by one or more selected strategies');
   }
-  const dailyError = validateSeries(dailyCandles, 'Daily', 86400);
-  if (dailyError) return fail(dailyError);
+  if (dailyCandles.length) {
+    const dailyError = validateSeries(dailyCandles, 'Daily', 86400);
+    if (dailyError) return fail(dailyError);
+  }
   if (!sessionWindowIsContinuous(fiveMinuteCandles)) {
     return fail('5-minute history has an unexplained gap or out-of-order session transition; replay is stopped');
   }
@@ -104,7 +108,7 @@ export function runHistoricalSignalReplay({
   }
 
   const summary = Object.fromEntries(STRATEGIES.map(strategy => [strategy, 0]));
-  const strategyDiagnostics = Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0 }]));
+  const strategyDiagnostics = Object.fromEntries(STRATEGIES.map(strategy => [strategy, { blocked:0, rejected:0, detected:0, notEvaluated:0 }]));
   let topGainerSnapshotsMatched = 0;
   let topGainerSnapshotsMissing = 0;
   const signals = [];
@@ -118,7 +122,7 @@ export function runHistoricalSignalReplay({
     const prefix = fiveMinuteCandles.slice(0, index + 1);
     const asOf = candleTime + FIVE_MINUTES;
     const replayDaily = dailyCandles.filter(row => istDayKey(row.time) < istDayKey(asOf));
-    if (prefix.length < 2 || replayDaily.length < 50) {
+    if (prefix.length < 2 || (dailyHistoryRequired && replayDaily.length < 50)) {
       skippedWarmupCandles += 1;
       continue;
     }
@@ -132,6 +136,7 @@ export function runHistoricalSignalReplay({
       underlyingTick: null,
       dailyCandles: replayDaily,
       isTopGainer,
+      topGainerEvaluationAvailable: Boolean(members),
       now: asOf * 1000,
       historicalAsOf: asOf,
       maxCandleAgeSeconds: 0
@@ -166,7 +171,9 @@ export function runHistoricalSignalReplay({
   }
 
   return {
-    status: topGainerSnapshotsMissing > 0 ? 'PARTIAL' : 'COMPLETE',
+    // Missing Top Gainer snapshots affect only that detector; all other
+    // strategy diagnostics and signals remain a complete replay result.
+    status: 'COMPLETE',
     mode: 'HISTORICAL_SIGNAL_REPLAY',
     actionable: false,
     symbol,

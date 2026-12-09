@@ -135,7 +135,7 @@ export function getFnoScanWaitDiagnostics(activeSymbols=[], ticks=new Map(), sca
     }
   }
   const reason=freshCount===0?'NO_FRESH_ACTIVE_TICKS':
-    freshUnscannedCount===0&&freshCoolingCount>0?'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN':'NO_ELIGIBLE_FRESH_SYMBOL';
+    freshUnscannedCount===0&&freshCoolingCount>0?'FRESH_SYMBOLS_IN_RESCAN_COOLDOWN':'NO_FRESH_UNSCANNED_SYMBOL';
   return {
     activeCount:symbols.length,freshCount,staleCount,missingCount,
     freshUnscannedCount,freshCoolingCount,

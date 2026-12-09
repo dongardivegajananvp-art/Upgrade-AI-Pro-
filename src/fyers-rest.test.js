@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestAccountWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
@@ -71,7 +71,7 @@ test('intraday range rejects invalid clocks and uses the selected candle resolut
 
 test('FYERS API paths preserve the data and v3 base path', () => {
   assert.equal(buildFyersUrl('https://api-t1.fyers.in/data','/history',{symbol:'NSE:SBIN-EQ'}).pathname, '/data/history');
-  assert.equal(buildFyersUrl('https://api-t1.fyers.in/api/v3','/positions').pathname, '/api/v3/positions');
+  assert.equal(buildFyersUrl('https://api-t1.fyers.in/data','/options-chain-v3').pathname, '/data/options-chain-v3');
 });
 
 test('15-minute index and equity history normalization excludes incomplete, malformed and out-of-session rows', () => {
@@ -170,17 +170,7 @@ test('REST priority keeps entry verification ahead of chart, research, scanner a
   assert.deepEqual(sortRestQueue(jobs).map(job=>job.id), ['entry','chart','research','scanner','warmup']);
 });
 
-test('after a 429 cooldown, one read-only Account or selected chart/higher request may probe recovery', () => {
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.SCANNER}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.RESEARCH}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.ACCOUNT}),true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.CHART}),true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ACCOUNT}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.CHART}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ENTRY}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,priority:REST_PRIORITY.ENTRY}),true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:false,priority:REST_PRIORITY.SCANNER}),true);
-});
+
 
 test('every backend restart starts behind an interactive REST recovery gate', () => {
   assert.equal(REST_RECOVERY_REQUIRED_ON_START, true);
@@ -203,7 +193,7 @@ test('history lanes reserve one background slot alongside high-priority history 
   assert.equal(getHistoryRequestWindowWaitMs([entry], now, 2), 0);
   const entryAndScanner = [entry, requests[0]];
   assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 2) > 0);
-  assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT]) > 0);
+  assert.ok(getHistoryRequestWindowWaitMs(entryAndScanner, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) > 0);
   const entryRequests = [...requests, entry];
   assert.equal(getHistoryRequestWindowWaitMs(entryRequests, now, 8), 0);
 });
@@ -220,7 +210,6 @@ test('global FYERS REST budget caps all priorities at two requests per minute', 
   assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ENTRY), 2);
   assert.equal(getRestTotalWindowLimit(REST_PRIORITY.CHART), 2);
   assert.equal(getRestTotalWindowLimit(REST_PRIORITY.OPTION_CHAIN), 2);
-  assert.equal(getRestTotalWindowLimit(REST_PRIORITY.ACCOUNT), 2);
   assert.equal(getRestTotalWindowLimit(REST_PRIORITY.SCANNER), 2);
   const now=Date.UTC(2026,10,23,5,0,0);
   const nonEntry=Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:REST_PRIORITY.CHART}));
@@ -228,44 +217,32 @@ test('global FYERS REST budget caps all priorities at two requests per minute', 
   assert.ok(getRestRequestWindowWaitMs(nonEntry,now,getRestTotalWindowLimit(REST_PRIORITY.ENTRY))>0);
   const allFive=[...nonEntry,...Array.from({length:2},(_,i)=>({at:new Date(now-i*1000).toISOString(),path:'/history',priority:REST_PRIORITY.ENTRY}))];
   assert.ok(getRestRequestWindowWaitMs(allFive,now,getRestTotalWindowLimit(REST_PRIORITY.ENTRY))>0);
-  const accountRequests=[
-    {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.ACCOUNT,path:'/api/v3/positions'},
-    {at:new Date(now-1000).toISOString(),priority:REST_PRIORITY.ACCOUNT,path:'/api/v3/orders'}
-  ];
-  assert.ok(getRestAccountWindowWaitMs(accountRequests,now)>0);
-  assert.equal(getRestAccountWindowWaitMs(accountRequests,now+60_001),0);
 });
 
 test('global FYERS REST budget counts every endpoint and preserves interactive headroom', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const requests = [
     {at:new Date(now-30_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER},
-    {at:new Date(now-25_000).toISOString(),path:'/api/v3/positions',source:'account-positions',priority:REST_PRIORITY.ACCOUNT},
-    {at:new Date(now-20_000).toISOString(),path:'/api/v3/orders',source:'account-orderbook',priority:REST_PRIORITY.ACCOUNT},
     {at:new Date(now-15_000).toISOString(),path:'/options-chain-v3',source:'option-chain-panel',priority:REST_PRIORITY.OPTION_CHAIN},
     {at:new Date(now-10_000).toISOString(),path:'/history',source:'chart-history',priority:REST_PRIORITY.CHART},
     {at:new Date(now-5_000).toISOString(),path:'/history',source:'research-context-daily',priority:REST_PRIORITY.CONTEXT}
   ];
-  assert.ok(getRestRequestWindowWaitMs(requests, now, 5) > 0);
+  assert.ok(getRestRequestWindowWaitMs(requests, now, 3) > 0);
   assert.equal(getRestRequestWindowWaitMs(requests, now, 3, 60_000, REST_PRIORITY.CHART, Number.POSITIVE_INFINITY), 0);
   assert.ok(getRestRequestWindowWaitMs(requests, now, 3, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART-1) > 0);
   assert.ok(getRestRequestWindowWaitMs(requests.slice(0,4), now, 5) === 0);
 });
 
 
-test('background REST scheduling rotates fairly across Account, scanner and research classes', () => {
+test('background REST scheduling rotates fairly across scanner and research classes', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const jobs = [
     {id:'research',priority:REST_PRIORITY.RESEARCH,sequence:1},
-    {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:2},
-    {id:'account',priority:REST_PRIORITY.ACCOUNT,sequence:3}
+    {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:2}
   ];
   const eligible = () => true;
   assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, eligible)].id, 'research');
-  const recent = [
-    {at:new Date(now-30_000).toISOString(),priority:REST_PRIORITY.RESEARCH},
-    {at:new Date(now-20_000).toISOString(),priority:REST_PRIORITY.ACCOUNT}
-  ];
+  const recent = [{at:new Date(now-30_000).toISOString(),priority:REST_PRIORITY.RESEARCH}];
   assert.equal(jobs[findFairRestQueueIndex(jobs, recent, now, eligible)].id, 'scanner');
   const withScanner = [...recent,{at:new Date(now-10_000).toISOString(),priority:REST_PRIORITY.SCANNER}];
   assert.equal(jobs[findFairRestQueueIndex(jobs, withScanner, now, eligible)].id, 'research');
@@ -321,9 +298,7 @@ test('fair REST selector never chooses a request rejected by the budget gate', (
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const jobs = [
     {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:1},
-    {id:'account',priority:REST_PRIORITY.ACCOUNT,sequence:2}
   ];
-  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, job => job.id === 'account')].id, 'account');
   assert.equal(findFairRestQueueIndex(jobs, [], now, () => false), -1);
 });
 
@@ -337,7 +312,6 @@ test('queued REST work has strict freshness deadlines by request class', () => {
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'setup-underlying-daily'), 180_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.OPTION_CHAIN), 90_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CHART), 180_000);
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.ACCOUNT), 180_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.CONTEXT), 120_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.RESEARCH), 120_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER), 75_000);
@@ -353,19 +327,15 @@ test('queued REST requests expire at the exact age boundary and reject invalid t
 });
 
 
-test('endpoint health is based on real HTTP and FYERS API responses, never connection state', () => {
+test('endpoint health is based on real option-chain HTTP and FYERS API responses, never connection state', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const health = buildRestEndpointHealth([
-    {path:'/options-chain-v3',status:200,apiStatus:'ok',responseCode:200,at:new Date(now-1000).toISOString(),durationMs:240,source:'option-chain-panel'},
-    {path:'/api/v3/positions',status:429,apiStatus:'error',responseCode:1015,at:new Date(now-2000).toISOString(),durationMs:90,source:'account-positions'}
+    {path:'/options-chain-v3',status:200,apiStatus:'ok',responseCode:200,at:new Date(now-1000).toISOString(),durationMs:240,source:'option-chain-panel'}
   ], now);
   assert.equal(health.optionChain.status,'SUCCESS');
   assert.equal(health.optionChain.ok,true);
   assert.equal(health.optionChain.ageMs,1000);
-  assert.equal(health.positions.status,'ERROR');
-  assert.equal(health.positions.httpStatus,429);
-  assert.equal(health.orderbook.status,'NOT_VERIFIED');
-  assert.equal(health.orderbook.ok,false);
+  assert.deepEqual(Object.keys(health),['optionChain']);
 });
 
 

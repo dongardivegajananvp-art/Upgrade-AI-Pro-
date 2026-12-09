@@ -1,21 +1,15 @@
 export const REST_RECOVERY_REQUIRED_ON_START = true;
 
-export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, ACCOUNT:20, SCANNER:10, WARMUP:-20 });
+export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
-// Account reads are background-class work for fairness, but they are excluded
-// from the scanner/research background cap so positions and order status retain
-// access to the shared global budget.
+// All priorities below Chart are background work and share the same guarded budget.
 export function isRestBackgroundPriority(priority = 0) {
-  const value = Number(priority) || 0;
-  return value < REST_PRIORITY.CHART && value !== REST_PRIORITY.ACCOUNT;
+  return Number(priority) < REST_PRIORITY.CHART;
 }
 
-// A read-only Account Feed request may perform the single recovery probe after
-// startup/cooldown. This prevents Positions/Order Status from remaining blocked
-// indefinitely when no Chart/Entry request is made. Scanner/research/warmup stay held.
+// Only verified interactive market-data or Entry work may perform the single recovery probe.
 export function canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted = false, priority } = {}) {
-  const level=Number(priority);
-  const trustedProbe=level>=REST_PRIORITY.CHART || level===REST_PRIORITY.ACCOUNT;
+  const trustedProbe=Number(priority)>=REST_PRIORITY.CHART;
   return !Boolean(recoveryProbeRequired) || (!Boolean(recoveryProbeAttempted) && trustedProbe);
 }
 
@@ -199,12 +193,10 @@ export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), m
 
 
 // Select background work fairly inside the conservative shared REST budget.
-// Interactive jobs retain strict priority; background classes share service so
-// research/context cannot permanently outrank Account Feed or the F&O scanner.
+// Interactive jobs retain strict priority; scanner lanes share service with research/context.
 export function getRestRequestClass(job = {}) {
   const priority = Number(job.priority) || 0;
   if (priority >= REST_PRIORITY.CHART) return 'INTERACTIVE';
-  if (priority === REST_PRIORITY.ACCOUNT) return 'ACCOUNT';
   if (priority === REST_PRIORITY.SCANNER) {
     const source = String(job.source || '').toLowerCase();
     if (source.includes('index-nine-strategy')) return 'INDEX_SCANNER';
@@ -214,7 +206,6 @@ export function getRestRequestClass(job = {}) {
   return 'RESEARCH';
 }
 
-export const REST_ACCOUNT_AGING_PROMOTION_MS = 45_000;
 export const REST_SCANNER_AGING_PROMOTION_MS = 30_000;
 export const REST_CHART_AGING_PROMOTION_MS = 15_000;
 export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
@@ -225,23 +216,12 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
   if (!eligible.length) return -1;
   const current = Number(now);
   // Entry verification is always the highest-priority actionable work.
-  // An aged Account Feed request retains its existing 45s fairness promotion,
-  // but neither an aged chart nor Account Feed may preempt Entry.
+  // No chart or background work may preempt Entry.
   const entry = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.ENTRY);
   if (entry.length) {
     entry.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return entry[0].index;
-  }
-  const agedAccount = eligible.filter(({ job }) =>
-    getRestRequestClass(job) === 'ACCOUNT' &&
-    Number.isFinite(Number(job.enqueuedAt)) &&
-    current - Number(job.enqueuedAt) >= REST_ACCOUNT_AGING_PROMOTION_MS
-  );
-  if (agedAccount.length) {
-    agedAccount.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return agedAccount[0].index;
   }
   // Official option-chain discovery must precede display-only chart refreshes.
   const optionChain = eligible.filter(({ job }) => Number(job.priority || 0) === REST_PRIORITY.OPTION_CHAIN);
@@ -250,7 +230,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return optionChain[0].index;
   }
   // A user-opened retained Active Setup option chart is promoted after
-  // 15s ahead of background scans, while Entry, Account Feed aging and
+  // 15s ahead of background scans, while Entry and
   // official option-chain discovery remain ahead. This is queue ordering only.
   const agedRetainedOptionCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
@@ -265,7 +245,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
   }
 
   // Keep Stock/F&O coverage moving when a continuous stream of display-only
-  // chart refreshes is queued. Entry, aged Account Feed and option-chain work
+  // chart refreshes is queued. Entry and option-chain work
   // remain ahead; scanner jobs are still subject to every shared REST budget.
   const agedStockScans = eligible.filter(({ job }) =>
     getRestRequestClass(job) === 'STOCK_SCANNER' &&
@@ -277,7 +257,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedStockScans[0].index;
   }
-  // Once no Entry, aged Account Feed, option-chain or aged Stock/F&O scan is
+  // Once no Entry, option-chain or aged Stock/F&O scan is
   // waiting, promote the oldest chart that has waited 15s ahead of research.
   const agedCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
@@ -342,19 +322,12 @@ export function getRestTotalWindowLimit(priority = 0) {
 }
 
 // Keep one of the two conservative shared per-minute dispatch slots available
-// for Entry/official option-chain verification. Chart, Account, research and
+// for Entry/official option-chain verification. Chart, research and
 // scanner traffic share the other slot; this reserves capacity without raising
 // the global FYERS request budget or bypassing the five-minute governor.
 export function getRestNonReservedWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
   return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
     Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1);
-}
-
-// Positions and orderbook share one Account Feed slot per rolling minute; they
-// alternate fairly rather than burst together into the Cloudflare edge.
-export function getRestAccountWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
-  return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
-    REST_PRIORITY.ACCOUNT, REST_PRIORITY.ACCOUNT);
 }
 
 export function getRestQueueMaxAgeMs(priority = 0, source = '') {
@@ -383,11 +356,8 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // across three rolling windows rather than expiring it during a busy scan;
   // this changes queue lifetime only, never the upstream request budget.
   if (value >= REST_PRIORITY.CHART) return 180_000;
-  // CONTEXT and RESEARCH (priorities 30/40) often need two sequential
-  // history requests. They must not inherit the shorter ACCOUNT queue TTL.
-  // Positions and orderbook are read-only and limited to one combined Account
-  // Feed dispatch/minute. Allow the second request to wait for its fair slot.
-  if (value === REST_PRIORITY.ACCOUNT) return 180_000;
+  // CONTEXT and RESEARCH (priorities 30/40) often need sequential
+  // history requests; keep them within the shared bounded queue lifetime.
   // Scanner history runs under the two-requests/minute background cap.
   // Allow one full 30s budget interval plus pacing/jitter; callers revalidate
   // exchange-time freshness and completed-candle continuity after the wait.
@@ -403,7 +373,7 @@ export function isRestQueueExpired(enqueuedAt, now = Date.now(), maxAgeMs = 0) {
 }
 
 // Wake the drain at the earliest queued-job deadline instead of sleeping past
-// an ENTRY/ACCOUNT TTL while waiting for a rolling request budget to recover.
+// an Entry or market-data request deadline while waiting for a rolling budget.
 export function getRestQueueExpiryWaitMs(jobs = [], now = Date.now()) {
   const current = Number(now);
   const waits = (Array.isArray(jobs) ? jobs : []).map(job =>
@@ -430,11 +400,7 @@ export function buildRestEndpointHealth(requests = [], now = Date.now()) {
       source: row.source || null
     };
   };
-  return {
-    optionChain: latest('/options-chain-v3'),
-    positions: latest('/api/v3/positions'),
-    orderbook: latest('/api/v3/orders')
-  };
+  return { optionChain: latest('/options-chain-v3') };
 }
 
 export function findRestQueueDuplicate(jobs = [], coalesceKey) {

@@ -27,7 +27,7 @@ function validateTrades(value) {
     if(!id||!setupId||ids.has(id)||setupIds.has(setupId)) throw new TypeError('Duplicate or missing paper trade identity');
     ids.add(id);setupIds.add(setupId);
     const status=String(row.status||'');
-    if(!['OPEN','TARGET_HIT','STOP_LOSS_HIT'].includes(status)) throw new TypeError('Invalid paper trade status');
+    if(!['OPEN','TARGET_HIT','STOP_LOSS_HIT','MANUAL_EXIT'].includes(status)) throw new TypeError('Invalid paper trade status');
     for(const field of ['entryPrice','stopLoss','target']) if(!(Number(row[field])>0&&Number.isFinite(Number(row[field])))) throw new TypeError('Invalid paper trade '+field);
     return {...row,id,setupId,status,entryPrice:Number(row.entryPrice),stopLoss:Number(row.stopLoss),target:Number(row.target)};
   });

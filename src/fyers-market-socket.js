@@ -42,6 +42,7 @@ let pinnedTopGainerSymbols = [];
 let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
+let rotationCheckpointWriter = null;
 let selectedOptionSymbol = null;
 let indexOptionWatchSymbol = null;
 let activeTradeOptionSymbols = [];
@@ -633,7 +634,7 @@ export function setVerifiedIndexSymbols(indexSpotSymbolMap = {}) {
   }));
   return {status:'OFFICIAL_INDEX_SYMBOL_MAPPING_APPLIED',mappedUnderlyings:mapped.map(([underlying,symbol])=>({underlying,symbol,source:officialEntries[underlying]?'OFFICIAL_MASTER':'VERIFIED_EXISTING_SYMBOL'})),unmappedUnderlyings,symbols:[...INDEX_SYMBOLS]};
 }
-export function setFnoUniverse(items) {
+export function setFnoUniverse(items, options = {}) {
   const unique = new Map();
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || !/^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || ''))) continue;
@@ -641,9 +642,15 @@ export function setFnoUniverse(items) {
   }
   universe = [...unique.values()];
   pruneSocketSymbolState();
-  rotationIndex = 0;
+  const requestedIndex = Number(options.rotationIndex);
+  const validIndex = Number.isSafeInteger(requestedIndex) && requestedIndex >= 0 &&
+    requestedIndex < Math.max(1, universe.length) && requestedIndex % FNO_SOCKET_ROTATION_ADVANCE === 0;
+  rotationIndex = validIndex ? requestedIndex : 0;
+  const requestedRotationAt = Number(options.lastRotationAt);
+  lastRotationAt = Number.isFinite(requestedRotationAt) && requestedRotationAt > 0
+    ? requestedRotationAt : Date.now();
+  rotationCheckpointWriter = typeof options.onRotationChange === 'function' ? options.onRotationChange : null;
   applyFnoRotation();
-  lastRotationAt=Date.now();
   if (rotationTimer) clearInterval(rotationTimer);
   if (universe.length) {
     rotationTimer = setInterval(() => {
@@ -661,7 +668,24 @@ export function setFnoUniverse(items) {
       }
       const advance=activeFnoSymbols.length>0 && universe.length>MAX_UNDERLYING_SLOTS && Date.now()-lastRotationAt>=ROTATION_INTERVAL_MS;
       applyFnoRotation(advance);
-      if(advance) lastRotationAt=Date.now();
+      if(advance) {
+        lastRotationAt=Date.now();
+        const checkpoint={rotationIndex,lastRotationAt,universe:universe.map(item=>item.symbol)};
+        if(rotationCheckpointWriter) {
+          Promise.resolve().then(()=>rotationCheckpointWriter(checkpoint)).then(result=>{
+            console.info('[FYERS_DATA] F&O rotation checkpoint persisted:',JSON.stringify({
+              rotationIndex,lastRotationAt,universeCount:universe.length,
+              result:result?.saved===true?'SAVED':'ACKNOWLEDGED'
+            }));
+          }).catch(error=>{
+            console.error('[FYERS_DATA] F&O rotation checkpoint persistence failed:',JSON.stringify({
+              rotationIndex,lastRotationAt,reason:safeError(error)
+            }));
+          });
+        } else {
+          console.warn('[FYERS_DATA] F&O rotation checkpoint writer unavailable; restart resume is not durable');
+        }
+      }
     }, 60_000);
     rotationTimer.unref?.();
   }
@@ -1102,6 +1126,7 @@ export function getFnoUniverseSnapshot() {
     websocketCandles: new Map(buildFnoCandleObservationSymbols(activeFnoSymbols,pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
     rotationIndex,
+    lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,
     scanPerSlice: universe.length > MAX_UNDERLYING_SLOTS ? getFnoScanBatchSize(universe.length,rotationIndex,SCAN_PER_SLICE) : activeFnoSymbols.length,
     symbolCap: 100

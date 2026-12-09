@@ -105,6 +105,8 @@ test('paced subscription flush references the declared unsubscribe queue and gua
   const flushEnd = socketSource.indexOf('\nfunction ', flushStart + 1);
   assert.ok(flushStart >= 0 && flushEnd > flushStart, 'subscription flush function must be present');
   const flush = socketSource.slice(flushStart, flushEnd);
+  assert.match(flush, /const sessionOpen = isNseRegularSession\(\);/,
+    'the timer callback must calculate its own NSE session state; desiredSocketSubscriptions local variables are not in scope');
   assert.match(flush, /pendingUnsubscribeSymbols:\s*pendingUnsubscriptionSymbols\b/,
     'paced batch helper must receive the declared queue; an undeclared timer callback reference can terminate Node');
   assert.doesNotMatch(flush, /pendingUnsubscribeSymbols:\s*pendingUnsubscribeSymbols\b/,

@@ -6,7 +6,7 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestAccountWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
@@ -199,18 +199,11 @@ test('history endpoint keeps two shared slots while background history remains s
 });
 
 
-test('background REST queue selects the least-served Account, Scanner and Research class', () => {
+test('background REST queue selects the least-served scanner and research class', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
-  const jobs=[
-    {id:'research',priority:40,sequence:1},
-    {id:'scanner',priority:10,sequence:2},
-    {id:'account',priority:20,sequence:3}
-  ];
+  const jobs=[{id:'research',priority:40,sequence:1},{id:'scanner',priority:10,sequence:2}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'research');
-  const recent=[
-    {at:new Date(now-30000).toISOString(),priority:40},
-    {at:new Date(now-20000).toISOString(),priority:20}
-  ];
+  const recent=[{at:new Date(now-30000).toISOString(),priority:40}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,recent,now,()=>true)].id,'scanner');
   const allServed=[...recent,{at:new Date(now-10000).toISOString(),priority:10}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,allServed,now,()=>true)].id,'research');
@@ -248,7 +241,7 @@ test('Entry and official option-chain verification retain one shared REST slot f
   const recent=[
     {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'}
   ];
-  // One chart/account/research/scanner request consumes the non-reserved lane.
+  // One chart/research/scanner request consumes the non-reserved lane.
   assert.ok(getRestNonReservedWindowWaitMs(recent,now)>0);
   // The reserved lane remains available to either actionable verification class.
   assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60000),60000-2000);
@@ -295,24 +288,20 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(isRestQueueExpired(Number.NaN,11000,10000),true);
 });
 
-test('Option Chain and Account Feed endpoint health requires actual successful responses', () => {
+test('Option Chain endpoint health requires an actual successful response', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
   const health=buildRestEndpointHealth([
-    {path:'/options-chain-v3',status:200,apiStatus:'ok',responseCode:200,at:new Date(now-1000).toISOString(),durationMs:240,source:'option-chain-panel'},
-    {path:'/api/v3/positions',status:429,apiStatus:'error',responseCode:1015,at:new Date(now-2000).toISOString(),durationMs:90,source:'account-positions'}
+    {path:'/options-chain-v3',status:200,apiStatus:'ok',responseCode:200,at:new Date(now-1000).toISOString(),durationMs:240,source:'option-chain-panel'}
   ],now);
   assert.equal(health.optionChain.status,'SUCCESS');
   assert.equal(health.optionChain.ageMs,1000);
-  assert.equal(health.positions.status,'ERROR');
-  assert.equal(health.positions.httpStatus,429);
-  assert.equal(health.orderbook.status,'NOT_VERIFIED');
-  assert.equal(health.orderbook.ok,false);
+  assert.deepEqual(Object.keys(health),['optionChain']);
 });
 
 test('identical pending FYERS REST requests are discoverable for coalescing', () => {
   const jobs=[
     {coalesceKey:'GET:https://api-t1.fyers.in/data/options-chain-v3?symbol=NSE%3AABC'},
-    {coalesceKey:'GET:https://api-t1.fyers.in/api/v3/positions'}
+    {coalesceKey:'GET:https://api-t1.fyers.in/data/history?symbol=NSE%3AABC'}
   ];
   assert.equal(findRestQueueDuplicate(jobs,jobs[0].coalesceKey),0);
   assert.equal(findRestQueueDuplicate(jobs,'GET:https://api-t1.fyers.in/data/history'),-1);
@@ -350,7 +339,7 @@ test('scanner dispatch gate holds work when queue, cooldown, pacing or budgets a
 });
 
 test('REST coalescing is limited to same-authenticated GET requests', () => {
-  const url='https://api-t1.fyers.in/api/v3/positions';
+  const url='https://api-t1.fyers.in/data/history?symbol=NSE%3AABC';
   assert.equal(buildRestCoalesceKey({method:'GET',url,authorization:'Bearer token-A'}),
     'GET:'+url+':auth:Bearer token-A');
   assert.notEqual(
@@ -379,19 +368,11 @@ test('REST queue wake signal still resumes naturally when its pacing deadline ex
 });
 
 
-test('Account feed is exempt from the scanner/research background cap but remains below interactive work', () => {
-  assert.equal(isRestBackgroundPriority(20), false);
+test('all priorities below Chart share the background REST budget', () => {
+  assert.equal(isRestBackgroundPriority(20), true);
   assert.equal(isRestBackgroundPriority(40), true);
   assert.equal(isRestBackgroundPriority(10), true);
   assert.equal(isRestBackgroundPriority(80), false);
-  const now=Date.UTC(2026,10,26,5,0,0);
-  const recent=[
-    {at:new Date(now-50000).toISOString(),priority:40},
-    {at:new Date(now-40000).toISOString(),priority:10},
-    {at:new Date(now-30000).toISOString(),priority:20}
-  ];
-  assert.equal(getRestRequestWindowWaitMs(recent,now,3,60000,Number.NEGATIVE_INFINITY,79,[20]),0);
-  assert.ok(getRestRequestWindowWaitMs(recent,now,2,60000,Number.NEGATIVE_INFINITY,79,[20])>0);
 });
 
 test('REST drain wakes at the earliest queued request expiry instead of oversleeping its TTL', () => {
@@ -406,59 +387,23 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 });
 
 
-test('Account Feed retains one rolling-window slot without bypassing the global FYERS cap', () => {
-  const now=Date.UTC(2026,10,23,5,0,0);
-  assert.equal(getRestTotalWindowLimit(20),2);
-  const twoAccount=[
-    {at:new Date(now-2000).toISOString(),priority:20,path:'/positions'},
-    {at:new Date(now-1000).toISOString(),priority:20,path:'/orders'}
-  ];
-  assert.ok(getRestAccountWindowWaitMs(twoAccount,now)>0);
-  assert.equal(getRestAccountWindowWaitMs(twoAccount,now+60_001),0);
-  const oneAccount=[twoAccount[0]];
-  assert.ok(getRestAccountWindowWaitMs(oneAccount,now)>0);
-  const background=[
-    {at:new Date(now-3000).toISOString(),priority:10,path:'/history'},
-    {at:new Date(now-2000).toISOString(),priority:40,path:'/history'},
-  ];
-  assert.ok(getRestRequestWindowWaitMs(background,now,getRestTotalWindowLimit(20))>0);
-  const globalFive=[...background,...twoAccount,{at:new Date(now).toISOString(),priority:80,path:'/history'}];
-  assert.ok(getRestRequestWindowWaitMs(globalFive,now,getRestTotalWindowLimit(100))>0);
-});
 
 
-test('read-only Account Feed may perform one recovery probe while background scans remain blocked', () => {
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ACCOUNT}),true);
+
+test('only interactive Chart and Entry work may perform one recovery probe', () => {
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ENTRY}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.RESEARCH}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.WARMUP}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.ACCOUNT}),false);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.CHART}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:false,recoveryProbeAttempted:true,priority:REST_PRIORITY.SCANNER}),true);
 });
 
 
-test('aged Account Feed work is promoted ahead of option-chain/chart refreshes but never ahead of Entry', () => {
-  const now=Date.UTC(2026,11,1,5,55,0);
-  const jobs=[
-    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:1,enqueuedAt:now-10000},
-    {id:'positions',priority:REST_PRIORITY.ACCOUNT,sequence:2,enqueuedAt:now-45000},
-    {id:'chart',priority:REST_PRIORITY.CHART,sequence:3,enqueuedAt:now-5000}
-  ];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'positions');
-  const withEntry=[...jobs,{id:'entry',priority:REST_PRIORITY.ENTRY,sequence:4,enqueuedAt:now-1000}];
-  assert.equal(withEntry[findFairRestQueueIndex(withEntry,[],now,()=>true)].id,'entry');
-});
 
-test('Account Feed is not promoted before its 45-second aging threshold', () => {
-  const now=Date.UTC(2026,11,1,5,55,0);
-  const jobs=[
-    {id:'positions',priority:REST_PRIORITY.ACCOUNT,sequence:1,enqueuedAt:now-44999},
-    {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:2,enqueuedAt:now-1000}
-  ];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'option-chain');
-});
+
+
 
 
 test('aged Active Setup charts are served before aged background F&O scans', () => {

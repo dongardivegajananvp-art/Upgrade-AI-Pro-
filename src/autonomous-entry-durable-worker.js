@@ -61,6 +61,7 @@ export function createDurableAutonomousEntryWorker({
     lastWakeAt: lastWakeAt ? new Date(lastWakeAt).toISOString() : null,
     lastClaimAt: lastClaimAt ? new Date(lastClaimAt).toISOString() : null,
     lastLeaseRenewedAt: lastLeaseRenewedAt ? new Date(lastLeaseRenewedAt).toISOString() : null,
+    leaseRenewalIntervalMs,
     lastCandidateKey,
     discovered, inserted, processed, confirmed, retried, rejected, storageErrors
   });

@@ -35,6 +35,7 @@ export function createDurableAutonomousEntryWorker({
   let lastReason = null;
   let lastWakeAt = null;
   let lastClaimAt = null;
+  let lastLeaseRenewedAt = null;
   let lastCandidateKey = null;
   let discovered = 0;
   let inserted = 0;
@@ -59,6 +60,7 @@ export function createDurableAutonomousEntryWorker({
     lastReason,
     lastWakeAt: lastWakeAt ? new Date(lastWakeAt).toISOString() : null,
     lastClaimAt: lastClaimAt ? new Date(lastClaimAt).toISOString() : null,
+    lastLeaseRenewedAt: lastLeaseRenewedAt ? new Date(lastLeaseRenewedAt).toISOString() : null,
     lastCandidateKey,
     discovered, inserted, processed, confirmed, retried, rejected, storageErrors
   });
@@ -98,6 +100,7 @@ export function createDurableAutonomousEntryWorker({
         // healthy worker after the lease has already been committed terminally.
         if (activeLease !== lease || !started || paused) return;
         if (!renewed?.ok) throw new Error(renewed?.reason || 'Durable candidate lease renewal failed');
+        lastLeaseRenewedAt = now();
         emit('DURABLE_CANDIDATE_LEASE_RENEWED', {key:lease.key,leaseUntil:renewed.leaseUntil});
         scheduleLeaseRenewal();
       } catch (error) {
@@ -209,6 +212,7 @@ export function createDurableAutonomousEntryWorker({
       const claimed = claim.item;
       const key = String(claimed.candidateKey || '');
       activeLease = {key};
+      lastLeaseRenewedAt = now();
       scheduleLeaseRenewal();
       lastCandidateKey = key;
       emit('DURABLE_CANDIDATE_CLAIMED', { key, attempt:claimed.attempts, leaseUntil:claimed.leaseUntil });

@@ -56,14 +56,17 @@ export function buildRuntimeMonitorReport({
     const heartbeatAgeMs = Number.isFinite(heartbeat) ? Math.max(0, Number(now) - heartbeat) : Infinity;
     const busySince = Date.parse(worker.busySinceAt || (eventDriven ? worker.lastClaimAt : '') || '');
     const busyAgeMs = Number.isFinite(busySince) ? Math.max(0, Number(now) - busySince) : Infinity;
-    // Event-driven durable workers intentionally sleep between queue events.
-    // Missing periodic heartbeat is not a failure while idle; only a claimed
-    // candidate stuck in PROCESSING beyond the bounded work window is stale.
+    const leaseHeartbeat = Date.parse(worker.lastLeaseRenewedAt || (eventDriven ? worker.lastClaimAt : '') || '');
+    const leaseHeartbeatAgeMs = Number.isFinite(leaseHeartbeat) ? Math.max(0, Number(now) - leaseHeartbeat) : Infinity;
+    // Durable workers renew their Redis lease while processCandidate awaits
+    // deliberately paced FYERS history calls. A fresh lease renewal proves the
+    // claimed job is alive; claim age alone must not create a false stale alert.
+    // If lease renewals stop for >30s, fail closed and alert even if busy remains true.
     const stale = eventDriven
-      ? worker.busy === true && busyAgeMs > 120_000
+      ? worker.busy === true && leaseHeartbeatAgeMs > 30_000
       : worker.busy === true ? busyAgeMs > 120_000 : heartbeatAgeMs > 30_000;
     if (stale) {
-      const ageMs = worker.busy === true ? busyAgeMs : heartbeatAgeMs;
+      const ageMs = eventDriven && worker.busy === true ? leaseHeartbeatAgeMs : worker.busy === true ? busyAgeMs : heartbeatAgeMs;
       add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',
         'Entry worker heartbeat is stale (' + (Number.isFinite(ageMs) ? Math.round(ageMs) + 'ms' : 'missing') + ')',
         'CHECK_WORKER_PROCESS_AND_RENDER_HEALTH');

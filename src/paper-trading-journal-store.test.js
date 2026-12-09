@@ -28,7 +28,7 @@ test('Upstash paper store persists a manual paper exit status',async()=>{
  const manualExit={...trade,status:'MANUAL_EXIT',exitPrice:105,exitAt:'2026-12-09T10:00:00.000Z',exitReason:'MANUAL_PAPER_EXIT',pnlPoints:5};
  const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async(url,init)=>{
   const command=JSON.parse(init.body);
-  const next=JSON.parse(command[4]);
+  const next=JSON.parse(command[5]);
   return {ok:true,status:200,async json(){return {result:JSON.stringify({ok:true,revision:1,trades:next.trades})}}};
  }});
  const saved=await store.replace({expectedRevision:0,trades:[manualExit]});

@@ -252,7 +252,7 @@ async function drainRestQueue() {
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 2)
             : 0;
           const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
-            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1, [REST_PRIORITY.ACCOUNT])
+            ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
             : 0;
           return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait);
         }).filter(value => value > 0);

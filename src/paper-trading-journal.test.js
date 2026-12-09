@@ -41,10 +41,11 @@ test('manual paper entry uses only a fresh option tick, recalculates RR and is i
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
  const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
- const first=await journal.openFromFreshQuote(setup,quote,{now});
+ const manualSetup={...setup,target:123};
+ const first=await journal.openFromFreshQuote(manualSetup,quote,{now});
  assert.equal(first.created,true);assert.equal(first.trade.entryPrice,101);assert.equal(first.trade.fillModel,'SIMULATED_AT_FRESH_FYERS_OPTION_TICK');
  assert.equal(first.trade.broker,'NONE');assert.equal(first.trade.quantity,1);
- const duplicate=await journal.openFromFreshQuote(setup,quote,{now});
+ const duplicate=await journal.openFromFreshQuote(manualSetup,quote,{now});
  assert.equal(duplicate.created,false);assert.equal(journal.state().trades.length,1);
  await assert.rejects(()=>journal.openFromFreshQuote({...setup,id:'stale'}, {...quote,fresh:false},{now}),/fresh FYERS/);
  await assert.rejects(()=>journal.openFromFreshQuote({...setup,id:'bad-rr'}, {...quote,price:119},{now}),/minimum 1:2/);
@@ -54,7 +55,7 @@ test('manual paper exit requires a fresh tick and records a paper-only close',as
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
  const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
- await journal.openFromFreshQuote(setup,quote,{now});
+ await journal.openFromFreshQuote({...setup,target:123},quote,{now});
  const exit=await journal.exitAtFreshQuote('s1',{...quote,price:105},{now});
  assert.equal(exit.closed,true);assert.equal(exit.trade.status,'MANUAL_EXIT');assert.equal(exit.trade.pnlPoints,4);
  assert.equal(exit.trade.broker,'NONE');

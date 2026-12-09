@@ -129,6 +129,7 @@ function scheduleSubscriptionFlush(delay = 0) {
     // Unsubscriptions remain strictly one-at-a-time. For new subscriptions,
     // send the three official indices together so the FYERS SDK performs one HSM
     // mapping lookup; all F&O/background symbols continue at one per minute.
+    const sessionOpen = isNseRegularSession();
     const criticalSymbols = buildCriticalSubscriptionPriority({
       activeTradeSymbols:activeTradeOptionSymbols,
       setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,sessionOpen),

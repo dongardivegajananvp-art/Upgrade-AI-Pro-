@@ -6,6 +6,12 @@ const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../src/autonomous-entry-durable-worker.js', import.meta.url), 'utf8');
 const queueStore = await readFile(new URL('../src/autonomous-entry-queue-store.js', import.meta.url), 'utf8');
 
+test('durable Entry validation and commit gates import the live FYERS tick lookup',()=>{
+  assert.match(server,/import\s*\{[^}]*\bgetMarketTick\b[^}]*\}\s*from\s*['\"]\.\/src\/fyers-market-socket\.js['\"]/);
+  assert.match(server,/getMarketTick\(pending\.underlying/);
+  assert.match(server,/getMarketTick\(pending\.contract\.symbol/);
+});
+
 test('configured durable queue selects event-driven worker instead of 5-second in-memory polling worker',()=>{
   const start=server.slice(server.indexOf('function startAutonomousEntryWorker()'),server.indexOf('function publishDurableEntryCandidates()'));
   assert.match(start,/createAutonomousEntryQueueStoreFromEnv/);

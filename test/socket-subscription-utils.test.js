@@ -43,11 +43,11 @@ test('reconnect reconciliation resubscribes the complete desired set after trans
   assert.equal(new Set(delta.added).size, desired.length);
 });
 
-test('reconnect desired subscription reconciliation remains within the Standard symbol cap', async () => {
+test('reconnect desired stock subscription reconciliation remains within the Standard symbol cap', async () => {
   const { buildDesiredSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
   const active = Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
   const desired = buildDesiredSocketSubscriptions(
-    ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX'],
+    ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ'],
     active,
     'NSE:RELIANCE26NOV2500CE'
   );

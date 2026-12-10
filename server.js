@@ -723,7 +723,6 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
   // Stock candidates are gated by their own fresh tick and completed candles;
-  // index-feed readiness is reserved for index-dependent strategy workflows.
   const rest = getRestDiagnostics();
   if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
   const snapshot = getFnoUniverseSnapshot();
@@ -761,7 +760,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const sessionDateAtStart = getNseSessionDate(now);
   const underlyingTick = getMarketTick(pending.underlying, now);
   // Stock Entry validation depends on this stock and its exact option contract,
-  // never on unrelated spot-index ticks.
+  // never on any unrelated market-data stream.
   if (!isFreshFnoTick(underlyingTick,now) || !isFreshFnoTick(optionTick,now)) {
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };

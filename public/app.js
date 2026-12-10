@@ -680,6 +680,8 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store'});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    const statusFeed=document.querySelector('#feed');
+    if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
     updateIndexEngineControls(s.indexEngine||{enabled:false,status:'OFF'});
     const md = s.marketData || {};

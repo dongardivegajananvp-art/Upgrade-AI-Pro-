@@ -99,13 +99,13 @@ export function createUpstashFnoTopGainersStore({
       return normalizeFnoTopGainersSnapshot(parsed);
     },
     async save(value) {
-      const snapshot = normalizeFnoTopGainersSnapshot(value, { requireFresh: true });
+      const snapshot = normalizeFnoTopGainersSnapshot(value);
       if (!snapshot || snapshot.items.length !== Math.min(5, value.items.length)) {
-        throw new TypeError('Top Gainers snapshot must contain valid, fresh, same-session NSE F&O equity ticks');
+        throw new TypeError('Top Gainers snapshot must contain five valid, same-session NSE F&O equity observations');
       }
       const result = await command(['EVAL', SAVE_SCRIPT, '1', redisKey, JSON.stringify({
         ...snapshot,
-        items: value.items.slice(0, 5).map(item => ({ ...item, fresh: true }))
+        items: snapshot.items
       })]);
       if (typeof result !== 'string') throw new Error('Top Gainers save response is invalid');
       let parsed;

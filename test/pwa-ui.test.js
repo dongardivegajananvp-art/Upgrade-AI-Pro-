@@ -39,7 +39,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v29/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v30/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -609,4 +609,12 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
   assert.match(serviceWorker,/upgrade-ai-pro-shell-v29/);
+});
+
+
+test('F&O live tick coverage is distinct from rolling top-gainer observation coverage',()=>{
+  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
+  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
+  assert.match(app,/F&O LIVE TICKS ACTIVE · ' \+ Number\(feedCoverage\.fresh\)/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v30/);
 });

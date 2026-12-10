@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeTopGainersSnapshot, resolveTopGainersView } from './session-snapshot.js';
+
+const exchangeTime = Math.floor(Date.UTC(2026, 11, 10, 4, 30, 0) / 1000);
+const snapshot = {
+  sessionDate: '2026-12-10',
+  savedAt: Date.UTC(2026, 11, 10, 10, 0, 0),
+  source: 'FYERS_VERIFIED_EXCHANGE_TICKS',
+  items: Array.from({ length: 5 }, (_, index) => ({
+    symbol: 'NSE:STOCK' + index + '-EQ',
+    price: 100 + index,
+    changePercent: 4 - index / 10,
+    exchangeTime,
+    fresh: false,
+    actionable: false
+  }))
+};
+const marketClosed = Date.UTC(2026, 11, 10, 11, 0, 0);
+const marketOpen = Date.UTC(2026, 11, 10, 4, 45, 0);
+
+test('server durable Top 5 wins after market close and remains non-live', () => {
+  const view = resolveTopGainersView({ lastSessionTopGainers: snapshot, topGainers: [] }, null, marketClosed);
+  assert.equal(view.mode, 'LAST_SESSION');
+  assert.equal(view.items.length, 5);
+  assert.equal(view.items[0].fresh, false);
+  assert.equal(view.items[0].actionable, false);
+  assert.equal(view.sessionDate, '2026-12-10');
+});
+
+test('current fresh rolling Top 5 takes precedence during the NSE session', () => {
+  const live = snapshot.items.map(item => ({ ...item, fresh: true, ageSeconds: 1 }));
+  const view = resolveTopGainersView({
+    status: 'ROTATING_LIVE_COVERAGE',
+    maxObservationAgeSeconds: 30,
+    topGainers: live,
+    lastSessionTopGainers: snapshot
+  }, null, marketOpen);
+  assert.equal(view.mode, 'LIVE');
+  assert.equal(view.items[0].fresh, true);
+});
+
+test('durable snapshot rejects non-NSE and malformed rows without inventing replacements', () => {
+  const normalized = normalizeTopGainersSnapshot({ ...snapshot, items: [
+    { ...snapshot.items[0], symbol: 'NSE:NIFTY50-INDEX' },
+    { ...snapshot.items[1], price: 0 }
+  ] });
+  assert.equal(normalized, null);
+});
+
+test('browser cache remains a fallback only when server snapshot is unavailable', () => {
+  const view = resolveTopGainersView({}, snapshot, marketClosed);
+  assert.equal(view.mode, 'LAST_SESSION');
+  assert.equal(view.items.length, 5);
+});

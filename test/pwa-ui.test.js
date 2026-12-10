@@ -707,8 +707,8 @@ test('paper order control replaces the disabled-order placeholder and binds only
 test('live candle tick updates mutate the existing SVG instead of rebuilding the full chart',()=>{
   assert.match(app,/function updateLiveCandleGraphics\(\)/);
   assert.match(app,/if\(updateLiveCandleGraphics\(\)\)return/);
-  assert.match(app,/data-live-candle-wick/);
-  assert.match(app,/data-live-candle-body/);
-  assert.match(app,/data-live-price-line/);
+  assert.match(app,/liveCandleWick/);
+  assert.match(app,/liveCandleBody/);
+  assert.match(app,/livePriceLine/);
   assert.match(app,/chartRenderFramePending/);
 });

@@ -54,7 +54,7 @@ test('manual paper exit requires a fresh tick and records a paper-only close',as
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
- const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
+ const now=Date.now(),quote={symbol:setup.contract,price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
  await journal.openFromFreshQuote({...setup,target:123},quote,{now});
  const exit=await journal.exitAtFreshQuote('s1',{...quote,price:105},{now});
  assert.equal(exit.closed,true);assert.equal(exit.trade.status,'MANUAL_EXIT');assert.equal(exit.trade.pnlPoints,4);

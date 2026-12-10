@@ -139,6 +139,9 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   durableWorkerStartedAtMs=0;
   activeSetupLedgerController=null;
   activeSetupLedgerRestorePromise=null;
+  activeSetupLedgerRestoreRetryAt=0;
+  activeSetupLedgerRestoreAttempt=0;
+  activeSetupLedgerRestoreRetryable=false;
   durableLedgerMutationQueue=Promise.resolve();
   durableLifecycleCommitPending=false;
   const hasDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
@@ -741,7 +744,7 @@ function initializePaperJournal() {
 }
 function isRetryableActiveSetupLedgerRestoreError(error) {
   const message=String(error?.message||error||'');
-  return /HTTP (408|425|429|5\\d\\d)|timed? ?out|timeout|fetch failed|ECONNRESET|ECONNREFUSED|EAI_AGAIN|network/i.test(message);
+  return /HTTP (408|425|429|5\d\d)|timed? ?out|timeout|fetch failed|ECONNRESET|ECONNREFUSED|EAI_AGAIN|network/i.test(message);
 }
 function initializeDurableActiveSetupLedger() {
   initializePaperJournal();

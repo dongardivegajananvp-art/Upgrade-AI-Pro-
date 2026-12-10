@@ -722,8 +722,7 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
-  // Stock candidates are gated by their own fresh tick and completed candles;
-  // index-feed readiness is reserved for index-dependent strategy workflows.
+  // Stock candidates are gated by their own fresh tick and completed candles.
   const rest = getRestDiagnostics();
   if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
   const snapshot = getFnoUniverseSnapshot();
@@ -1030,7 +1029,6 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
   // Stock option-chain work is admitted on the stock's own fresh exchange tick.
-  // Index-only workflows retain their separate index freshness gate.
   const latestUnderlying = getMarketTick(candidate.symbol,now);
   if (!isFreshFnoTick(latestUnderlying,now)) {
     return { retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Candidate underlying tick is not fresh' };
@@ -1704,13 +1702,11 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{
       ...buildHealthStatus({
         market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(Date.now()), sessionDate:getNseSessionDate(),
-        indexEngineEnabled:getIndexEngineState().enabled,
         loadedDate:fnoUniverseLoadedDate, brokerOrderIntegration:false, authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
-      indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(Date.now()),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
       monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
@@ -1745,7 +1741,7 @@ const server = http.createServer(async (req,res) => {
     const authSnapshot=getAuthStatus();
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(), indexEngine:getIndexEngineState(),
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),

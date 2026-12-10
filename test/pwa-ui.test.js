@@ -626,3 +626,10 @@ test('Top Gainers snapshot rejects blank or missing change-percent values', () =
   assert.equal(blank,null);
   assert.equal(missing,null);
 });
+
+test('Top Gainers surfaces missing change-percent blocker even when fresh rotation ticks exist', () => {
+  const start=app.indexOf('function renderMovers(fno, feedCoverage = {})');
+  const end=app.indexOf('function ',start+20);
+  const flow=app.slice(start,end>start?end:start+5000);
+  assert.match(flow,/fno\.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'[\s\S]*?labels\[fno\.status\][\s\S]*?rotationFreshCount > 0/);
+});

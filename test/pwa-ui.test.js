@@ -12,12 +12,11 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest] = await Promi
   readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8')
 ]);
 
-test('background scanner panels are hidden without disabling their refresh jobs', () => {
-  for (const id of ['index-nine-strategy-scan','ai-multi-timeframe-research','full-nse-fno-nine-strategy-scan']) {
+test('stock/F&O research panels remain hidden without disabling their refresh jobs', () => {
+  for (const id of ['ai-multi-timeframe-research','full-nse-fno-nine-strategy-scan']) {
     assert.match(html, new RegExp('hidden data-background-runner="' + id + '"'));
   }
   assert.match(app, /refreshUniverseScan\(\)/);
-  assert.match(app, /refreshIndexStrategyScan\(\)/);
   assert.match(app, /ensureResearchContext\(selectedSymbol\)/);
   assert.match(app, /fetch\('\/api\/research\?symbol='/);
   assert.match(app, /document\.hidden/);
@@ -276,12 +275,10 @@ test('scanner UI reports twenty-symbol rotation and actual strategy checks', () 
 });
 
 
-test('ten-strategy index scanner uses daily context and avoids an unused 15m REST request', () => {
-  assert.match(app, /CHECKS '\+\(row\.strategyCheckCount\|\|0\)\+'\/10 · DAILY CONTEXT/);
-  assert.match(server, /NOT_REQUIRED_STRATEGY3_USES_DAILY/);
-  assert.doesNotMatch(server, /getFifteenMinuteHistory\(symbol,Date\.now\(\),REST_PRIORITY\.CONTEXT,'index-nine-strategy-15m'\)/);
+test('stock-only ten-strategy scanner uses daily context without index strategy work', () => {
   assert.match(app, /VERIFYING 10 STRATEGIES/);
   assert.match(app, /TEN-STRATEGY DIAGNOSTIC LEDGER/);
+  assert.doesNotMatch(server, /index-nine-strategy/);
 });
 
 test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', () => {
@@ -388,10 +385,6 @@ test('research context warms fresh 15m history without requesting daily candles'
   assert.match(flow, /researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'/);
 });
 
-test('index chart selection does not request equity-only research context', () => {
-  assert.match(app, /labels\.some\(\(\[indexSymbol\]\) => indexSymbol === symbol\)/);
-  assert.match(app, /researchContextReadySymbol = symbol;[\s\S]*?return;/);
-});
 
 test('live setup loads daily strategy context only when the verified 5m prefilter passes', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
@@ -511,20 +504,26 @@ test('interactive underlying and option history retry once only after local queu
   assert.ok(app.includes('queued request expired before upstream submission|queue capacity|queue is full'));
   assert.ok(app.includes('setTimeout(resolve, 13_000)'));
   assert.ok(app.includes('Never retry provider 429/1015 or stale/invalid market data'));
-  assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
   assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history')"));
   assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/option-history?symbol='+encodeURIComponent(contract),'FYERS OPTION HISTORY')"));
   assert.ok(!app.includes('while (true)'), 'retry remains bounded rather than an open-ended loop');
 });
 
 
-test('index chart history helper does not reference the removed fetch response', () => {
+test('Index trading surfaces and API calls are removed from the stock-only workstation', () => {
+  for (const text of ['INDEX ENGINE','INDEX OPTION STRIKE SEARCH','NIFTY 50','BANK NIFTY','FIN NIFTY','index-nine-strategy-scan']) {
+    assert.doesNotMatch(html, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\test('index chart history helper does not reference the removed fetch response', () => {
   const start = app.indexOf('async function selectIndexSymbol(');
   const end = app.indexOf('async function readJsonResponse(', start);
   assert.ok(start >= 0 && end > start, 'index selection flow is present');
   const flow = app.slice(start, end);
   assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
   assert.ok(!flow.includes('response.ok'), 'the helper returns parsed payload and owns HTTP status handling');
+});
+')));
+  }
+  assert.doesNotMatch(app, /indexEngineUiEnabled|refreshIndexStrategyScan|searchIndexOptionContracts|selectIndexSymbol/);
+  assert.doesNotMatch(server, /\/api\/index-engine|\/api\/research\/indices|\/api\/index-option-contracts|\/api\/select-index-option/);
 });
 
 test('order controls are explicitly paper-only and require fresh quote entry/exit routes',()=>{
@@ -593,9 +592,10 @@ test('paper journal is filtered to the current NSE day and displays RR and reali
  assert.doesNotMatch(app,/NET '\+showNumber\(a\.netPnlPoints,2\)\+' POINTS/);
 });
 
-test('stock and F&O feed status stays independent from the optional index engine', () => {
-  assert.match(app, /if \(!indexEngineUiEnabled\) \{[\s\S]*?md\.fno\?\.freshCount[\s\S]*?F&O TICKS FRESH · INDEX ENGINE OFF/);
-  assert.match(app, /md\.socketStatus === 'CONNECTED' && !indexEngineUiEnabled && Number\(md\.fno\?\.freshCount\) > 0/);
+test('stock and F&O feed status is independent of all index market data', () => {
+  assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
+  assert.match(app, /FYERS CONNECTED · ' \+ fresh \+ ' F&O TICKS FRESH · NSE ONLY/);
+  assert.doesNotMatch(app, /INDEX ENGINE/);
   assert.match(app, /F&O FEED ACTIVE · ' \+ freshCount \+ ' FRESH OBSERVATIONS · TOP GAINERS BUILDING/);
   assert.match(app, /verified rolling Top 5 is not ready yet/);
 });

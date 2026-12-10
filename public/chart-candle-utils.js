@@ -25,6 +25,7 @@ export function mergeCompletedChartCandles(existing = [], incoming = [], {
     const volume = Number(candle?.volume);
     if (!Number.isFinite(time) || time <= 0 || time >= currentBucket ||
         ![open, high, low, close].every(value => Number.isFinite(value) && value > 0) ||
+        high < Math.max(open, close) || low > Math.min(open, close) || high < low ||
         !Number.isFinite(volume) || volume < 0) continue;
     byTime.set(time, { ...candle, time, open, high, low, close, volume });
   }

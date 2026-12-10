@@ -383,11 +383,15 @@ function startFnoStrategyScanner() {
     }
     // Do not consume warmup retry attempts or advance scans during FYERS's 429 cooldown.
     const restGate=getRestDiagnostics();
-    if (restGate.cooldownActive || restGate.recoveryProbeRequired) {
-      fnoStrategyScanStats.status=restGate.cooldownActive?'FYERS_REST_COOLDOWN_WAIT':'FYERS_REST_RECOVERY_PROBE_WAIT';
-      fnoStrategyScanStats.lastReason=restGate.cooldownActive?'FYERS REST provider cooldown is active; scanner safely paused':'FYERS REST recovery probe is required before scanner history requests';
+    if (restGate.cooldownActive) {
+      fnoStrategyScanStats.status='FYERS_REST_COOLDOWN_WAIT';
+      fnoStrategyScanStats.lastReason='FYERS REST provider cooldown is active; scanner safely paused';
       return;
     }
+    // Do not short-circuit on recoveryProbeRequired here. The exact fresh
+    // stock-history dispatch below performs the stricter source + Upstash +
+    // cooldown + one-attempt recovery-probe admission check.
+
     const activeSliceKey=getFnoScanSliceKey(active);
     if (shouldResetFnoScanCursor(fnoStrategyScanRotation,snapshot.rotationIndex,fnoStrategyScanActiveKey,activeSliceKey)) {
       const resetReason=fnoStrategyScanRotation!==snapshot.rotationIndex?'ROTATION_CHANGED':'ACTIVE_SYMBOL_MEMBERSHIP_CHANGED';

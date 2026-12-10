@@ -56,7 +56,6 @@ test('active F&O tick coverage wins when the rolling slice counter is temporaril
 test('fresh pinned F&O ticks do not create an impossible fresh/rotation ratio', () => {
   const result = resolveFeedBanner({
     auth: { tokenStored: true },
-    indexEngine: { enabled: false },
     marketData: { socketStatus: 'CONNECTED', fno: { freshCount: 20, activeSymbols: 20 }, fnoTickCoverage: { fresh: 23, activeSymbols: 20 } },
     feed: { actionable: false }
   });

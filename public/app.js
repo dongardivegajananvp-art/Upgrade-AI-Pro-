@@ -728,6 +728,28 @@ async function refresh() {
     else renderLiveCandleSummary(underlyingTick);
     const optionLtp = document.querySelector('#option-ltp');
     const optionStatus = document.querySelector('#option-status');
+    const optionFeedStatus = document.querySelector('#option-feed-status');
+    const optionExchangeAge = document.querySelector('#option-exchange-age');
+    const optionCandleGate = document.querySelector('#option-candle-gate');
+    const optionSubscription = md.optionSubscription || {};
+    const optionTickMatches = Boolean(selectedContractSymbol && optionTick?.symbol === selectedContractSymbol);
+    if (optionFeedStatus) {
+      if (!selectedContractSymbol) optionFeedStatus.textContent = 'NO VERIFIED CONTRACT SELECTED';
+      else if (optionSubscription.symbol === selectedContractSymbol) {
+        optionFeedStatus.textContent = String(optionSubscription.status || 'SUBSCRIPTION STATE UNKNOWN') +
+          (optionSubscription.tickAgeSeconds !== null && optionSubscription.tickAgeSeconds !== undefined
+            ? ' · LAST TICK ' + optionSubscription.tickAgeSeconds + 's AGO' : ' · WAITING FOR FIRST TICK');
+      } else optionFeedStatus.textContent = 'EXACT CONTRACT SUBSCRIPTION NOT CONFIRMED';
+    }
+    if (optionExchangeAge) {
+      if (optionTickMatches && Number.isFinite(Number(optionTick.exchangeTime))) {
+        const exchangeAgeMs = Math.max(0, Date.now() - Number(optionTick.exchangeTime) * 1000);
+        optionExchangeAge.textContent = (optionTick.fresh ? 'FRESH · ' : 'STALE · ') + Math.floor(exchangeAgeMs / 1000) + 's';
+      } else optionExchangeAge.textContent = selectedContractSymbol ? 'WAITING FOR EXACT OPTION TICK' : '—';
+    }
+    if (optionCandleGate) optionCandleGate.textContent = selectedContractSymbol
+      ? 'CANDIDATE-BASED · SEE SETUP STATE'
+      : 'NOT CHECKED · SELECT A VERIFIED CONTRACT';
     if (optionTick?.fresh && optionTick.symbol === selectedContractSymbol) {
       optionLtp.textContent = '₹' + showNumber(optionTick.price);
       if (optionStatus) {

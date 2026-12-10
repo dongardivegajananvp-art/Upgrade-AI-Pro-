@@ -105,7 +105,7 @@ let fnoUniverseLoadRetryAt = 0;
 let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
 let activeSetupMonitorTimer = null;
-let fyersRefreshSessionPersistedAtMs = 0;
+let fyersAccessSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
@@ -1297,19 +1297,28 @@ function getSessionMarketData() {
   }
   return updateActiveSetupLifecycle(market);
 }
-async function persistFyersRefreshSession(reason='refresh') {
+async function persistFyersAccessSession(reason='oauth-callback') {
   const store=fyersAuthSessionStoreConfiguration.store;
-  if (!store) return false;
-  if (reason==='browser-session-restore' && Date.now()-fyersRefreshSessionPersistedAtMs<60*60*1000) return true;
-  const snapshot=createRefreshSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
-  if (!snapshot?.value) return false;
+  if (!store) {
+    console.warn('[FYERS_OAUTH] durable access-session store unavailable:',fyersAuthSessionStoreConfiguration.mode);
+    return false;
+  }
+  if (reason==='browser-session-restore' && Date.now()-fyersAccessSessionPersistedAtMs<60*60*1000) return true;
+  let snapshot;
+  try {
+    snapshot=createSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
+  } catch(error) {
+    console.warn('[FYERS_OAUTH] access session was not persisted:',String(error?.message||error).slice(0,160));
+    return false;
+  }
+  if (!snapshot?.value || snapshot.maxAge<60) return false;
   try {
     await store.persist(snapshot.value,snapshot.maxAge);
-    fyersRefreshSessionPersistedAtMs=Date.now();
-    console.info('[FYERS_OAUTH] encrypted refresh session persisted:',JSON.stringify({reason,expiresAt:snapshot.expiresAt}));
+    fyersAccessSessionPersistedAtMs=Date.now();
+    console.info('[FYERS_OAUTH] encrypted access session persisted:',JSON.stringify({reason,expiresAt:snapshot.expiresAt,ttlSeconds:snapshot.maxAge}));
     return true;
   } catch(error) {
-    console.error('[FYERS_OAUTH] encrypted refresh-session persistence failed:',String(error?.message||error).slice(0,160));
+    console.error('[FYERS_OAUTH] encrypted access-session persistence failed:',String(error?.message||error).slice(0,160));
     return false;
   }
 }
@@ -1331,9 +1340,27 @@ async function restoreFyersRuntimeAtStartup() {
   } else sharedFyersSafetyStateReady=true;
 
   // FYERS currently disables its refresh-token endpoint for this app's compliance context.
-  // Never call the unsupported endpoint during startup. The authenticated browser restores
-  // the still-valid encrypted access-session cookie; if it is absent/expired, require OAuth.
-  console.info('[FYERS_OAUTH] startup ready; waiting for a valid encrypted browser access-session cookie or official OAuth login; refresh-token API is not called');
+  // Restore the still-valid encrypted access session from Upstash after Render restarts;
+  // the browser cookie remains a fallback. Never call the unsupported refresh endpoint.
+  if (fyersAuthSessionStoreConfiguration.store) {
+    try {
+      const encryptedSession=await fyersAuthSessionStoreConfiguration.store.read();
+      if (encryptedSession && restoreSessionCookie(encryptedSession,{
+        appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY
+      })) {
+        console.info('[FYERS_OAUTH] encrypted access session restored from durable store');
+        const market=ensureFyersMarketStarted();
+        console.info('[FYERS_OAUTH] market startup requested from durable access session:',JSON.stringify({status:market.status}));
+      } else {
+        console.info('[FYERS_OAUTH] no valid durable access session; waiting for browser cookie or official OAuth login');
+      }
+    } catch(error) {
+      console.error('[FYERS_OAUTH] durable access-session restore failed:',String(error?.message||error).slice(0,160));
+    }
+  } else {
+    console.warn('[FYERS_OAUTH] durable access-session store is unavailable; browser cookie fallback remains active:',fyersAuthSessionStoreConfiguration.mode);
+  }
+  console.info('[FYERS_OAUTH] startup ready; access session uses durable restore/browser cookie/OAuth; refresh-token API is not called');
 }
 
 function ensureFyersMarketStarted() {
@@ -1937,6 +1964,7 @@ const server = http.createServer(async (req,res) => {
       const auth = getAuthStatus();
       if (shouldReuseAuthenticatedSession({auth,hasSession:hasFyersSession})) {
         ensureFyersMarketStarted();
+        await persistFyersAccessSession('browser-session-restore');
         const session = createSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
         const sessionCookie = `fyers_session=${session.value}; Max-Age=${session.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax`;
         const refresh = createRefreshSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
@@ -1971,7 +1999,7 @@ const server = http.createServer(async (req,res) => {
     }
     try {
       await exchangeAuthCode({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY,authCode});
-      await persistFyersRefreshSession('oauth-callback');
+      await persistFyersAccessSession('oauth-callback');
       console.info('[FYERS_OAUTH] token exchange succeeded; token value withheld');
       const session = createSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
       const sessionCookie = `fyers_session=${session.value}; Max-Age=${session.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax`;

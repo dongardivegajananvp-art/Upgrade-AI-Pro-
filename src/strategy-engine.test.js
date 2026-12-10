@@ -1087,7 +1087,7 @@ test('end-to-end flag price-breakout is independently selectable when continuati
   rows.push({time:start+16*300,open:109,high:110.5,low:108.8,close:110,volume:400});
   for(let i=0;i<12;i++){const close=108.5-i*.05;rows.push({time:start+(17+i)*300,open:close+.1,high:109.5,low:107.5,close,volume:400});}
   rows.push({time:start+29*300,open:111,high:113.5,low:110.8,close:113.2,volume:600});
-  const result=evaluateUnderlyingFixture(rows,'LONG','FLAG_BREAKOUT_PRICE_STRUCTURE');
+  const result=evaluateUnderlyingFixture(rows,'LONG',{requiredStrategy:'FLAG_BREAKOUT_PRICE_STRUCTURE'});
   assert.equal(result.status,'SETUP_CONFIRMED',JSON.stringify(result));
   assert.equal(result.strategy,'FLAG_BREAKOUT_PRICE_STRUCTURE');
   assert.equal(result.optionSide,'CE');

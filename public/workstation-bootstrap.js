@@ -80,7 +80,8 @@ async function loadSearch() {
 
 function renderJournalState(payload) {
   const panel = byId('paper-journal-panel');
-  if (!panel || window.__upgradeAiProAppReady) return;
+  if (!panel) return;
+  if (window.__upgradeAiProAppReady && payload.status === 'PAPER_JOURNAL_READY') return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
   heading.textContent = 'PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';

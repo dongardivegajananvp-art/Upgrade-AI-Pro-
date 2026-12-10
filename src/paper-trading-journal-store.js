@@ -18,18 +18,44 @@ nextState.revision=expected+1
 redis.call('SET',KEYS[1],cjson.encode(nextState),'EX',31536000)
 return cjson.encode({ok=true,revision=nextState.revision,trades=nextState.trades})
 `;
+function validSessionDate(value) {
+  const date=String(value??'').trim();
+  const parsed=new Date(date+'T00:00:00Z');
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
+}
 function validateTrades(value) {
   if(!Array.isArray(value)||value.length>MAX_TRADES) throw new TypeError('Paper journal must be an array of at most '+MAX_TRADES+' trades');
   const ids=new Set(), setupIds=new Set();
   return value.map(row=>{
     if(!row||typeof row!=='object'||Array.isArray(row)) throw new TypeError('Invalid paper trade');
     const id=String(row.id||''), setupId=String(row.setupId||'');
-    if(!id||!setupId||ids.has(id)||setupIds.has(setupId)) throw new TypeError('Duplicate or missing paper trade identity');
+    if(!id||!setupId||id!=='PAPER:'+setupId||ids.has(id)||setupIds.has(setupId)) throw new TypeError('Duplicate or invalid paper trade identity');
     ids.add(id);setupIds.add(setupId);
     const status=String(row.status||'');
     if(!['OPEN','TARGET_HIT','STOP_LOSS_HIT','MANUAL_EXIT'].includes(status)) throw new TypeError('Invalid paper trade status');
-    for(const field of ['entryPrice','stopLoss','target']) if(!(Number(row[field])>0&&Number.isFinite(Number(row[field])))) throw new TypeError('Invalid paper trade '+field);
-    return {...row,id,setupId,status,entryPrice:Number(row.entryPrice),stopLoss:Number(row.stopLoss),target:Number(row.target)};
+    const underlying=String(row.underlying||'').trim().toUpperCase();
+    const contract=String(row.contract||'').trim().toUpperCase();
+    if(!/^NSE:[A-Z0-9&._-]+-EQ$/.test(underlying)||!/^NSE:[A-Z0-9&._-]+(?:CE|PE)$/.test(contract)) throw new TypeError('Invalid NSE paper trade contract identity');
+    if(!validSessionDate(row.sessionDate)) throw new TypeError('Invalid paper trade session date');
+    if(!String(row.strategy||'').trim()) throw new TypeError('Invalid paper trade strategy');
+    if(row.broker!=='NONE'||row.brokerOrderId!==null) throw new TypeError('Paper journal cannot contain broker order state');
+    if(!['SIMULATED_AT_STRATEGY_ENTRY','SIMULATED_AT_FRESH_FYERS_OPTION_TICK'].includes(row.fillModel)) throw new TypeError('Invalid paper trade fill model');
+    const entryPrice=Number(row.entryPrice),stopLoss=Number(row.stopLoss),target=Number(row.target);
+    if(![entryPrice,stopLoss,target].every(Number.isFinite)||entryPrice<=0||stopLoss<=0||stopLoss>=entryPrice||target<=entryPrice) throw new TypeError('Invalid paper trade fixed risk plan');
+    const rr=(target-entryPrice)/(entryPrice-stopLoss);
+    if(!Number.isFinite(rr)||rr<2-1e-9) throw new TypeError('Paper trade requires a valid minimum 1:2 fixed risk plan');
+    const quantity=Number(row.quantity);
+    if(!Number.isSafeInteger(quantity)||quantity<=0) throw new TypeError('Invalid paper trade quantity');
+    if(row.optionSide!=null&&row.optionSide!==(contract.endsWith('CE')?'CE':'PE')) throw new TypeError('Paper trade option side does not match its contract');
+    if(status==='OPEN') {
+      if(row.exitPrice!=null||row.exitAt!=null||row.exitReason!=null||row.pnlPoints!=null) throw new TypeError('Open paper trade cannot contain exit state');
+    } else {
+      const exitPrice=Number(row.exitPrice),pnl=Number(row.pnlPoints),exitAt=Date.parse(row.exitAt||'');
+      if(!Number.isFinite(exitPrice)||exitPrice<=0||!Number.isFinite(pnl)||!Number.isFinite(exitAt)||!String(row.exitReason||'').trim()) throw new TypeError('Closed paper trade requires complete exit evidence');
+      const expectedPnl=Number((exitPrice-entryPrice).toFixed(4));
+      if(Math.abs(pnl-expectedPnl)>0.0001) throw new TypeError('Paper trade PnL does not match its recorded exit price');
+    }
+    return {...row,id,setupId,status,underlying,contract,entryPrice,stopLoss,target,quantity,rr:Number(rr.toFixed(4))};
   });
 }
 export function createUpstashPaperJournalStore({url,token,key='upgrade-ai-pro:paper-journal:v1:nse',fetchImpl=globalThis.fetch,timeoutMs=8000}={}) {

@@ -1,6 +1,13 @@
 // Independent paper-trading journal. This module has no broker transport or broker-state dependency.
 const TERMINAL = new Set(['TARGET_HIT','STOP_LOSS_HIT']);
 const clone = value => JSON.parse(JSON.stringify(value));
+const UNDERLYING_SYMBOL = /^NSE:[A-Z0-9&._-]+-EQ$/;
+const OPTION_SYMBOL = /^NSE:[A-Z0-9&._-]+(?:CE|PE)$/;
+function validSessionDate(value) {
+  const date=String(value??'').trim();
+  const parsed=new Date(date+'T00:00:00Z');
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
+}
 function validText(value, field) {
   const text=String(value??'').trim();
   if (!text) throw new TypeError(field+' is required');
@@ -15,7 +22,10 @@ export function createPaperTradeFromSetup(setup, { createdAt = new Date().toISOS
   if (!setup || typeof setup!=='object') throw new TypeError('A verified active setup is required');
   const id=validText(setup.id,'setup id');
   const contract=validText(setup.contract,'option contract');
-  const underlying=validText(setup.underlying,'underlying');
+  const underlying=validText(setup.underlying,'underlying').toUpperCase();
+  if(!UNDERLYING_SYMBOL.test(underlying)||!OPTION_SYMBOL.test(contract)) throw new Error('Paper trade requires exact NSE equity and option contract symbols');
+  const sessionDate=validText(setup.sessionDate,'session date');
+  if(!validSessionDate(sessionDate)) throw new Error('Paper trade requires a valid NSE session date');
   const entry=finitePrice(setup.entry,'entry');
   const stopLoss=finitePrice(setup.stopLoss,'stop loss');
   const target=finitePrice(setup.target,'target');
@@ -24,7 +34,7 @@ export function createPaperTradeFromSetup(setup, { createdAt = new Date().toISOS
   // option premiums such as 9.21 / 8.79 / 10.05 can evaluate to 1.9999999999999916.
   if (!(risk>0&&rr>=2-1e-9)) throw new Error('Paper trade requires a valid minimum 1:2 fixed risk plan');
   return {
-    id:'PAPER:'+id, setupId:id, sessionDate:validText(setup.sessionDate,'session date'),
+    id:'PAPER:'+id, setupId:id, sessionDate,
     underlying, contract, strategy:validText(setup.strategy||'VERIFIED_STRATEGY','strategy'),
     optionSide:setup.optionSide||null, strike:setup.strike??null, expiry:setup.expiry??null,
     quantity:Math.max(1,Number(setup.lotSize)||1),
@@ -97,6 +107,7 @@ export function createPaperJournal({ store } = {}) {
   }
   function validateFreshQuote(quote, now) {
     if(!quote||quote.fresh!==true) throw new Error('A fresh FYERS option tick is required');
+    if(String(quote.symbol||'').trim().toUpperCase()!==String(quote.expectedSymbol||'').trim().toUpperCase() || !quote.expectedSymbol) throw new Error('Fresh FYERS option quote symbol must match the verified paper contract');
     const receivedAt=quoteTimestampMs(quote.receivedAt);
     const exchangeAt=quoteTimestampMs(quote.exchangeTime,1_000);
     if(!Number.isFinite(receivedAt)||!Number.isFinite(exchangeAt)||
@@ -111,7 +122,7 @@ export function createPaperJournal({ store } = {}) {
       const setupId=validText(setup?.id,'setup id');
       const existing=trades.find(row=>row.setupId===setupId);
       if(existing) return {created:false,trade:clone(existing),journal:state()};
-      const entry=validateFreshQuote(quote,now);
+      const entry=validateFreshQuote({...quote,expectedSymbol:setup.contract},now);
       const row=createPaperTradeFromSetup({...setup,entry},{createdAt:new Date(quoteTimestampMs(quote.receivedAt)).toISOString()});
       row.fillModel='SIMULATED_AT_FRESH_FYERS_OPTION_TICK';
       const journal=await persist([...trades,row]);
@@ -125,7 +136,8 @@ export function createPaperJournal({ store } = {}) {
       const existing=trades.find(row=>row.setupId===id);
       if(!existing) throw new Error('No paper trade exists for this setup');
       if(existing.status!=='OPEN') return {closed:false,trade:clone(existing),journal:state()};
-      const exit=validateFreshQuote(quote,now);
+      const trade=existing;
+      const exit=validateFreshQuote({...quote,expectedSymbol:trade.contract},now);
       const closedAt=new Date(quoteTimestampMs(quote.receivedAt)).toISOString();
       const updated={...existing,status:'MANUAL_EXIT',exitPrice:exit,exitAt:closedAt,
         exitReason:'MANUAL_PAPER_EXIT',pnlPoints:Number((exit-existing.entryPrice).toFixed(4)),updatedAt:closedAt};

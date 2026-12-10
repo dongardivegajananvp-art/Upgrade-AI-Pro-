@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPaperTradeFromSetup,closePaperTrade,calculatePaperAnalytics,createPaperJournal} from './paper-trading-journal.js';
 
-const setup={id:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',entry:100,stopLoss:90,target:120,rr:2,lastObservedPrice:101,feedStatus:'FRESH'};
+const setup={id:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',optionSide:'CE',strategy:'EMA20_EMA50_TREND',entry:100,stopLoss:90,target:120,rr:2,lastObservedPrice:101,feedStatus:'FRESH'};
 test('paper trade is isolated from broker orders and captures a valid plan',()=>{
  const trade=createPaperTradeFromSetup(setup);
  assert.equal(trade.id,'PAPER:s1');assert.equal(trade.status,'OPEN');assert.equal(trade.broker,'NONE');assert.equal(trade.brokerOrderId,null);assert.equal(trade.entryPrice,100);
@@ -30,7 +30,7 @@ test('paper journal is idempotent and persists open and closed lifecycle',async(
  const journal=createPaperJournal({store});await journal.restore();
  await journal.syncSetups([setup]);await journal.syncSetups([setup]);
  assert.equal(journal.state().trades.length,0,'a setup tick alone must not create a paper position');
- const now=Date.now(),quote={price:100,fresh:true,receivedAt:new Date(now).toISOString(),exchangeTime:new Date(now).toISOString()};
+ const now=Date.now(),quote={symbol:setup.contract,price:100,fresh:true,receivedAt:new Date(now).toISOString(),exchangeTime:new Date(now).toISOString()};
  await journal.openFromFreshQuote(setup,quote,{now});
  await journal.syncSetups([{...setup,status:'TARGET_HIT',exitPrice:120,closedAt:'2026-12-08T10:00:00.000Z'}]);
  assert.equal(journal.state().trades[0].pnlPoints,20);assert.equal(data.revision,2);
@@ -40,7 +40,7 @@ test('manual paper entry uses only a fresh option tick, recalculates RR and is i
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
- const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
+ const now=Date.now(),quote={symbol:setup.contract,price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
  const manualSetup={...setup,target:123};
  const first=await journal.openFromFreshQuote(manualSetup,quote,{now});
  assert.equal(first.created,true);assert.equal(first.trade.entryPrice,101);assert.equal(first.trade.fillModel,'SIMULATED_AT_FRESH_FYERS_OPTION_TICK');
@@ -54,9 +54,18 @@ test('manual paper exit requires a fresh tick and records a paper-only close',as
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'conflict',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
  const journal=createPaperJournal({store});await journal.restore();
- const now=Date.now(),quote={price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
+ const now=Date.now(),quote={symbol:setup.contract,price:101,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
  await journal.openFromFreshQuote({...setup,target:123},quote,{now});
  const exit=await journal.exitAtFreshQuote('s1',{...quote,price:105},{now});
  assert.equal(exit.closed,true);assert.equal(exit.trade.status,'MANUAL_EXIT');assert.equal(exit.trade.pnlPoints,4);
  assert.equal(exit.trade.broker,'NONE');
+});
+
+test('paper journal rejects a fresh quote for a different option contract',async()=>{
+ let data={revision:0,trades:[]};
+ const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){data={revision:expectedRevision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};
+ const journal=createPaperJournal({store});await journal.restore();
+ const now=Date.now(),quote={symbol:'NSE:OTHER26DEC100CE',price:100,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
+ await assert.rejects(()=>journal.openFromFreshQuote(setup,quote,{now}),/symbol must match/);
+ assert.equal(journal.state().trades.length,0);
 });

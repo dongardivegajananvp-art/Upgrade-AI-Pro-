@@ -2,14 +2,17 @@ export function resolveFeedBanner(status = {}) {
   const market = status.marketData || {};
   const fno = market.fno || {};
   const socket = String(market.socketStatus || 'UNKNOWN').toUpperCase();
-  const fresh = Math.max(0, Number(fno.freshCount) || 0, Number(market.fnoTickCoverage?.fresh) || 0, Number(status.feed?.freshSymbols) || 0);
-  const active = Math.max(0, Number(fno.activeSymbols) || 0, Number(market.fnoTickCoverage?.activeSymbols) || 0, Number(status.feed?.activeSymbols) || 0);
+  // The banner is a live-transport indicator, not a rolling leaderboard count.
+  // Only the current socket-rotation coverage is authoritative for its fresh/active ratio.
+  // Legacy aggregate counters can lag across rotations and must never keep the banner green.
+  const fresh = Math.max(0, Number(market.fnoTickCoverage?.fresh) || 0);
+  const active = Math.max(0, Number(market.fnoTickCoverage?.activeSymbols) || 0);
   const tokenStored = Boolean(status.auth?.tokenStored);
 
   if (!tokenStored) {
     return { text: 'FYERS SESSION REQUIRED · CONNECT FYERS', state: 'disconnected' };
   }
-  if (socket === 'CONNECTED' && fresh > 0) {
+  if (socket === 'CONNECTED' && active > 0 && fresh > 0) {
     return {
       text: 'FYERS CONNECTED · ' + (active > 0 && fresh <= active ? fresh + '/' + active + ' F&O TICKS FRESH' : fresh + ' F&O TICKS FRESH' + (active > 0 ? ' · ' + active + ' ROTATION SYMBOLS' : '')),
       state: 'connected'

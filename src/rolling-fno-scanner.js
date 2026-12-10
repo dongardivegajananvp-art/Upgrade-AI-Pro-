@@ -52,13 +52,17 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
     const ageSeconds = Math.max(0, Math.floor((now - Number(tick.receivedAt)) / 1000));
     if (ageSeconds > maxObservationAgeSeconds) continue;
     const fresh = ageSeconds <= 10 && isFreshFnoTick(tick, now);
+    const validPrice = Number.isFinite(Number(tick.price)) && Number(tick.price) > 0;
     const hasChangePercent = tick.changePercent !== null && tick.changePercent !== undefined && !(typeof tick.changePercent === 'string' && tick.changePercent.trim() === '') && Number.isFinite(Number(tick.changePercent));
-    if (fresh && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0) {
+    if (fresh && validPrice) {
       freshPriceTickCount++;
       if (!hasChangePercent) freshWithoutChangePercentCount++;
     }
-    if (!hasChangePercent) continue;
-    const row = { ...tick, fresh, ageSeconds };
+    // Invalid-price rows must not consume one of the five leaderboard slots.
+    // Otherwise the UI/store filters them after the top-five truncation and can
+    // show fewer than five gainers even when valid candidates exist below them.
+    if (!validPrice || !hasChangePercent) continue;
+    const row = { ...tick, price: Number(tick.price), changePercent: Number(tick.changePercent), fresh, ageSeconds };
     observed.push(row);
     if (fresh) freshObserved.push(row);
   }

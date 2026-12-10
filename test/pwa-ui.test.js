@@ -111,8 +111,7 @@ test('directional and manual option-selection responses cannot overwrite a newer
 
 test('verified chart history is fetched even when live socket pinning is unavailable', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('
-function drawHistoryChart', start);
+  const end = app.indexOf('\\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const selectionFlow = app.slice(start, end);
   const pinAttempt = selectionFlow.indexOf("fetch('/api/select-underlying'");

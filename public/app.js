@@ -267,7 +267,7 @@ function renderActiveSetups(){
  if(!panel){panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling);}
  panel.replaceChildren();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · BROKER EXECUTION DISABLED';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
+ const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
  if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';

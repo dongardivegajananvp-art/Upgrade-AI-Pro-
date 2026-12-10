@@ -1291,7 +1291,7 @@ function renderChartViewportNow() {
     : [];
   const showOptionPriceLevels = chartViewMode === 'OPTION' && optionPriceLevels.length === 3;
   const left=76,right=92,top=chartSetupLevels&&!showOptionPriceLevels?118:28,bottom=100,plotW=1200-left-right,plotH=620-top-bottom;
-  svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartSpan=String(span);
+  svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const highs=visible.map(c=>Number(c.high)), lows=visible.map(c=>Number(c.low));
   const max=Math.max(...highs,...optionPriceLevels),min=Math.min(...lows,...optionPriceLevels),range=Math.max(max-min,0.000001);
   const pad=range*.08, center=(max+min)/2, span=(range+pad*2)/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
@@ -1741,11 +1741,11 @@ async function loadOptionChain(symbol, underlyingPrice, timestamp = '', selectio
 function updateLiveCandleGraphics() {
   const svg=document.querySelector('#chart-area')?.querySelector('svg');
   if(!svg||!chartLiveCandle||String(chartLiveCandle.time)!==svg.dataset.liveCandleTime)return false;
-  const top=Number(svg.dataset.chartTop),plotH=Number(svg.dataset.chartPlotHeight),ceiling=Number(svg.dataset.chartCeiling),span=Number(svg.dataset.chartSpan);
-  if(![top,plotH,ceiling,span].every(Number.isFinite)||span<=0)return false;
+  const top=Number(svg.dataset.chartTop),plotH=Number(svg.dataset.chartPlotHeight),ceiling=Number(svg.dataset.chartCeiling),floor=Number(svg.dataset.chartFloor),span=Number(svg.dataset.chartSpan);
+  if(![top,plotH,ceiling,floor,span].every(Number.isFinite)||span<=0)return false;
   const y=price=>top+(ceiling-price)/span*plotH,c=chartLiveCandle;
   const open=Number(c.open),high=Number(c.high),low=Number(c.low),close=Number(c.close);
-  if(![open,high,low,close].every(value=>Number.isFinite(value)&&value>0))return false;
+  if(![open,high,low,close].every(value=>Number.isFinite(value)&&value>0)||high>ceiling||low<floor)return false;
   const wick=svg.querySelector('[data-live-candle-wick]'),body=svg.querySelector('[data-live-candle-body]'),title=svg.querySelector('[data-live-candle-title]');
   if(!wick||!body||!title)return false;
   const bodyTop=y(Math.max(open,close)),bodyBottom=y(Math.min(open,close));
@@ -1759,6 +1759,7 @@ function updateLiveCandleGraphics() {
   return true;
 }
 function renderChartViewport() {
+  if(chartLiveCandle&&!chartFollowLive)return;
   if(updateLiveCandleGraphics())return;
   if(chartRenderFramePending)return;
   chartRenderFramePending=true;

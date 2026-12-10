@@ -716,7 +716,7 @@ async function refresh() {
     }
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
     if(s.auth?.tokenStored && indexEngineUiEnabled && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();
-    renderMovers(md.fno || {});
+    renderMovers(md.fno || {}, md.fnoTickCoverage || {});
     // Warm selected-stock 15m research context independently of option-feed readiness.
     // Entry waits for live option ticks; research warmup must not wait for Entry completion.
     if (selectedSymbol && researchContextReadySymbol !== selectedSymbol && !researchContextLoadingSymbol && Date.now() >= researchContextRetryAt) {
@@ -987,7 +987,7 @@ function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }
   catch { return null; }
 }
-function renderMovers(fno) {
+function renderMovers(fno, feedCoverage = {}) {
   const container = document.querySelector('#movers');
   container.replaceChildren();
   const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];

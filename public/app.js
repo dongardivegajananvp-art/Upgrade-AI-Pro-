@@ -1247,8 +1247,7 @@ function renderChartViewport() {
   svg.style.webkitUserSelect = 'none';
   const chartSymbolLabel = (chartViewSymbol || selectedSymbol || 'SELECT SYMBOL')
     .replace(/^(NSE|BSE):/, '')
-    .replace(/-EQ$/, '')
-    ;
+    .replace(/-EQ$/, '');
   svg.setAttribute('aria-label', chartSymbolLabel + ' FYERS '+chartInterval+' candlestick chart with supply and demand structure zones');
   const optionPriceLevels = chartViewMode === 'OPTION' && chartSetupLevels
     ? [chartSetupLevels.entry, chartSetupLevels.stopLoss, chartSetupLevels.target].map(Number).filter(value => Number.isFinite(value) && value > 0)

@@ -70,6 +70,19 @@ All ten detectors are evaluated independently before a candidate is selected. A 
    - NSE/F&O-only scope.
    - Broker integration; real orders remain disabled.
 
+
+## Automatic restart recovery without a daily UI action
+
+Post-deploy verification exposed a startup dependency: after a process restart the REST scheduler required a Chart/Entry request to clear its one-probe recovery gate, so a quiet workstation could leave the background stock scanner waiting even after auth, WebSocket and the official F&O master had recovered.
+
+The follow-up fix allows exactly one automatic stock-scanner recovery probe only when all of these are true:
+- The source is the exact current-slice stock scan lane (fno-scanner-5m) and the path is history.
+- The shared Upstash cooldown store is configured and successfully re-read by the REST queue before dispatch.
+- No restored FYERS cooldown is active.
+- The one startup/cooldown probe has not already been attempted.
+
+The probe still consumes the ordinary global two-request/minute and six-request/five-minute budgets, the background non-reserved slot, the one-history-request/minute limit, and the existing bounded 60-second-to-5-minute retry backoff. Index, research, warmup, arbitrary background and option-chain calls cannot use this exception. If the shared safety store cannot be verified, the queue remains fail-closed.
+
 ## Live acceptance gates still requiring market/provider evidence
 
 - Current-session fresh index ticks if/when Index Engine is enabled; stock scanning remains independent.

@@ -211,7 +211,12 @@ async function drainRestQueue() {
         recoveryProbeRetryAt = 0;
       }
       if (recoveryProbeRequired) {
-        const recoveryIndex = restQueue.findIndex(job => canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority }));
+        const recoveryIndex = restQueue.findIndex(job => canRunRestRecoveryProbe({
+          recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,
+          source:job.source, path:job.url.pathname,
+          sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
+          cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
+        }));
         if (recoveryIndex < 0) {
           const error = new Error('FYERS REST recovery probe required; background request was held before upstream submission');
           for (const pending of restQueue.splice(0)) settleRestJob(pending, false, error);
@@ -223,7 +228,12 @@ async function drainRestQueue() {
       // across every endpoint. Priority orders queued work but never bypasses
       // either rolling limit; six per five minutes is an app safety limit.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
-        if (recoveryProbeRequired && !canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority: job.priority })) return false;
+        if (recoveryProbeRequired && !canRunRestRecoveryProbe({
+          recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,
+          source:job.source, path:job.url.pathname,
+          sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
+          cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
+        })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
         // Keep one shared rolling-minute slot available for Entry/official
         // option-chain verification. Background market-data work uses the other slot.
@@ -771,9 +781,13 @@ export async function getFyersOptionChain(symbol, strikecount = 10, timestamp = 
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error('Option-chain strike count must be from 1 to 50');
   return fyersGet(DATA_BASE, '/options-chain-v3', { symbol, strikecount: count, timestamp, greeks: '0' }, REST_PRIORITY.OPTION_CHAIN, source);
 }
-export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path = '/history', now = Date.now()) {
+export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path = '/history', now = Date.now(), source = '') {
   const background = Number(priority) < REST_PRIORITY.CHART;
-  const recoveryProbeAllowed = canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted, priority });
+  const recoveryProbeAllowed = canRunRestRecoveryProbe({
+    recoveryProbeRequired, recoveryProbeAttempted, priority, source, path,
+    sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
+    cooldownActive:isRestCooldownActive(now,cooldownUntil)
+  });
   return buildRestDispatchGate({
     cooldownActive: isRestCooldownActive(now, cooldownUntil),
     recoveryProbeRequired,

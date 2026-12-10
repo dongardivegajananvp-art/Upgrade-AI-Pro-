@@ -394,11 +394,18 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 
 
 
-test('only interactive Chart and Entry work may perform one recovery probe', () => {
+test('one automatic stock-scanner recovery probe requires verified shared cooldown state and a fresh-history lane', () => {
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ENTRY}),true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER}),false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.RESEARCH}),false);
+  const guarded={recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER,
+    source:'fno-scanner-5m',path:'/history',sharedSafetyStoreConfigured:true,cooldownActive:false};
+  assert.equal(canRunRestRecoveryProbe(guarded),true);
+  assert.equal(canRunRestRecoveryProbe({...guarded,source:'index-nine-strategy'}),false);
+  assert.equal(canRunRestRecoveryProbe({...guarded,path:'/options-chain-v3'}),false);
+  assert.equal(canRunRestRecoveryProbe({...guarded,sharedSafetyStoreConfigured:false}),false);
+  assert.equal(canRunRestRecoveryProbe({...guarded,cooldownActive:true}),false);
+  assert.equal(canRunRestRecoveryProbe({...guarded,recoveryProbeAttempted:true}),false);
+  assert.equal(canRunRestRecoveryProbe({...guarded,priority:REST_PRIORITY.RESEARCH}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.WARMUP}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:true,priority:REST_PRIORITY.CHART}),false);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:false,recoveryProbeAttempted:true,priority:REST_PRIORITY.SCANNER}),true);

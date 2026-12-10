@@ -8,10 +8,20 @@ export function isRestBackgroundPriority(priority = 0) {
   return value < REST_PRIORITY.CHART;
 }
 
-// Only verified interactive market-data or Entry work may perform the single recovery probe.
-export function canRunRestRecoveryProbe({ recoveryProbeRequired, recoveryProbeAttempted = false, priority } = {}) {
+// Interactive market-data/Entry can always probe. A single stock-scanner startup
+// probe is also safe when the shared cooldown store has been verified, no cooldown
+// is active, and the request is the exact current-slice 5m history scan. It remains
+// subject to the same global/history budgets and bounded retry policy.
+export function canRunRestRecoveryProbe({
+  recoveryProbeRequired, recoveryProbeAttempted = false, priority,
+  source, path, sharedSafetyStoreConfigured = false, cooldownActive = false
+} = {}) {
   const trustedProbe=Number(priority)>=REST_PRIORITY.CHART;
-  return !Boolean(recoveryProbeRequired) || (!Boolean(recoveryProbeAttempted) && trustedProbe);
+  const guardedScannerProbe=Number(priority)===REST_PRIORITY.SCANNER &&
+    String(source||'')==='fno-scanner-5m' && isFyersHistoryPath(path) &&
+    Boolean(sharedSafetyStoreConfigured) && !Boolean(cooldownActive);
+  return !Boolean(recoveryProbeRequired) ||
+    (!Boolean(recoveryProbeAttempted) && (trustedProbe || guardedScannerProbe));
 }
 
 export function isRestCooldownActive(now, cooldownUntil) {

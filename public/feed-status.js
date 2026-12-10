@@ -2,8 +2,8 @@ export function resolveFeedBanner(status = {}) {
   const market = status.marketData || {};
   const fno = market.fno || {};
   const socket = String(market.socketStatus || 'UNKNOWN').toUpperCase();
-  const fresh = Number(fno.freshCount ?? market.fnoTickCoverage?.fresh ?? status.feed?.freshSymbols ?? 0);
-  const active = Number(fno.activeSymbols ?? market.fnoTickCoverage?.activeSymbols ?? status.feed?.activeSymbols ?? 0);
+  const fresh = Math.max(0, Number(fno.freshCount) || 0, Number(market.fnoTickCoverage?.fresh) || 0, Number(status.feed?.freshSymbols) || 0);
+  const active = Math.max(0, Number(fno.activeSymbols) || 0, Number(market.fnoTickCoverage?.activeSymbols) || 0, Number(status.feed?.activeSymbols) || 0);
   const tokenStored = Boolean(status.auth?.tokenStored);
 
   if (!tokenStored) {
@@ -36,7 +36,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof f
     if (!node || pollFeedStatus.running) return;
     pollFeedStatus.running = true;
     try {
-      const response = await fetch('/api/status', { cache: 'no-store', credentials: 'same-origin' });
+      const response = await fetch('/api/status', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(7000) });
       if (!response.ok) {
         node.textContent = response.status === 401
           ? 'FYERS SESSION REQUIRED · CONNECT FYERS'

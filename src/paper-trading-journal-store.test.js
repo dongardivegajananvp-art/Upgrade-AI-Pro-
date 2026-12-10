@@ -49,3 +49,15 @@ test('Upstash paper store rejects corrupted risk, broker, quantity and contract 
   await assert.rejects(store.load());
  }
 });
+
+test('legacy paper rows without brokerOrderId restore as broker-free records',async()=>{
+ const {brokerOrderId,...legacy}=trade;
+ const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async()=>({ok:true,status:200,async json(){return{result:JSON.stringify({ok:true,revision:4,trades:[legacy]})}}})});
+ const restored=await store.load();
+ assert.equal(restored.trades[0].broker,'NONE');
+ assert.equal(restored.trades[0].brokerOrderId,null);
+});
+test('paper journal rejects non-null broker order identifiers',async()=>{
+ const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async()=>({ok:true,status:200,async json(){return{result:JSON.stringify({ok:true,revision:4,trades:[{...trade,brokerOrderId:'BROKER-123'}]})}}})});
+ await assert.rejects(store.load(),/broker order state/);
+});

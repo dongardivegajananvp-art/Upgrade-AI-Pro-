@@ -94,32 +94,6 @@ export function buildDesiredSocketSubscriptions(indexSymbols = [], activeSymbols
 
 // Keep index subscriptions available off-session, but only subscribe rotating
 // underlyings and the selected option when the NSE session/feed is confirmed.
-export function buildSessionSocketSubscriptions(indexSymbols = [], activeSymbols = [], selectedOptionSymbol = null, sessionReady = false) {
-  return buildDesiredSocketSubscriptions(
-    indexSymbols,
-    sessionReady ? activeSymbols : [],
-    sessionReady ? selectedOptionSymbol : null
-  );
-}
-
-// Index subscriptions are opt-in. Stock subscriptions remain available when the
-// Index Engine is OFF; the selected Index option is included only while ON.
-export function buildIndexEngineSocketSubscriptions({
-  enabled = false, indexSymbols = [], activeStockSymbols = [],
-  selectedStockOptionSymbol = null, indexOptionSymbol = null, sessionReady = false
-} = {}) {
-  const activeSymbols = [
-    ...(Array.isArray(activeStockSymbols) ? activeStockSymbols : []),
-    ...(enabled && indexOptionSymbol ? [indexOptionSymbol] : [])
-  ];
-  return buildSessionSocketSubscriptions(
-    enabled ? indexSymbols : [],
-    activeSymbols,
-    selectedStockOptionSymbol,
-    sessionReady
-  );
-}
-
 export function buildSocketSubscriptionDiagnostics({ desired = [], sentToSdk = [], pending = [] } = {}) {
   const normalize = values => [...new Set((Array.isArray(values) ? values : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];
@@ -245,10 +219,9 @@ export function getCriticalSubscriptionBatchBeforeUnsubscribe({
 }
 
 export function getPacedSubscriptionBatchSize({
-  pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [], indexSymbols = [],
+  pendingUnsubscribeSymbols = [], pendingSubscribeSymbols = [],
   criticalSymbols = [], backgroundBatchSize = SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
-  criticalBatchSize = 2, includeBackgroundWithIndices = false,
-  includeBackgroundWithCritical = false
+  criticalBatchSize = 2, includeBackgroundWithCritical = false
 } = {}) {
   const clean = values => [...new Set((Array.isArray(values) ? values : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];
@@ -258,41 +231,14 @@ export function getPacedSubscriptionBatchSize({
   const criticalLimit = Math.max(1, Math.floor(Number(criticalBatchSize) || 2));
   if (removals.length) return Math.min(backgroundLimit, removals.length);
   if (!pending.length) return 1;
-
-  const countLeading = (symbols, allowed, limit) => {
-    let count = 0;
-    for (const symbol of symbols) {
-      if (!allowed.has(symbol) || count >= limit) break;
-      count++;
-    }
-    return count;
-  };
-  const indices = new Set(clean(indexSymbols));
-  const indexCount = countLeading(pending, indices, Math.max(1, indices.size));
   const critical = new Set(clean(criticalSymbols));
-  if (indexCount) {
-    // During startup/recovery, send the active stock slice with the six always-on
-    // indices in one existing SDK operation. Critical Entry pairs stay first.
-    const following = pending.slice(indexCount);
-    const criticalCount = countLeading(following, critical, criticalLimit);
-    if (criticalCount) {
-      const backgroundAfterCritical = following.slice(criticalCount);
-      return indexCount + criticalCount + (includeBackgroundWithCritical
-        ? Math.min(backgroundLimit, backgroundAfterCritical.length) : 0);
-    }
-    if (includeBackgroundWithIndices) {
-      return indexCount + Math.min(backgroundLimit, following.length);
-    }
-    return indexCount;
+  let criticalCount = 0;
+  for (const symbol of pending) {
+    if (!critical.has(symbol) || criticalCount >= criticalLimit) break;
+    criticalCount += 1;
   }
-
-  const criticalCount = countLeading(pending, critical, criticalLimit);
-  if (criticalCount) {
-    const backgroundAfterCritical = pending.slice(criticalCount);
-    return criticalCount + (includeBackgroundWithCritical
-      ? Math.min(backgroundLimit, backgroundAfterCritical.length) : 0);
-  }
-
+  if (criticalCount) return criticalCount + (includeBackgroundWithCritical
+    ? Math.min(backgroundLimit, pending.length - criticalCount) : 0);
   return Math.min(backgroundLimit, pending.length);
 }
 

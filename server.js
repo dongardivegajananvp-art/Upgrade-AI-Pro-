@@ -20,6 +20,7 @@ import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
+import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
@@ -114,6 +115,9 @@ let paperJournal = null;
 let paperJournalStatus = 'PAPER_JOURNAL_NOT_INITIALIZED';
 let paperJournalRestorePromise = null;
 let activeSetupLedgerRestorePromise = null;
+let activeSetupLedgerRestoreRetryAt = 0;
+let activeSetupLedgerRestoreAttempt = 0;
+let activeSetupLedgerRestoreRetryable = false;
 let activeSetupLedgerDurabilityStatus = 'LEGACY_BROWSER_RESTORE_REQUIRED';
 let durableLedgerMutationQueue = Promise.resolve();
 let durableLifecycleCommitPending = false;
@@ -135,6 +139,9 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   durableWorkerStartedAtMs=0;
   activeSetupLedgerController=null;
   activeSetupLedgerRestorePromise=null;
+  activeSetupLedgerRestoreRetryAt=0;
+  activeSetupLedgerRestoreAttempt=0;
+  activeSetupLedgerRestoreRetryable=false;
   durableLedgerMutationQueue=Promise.resolve();
   durableLifecycleCommitPending=false;
   const hasDurableConfig=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
@@ -746,6 +753,13 @@ function initializeDurableActiveSetupLedger() {
     return false;
   }
   if (activeSetupLedgerController && activeSetupLedgerRestorePromise) return true;
+  if (activeSetupLedgerRestoreRetryable && Date.now() < activeSetupLedgerRestoreRetryAt) return false;
+  if (activeSetupLedgerRestoreRetryable && Date.now() >= activeSetupLedgerRestoreRetryAt) {
+    activeSetupLedgerController=null;
+    activeSetupLedgerRestorePromise=null;
+    activeSetupLedgerRestoreRetryable=false;
+    activeSetupLedgerRestoreRetryAt=0;
+  }
   try {
     const sessionDate=getNseSessionDate();
     const store=createUpstashActiveSetupLedgerStore({url,token,sessionDate});
@@ -758,11 +772,26 @@ function initializeDurableActiveSetupLedger() {
     activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_RESTORE_PENDING';
     activeSetupLedgerRestorePromise=activeSetupLedgerController.restore().then(result=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_READY';
+      activeSetupLedgerRestoreAttempt=0;
+      activeSetupLedgerRestoreRetryAt=0;
+      activeSetupLedgerRestoreRetryable=false;
       console.info('[ACTIVE_SETUPS] durable server ledger restored; exact active contracts pinned before worker start:',JSON.stringify({sessionDate,revision:result.revision,setupCount:result.setups.length,workerStatus:result.worker?.status||null,orders:'DISABLED'}));
       return result;
     }).catch(error=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
-      console.error('[ACTIVE_SETUPS] durable restore failed; Entry remains paused and no memory fallback is allowed:',String(error?.message||error).slice(0,180));
+      if (isRetryableRuntimeDependencyError(error)) {
+        activeSetupLedgerRestoreAttempt += 1;
+        const retryDelayMs=Math.min(300_000,15_000*Math.pow(2,Math.min(activeSetupLedgerRestoreAttempt-1,4)));
+        activeSetupLedgerRestoreRetryable=true;
+        activeSetupLedgerRestoreRetryAt=Date.now()+retryDelayMs;
+        activeSetupLedgerController=null;
+        activeSetupLedgerRestorePromise=null;
+        console.warn('[ACTIVE_SETUPS] transient durable restore failure; Entry remains paused and bounded retry scheduled:',JSON.stringify({attempt:activeSetupLedgerRestoreAttempt,retryDelayMs,retryAt:new Date(activeSetupLedgerRestoreRetryAt).toISOString(),reason:String(error?.message||error).slice(0,140)}));
+      } else {
+        activeSetupLedgerRestoreRetryable=false;
+        activeSetupLedgerRestoreRetryAt=0;
+        console.error('[ACTIVE_SETUPS] non-retryable durable restore failure; Entry remains paused and no memory fallback is allowed:',String(error?.message||error).slice(0,180));
+      }
       return null;
     });
     return true;
@@ -2297,6 +2326,55 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,data,mime[extname(path)] || 'application/octet-stream');
   } catch { return send(res,404,{error:'Not found'}); }
 });
+let runtimeSupervisor = null;
+runtimeSupervisor=createRuntimeSupervisor({
+  getSnapshot:()=>{
+    const now=Date.now();
+    const auth=getAuthStatus();
+    const rest=getRestDiagnostics(now);
+    const market=getMarketData(now);
+    return {
+      marketSessionOpen:isNseSignalWindow(now),
+      authenticated:Boolean(auth.tokenStored),
+      safetyStoreReady:sharedFyersSafetyStateReady,
+      restCooldownActive:Boolean(rest.cooldownActive || rest.recoveryProbeRequired),
+      socketBackoffActive:Boolean(market.socketRateLimit?.backoffActive),
+      socketStatus:market.socketStatus,
+      masterCurrent:isFnoMasterCurrent(),
+      scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
+      workerRestartAllowed:activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' || (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && Boolean(autonomousEntryWorker)),
+      ledgerRestoreRetryable:activeSetupLedgerRestoreRetryable,
+      ledgerRestoreRetryAt:activeSetupLedgerRestoreRetryAt
+    };
+  },
+  ensure:async actions=>{
+    if(actions.includes('ENSURE_FYERS_MARKET')) {
+      const prior=getMarketData().socketStatus;
+      const result=ensureFyersMarketStarted();
+      console.warn('[RUNTIME_SUPERVISOR] guarded market bootstrap requested:',JSON.stringify({priorStatus:prior,status:result?.status||null}));
+    }
+    if(actions.includes('START_FNO_SCANNER') && isFnoMasterCurrent()) {
+      startFnoStrategyScanner();
+      console.warn('[RUNTIME_SUPERVISOR] missing F&O scanner timer restored');
+    }
+    if(actions.includes('RESTORE_DURABLE_LEDGER')) {
+      initializeDurableActiveSetupLedger();
+      console.warn('[RUNTIME_SUPERVISOR] transient durable Active Setup Ledger restore retried');
+    }
+    if(actions.includes('RESTART_ENTRY_WORKER')) {
+      if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' && durableAutonomousEntryWorker?.snapshot().status==='STOPPED') {
+        durableAutonomousEntryWorker.start();
+      } else if (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && autonomousEntryWorker?.snapshot().status==='STOPPED') {
+        autonomousEntryWorker.start();
+      }
+      console.warn('[RUNTIME_SUPERVISOR] stopped Entry worker restart checked');
+    }
+  },
+  intervalMs:15_000,
+  minRetryMs:15_000,
+  maxRetryMs:120_000
+});
 runtimeMonitor=createRuntimeMonitor({
   getSnapshot:()=>{
     const now=Date.now();
@@ -2316,6 +2394,7 @@ runtimeMonitor=createRuntimeMonitor({
 initializePaperJournal();
 server.listen(port,'0.0.0.0',()=>{
   runtimeMonitor.start();
+  runtimeSupervisor.start();
   console.log(`Upgrade AI Pro listening on ${port}`);
   void restoreFyersRuntimeAtStartup();
 });

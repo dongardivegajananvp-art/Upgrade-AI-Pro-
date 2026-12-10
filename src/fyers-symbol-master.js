@@ -39,7 +39,6 @@ function expiryDay(value) {
   const epoch = expiryEpoch(value);
   return epoch ? new Date(epoch * 1000 + 19800000).toISOString().slice(0, 10) : '';
 }
-const NON_STOCK_FNO_UNDERLYINGS = new Set(['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50']);
 function normaliseUnderlying(value) {
   return String(value || '').trim().toUpperCase().replace(/^NSE:/, '').replace(/-EQ$/, '').replace(/-INDEX$/, '');
 }
@@ -48,18 +47,6 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   const foRows = rowsOf(foMaster);
   const cmRows = rowsOf(cmMaster);
   if (!foRows.length || !cmRows.length) throw new Error('Official FYERS NSE symbol masters are empty or malformed');
-  const activeUnderlyings = new Set();
-  let activeOptionContracts = 0;
-  for (const row of foRows) {
-    if (!row || !['CE', 'PE'].includes(String(row.optType || '').toUpperCase())) continue;
-    if (row.tradeStatus !== undefined && Number(row.tradeStatus) !== 1) continue;
-    const expiry = expiryDay(row.expiryDate);
-    const underlying = normaliseUnderlying(row.underSym);
-    if (expiry && expiry >= today && underlying && !NON_STOCK_FNO_UNDERLYINGS.has(underlying)) {
-      activeOptionContracts++;
-      activeUnderlyings.add(underlying);
-    }
-  }
   const byUnderlying = new Map();
   for (const row of cmRows) {
     if (!row) continue;
@@ -71,6 +58,20 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
     const mapped = { underlying: underlyingFromTicker, symbol: ticker, fyToken: String(row.fyToken || '').trim(), name: String(row.symDetails || row.exSymName || underlyingFromTicker) };
     if (!mapped.fyToken) continue;
     for (const alias of aliases) if (alias && !byUnderlying.has(alias)) byUnderlying.set(alias, mapped);
+  }
+  const activeUnderlyings = new Set();
+  let activeOptionContracts = 0;
+  for (const row of foRows) {
+    if (!row || !['CE', 'PE'].includes(String(row.optType || '').toUpperCase())) continue;
+    if (row.tradeStatus !== undefined && Number(row.tradeStatus) !== 1) continue;
+    const expiry = expiryDay(row.expiryDate);
+    const underlying = normaliseUnderlying(row.underSym);
+    // Only underlyings backed by an official NSE cash-equity -EQ row belong
+    // to the stock F&O universe. Index derivatives have no cash-equity mapping.
+    if (expiry && expiry >= today && underlying && byUnderlying.has(underlying)) {
+      activeOptionContracts++;
+      activeUnderlyings.add(underlying);
+    }
   }
   const universe = [];
   for (const underlying of activeUnderlyings) {

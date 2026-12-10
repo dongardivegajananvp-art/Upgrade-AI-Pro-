@@ -648,7 +648,7 @@ test('workstation keeps paper journal visible and offers stock list plus fresh-t
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(html, /id="paper-journal-panel"/);
   assert.match(app, /firstFresh=.*fnoTickCoverage/);
-  assert.match(app, /addEventListener\('focus'/);
+  assert.match(app, /fnoSearchInput\.addEventListener\('input'/);
   assert.match(server, /status:query\?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST'/);
   assert.match(app, /paper-journal-panel/);
 });

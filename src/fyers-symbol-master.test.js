@@ -77,7 +77,7 @@ test('official F&O master retries back off without mistaking ordinary network er
 
 
 
-test('excludes index derivatives from the stock F&O universe and diagnostics', () => {
+test('only F&O underlyings with official NSE cash-equity mappings enter the stock universe', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
   const expiry = String(Math.floor((now + 7 * 86400000) / 1000));
   const fo = {

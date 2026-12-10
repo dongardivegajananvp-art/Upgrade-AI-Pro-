@@ -370,7 +370,7 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
 test('stale completed Entry candles defer durable retries until the next 5m boundary plus settle time',()=>{
   const now=Date.UTC(2026,11,10,7,45,17); // 13:15:17 IST
   assert.equal(getEntryCandleBoundaryRetryDelayMs(now),293_000);
-  assert.equal(getEntryCandleBoundaryRetryDelayMs(Date.UTC(2026,11,10,7,49,59)),13_000);
+  assert.equal(getEntryCandleBoundaryRetryDelayMs(Date.UTC(2026,11,10,7,49,59)),11_000);
   assert.equal(getEntryCandleBoundaryRetryDelayMs(Date.UTC(2026,11,10,7,50,11)),299_000);
 });
 

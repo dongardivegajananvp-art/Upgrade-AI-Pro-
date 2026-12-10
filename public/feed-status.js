@@ -11,7 +11,7 @@ export function resolveFeedBanner(status = {}) {
   }
   if (socket === 'CONNECTED' && fresh > 0) {
     return {
-      text: 'FYERS CONNECTED · ' + fresh + (active > 0 ? '/' + active : '') + ' F&O TICKS FRESH · INDEX ENGINE ' + (status.indexEngine?.enabled ? 'ON' : 'OFF'),
+      text: 'FYERS CONNECTED · ' + (active > 0 && fresh <= active ? fresh + '/' + active : fresh + ' F&O TICKS FRESH' + (active > 0 ? ' · ' + active + ' ROTATION SYMBOLS' : '')) + ' · INDEX ENGINE ' + (status.indexEngine?.enabled ? 'ON' : 'OFF'),
       state: 'connected'
     };
   }

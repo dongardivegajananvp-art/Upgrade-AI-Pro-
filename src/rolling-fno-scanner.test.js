@@ -63,7 +63,9 @@ test('rolling leaderboard excludes stale and old-session observations from live 
 test('invalid-price observations cannot crowd valid stocks out of the rolling Top 5',()=>{
   const now=Date.parse('2026-11-23T05:00:00Z');
   const rows=[
-    {symbol:'NSE:INVALID-EQ',price:0,changePercent:99},
+    {symbol:'NSE:ZERO-EQ',price:0,changePercent:99},
+    {symbol:'NSE:NULL-EQ',price:null,changePercent:98},
+    {symbol:'NSE:BAD-EQ',price:'not-a-price',changePercent:97},
     ...Array.from({length:6},(_,i)=>({symbol:`NSE:VALID${i}-EQ`,price:100+i,changePercent:10-i}))
   ];
   const ticks=new Map(rows.map(row=>[row.symbol,{...row,exchangeTime:now/1000,receivedAt:now}]));

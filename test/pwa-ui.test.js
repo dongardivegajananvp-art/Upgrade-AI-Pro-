@@ -289,7 +289,7 @@ test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', ()
   assert.equal(view.mode, 'MARKET_CLOSED_NO_SNAPSHOT');
   assert.match(app, /if \(!isNseRegularSession\(Date\.now\(\)\)\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
   assert.match(app, /const nseSessionOpen = isNseRegularSession\(Date\.now\(\)\)/);
-  assert.match(app, /if \(nseSessionOpen && tick\?\.fresh\)/);
+  assert.match(app, /md\.socketStatus === 'CONNECTED' && freshFnoCount > 0/);
   assert.match(app, /if \(!nseSessionOpen\) \{/);
 });
 
@@ -588,6 +588,7 @@ test('stock and F&O feed status is independent of all index market data', () => 
   assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
   assert.match(app, /FYERS CONNECTED · ' \+ fresh \+ ' F&O TICKS FRESH · NSE ONLY/);
   assert.doesNotMatch(app, /INDEX ENGINE/);
+  assert.doesNotMatch(css, /\.indices\b|index-engine-control/);
   assert.match(app, /F&O FEED ACTIVE · ' \+ freshCount \+ ' FRESH OBSERVATIONS · TOP GAINERS BUILDING/);
   assert.match(app, /verified rolling Top 5 is not ready yet/);
 });

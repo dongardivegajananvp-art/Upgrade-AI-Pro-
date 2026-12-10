@@ -365,15 +365,27 @@ export function detectDayHighLowRetest(rows) {
   const day=rows.filter(c=>istDayKey(number(c.time))===key);
   if(day.length<4)return null;
   const last=day.at(-1),prior=day.slice(0,-1);
+
+  // A direct completed-candle close through the established session extreme
+  // is independently valid. Retest is an alternate confirmation, not a gate.
+  const establishedHigh=Math.max(...prior.map(c=>number(c.high)));
+  if(number(last.close)>establishedHigh)
+    return candidate('DAY_HIGH_LOW_BREAK_RETEST','LONG',establishedHigh,last,{pattern:'DIRECT_DAY_HIGH_BREAKOUT'});
+
+  const establishedLow=Math.min(...prior.map(c=>number(c.low)));
+  if(number(last.close)<establishedLow)
+    return candidate('DAY_HIGH_LOW_BREAK_RETEST','SHORT',establishedLow,last,{pattern:'DIRECT_DAY_LOW_BREAKDOWN'});
+
+  // Preserve the existing break -> retest -> reclaim/rejection route.
   for(let i=1;i<prior.length;i++){
     const level=Math.max(...day.slice(0,i).map(c=>number(c.high)));
     if(number(prior[i].close)>level&&number(last.low)<=level*1.002&&number(last.close)>level)
-      return candidate('DAY_HIGH_LOW_BREAK_RETEST','LONG',level,last);
+      return candidate('DAY_HIGH_LOW_BREAK_RETEST','LONG',level,last,{pattern:'DAY_HIGH_BREAK_RETEST'});
   }
   for(let i=1;i<prior.length;i++){
     const level=Math.min(...day.slice(0,i).map(c=>number(c.low)));
     if(number(prior[i].close)<level&&number(last.high)>=level*0.998&&number(last.close)<level)
-      return candidate('DAY_HIGH_LOW_BREAK_RETEST','SHORT',level,last);
+      return candidate('DAY_HIGH_LOW_BREAK_RETEST','SHORT',level,last,{pattern:'DAY_LOW_BREAK_RETEST'});
   }
   return null;
 }

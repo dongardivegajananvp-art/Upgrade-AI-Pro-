@@ -117,3 +117,12 @@ The follow-up deep code audit added these deterministic safeguards (PR #382):
 - Validation is evidence-based: CI runs the full test suite plus Redis 7 AOF restart proof and production dependency audit; Verify runs all-JavaScript syntax checks and the full test suite.
 
 These checks harden application data integrity; they do not establish live market feed continuity or trading profitability. Production live acceptance remains subject to current-session FYERS evidence. Real broker orders remain disabled.
+
+
+## Top Gainers ranking correction — 10 December 2026
+
+A further source audit found that the rolling leaderboard sorted rows by change percentage before the UI/store validated positive LTP. A malformed or zero-price row with a high percentage could therefore occupy one of the five leaderboard positions, then be removed downstream, leaving fewer than five visible cards even when valid ranked candidates existed below it.
+
+The leaderboard now rejects non-finite or non-positive prices before sorting and truncating to five, and normalizes accepted price/change-percent values. A regression test proves that an invalid 99% row cannot crowd valid candidates out of the five ranked results. This correction does not synthesize prices or relax exchange-time, same-session, freshness, or non-actionable restrictions.
+
+The durable EOD snapshot still depends on the server receiving a valid market-data observation during the session; Render Free does not guarantee a background process remains awake after the workstation becomes inactive. Live card population and EOD persistence must still be confirmed against a real NSE session.

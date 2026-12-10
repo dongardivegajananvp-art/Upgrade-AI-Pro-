@@ -33,6 +33,7 @@ import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
+import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
@@ -50,6 +51,23 @@ import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } 
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
+const fnoTopGainersStoreConfiguration = createFnoTopGainersStoreFromEnv(process.env);
+let lastSessionFnoTopGainersSnapshot = null;
+let fnoTopGainersSnapshotLastPersistAt = 0;
+let fnoTopGainersSnapshotPersistBusy = false;
+const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.store
+  ? fnoTopGainersStoreConfiguration.store.load().then(snapshot => {
+      lastSessionFnoTopGainersSnapshot = snapshot;
+      console.info('[FNO_TOP_GAINERS] durable last-session snapshot restore:', JSON.stringify({
+        restored: Boolean(snapshot), sessionDate: snapshot?.sessionDate || null,
+        itemCount: snapshot?.items?.length || 0, storage: 'UPSTASH_DURABLE'
+      }));
+      return snapshot;
+    }).catch(error => {
+      console.error('[FNO_TOP_GAINERS] durable snapshot restore failed:', String(error?.message || error).slice(0, 180));
+      return null;
+    })
+  : Promise.resolve(null);
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
 let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
@@ -1173,8 +1191,39 @@ function publishDurableEntryCandidates() {
   }
 }
 
+function persistVerifiedFnoTopGainers(market, now = Date.now()) {
+  const store = fnoTopGainersStoreConfiguration.store;
+  if (!store || fnoTopGainersSnapshotPersistBusy || !isNseRegularSession(now) || !isFnoMasterCurrent()) return;
+  if (now - fnoTopGainersSnapshotLastPersistAt < 15_000) return;
+  const fno = market?.fno || {};
+  const items = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
+  const maxAge = Number(fno.maxObservationAgeSeconds);
+  const sessionDate = getNseSessionDate(now);
+  if (fno.status !== 'ROTATING_LIVE_COVERAGE' || items.length !== 5 ||
+      !Number.isFinite(maxAge) || maxAge <= 0 ||
+      !items.every(item => item?.fresh === true && Number(item.ageSeconds) >= 0 &&
+        Number(item.ageSeconds) <= maxAge && Number(item.exchangeTime) > 0 &&
+        new Date(Number(item.exchangeTime) * 1000 + 19_800_000).toISOString().slice(0, 10) === sessionDate)) return;
+  fnoTopGainersSnapshotPersistBusy = true;
+  fnoTopGainersSnapshotLastPersistAt = now;
+  void store.save({
+    sessionDate, savedAt: now, universeCount: fno.universeCount,
+    observedCount: fno.observedCount, items
+  }).then(result => {
+    if (result.snapshot) lastSessionFnoTopGainersSnapshot = result.snapshot;
+    console.info('[FNO_TOP_GAINERS] verified rolling Top 5 snapshot persisted:', JSON.stringify({
+      saved: result.saved, sessionDate: result.snapshot?.sessionDate || sessionDate,
+      itemCount: result.snapshot?.items?.length || 0,
+      savedAt: result.snapshot?.savedAt || now, source: 'FYERS_EXCHANGE_TICKS'
+    }));
+  }).catch(error => {
+    console.error('[FNO_TOP_GAINERS] durable snapshot save failed:', String(error?.message || error).slice(0, 180));
+  }).finally(() => { fnoTopGainersSnapshotPersistBusy = false; });
+}
+
 function getSessionMarketData() {
   const market = getMarketData();
+  persistVerifiedFnoTopGainers(market);
   if (!isFnoMasterCurrent()) {
     market.fno = {
       ...market.fno,
@@ -1184,6 +1233,10 @@ function getSessionMarketData() {
       lastError:'Current IST session official FYERS NSE F&O master is pending or unavailable'
     };
   }
+  market.fno.lastSessionTopGainers = lastSessionFnoTopGainersSnapshot;
+  market.fno.topGainersSnapshotStorage = fnoTopGainersStoreConfiguration.store
+    ? 'UPSTASH_DURABLE'
+    : fnoTopGainersStoreConfiguration.reason;
   return updateActiveSetupLifecycle(market);
 }
 async function persistFyersAccessSession(reason='oauth-callback') {
@@ -1427,7 +1480,10 @@ const server = http.createServer(async (req,res) => {
   }
 
   if (url.pathname.startsWith('/api/execution/')) return send(res,410,{status:'BROKER_EXECUTION_DISABLED',reason:'FYERS is used only for live market data. Real orders are placed manually outside this app.',brokerOrderIntegration:false});
-  if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
+  if (req.method === 'GET' && url.pathname === '/api/market-data') {
+    await fnoTopGainersSnapshotRestorePromise;
+    return send(res,200,getSessionMarketData());
+  }
   if (req.method === 'GET' && url.pathname === '/api/paper-journal') {
     if (paperJournalRestorePromise) await paperJournalRestorePromise;
     const journal=paperJournal?.state()||null;
@@ -1739,6 +1795,7 @@ const server = http.createServer(async (req,res) => {
         marketSession:'NSE 09:15-15:30 Asia/Kolkata'
       });
     }
+    await fnoTopGainersSnapshotRestorePromise;
     const market = getSessionMarketData();
     const selectedUnderlyingFeed=assessFeed(market.selectedUnderlying);
     const activeFnoFreshCount=Number(market.fnoTickCoverage?.fresh)||0;

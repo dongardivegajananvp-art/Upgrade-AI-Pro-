@@ -27,6 +27,7 @@ test('workstation preferences reject non-NSE symbols and clamp corrupted viewpor
   assert.equal(state.symbol, null);
   assert.equal(state.chartInterval, '5m');
   assert.equal(state.chartZoom, 60);
+  assert.equal(normalizeWorkstationState({version:1,symbol:'NSE:ABC-EQ',chartZoom:null}).chartZoom, null);
   assert.equal(state.chartPan, 0);
   assert.equal(state.chartPriceZoom, 20);
   assert.equal(state.chartFollowLive, true);

@@ -38,7 +38,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v34/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -56,7 +56,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v34/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
@@ -75,7 +75,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v34/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -225,7 +225,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v34/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -309,7 +309,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v34/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -544,7 +544,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v34/);
 });
 
 
@@ -601,7 +601,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v34/);
 });
 
 
@@ -609,7 +609,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v33/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v34/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {
@@ -625,4 +625,16 @@ test('Top Gainers surfaces missing change-percent blocker even when fresh rotati
   const end=app.indexOf('function ',start+20);
   const flow=app.slice(start,end>start?end:start+5000);
   assert.match(flow,/fno\.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'[\s\S]*?labels\[fno\.status\][\s\S]*?rotationFreshCount > 0/);
+});
+
+
+test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(html, /id="paper-journal-panel"/);
+  assert.match(app, /firstFresh=.*fnoTickCoverage/);
+  assert.match(app, /addEventListener\('focus'/);
+  assert.match(server, /status:query\?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST'/);
+  assert.match(app, /paper-journal-panel/);
 });

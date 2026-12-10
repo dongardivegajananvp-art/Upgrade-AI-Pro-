@@ -18,22 +18,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Audit production dependency tree
         run: npm audit --omit=dev --audit-level=high
-      - name: Check JavaScript syntax
+      - name: Check syntax of every repository JavaScript file
         run: |
-          node --check server.js
-          node --check src/autonomous-entry-worker.js
-          node --check src/autonomous-entry-queue-store.js
-          node --check src/autonomous-entry-durable-worker.js
-          node --check src/active-setup-ledger-controller.js
-          node --check src/active-setup-ledger-store.js
-          node --check src/fyers-rest-safety-store.js
-          node --check src/api-access.js
-          node --check public/app.js
-          node --check src/fyers-market-socket.js
-          node --check src/fyers-rest.js
-          node --check src/fyers-symbol-master.js
-          node --check src/rolling-fno-scanner.js
-          node --check src/rolling-fno-strategy-engine.js
-          node --check src/option-selection.js
-          node --check src/strategy-engine.js
+          find . -type f -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -r -n1 node --check
       - run: npm test

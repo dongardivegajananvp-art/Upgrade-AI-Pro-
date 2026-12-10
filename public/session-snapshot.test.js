@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTopGainersSnapshot, resolveTopGainersView } from './session-snapshot.js';
+import { normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
 
 const exchangeTime = Math.floor(Date.UTC(2026, 11, 10, 4, 30, 0) / 1000);
 const snapshot = {

@@ -309,7 +309,7 @@ test('confirmed PE entry supports a bearish underlying with one bullish option c
     underlyingTick:{symbol:'NSE:ABC-EQ',price:139.8,exchangeTime:now/1000,receivedAt:now},
     optionCandles,
     optionTick:{symbol:contract.symbol,price:106.05,exchangeTime:now/1000,receivedAt:now},
-    contract,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now
+    contract,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now,requiredStrategy:'EMA20_EMA50_TREND'
   });
   assert.equal(result.status,'SETUP_CONFIRMED');
   assert.equal(result.strategy,'EMA20_EMA50_TREND');
@@ -483,7 +483,8 @@ test('15-minute opening range supports direct bullish and bearish breakouts with
   assert.equal(evaluated.strategy,'OPENING_RANGE_BREAKOUT');
   assert.equal(evaluated.pattern,'15M_OPENING_RANGE_DIRECT_BREAKOUT');
   assert.equal(evaluated.strategyLedger.length,10);
-  assert.ok(evaluated.strategyCandidates.every(item=>item.strategy==='OPENING_RANGE_BREAKOUT'));
+  assert.ok(evaluated.strategyCandidates.some(item=>item.strategy==='OPENING_RANGE_BREAKOUT'));
+  assert.ok(evaluated.strategyCandidates.some(item=>item.strategy==='DAY_HIGH_LOW_BREAK_RETEST'), 'independent direct day-high breakout must also remain visible');
 });
 
 test('Opening Range 15-minute retest validates quality on the original breakout candle, not the retest candle', () => {
@@ -921,6 +922,29 @@ function makeOptionPipelineFields(start, side='CE') {
   return {contract,optionCandles,optionTick:{symbol,price:106.05,exchangeTime:start/1+900,receivedAt:(start+900)*1000}};
 }
 
+test('end-to-end direct day-high breakout reaches fixed-risk plan without retest',()=>{
+  const start=Date.parse('2026-11-20T03:45:00Z')/1000, now=(start+1500)*1000;
+  const underlyingCandles=[
+    {time:start,open:100,high:101,low:99,close:100,volume:100},
+    {time:start+300,open:100,high:102,low:99.5,close:101.8,volume:200},
+    {time:start+600,open:101.7,high:102.5,low:101.4,close:102.2,volume:170},
+    {time:start+900,open:102.3,high:104,low:102.1,close:103.8,volume:220}
+  ];
+  const option=makeOptionPipelineFields(start+300,'CE');
+  option.optionTick={...option.optionTick,exchangeTime:now/1000,receivedAt:now};
+  const result=evaluateNineStrategies({
+    underlyingCandles,
+    underlyingTick:{symbol:'NSE:ABC-EQ',price:103.8,exchangeTime:now/1000,receivedAt:now},
+    ...option,now,researchEnabled:false
+  });
+  assert.equal(result.status,'SETUP_CONFIRMED',JSON.stringify(result));
+  assert.equal(result.strategy,'DAY_HIGH_LOW_BREAK_RETEST');
+  assert.equal(result.underlyingSide,'LONG');
+  assert.equal(result.optionSide,'CE');
+  assert.ok(result.rr>=2);
+  assertStaleOptionQuoteBlocks(underlyingCandles,'LONG','DAY_HIGH_LOW_BREAK_RETEST');
+});
+
 test('end-to-end day-high breakout/retest reaches fixed-risk plan with one completed option candle',()=>{
   const start=Date.parse('2026-11-20T03:45:00Z')/1000, now=(start+1500)*1000;
   const underlyingCandles=[
@@ -1063,7 +1087,7 @@ test('end-to-end flag price-breakout is independently selectable when continuati
   rows.push({time:start+16*300,open:109,high:110.5,low:108.8,close:110,volume:400});
   for(let i=0;i<12;i++){const close=108.5-i*.05;rows.push({time:start+(17+i)*300,open:close+.1,high:109.5,low:107.5,close,volume:400});}
   rows.push({time:start+29*300,open:111,high:113.5,low:110.8,close:113.2,volume:600});
-  const result=evaluateUnderlyingFixture(rows,'LONG');
+  const result=evaluateUnderlyingFixture(rows,'LONG','FLAG_BREAKOUT_PRICE_STRUCTURE');
   assert.equal(result.status,'SETUP_CONFIRMED',JSON.stringify(result));
   assert.equal(result.strategy,'FLAG_BREAKOUT_PRICE_STRUCTURE');
   assert.equal(result.optionSide,'CE');

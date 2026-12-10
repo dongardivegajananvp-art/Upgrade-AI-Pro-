@@ -565,3 +565,18 @@ test('a failed status poll is shown as a retrying status-check failure, not a fa
   assert.match(flow,/feed\.dataset\.state='stale'/);
   assert.doesNotMatch(flow,/BACKEND DISCONNECTED/);
 });
+
+
+test('stock option panel exposes exact subscription state, exchange tick age and candidate-based candle gate', () => {
+  assert.match(html, /id="option-feed-status"/);
+  assert.match(html, /id="option-exchange-age"/);
+  assert.match(html, /id="option-candle-gate"/);
+  const start=app.indexOf("const optionLtp = document.querySelector('#option-ltp');");
+  const end=app.indexOf('// Centralized dispatch:',start);
+  const flow=app.slice(start,end);
+  assert.match(flow,/optionSubscription\.symbol === selectedContractSymbol/);
+  assert.match(flow,/optionTick\.exchangeTime/);
+  assert.match(flow,/optionTick\.fresh \? 'FRESH · ' : 'STALE · '/);
+  assert.match(flow,/CANDIDATE-BASED · SEE SETUP STATE/);
+  assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
+});

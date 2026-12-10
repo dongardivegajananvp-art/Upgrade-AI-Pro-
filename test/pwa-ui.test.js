@@ -628,11 +628,18 @@ test('Top Gainers surfaces missing change-percent blocker even when fresh rotati
 });
 
 
-test('official NSE F&O stock list loads automatically on first workstation render', () => {
-  assert.match(app, /void runFnoSymbolSearch\(\);/);
-  assert.match(app, /fnoSearchInput\.addEventListener\('focus'/);
-  assert.match(app, /LOADING OFFICIAL NSE F&O STOCKS/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v36/);
+test('official NSE F&O search is type-to-search and never auto-lists all stocks', () => {
+  const start=app.indexOf('async function runFnoSymbolSearch()');
+  const end=app.indexOf('fnoSearchInput.addEventListener(\'input\'',start);
+  const flow=app.slice(start,end);
+  assert.match(flow,/if\(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
+  assert.match(flow,/fetch\('\/api\/fno\/search'\+\(query\?/);
+  assert.doesNotMatch(flow,/LOADING OFFICIAL NSE F&O STOCKS/);
+  assert.doesNotMatch(flow,/fnoSearchInput.addEventListener\('focus'/);
+  assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
+  assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
+  assert.doesNotMatch(bootstrap,/void loadSearch\(\);/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v36/);
 });
 
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {

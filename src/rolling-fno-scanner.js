@@ -43,13 +43,21 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
   const maxObservationAgeSeconds = Math.ceil(symbols.length / Math.max(1, slotCount)) * (rotationIntervalMs / 1000) + 60;
   const observed = [];
   const freshObserved = [];
+  let freshPriceTickCount = 0;
+  let freshWithoutChangePercentCount = 0;
   for (const symbol of symbols) {
     const tick = ticks.get(symbol);
-    if (!tick || !Number.isFinite(Number(tick.changePercent)) || !Number.isFinite(Number(tick.receivedAt)) ||
+    if (!tick || !Number.isFinite(Number(tick.receivedAt)) ||
         !Number.isFinite(Number(tick.exchangeTime)) || istDayKey(tick.exchangeTime) !== today) continue;
     const ageSeconds = Math.max(0, Math.floor((now - Number(tick.receivedAt)) / 1000));
     if (ageSeconds > maxObservationAgeSeconds) continue;
     const fresh = ageSeconds <= 10 && isFreshFnoTick(tick, now);
+    const hasChangePercent = tick.changePercent !== null && tick.changePercent !== undefined && !(typeof tick.changePercent === 'string' && tick.changePercent.trim() === '') && Number.isFinite(Number(tick.changePercent));
+    if (fresh && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0) {
+      freshPriceTickCount++;
+      if (!hasChangePercent) freshWithoutChangePercentCount++;
+    }
+    if (!hasChangePercent) continue;
     const row = { ...tick, fresh, ageSeconds };
     observed.push(row);
     if (fresh) freshObserved.push(row);
@@ -59,6 +67,8 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
   return {
     observedCount: observed.length,
     freshCount: freshObserved.length,
+    freshPriceTickCount,
+    freshWithoutChangePercentCount,
     universeCount: symbols.length,
     coverageComplete: symbols.length > 0 && observed.length === symbols.length,
     maxObservationAgeSeconds,

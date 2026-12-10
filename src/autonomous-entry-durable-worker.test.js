@@ -72,6 +72,18 @@ test('retry persists exact deadline and wakes only at that deadline', async()=>{
   assert.equal(calls.claim.length,2,'no Redis polling occurs before the scheduled retry deadline');
 });
 
+test('fresh completed-candle retry preserves the full boundary-aligned delay', async()=>{
+  const delay=293_000;
+  const {worker,calls,events}=harness({processResult:{status:'WAITING_FOR_FRESH_COMPLETED_CANDLE',retryable:true,retryAfterMs:delay,reason:'wait for next verified completed candle'}});
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.retry.length,1);
+  assert.equal(calls.retry[0].nextAttemptAt,1_796_287_793_000);
+  assert.ok(events.some(row=>row[0]==='timer'&&row[1].delay===delay),'durable retry must preserve the full next-candle delay rather than truncate it to the generic retry cap');
+});
+
 test('option breakout retries are durably bounded to five seconds to avoid Redis claim churn', async()=>{
   const {worker,calls,events}=harness({processResult:{status:'WAITING_FOR_OPTION_BREAKOUT',retryable:true,retryAfterMs:1_000,reason:'waiting for option breakout'}});
   worker.start();

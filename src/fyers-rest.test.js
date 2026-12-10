@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
+import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
   assert.equal(validateNseSymbol('NSE:SBIN-EQ'), true);
@@ -363,4 +364,18 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
   assert.equal(getRestDiagnostics(now).cooldownUntil,firstUntil);
   assert.equal(getRestSafetyState(now).cooldownUntil,firstUntil);
   assert.equal(restoreRestSafetyState({cooldownUntil:now-1},now),false);
+});
+
+
+test('stale completed Entry candles defer durable retries until the next 5m boundary plus settle time',()=>{
+  const now=Date.UTC(2026,11,10,7,45,17); // 13:15:17 IST
+  assert.equal(getEntryCandleBoundaryRetryDelayMs(now),293_000);
+  assert.equal(getEntryCandleBoundaryRetryDelayMs(Date.UTC(2026,11,10,7,49,59)),11_000);
+  assert.equal(getEntryCandleBoundaryRetryDelayMs(Date.UTC(2026,11,10,7,50,11)),299_000);
+});
+
+test('only the exact stale completed-candle condition uses boundary-aligned retry',()=>{
+  assert.equal(isStaleCompletedEntryCandleError('Latest completed FYERS Entry 5-minute candle is stale or out of sequence; ageSeconds=318'),true);
+  assert.equal(isStaleCompletedEntryCandleError('FYERS REST rate limit'),false);
+  assert.equal(isStaleCompletedEntryCandleError('Entry history requires at least 50 completed candles'),false);
 });

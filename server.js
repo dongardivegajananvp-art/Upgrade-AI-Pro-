@@ -2342,6 +2342,8 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
       scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
+      workerRestartAllowed:activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' || (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && Boolean(autonomousEntryWorker)),
       ledgerRestoreRetryable:activeSetupLedgerRestoreRetryable,
       ledgerRestoreRetryAt:activeSetupLedgerRestoreRetryAt
     };
@@ -2359,6 +2361,14 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('RESTORE_DURABLE_LEDGER')) {
       initializeDurableActiveSetupLedger();
       console.warn('[RUNTIME_SUPERVISOR] transient durable Active Setup Ledger restore retried');
+    }
+    if(actions.includes('RESTART_ENTRY_WORKER')) {
+      if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' && durableAutonomousEntryWorker?.snapshot().status==='STOPPED') {
+        durableAutonomousEntryWorker.start();
+      } else if (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && autonomousEntryWorker?.snapshot().status==='STOPPED') {
+        autonomousEntryWorker.start();
+      }
+      console.warn('[RUNTIME_SUPERVISOR] stopped Entry worker restart checked');
     }
   },
   intervalMs:15_000,

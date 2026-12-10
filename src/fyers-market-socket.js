@@ -438,7 +438,7 @@ function accept(item) {
         fresh: isFresh(tick),
         selectedUnderlying: symbol === selectedUnderlyingSymbol,
         selectedOption: symbol === selectedOptionSymbol,
-        setupEvaluationPinnedOption:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins).includes(symbol),
+        setupEvaluationPinnedOption:isSetupEvaluationPinnedOptionSymbol({symbol,setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)}),
         activeTradeOption:activeTradeOptionSymbols.includes(symbol)
       }));
     }

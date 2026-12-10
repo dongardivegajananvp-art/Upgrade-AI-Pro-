@@ -55,6 +55,7 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
 let chartCandles = [];
 let chartInterval = '5m';
 let chartLiveCandle = null;
+let chartRenderFramePending = false;
 let chartHistoryRefreshAt = 0;
 let chartHistoryRefreshRunning = false;
 let chartViewMode = 'UNDERLYING';
@@ -244,14 +245,30 @@ async function submitPaperAction(setup,action,button){
   const note=document.createElement('div');note.textContent='PAPER ONLY · '+button.title;note.style.cssText='font-size:10px;color:#ffbd83;margin-top:5px;';button.parentNode?.append(note);
  }
 }
+
+function renderSelectedPaperOrderButton(){
+ const button=document.getElementById('paper-order-button');if(!button)return;
+ const setup=activeSetups.find(row=>row&&row.status==='ACTIVE'&&row.underlying===selectedSymbol&&row.contract===selectedContractSymbol);
+ const journal=paperJournalCache?.journal;
+ const trade=setup?(journal?.trades||[]).find(row=>row.setupId===setup.id):null;
+ button.disabled=!journal?.ready||!setup||Boolean(trade&&trade.status!=='OPEN');
+ if(!journal?.ready)button.textContent='PAPER ORDER · JOURNAL RESTORING';
+ else if(!selectedContractSymbol)button.textContent='PAPER ORDER · VERIFY OPTION';
+ else if(!setup)button.textContent='WAITING FOR ACTIVE PAPER SETUP';
+ else if(trade?.status==='OPEN')button.textContent='PAPER SELL · EXIT';
+ else if(trade)button.textContent='PAPER TRADE CLOSED';
+ else button.textContent='PAPER BUY · ENTER';
+ button.title=setup?'Paper action uses this exact retained setup and server-verified fresh option quote.':'Paper order is available only for the exact active strategy setup and verified option contract.';
+ button.onclick=setup&&journal?.ready&&(!trade||trade.status==='OPEN')?()=>void submitPaperAction(setup,trade?.status==='OPEN'?'exit':'enter',button):null;
+}
 function renderActiveSetups(){
  ensureActiveSetupSessionDate();
  let panel=document.getElementById('active-setups-panel');
  if(!panel){panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling);}
  panel.replaceChildren();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  REAL ORDERS · OUTSIDE APP ONLY';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
- if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);return;}
+ const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
+ if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
   const title=document.createElement('strong');title.textContent=(row.underlying||'NSE STOCK')+' · '+(row.optionSide||'OPTION')+(row.strike?' '+showNumber(row.strike,2):'')+' · '+(row.contract||'OPTION');
@@ -268,6 +285,7 @@ function renderActiveSetups(){
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
   card.append(title,status,levels,observed,paperAction,view);panel.append(card);
  }
+ renderSelectedPaperOrderButton();
 }
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
@@ -1240,7 +1258,7 @@ function ensureChartControls(area) {
     follow.style.color = chartFollowLive ? '#8cf0d4' : '#dceaff';
   }
 }
-function renderChartViewport() {
+function renderChartViewportNow() {
   const area = document.querySelector('#chart-area');
   // Never replace the loading/error state with a live-only chart. A live tick is
   // not a substitute for verified completed FYERS history, especially on indices.
@@ -1276,6 +1294,7 @@ function renderChartViewport() {
   const highs=visible.map(c=>Number(c.high)), lows=visible.map(c=>Number(c.low));
   const max=Math.max(...highs,...optionPriceLevels),min=Math.min(...lows,...optionPriceLevels),range=Math.max(max-min,0.000001);
   const pad=range*.08, center=(max+min)/2, span=(range+pad*2)/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
+  svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const y=p=>top+(ceiling-p)/span*plotH;
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
   for(let i=0;i<=4;i++){
@@ -1293,11 +1312,13 @@ function renderChartViewport() {
     if (Number.isFinite(livePrice) && livePrice>0) {
       const liveY=y(livePrice);
       const liveLine=document.createElementNS(ns,'line');
+      liveLine.dataset.livePriceLine='true';
       liveLine.setAttribute('x1',left);liveLine.setAttribute('x2',left+plotW);
       liveLine.setAttribute('y1',liveY);liveLine.setAttribute('y2',liveY);
       liveLine.setAttribute('stroke','#7bd8ff');liveLine.setAttribute('stroke-width','1.8');
       liveLine.setAttribute('stroke-dasharray','7 4');liveLine.setAttribute('opacity','.95');svg.append(liveLine);
       const liveLabel=document.createElementNS(ns,'text');
+      liveLabel.dataset.livePriceLabel='true';
       liveLabel.setAttribute('x',left+plotW+10);liveLabel.setAttribute('y',liveY-7);
       liveLabel.setAttribute('fill','#7bd8ff');liveLabel.setAttribute('font-size','13');
       liveLabel.setAttribute('font-weight','900');liveLabel.textContent='LIVE '+showNumber(livePrice);svg.append(liveLabel);
@@ -1333,12 +1354,14 @@ function renderChartViewport() {
       guide.setAttribute('x1',x);guide.setAttribute('x2',x);guide.setAttribute('y1',top);guide.setAttribute('y2',top+plotH);
       guide.setAttribute('stroke','#55c8ff');guide.setAttribute('stroke-width','2');guide.setAttribute('stroke-dasharray','7 6');guide.setAttribute('opacity','.85');svg.append(guide);
     }
-    const wick=document.createElementNS(ns,'line');wick.setAttribute('x1',x);wick.setAttribute('x2',x);wick.setAttribute('y1',y(Number(c.high)));wick.setAttribute('y2',y(Number(c.low)));wick.setAttribute('stroke',isLive?'#7bd8ff':color);wick.setAttribute('stroke-width',isLive?'4':String(Math.max(1,xStep*.12)));
+    const wick=document.createElementNS(ns,'line');if(isLive){wick.dataset.liveCandleWick='true';svg.dataset.liveCandleTime=String(c.time);}wick.setAttribute('x1',x);wick.setAttribute('x2',x);wick.setAttribute('y1',y(Number(c.high)));wick.setAttribute('y2',y(Number(c.low)));wick.setAttribute('stroke',isLive?'#7bd8ff':color);wick.setAttribute('stroke-width',isLive?'4':String(Math.max(1,xStep*.12)));
     const body=document.createElementNS(ns,'rect'),bodyTop=y(Math.max(Number(c.open),Number(c.close))),bodyBottom=y(Math.min(Number(c.open),Number(c.close)));
+    if(isLive)body.dataset.liveCandleBody='true';
     body.setAttribute('x',x-Math.max(isLive?6:.5,xStep*(isLive?.39:.29)));body.setAttribute('y',bodyTop);body.setAttribute('width',Math.max(isLive?12:1,xStep*(isLive?.78:.58)));body.setAttribute('height',Math.max(3,bodyBottom-bodyTop));body.setAttribute('fill',color);
     if(isLive){body.setAttribute('stroke','#d8f5ff');body.setAttribute('stroke-width','2');body.setAttribute('filter','drop-shadow(0 0 7px #43bdff)');}
     const title=document.createElementNS(ns,'title');
     title.textContent=(isLive?'LIVE · ':'')+new Date((Number(c.time)+19800)*1000).toISOString().slice(0,16).replace('T',' ')+' IST · O '+showNumber(c.open)+' H '+showNumber(c.high)+' L '+showNumber(c.low)+' C '+showNumber(c.close)+' · Vol '+showNumber(c.volume,0);
+    if(isLive)title.dataset.liveCandleTitle='true';
     body.append(title);svg.append(wick,body);
     if(isLive){
       const tag=document.createElementNS(ns,'text');tag.setAttribute('x',x);tag.setAttribute('y',top+18);tag.setAttribute('text-anchor','middle');tag.setAttribute('font-size','15');tag.setAttribute('font-weight','900');tag.setAttribute('fill','#7bd8ff');tag.textContent='LIVE';svg.append(tag);
@@ -1715,6 +1738,33 @@ async function loadOptionChain(symbol, underlyingPrice, timestamp = '', selectio
     }
   }
 }
+function updateLiveCandleGraphics() {
+  const svg=document.querySelector('#chart-area')?.querySelector('svg');
+  if(!svg||!chartLiveCandle||String(chartLiveCandle.time)!==svg.dataset.liveCandleTime)return false;
+  const top=Number(svg.dataset.chartTop),plotH=Number(svg.dataset.chartPlotHeight),ceiling=Number(svg.dataset.chartCeiling),floor=Number(svg.dataset.chartFloor),span=Number(svg.dataset.chartSpan);
+  if(![top,plotH,ceiling,floor,span].every(Number.isFinite)||span<=0)return false;
+  const y=price=>top+(ceiling-price)/span*plotH,c=chartLiveCandle;
+  const open=Number(c.open),high=Number(c.high),low=Number(c.low),close=Number(c.close);
+  if(![open,high,low,close].every(value=>Number.isFinite(value)&&value>0)||high>ceiling||low<floor)return false;
+  const wick=svg.querySelector('[data-live-candle-wick]'),body=svg.querySelector('[data-live-candle-body]'),title=svg.querySelector('[data-live-candle-title]');
+  if(!wick||!body||!title)return false;
+  const bodyTop=y(Math.max(open,close)),bodyBottom=y(Math.min(open,close));
+  wick.setAttribute('y1',String(y(high)));wick.setAttribute('y2',String(y(low)));
+  body.setAttribute('y',String(bodyTop));body.setAttribute('height',String(Math.max(3,bodyBottom-bodyTop)));
+  body.setAttribute('fill',close>=open?'#32c48d':'#ef6b73');
+  title.textContent='LIVE · '+new Date((Number(c.time)+19800)*1000).toISOString().slice(0,16).replace('T',' ')+' IST · O '+showNumber(open)+' H '+showNumber(high)+' L '+showNumber(low)+' C '+showNumber(close)+' · Vol '+showNumber(c.volume,0);
+  const line=svg.querySelector('[data-live-price-line]'),label=svg.querySelector('[data-live-price-label]');
+  if(line){line.setAttribute('y1',String(y(close)));line.setAttribute('y2',String(y(close)));}
+  if(label){label.setAttribute('y',String(y(close)-7));label.textContent='LIVE '+showNumber(close);}
+  return true;
+}
+function renderChartViewport() {
+  if(chartLiveCandle&&!chartFollowLive)return;
+  if(updateLiveCandleGraphics())return;
+  if(chartRenderFramePending)return;
+  chartRenderFramePending=true;
+  requestAnimationFrame(()=>{chartRenderFramePending=false;renderChartViewportNow();});
+}
 function renderOptionStrikes(underlyingPrice) {
   const select = document.querySelector('#strike-select');
   select.replaceChildren();
@@ -1906,7 +1956,7 @@ async function autoSelectDirectionalOption(optionSide) {
   const status=document.querySelector('#option-status');
   const expiry=document.querySelector('#expiry-select').value;
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
-  renderOptionIdentity(null,requestedUnderlying);
+  renderOptionIdentity(null,requestedUnderlying);renderSelectedPaperOrderButton();
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='AUTO'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent='AUTO-SELECTING '+optionSide+' · VERIFYING FYERS MASTER';
   let retryStatus=0;
@@ -1920,7 +1970,7 @@ async function autoSelectDirectionalOption(optionSide) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||selectedOptionSide!==requestedSide||document.querySelector('#expiry-select').value!==expiry)return;
     if(!response.ok||result.status!=='AUTO_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason||'Automatic option selection failed');
     selectedContractSymbol=result.contract.symbol;
-    renderOptionIdentity(result.contract,requestedUnderlying);
+    renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger=null; setupRetryAfter=0; chartSetupLevels=null; renderChartViewport();
     const strikeSelect=document.querySelector('#strike-select');
@@ -1951,7 +2001,7 @@ async function selectOptionContract(symbol) {
   const requestedUnderlying=selectedSymbol,requestedSymbol=symbol;
   const status = document.querySelector('#option-status');
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
-  renderOptionIdentity(null,requestedUnderlying);
+  renderOptionIdentity(null,requestedUnderlying);renderSelectedPaperOrderButton();
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent = 'VERIFYING EXACT CONTRACT IN FYERS MASTER';
   let retryStatus=0;
@@ -1964,7 +2014,7 @@ async function selectOptionContract(symbol) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||document.querySelector('#strike-select').value!==requestedSymbol)return;
     if (!response.ok || result.status !== 'CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason || 'Contract master verification failed');
     selectedContractSymbol = result.contract.symbol;
-    renderOptionIdentity(result.contract,requestedUnderlying);
+    renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger = null; setupRetryAfter = 0;
     chartSetupLevels = null; renderChartViewport();

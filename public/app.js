@@ -1291,10 +1291,10 @@ function renderChartViewportNow() {
     : [];
   const showOptionPriceLevels = chartViewMode === 'OPTION' && optionPriceLevels.length === 3;
   const left=76,right=92,top=chartSetupLevels&&!showOptionPriceLevels?118:28,bottom=100,plotW=1200-left-right,plotH=620-top-bottom;
-  svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const highs=visible.map(c=>Number(c.high)), lows=visible.map(c=>Number(c.low));
   const max=Math.max(...highs,...optionPriceLevels),min=Math.min(...lows,...optionPriceLevels),range=Math.max(max-min,0.000001);
   const pad=range*.08, center=(max+min)/2, span=(range+pad*2)/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
+  svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const y=p=>top+(ceiling-p)/span*plotH;
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
   for(let i=0;i<=4;i++){

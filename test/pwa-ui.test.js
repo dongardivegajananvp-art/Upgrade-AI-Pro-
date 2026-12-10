@@ -442,7 +442,7 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   assert.doesNotMatch(retainFlow,/row\.underlying===underlying/,'same-underlying independent contracts must not be suppressed');
   assert.doesNotMatch(app,/activeUnderlyings\.has\(item\.symbol\)/,'active setups must not suppress independent same-underlying candidate discovery');
   assert.doesNotMatch(retainFlow,/length\s*>=\s*2|Two verified setups are already active/,'verified setups must not be capped at two');
-  assert.match(server,/Ten independent NSE strategies/);
+  assert.match(server,/all ten named strategies in DETECTED or REJECTED status/);
   assert.doesNotMatch(server,/Nine underlying strategies only/);
   assert.match(app,/const nextCandidate=data\.top3\.find/);
   assert.match(app,/qualityScore!==null/);

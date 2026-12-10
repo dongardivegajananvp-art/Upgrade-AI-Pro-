@@ -47,7 +47,7 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
       strategy: 'DAY_HIGH_LOW_BREAK_RETEST',
       input: neutralPipeline(),
       status: 'REJECTED',
-      reason: /day-high.*break|day-high.*retest|day-high\/day-low/i
+      reason: /direct completed-candle close|optional retest/i
     },
     {
       strategy: 'DAY_LOW_REVERSAL_BREAKOUT',

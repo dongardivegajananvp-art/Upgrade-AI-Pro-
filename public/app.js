@@ -799,7 +799,7 @@ function renderMovers(fno, feedCoverage = {}) {
   } else if (view.mode === 'LAST_SESSION') {
     status.textContent = 'MARKET CLOSED · LAST SESSION TOP 5 · NOT LIVE';
   } else if (view.mode === 'LAST_OBSERVED') {
-    status.textContent = 'FYERS FEED STALE / DISCONNECTED · LAST OBSERVED TOP 5 · NOT LIVE';
+    status.textContent = 'FYERS TICKS AGED · LAST OBSERVED TOP 5 · NOT LIVE';
   } else {
     const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS', FRESH_TICKS_MISSING_CHANGE_PERCENT: 'FRESH FYERS TICKS · CHANGE % DATA MISSING' };
     const freshCount = Number(fno.freshCount) || 0;

@@ -778,7 +778,7 @@ export async function getFyersOptionChain(symbol, strikecount = 10, timestamp = 
   if (!validateNseSymbol(symbol)) throw new Error('A valid NSE underlying symbol is required');
   const count = Number(strikecount);
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error('Option-chain strike count must be from 1 to 50');
-  return fyersGet(DATA_BASE, '/options-chain-v3', { symbol, strikecount: count, timestamp, greeks: '0' }, REST_PRIORITY.OPTION_CHAIN, source);
+  return fyersGet(DATA_BASE, '/options-chain-v3', { symbol, strikecount: count, timestamp, greeks: '1' }, REST_PRIORITY.OPTION_CHAIN, source);
 }
 export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path = '/history', now = Date.now(), source = '') {
   const background = Number(priority) < REST_PRIORITY.CHART;

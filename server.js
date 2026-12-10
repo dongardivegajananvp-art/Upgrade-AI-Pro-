@@ -1417,13 +1417,12 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && url.pathname === '/api/fno/search') {
     if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'SYMBOL_MASTER_NOT_LOADED',results:[],reason:'Current-session official FYERS NSE F&O master is not verified'});
     const query=String(url.searchParams.get('q')||'').trim().toUpperCase().slice(0,40);
-    if (query.length < 2) return send(res,200,{status:'QUERY_TOO_SHORT',query,results:[]});
     const snapshot=getFnoUniverseSnapshot();
-    const results=(snapshot.universe||[])
-      .filter(item=>String(item.symbol||'').toUpperCase().includes(query)||String(item.name||'').toUpperCase().includes(query)||String(item.underlying||'').toUpperCase().includes(query))
-      .slice(0,20)
+    const matches=(snapshot.universe||[])
+      .filter(item=>!query||String(item.symbol||'').toUpperCase().includes(query)||String(item.name||'').toUpperCase().includes(query)||String(item.underlying||'').toUpperCase().includes(query));
+    const results=matches.slice(0,20)
       .map(item=>({symbol:item.symbol,name:item.name||item.underlying||item.symbol,underlying:item.underlying}));
-    return send(res,200,{status:'OFFICIAL_FNO_MASTER_MATCHES',query,universeCount:snapshot.universe?.length||0,resultCount:results.length,results});
+    return send(res,200,{status:query?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST',query,universeCount:snapshot.universe?.length||0,resultCount:results.length,results});
   }
 
   if (url.pathname.startsWith('/api/execution/')) return send(res,410,{status:'BROKER_EXECUTION_DISABLED',reason:'FYERS is used only for live market data. Real orders are placed manually outside this app.',brokerOrderIntegration:false});

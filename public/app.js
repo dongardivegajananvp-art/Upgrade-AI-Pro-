@@ -5,8 +5,35 @@ import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
 import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
+import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
+const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
+function readWorkstationState() {
+  try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
+  catch { return null; }
+}
+let workstationState = readWorkstationState();
+function saveWorkstationState() {
+  try {
+    const next = normalizeWorkstationState({
+      version: 1, symbol: selectedSymbol, chartInterval, indicators: chartIndicatorVisibility,
+      chartZoom, chartPan, chartPriceZoom, chartFollowLive
+    });
+    if (!next) return;
+    workstationState = next;
+    localStorage.setItem(WORKSTATION_STATE_KEY, JSON.stringify(next));
+  } catch {}
+}
+function applyWorkstationViewState() {
+  const state = workstationState;
+  if (!state || !chartCandles.length) return;
+  if (Number.isFinite(state.chartZoom)) chartZoom = Math.max(1, Math.min(state.chartZoom, Math.max(1, chartCandles.length / 8)));
+  const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
+  chartPan = state.chartFollowLive ? 0 : Math.max(0, Math.min(state.chartPan || 0, chartCandles.length - visibleCount));
+  chartPriceZoom = Math.max(.5, Math.min(state.chartPriceZoom || 1, 20));
+  chartFollowLive = state.chartFollowLive !== false;
+}
 let selectedSymbol = null;
 let selectedFeedRecoveryRunning = false;
 let selectedFeedRecoveryRetryAt = 0;
@@ -53,7 +80,7 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
   if(contractNode) contractNode.textContent=contract?.symbol || 'WAITING FOR VERIFIED OPTION CONTRACT';
 }
 let chartCandles = [];
-let chartInterval = '5m';
+let chartInterval = workstationState?.chartInterval || '5m';
 let chartLiveCandle = null;
 let chartRenderFramePending = false;
 let chartHistoryRefreshAt = 0;
@@ -62,12 +89,12 @@ let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
 let chartSetupLevels = null;
-const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwap: false, psar: false, bollinger: false };
-let chartZoom = 1;
-let chartPan = 0;
-let chartPriceZoom = 1;
+const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwap: false, psar: false, bollinger: false, ...(workstationState?.indicators || {}) };
+let chartZoom = workstationState?.chartZoom || 1;
+let chartPan = workstationState?.chartPan || 0;
+let chartPriceZoom = workstationState?.chartPriceZoom || 1;
 let chartGestureActive = false;
-let chartFollowLive = true;
+let chartFollowLive = workstationState?.chartFollowLive !== false;
 let chartLastTouchTap = 0;
 let setupEvaluationRunning = false;
 let setupEvaluationDone = false;
@@ -81,11 +108,11 @@ let researchContextRetryAt = 0;
 let lastUniverseScanRefresh = 0;
 let universeScanRunning = false;
 const chartIntervalSelect=document.querySelector('#chart-interval');
-if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
+if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartIntervalSelect.addEventListener('change',async()=>{
   const next=String(chartIntervalSelect.value||'5m').toLowerCase();
   if(!['5m','15m','1d'].includes(next)) { chartIntervalSelect.value=chartInterval; return; }
   if(chartViewMode!=='UNDERLYING'||!selectedSymbol) { chartIntervalSelect.value='5m'; return; }
-  const previous=chartInterval; chartInterval=next;
+  const previous=chartInterval; chartInterval=next; saveWorkstationState();
   const generation=++symbolSelectionGeneration, symbol=selectedSymbol;
   chartLiveCandle=null;
   document.querySelector('#chart-candle-status').textContent='LOADING COMPLETED FYERS '+chartInterval.toUpperCase()+' HISTORY · ENTRY LOGIC UNCHANGED';
@@ -93,7 +120,7 @@ if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
     const data=await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS '+chartInterval.toUpperCase()+' CHART HISTORY');
     if(selectedSymbol!==symbol||generation!==symbolSelectionGeneration||chartInterval!==next)return;
     if(!Array.isArray(data.candles)||!data.candles.length)throw new Error('No completed FYERS candles returned');
-    drawHistoryChart(data.candles);
+    drawHistoryChart(data.candles); applyWorkstationViewState(); saveWorkstationState();
     const title=document.querySelector('#symbol');
     if(title)title.textContent=symbol+' · FYERS HISTORY · '+data.candles.length+' COMPLETED '+chartInterval.toUpperCase()+' CANDLES';
     document.querySelector('#chart-candle-status').textContent='COMPLETED FYERS '+chartInterval.toUpperCase()+' HISTORY · ENTRY PIPELINE REMAINS 5m';
@@ -103,7 +130,7 @@ if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
     chartInterval=previous; chartIntervalSelect.value=previous;
     document.querySelector('#chart-candle-status').textContent='TIMEFRAME LOAD FAILED · '+String(error.message||'History unavailable')+' · NO TRADE';
   }
-});
+}); }
 
 function tickStatusText(md) {
   if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
@@ -944,7 +971,7 @@ async function refreshCompletedChartHistory(tokenStored) {
       chartPan = Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount));
     }
     try {
-      const snapshot = normalizeChartSnapshot({ symbol, savedAt: Date.now(), candles: chartCandles });
+      const snapshot = normalizeChartSnapshot({ symbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });
       if (snapshot) localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
     } catch {}
     if (!chartGestureActive) renderChartViewport();
@@ -1010,6 +1037,7 @@ async function selectSymbol(symbol, livePrice = null) {
   const selectionGeneration = ++symbolSelectionGeneration;
   optionSelectionGeneration++;
   selectedSymbol = symbol;
+  saveWorkstationState();
   selectedContractSymbol = null;
   renderOptionIdentity(null,symbol);
   optionChainRows = [];
@@ -1079,6 +1107,8 @@ async function selectSymbol(symbol, livePrice = null) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
 
     drawHistoryChart(data.candles);
+    applyWorkstationViewState();
+    saveWorkstationState();
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);
     title.textContent = symbol + ' · FYERS HISTORY · ' + (data.count ?? data.candles.length) + ' COMPLETED ' + chartInterval.toUpperCase() + ' CANDLES';
     await socketPinPromise;
@@ -1149,7 +1179,7 @@ function drawHistoryChart(candles) {
   chartPan = 0;
   if(chartViewMode==='UNDERLYING') {
     try {
-      const snapshot = normalizeChartSnapshot({ symbol: selectedSymbol, savedAt: Date.now(), candles: chartCandles });
+      const snapshot = normalizeChartSnapshot({ symbol: selectedSymbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });
       if (snapshot) localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
     } catch {}
   }
@@ -1158,24 +1188,28 @@ function drawHistoryChart(candles) {
 function restorePersistedChart() {
   try {
     const snapshot = normalizeChartSnapshot(JSON.parse(localStorage.getItem(CHART_SNAPSHOT_KEY) || 'null'));
-    if (!snapshot) return;
-    selectedSymbol = snapshot.symbol;
-    chartCandles = snapshot.candles;
-    // Cached history also opens on the most recent, readable session view.
-    chartZoom = Math.max(1, chartCandles.length / 75);
-    chartPan = 0;
-    chartRestoredFromCache = true;
-    const title = document.querySelector('#symbol');
-    if (title) title.textContent = selectedSymbol + ' · LAST 10 SESSIONS VERIFIED FYERS HISTORY · NOT LIVE';
-    const candleStatus = document.querySelector('#chart-candle-status');
-    if (candleStatus) candleStatus.textContent = 'LAST SESSION · VERIFIED FYERS 5-MIN CANDLES · NOT LIVE';
-    renderChartViewport();
-    renderLiveCandleSummary(null);
-    // A persisted chart is display-only. Re-pin its symbol to this server
-    // process immediately; waiting for a matching backend tick here deadlocks
-    // after a Render restart because the backend cannot emit that tick until
-    // the selected underlying has been pinned to the WebSocket slice.
-    void selectSymbol(snapshot.symbol);
+    const symbol = snapshot?.symbol || workstationState?.symbol || null;
+    if (!symbol || !/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)) return;
+    selectedSymbol = symbol;
+    chartInterval = snapshot?.interval || workstationState?.chartInterval || chartInterval;
+    if (chartIntervalSelect) chartIntervalSelect.value = chartInterval;
+    if (snapshot) {
+      chartCandles = snapshot.candles;
+      applyWorkstationViewState();
+      chartRestoredFromCache = true;
+      const title = document.querySelector('#symbol');
+      if (title) title.textContent = selectedSymbol + ' · CACHED VERIFIED FYERS HISTORY · NOT LIVE';
+      const candleStatus = document.querySelector('#chart-candle-status');
+      if (candleStatus) candleStatus.textContent = 'CACHED HISTORY · VERIFYING FRESH FYERS DATA · NOT LIVE';
+      renderChartViewport();
+      renderLiveCandleSummary(null);
+    } else {
+      const title = document.querySelector('#symbol');
+      if (title) title.textContent = selectedSymbol + ' · RESTORING VERIFIED FYERS HISTORY';
+    }
+    // Cached candles are display-only. Always re-pin the selected symbol and
+    // fetch fresh official history; cached data never restores live readiness.
+    void selectSymbol(symbol);
   } catch {}
 }
 function renderLiveCandleSummary(tick) {
@@ -1533,8 +1567,8 @@ function renderChartViewportNow() {
     const factor=event.deltaY<0?1.15:1/1.15;
     if(event.shiftKey||px>=left+plotW){
       chartPriceZoom=clamp(chartPriceZoom*factor,.5,20);
-      renderChartViewport();
-    }else zoomAt(chartZoom*factor,event.clientX);
+      renderChartViewport(); saveWorkstationState();
+    }else { zoomAt(chartZoom*factor,event.clientX); saveWorkstationState(); }
   },{passive:false});
   const pointers=new Map();
   let dragState=null,pinchState=null;
@@ -1550,6 +1584,7 @@ function renderChartViewportNow() {
       svg.style.transform='';
       pointers.clear();dragState=null;pinchState=null;
       zoomAt(requested,centerX);
+      saveWorkstationState();
       return;
     }
     if(dragState&&pointers.size===1){
@@ -1564,7 +1599,7 @@ function renderChartViewportNow() {
     }
     svg.style.transform='';
     pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
-    renderChartViewport();
+    renderChartViewport(); saveWorkstationState();
   };
   svg.addEventListener('pointerdown',event=>{
     if(event.pointerType==='mouse'&&event.button!==0)return;
@@ -2133,8 +2168,10 @@ const chartIndicatorInputs = [
 ];
 for (const [id, key] of chartIndicatorInputs) {
   const input = document.getElementById(id);
+  if (input) input.checked = Boolean(chartIndicatorVisibility[key]);
   input?.addEventListener('change', () => {
     chartIndicatorVisibility[key] = input.checked;
+    saveWorkstationState();
     if (chartCandles.length) renderChartViewport();
   });
 }

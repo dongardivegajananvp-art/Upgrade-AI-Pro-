@@ -422,7 +422,7 @@ test('autonomous Entry worker uses bounded fresh 5m history for underlying and e
 });
 
 test('live ticks never replace the chart loading or history-error state when completed history is absent', () => {
-  const start = app.indexOf('function renderChartViewport()');
+  const start = app.indexOf('function renderChartViewportNow()');
   const end = app.indexOf('\nfunction ', start + 10);
   assert.ok(start >= 0 && end > start, 'chart renderer is present');
   const renderer = app.slice(start, end);
@@ -700,7 +700,7 @@ test('paper order control replaces the disabled-order placeholder and binds only
   assert.match(app,/function renderSelectedPaperOrderButton\(\)/);
   assert.match(app,/row\.contract===selectedContractSymbol/);
   assert.match(app,/submitPaperAction\(setup,trade\?\.status==='OPEN'\?'exit':'enter',button\)/);
-  assert.match(app,/PAPER ORDERS ONLY · BROKER EXECUTION DISABLED/);
+  assert.match(app,/PAPER ORDERS ONLY · REAL ORDER ROUTING OFF/);
   assert.match(html,/All in-app orders are simulated paper trades/);
 });
 

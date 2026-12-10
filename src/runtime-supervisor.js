@@ -99,3 +99,8 @@ export function createRuntimeSupervisor({
 
   return Object.freeze({ start, stop, poll, snapshot: () => last });
 }
+
+export function isRetryableRuntimeDependencyError(error) {
+  const message=String(error?.message||error||'');
+  return /HTTP (408|425|429|5\d\d)|timed? ?out|timeout|fetch failed|ECONNRESET|ECONNREFUSED|EAI_AGAIN|network/i.test(message);
+}

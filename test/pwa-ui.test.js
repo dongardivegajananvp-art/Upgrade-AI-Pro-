@@ -58,7 +58,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v26/);
-  assert.match(serviceWorker, /paper-journal-view\\.js/);
+  assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
 test('top five gainers use distinct rank-based card colors', () => {
@@ -160,7 +160,7 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.match(server, /url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
   assert.match(app, /refreshPaperJournal/);
-  assert.match(app, /PAPER TRADING JOURNAL · NO REAL ORDERS/);
+  assert.match(app, /PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS/);
 });
 
 

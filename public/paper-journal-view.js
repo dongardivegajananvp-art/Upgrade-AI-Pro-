@@ -7,8 +7,8 @@ export function filterPaperTradesForNseSession(trades=[],sessionDate=getNseSessi
   const target=String(sessionDate||'');
   if(!target)return [];
   return (Array.isArray(trades)?trades:[]).filter(trade=>{
-    const entryDate=getNseSessionDate(trade?.entryAt)||String(trade?.sessionDate||'').slice(0,10);
-    return entryDate===target;
+    const entryDate=trade?.entryAt?getNseSessionDate(trade.entryAt):'';
+    return (entryDate||String(trade?.sessionDate||'').slice(0,10))===target;
   });
 }
 export function calculatePaperTradeAmounts(trade={}) {

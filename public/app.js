@@ -7,11 +7,6 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
-const labels = [
-  ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
-  ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
-  ['NSE:FINNIFTY-INDEX','finnifty','finnifty-change','finnifty-feed-age']
-];
 let selectedSymbol = null;
 let selectedFeedRecoveryRunning = false;
 let selectedFeedRecoveryRetryAt = 0;
@@ -29,9 +24,6 @@ let optionChainRetrySymbol = null;
 let optionChainRetryTimestamp = '';
 let optionChainRetryGeneration = 0;
 let refreshRunning = false;
-let indexScanRefreshRunning = false;
-let lastIndexScanRefresh = 0;
-let indexEngineUiEnabled = false;
 let chartRestoredFromCache = false;
 const TOP_GAINERS_SNAPSHOT_KEY = 'upgrade-ai-pro:last-session-top5:v1';
 const CHART_SNAPSHOT_KEY = 'upgrade-ai-pro:last-verified-chart:v1';
@@ -119,21 +111,15 @@ document.querySelectorAll('.indices article[data-symbol]').forEach(card => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
   });
 });
-function tickStatusText(md, freshCount) {
+function tickStatusText(md) {
   if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
-  if (!indexEngineUiEnabled) {
-    const fnoFreshCount = Number(md.fno?.freshCount) || 0;
-    if (md.socketStatus === 'CONNECTED' && fnoFreshCount > 0) {
-      return 'FYERS CONNECTED · ' + fnoFreshCount + ' F&O TICKS FRESH · INDEX ENGINE OFF';
-    }
-    if (md.socketStatus === 'CONNECTED') return 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS · INDEX ENGINE OFF';
-    if (md.socketStatus === 'CONNECTING') return 'FYERS WS CONNECTING · INDEX ENGINE OFF';
-    return 'FYERS STOCK FEED NOT VERIFIED · INDEX ENGINE OFF';
-  }
-  if (freshCount === 3 && md.socketStatus !== 'CONNECTED') return 'FYERS RECONNECTING · LAST TICKS NOT CONFIRMED';
-  if (freshCount > 0) return 'FYERS PARTIAL / STALE · ' + freshCount + '/3 INDEX TICKS FRESH';
-  return 'FYERS STALE · WAITING FOR FRESH EXCHANGE TICKS';
+  const fresh = Number(md.fno?.freshCount) || 0;
+  if (md.socketStatus === 'CONNECTED' && fresh > 0) return 'FYERS CONNECTED · ' + fresh + ' F&O TICKS FRESH · NSE ONLY';
+  if (md.socketStatus === 'CONNECTED') return 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS';
+  if (md.socketStatus === 'CONNECTING') return 'FYERS WS CONNECTING · STOCK FEED INITIALIZING';
+  return 'FYERS STOCK FEED NOT VERIFIED · NO ACTIONABLE DATA';
 }
+
 function retainSetupHistory(rows=[]) {
   // The panel is an active-risk monitor, not a closed-trade archive. Remove BOTH
   // terminal outcomes (SL and target) immediately and keep only today's ACTIVE rows.
@@ -319,143 +305,6 @@ function showNumber(value, digits=2) {
 function showExpiry(value) {
   const stamp=Number(value);
   return Number.isFinite(stamp)&&stamp>0?new Date((stamp+19800)*1000).toISOString().slice(0,10):'—';
-}
-
-function updateIndexEngineControls(engine={}) {
-  indexEngineUiEnabled=engine.enabled===true;
-  const button=document.querySelector('#index-engine-toggle');
-  const status=document.querySelector('#index-engine-status');
-  if(button) {
-    button.textContent=indexEngineUiEnabled?'STOP INDEX ENGINE':'START INDEX ENGINE';
-    button.setAttribute('aria-pressed',String(indexEngineUiEnabled));
-    button.disabled=button.dataset.busy==='true';
-  }
-  if(status) status.textContent=indexEngineUiEnabled
-    ?'ON · INDEX FEEDS AND SCANNER ACTIVE · STOCK ENGINE INDEPENDENT'
-    :'OFF · STOCK ENGINE RUNS CONTINUOUSLY';
-  const indexSearchButton=document.querySelector('#index-option-search-button');
-  if(indexSearchButton) indexSearchButton.disabled=!indexEngineUiEnabled;
-  const indexOptionControls=['#index-option-underlying','#index-ce-select','#index-pe-select','#index-option-expiry','#index-option-strike-search','#index-option-contract','#index-option-search-button'];
-  for(const selector of indexOptionControls) {
-    const control=document.querySelector(selector);
-    if(control) control.disabled=!indexEngineUiEnabled;
-  }
-  if(!indexEngineUiEnabled) {
-    indexOptionSelectedSymbol=null;
-    if(selectedSymbol&&selectedSymbol.endsWith('-INDEX')) {
-      selectedSymbol=null;chartCandles=[];chartLiveCandle=null;chartSetupLevels=null;
-      const title=document.querySelector('#symbol');
-      const area=document.querySelector('#chart-area');
-      if(title) title.textContent='SELECT A SYMBOL';
-      if(area) {
-        area.replaceChildren();
-        const empty=document.createElement('div');empty.className='chart-empty';
-        empty.textContent='Index Engine is OFF. Start it to load Index charts.';
-        area.append(empty);
-      }
-    }
-    const quote=document.querySelector('#index-option-ltp');
-    if(quote) quote.textContent='INDEX ENGINE OFF';
-    const optionStatus=document.querySelector('#index-option-status');
-    if(optionStatus) optionStatus.textContent='INDEX ENGINE OFF · START TO USE INDEX OPTIONS';
-  }
-}
-
-async function setIndexEngineEnabled(enabled) {
-  const button=document.querySelector('#index-engine-toggle');
-  if(button){button.disabled=true;button.dataset.busy='true';}
-  try {
-    const response=await fetch('/api/index-engine',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({enabled})});
-    const payload=await readJsonResponse(response,'INDEX ENGINE CONTROL');
-    if(!response.ok) throw new Error(payload.reason||payload.status||'Index Engine control failed');
-    updateIndexEngineControls(payload.indexEngine||{enabled});
-    if(!enabled) {
-      indexOptionSelectedSymbol=null;
-      document.querySelector('#index-option-ltp').textContent='INDEX ENGINE OFF';
-      document.querySelector('#index-option-status').textContent='INDEX ENGINE OFF · START TO USE INDEX OPTIONS';
-    }
-  } catch(error) {
-    const status=document.querySelector('#index-engine-status');
-    if(status) status.textContent='CONTROL FAILED · '+String(error.message||error).slice(0,100);
-  } finally {
-    if(button){button.dataset.busy='false';button.disabled=false;}
-  }
-}
-
-document.querySelector('#index-engine-toggle')?.addEventListener('click',()=>{
-  void setIndexEngineEnabled(!indexEngineUiEnabled);
-});
-
-async function refreshIndexStrategyScan() {
-  if(!indexEngineUiEnabled) return;
-  if(indexScanRefreshRunning) return;
-  indexScanRefreshRunning=true;
-  lastIndexScanRefresh=Date.now();
-  const status=document.querySelector('#index-strategy-status');
-  const container=document.querySelector('#index-strategy-results');
-  try {
-    const response=await fetch('/api/research/indices',{cache:'no-store'});
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.reason||'Index strategy scanner unavailable · HTTP '+response.status);
-    status.textContent=(data.freshIndexCount||0)+'/'+(data.totalIndexCount||3)+' INDEX TICKS FRESH · '+(data.scannerStatus||'UNKNOWN')+' · '+(data.marketSession||'UNKNOWN')+' · SHARED REST 2/MIN';
-    container.replaceChildren();
-    for(const row of data.scans||[]) {
-      const card=document.createElement('div');
-      card.style.cssText='padding:10px 0;border-top:1px solid #263951;font-size:12px;line-height:1.55;';
-      const title=document.createElement('strong');
-      title.textContent=(row.label||row.symbol)+' · '+(row.feedStatus==='FRESH'?'FRESH TICK':'STALE / MISSING TICK');
-      const result=document.createElement('div');
-      result.textContent=row.status==='UNDERLYING_SETUP_CONFIRMED'
-        ?(row.tradeStatus==='OPTION_CONFIRMATION_REQUIRED_NO_TRADE'
-          ?'UNDERLYING SETUP CONFIRMED · OPTION CHECK PENDING · NO TRADE'
-          :!row.scanCurrent?'PREVIOUS CANDLE SETUP · WAITING FOR LATEST 5M BAR · NO TRADE'
-            :row.feedStatus!=='FRESH'?'INDEX FEED STALE · NO TRADE'
-              :'UNDERLYING SETUP · NO TRADE')
-        :(row.status||'WAITING').replaceAll('_',' ');
-      result.style.cssText='font-weight:700;color:'+(row.status==='UNDERLYING_SETUP_CONFIRMED'&&row.tradeStatus!=='NO_TRADE'?'#72e5c0':'#dceaff')+';';
-      const detail=document.createElement('div');
-      detail.textContent='STRATEGY '+(row.strategy||'—')+' · SIDE '+(row.side||'—')+' · PRICE '+(row.tickFresh?'₹'+showNumber(row.tickPrice):'—');
-      const candle=document.createElement('div');
-      const candleTime=row.lastCompletedCandleTime?new Date(Number(row.lastCompletedCandleTime)*1000).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'—';
-      const scannedAt=row.lastScanAt?new Date(row.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'WAITING';
-      candle.textContent='COMPLETED 5M CANDLE '+candleTime+' · SCANNED '+scannedAt+' · CHECKS '+(row.strategyCheckCount||0)+'/10 · DAILY CONTEXT '+(row.dailyHistoryStatus||'WAITING')+' ('+(row.dailyCandleCount||0)+')';
-      const reason=document.createElement('small');
-      reason.className='empty-inline';
-      reason.textContent=row.reason||'Waiting for next verified completed 5-minute candle';
-      card.append(title,result,detail,candle,reason);
-      const details=document.createElement('details');
-      const summary=document.createElement('summary');
-      summary.textContent='TEN-STRATEGY LEDGER · '+(row.strategyLedger||[]).length+' RULES';
-      details.append(summary);
-      for(const entry of row.strategyLedger||[]) {
-        const line=document.createElement('div');
-        line.className='strategy-ledger-row';
-        const name=document.createElement('b');
-        name.textContent=(entry.strategy||'STRATEGY')+' · '+(entry.status||'UNKNOWN');
-        const why=document.createElement('small');
-        why.textContent=entry.reason||'No reason returned';
-        line.append(name,why);
-        details.append(line);
-      }
-      card.append(details);
-      container.append(card);
-    }
-    if(!(data.scans||[]).length) {
-      const empty=document.createElement('div');
-      empty.className='empty-inline';
-      empty.textContent=data.note||'No index scan records are available.';
-      container.append(empty);
-    }
-    const note=document.createElement('div');
-    note.className='empty-inline';
-    note.textContent='UNDERLYING SCAN ONLY · '+(data.scanReady?'3/3 FRESH INDEX FEED VERIFIED':'WAITING FOR 3/3 FRESH INDEX FEED')+' · OPTION CE/PE TICK + COMPLETED OPTION CANDLE REQUIRED BEFORE ANY TRADE · ORDERS DISABLED';
-    container.append(note);
-  } catch(error) {
-    status.textContent='INDEX TEN-STRATEGY SCAN UNAVAILABLE';
-    container.textContent=String(error.message||'Index strategy scanner unavailable');
-  } finally {
-    indexScanRefreshRunning=false;
-  }
 }
 
 async function refreshUniverseScan() {
@@ -706,7 +555,6 @@ async function refresh() {
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
-    updateIndexEngineControls(s.indexEngine||{enabled:false,status:'OFF'});
     const md = s.marketData || {};
     void restoreSelectedFeedPins(md);
     applyServerActiveSetups(md.activeSetups||[],md.activeSetupLedgerDurability?.status||'');
@@ -715,7 +563,6 @@ async function refresh() {
       void refreshPaperJournal();
     }
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
-    if(s.auth?.tokenStored && indexEngineUiEnabled && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();
     renderMovers(md.fno || {}, md.fnoTickCoverage || {});
     // Warm selected-stock 15m research context independently of option-feed readiness.
     // Entry waits for live option ticks; research warmup must not wait for Entry completion.
@@ -834,71 +681,20 @@ async function refresh() {
     }
     renderEntryEvaluationGate(md);
 
-    const indices = md.indices || {};
-    if (selectedSymbol && labels.some(([symbol]) => symbol === selectedSymbol)) {
-      const indexTick = indices[selectedSymbol];
-      chartLiveCandle = indexTick?.fresh ? indexTick.liveCandle || null : null;
-      if (!chartGestureActive) renderChartViewport();
-      renderLiveCandleSummary(indexTick || null);
-      const candleStatus = document.querySelector('#chart-candle-status');
-      if (candleStatus) candleStatus.textContent = indexTick?.fresh && chartLiveCandle
-        ? 'INDEX LIVE CANDLE · FYERS EXCHANGE TICK FRESH'
-        : 'INDEX HISTORY · WAITING FOR FRESH LIVE CANDLE';
-    }
     const nseSessionOpen = isNseRegularSession(Date.now());
-    let freshCount = 0;
-    for (const [symbol, priceId, changeId, ageId] of labels) {
-      const tick = indices[symbol];
-      const price = document.getElementById(priceId);
-      const change = document.getElementById(changeId);
-      const age = document.getElementById(ageId);
-      if (age) {
-        const receiptAge = tick ? Math.max(0, Math.floor((Date.now() - Number(tick.receivedAt)) / 1000)) : null;
-        const exchangeDelay = tick && Number.isFinite(Number(tick.exchangeReceiptDelayMs)) ? Math.round(Number(tick.exchangeReceiptDelayMs)) : null;
-        age.textContent = !nseSessionOpen ? 'MARKET CLOSED' : tick?.fresh ? `FRESH ${receiptAge}s ago · EXCH→RX ${exchangeDelay}ms` : tick ? `STALE ${receiptAge}s ago · EXCH→RX ${exchangeDelay===null?'UNKNOWN':exchangeDelay+'ms'}` : 'NO TICK';
-        age.dataset.state = tick?.fresh && nseSessionOpen ? 'fresh' : tick ? 'stale' : 'unknown';
-      }
-      if (nseSessionOpen && tick?.fresh) {
-        freshCount++;
-        price.textContent = showNumber(tick.price);
-        const points = tick.change != null && Number.isFinite(Number(tick.change)) ? Number(tick.change) : null;
-        const pct = tick.changePercent != null && Number.isFinite(Number(tick.changePercent)) ? Number(tick.changePercent) : null;
-        const pointsText = points === null ? 'POINTS UNAVAILABLE' : (points >= 0 ? '+' : '') + showNumber(points) + ' pts';
-        const pctText = pct === null ? 'CHANGE % UNAVAILABLE' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-        change.textContent = pointsText + ' · ' + pctText;
-        change.dataset.state = pct === null ? 'unknown' : pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
-        price.dataset.state = 'fresh';
-      } else if (tick) {
-        price.textContent = showNumber(tick.price);
-        const points = tick.change != null && Number.isFinite(Number(tick.change)) ? Number(tick.change) : null;
-        const pct = tick.changePercent != null && Number.isFinite(Number(tick.changePercent)) ? Number(tick.changePercent) : null;
-        const pointsText = points === null ? 'POINTS UNAVAILABLE' : (points >= 0 ? '+' : '') + showNumber(points) + ' pts';
-        const pctText = pct === null ? 'CHANGE % UNAVAILABLE' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-        change.textContent = (nseSessionOpen ? 'STALE · ' : 'MARKET CLOSED · LAST SESSION · ') + pointsText + ' · ' + pctText;
-        change.dataset.state = 'stale';
-        price.dataset.state = 'stale';
-      } else {
-        price.textContent = '—';
-        change.textContent = 'WAITING FOR FYERS TICK';
-        change.dataset.state = 'unknown';
-        price.dataset.state = 'unknown';
-      }
-    }
     const feed = document.querySelector('#feed');
+    const freshFnoCount = Number(md.fno?.freshCount) || 0;
     if (!nseSessionOpen) {
       feed.textContent = 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
       feed.dataset.state = 'stale';
-    } else if (md.socketStatus === 'CONNECTED' && freshCount === 3) {
-      feed.textContent = 'FYERS CONNECTED · 3/3 INDEX TICKS FRESH · NSE ONLY';
+    } else if (md.socketStatus === 'CONNECTED' && freshFnoCount > 0) {
+      feed.textContent = tickStatusText(md);
       feed.dataset.state = 'connected';
-    } else if (md.socketStatus === 'CONNECTED' && !indexEngineUiEnabled && Number(md.fno?.freshCount) > 0) {
-      feed.textContent = tickStatusText(md, freshCount);
-      feed.dataset.state = 'connected';
-    } else if (md.socketStatus === 'CONNECTED' || md.socketStatus === 'CONNECTING' || freshCount > 0 || (s.auth?.tokenStored && !['ERROR','DISCONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(md.socketStatus))) {
-      feed.textContent = tickStatusText(md, freshCount);
+    } else if (md.socketStatus === 'CONNECTED' || md.socketStatus === 'CONNECTING') {
+      feed.textContent = tickStatusText(md);
       feed.dataset.state = 'stale';
     } else {
-      feed.textContent = 'FYERS DISCONNECTED · NO VERIFIED LIVE TICK';
+      feed.textContent = 'FYERS DISCONNECTED · NO VERIFIED LIVE STOCK TICK';
       feed.dataset.state = 'disconnected';
     }
     const ws = md.socketDiagnostics || {};
@@ -1058,46 +854,7 @@ function renderMovers(fno, feedCoverage = {}) {
     container.append(button);
   });
 }
-async function selectIndexSymbol(symbol) {
-  if(!indexEngineUiEnabled) {
-    const status=document.querySelector('#index-engine-status');
-    if(status) status.textContent='INDEX ENGINE OFF · START IT TO OPEN INDEX CHARTS';
-    return;
-  }
-  userSelectedSymbol=true;chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
-  if (!['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'].includes(symbol)) return;
-  selectedSymbol = symbol; researchContextReadySymbol = null; researchContextRetryAt = 0; resetChartViewport(); selectedUnderlyingPrice = null; selectedContractSymbol = null; chartSetupLevels = null; setupOptionTrigger = null; setupRetryAfter = 0;
-  setupEvaluationDone = true; setupEvaluationRunning = false; chartLiveCandle = null; chartCandles = [];
-  const title=document.querySelector('#symbol'),area=document.querySelector('#chart-area');
-  title.textContent=symbol+' · LOADING VERIFIED FYERS INDEX HISTORY';
-  area.replaceChildren();
-  const loading=document.createElement('div');loading.className='chart-empty';
-  loading.textContent='Loading completed FYERS index candles. No synthetic candles are used.';area.append(loading);
-  for(const id of ['setup-entry','setup-sl','setup-target','setup-rr'])document.getElementById(id).textContent='—';
-  document.querySelector('#setup-state').textContent='INDEX CHART · OPTIONS STRATEGY NOT APPLICABLE';
-  document.querySelector('#option-status').textContent='INDEX SELECTED · OPTION CHAIN NOT APPLICABLE';
-  renderOptionIdentity(null,symbol);
-  document.querySelector('#option-ltp').textContent='—';document.querySelector('#option-quantity').textContent='—';
-  document.querySelector('#expiry-select').replaceChildren(new Option('—',''));
-  document.querySelector('#strike-select').replaceChildren(new Option('—',''));
-  document.querySelector('#research-status').textContent='INDEX VIEW · STOCK SETUP RESEARCH NOT RUN';
-  document.querySelector('#research-results').textContent='Select an NSE F&O gainer to run the ten-strategy research engine.';
-  renderLiveCandleSummary(null);
-  try {
-    await clearSelectedOption();
-    const data=chartInterval==='5m'?await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY'):await fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(chartInterval),'FYERS INDEX HISTORY');
-    if(!Array.isArray(data.candles)||!data.candles.length)throw new Error(data.reason||'Verified FYERS index history unavailable');
-    if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
-    drawHistoryChart(data.candles);selectedUnderlyingPrice=Number(data.candles.at(-1)?.close)||null;
-    title.textContent=`${symbol} · FYERS HISTORY · ${data.count} COMPLETED ${chartInterval.toUpperCase()} INDEX CANDLES`;
-    document.querySelector('#chart-candle-status').textContent='INDEX HISTORY · COMPLETED FYERS '+chartInterval.toUpperCase()+' CANDLES';
-  } catch(error) {
-    if(!indexEngineUiEnabled||selectedSymbol!==symbol)return;
-    area.replaceChildren();const note=document.createElement('div');note.className='chart-empty';
-    note.textContent=String(error.message||'Index history unavailable')+' · NO SYNTHETIC DATA';
-    area.append(note);title.textContent=symbol+' · INDEX HISTORY UNAVAILABLE';
-  }
-}
+
 async function readJsonResponse(response, endpoint) {
   try {
     return await response.json();
@@ -2310,90 +2067,6 @@ fnoSearchInput.addEventListener('keydown',event=>{
 renderActiveSetups();
 
 
-// Independent Index Option Search: official active contracts only. It does not
-// modify the selected stock or its existing Stock Option Search controls.
-const indexOptionUnderlying=document.querySelector('#index-option-underlying');
-const indexOptionSideButtons={CE:document.querySelector('#index-ce-select'),PE:document.querySelector('#index-pe-select')};
-const indexOptionExpiry=document.querySelector('#index-option-expiry');
-const indexOptionStrike=document.querySelector('#index-option-strike-search');
-const indexOptionContract=document.querySelector('#index-option-contract');
-const indexOptionStatus=document.querySelector('#index-option-status');
-let indexOptionSide='CE',indexOptionSelectedSymbol=null,indexOptionSearchGeneration=0;
-async function searchIndexOptionContracts(){
- if(!indexEngineUiEnabled)return;
- const generation=++indexOptionSearchGeneration;
- indexOptionStatus.textContent='SEARCHING CURRENT OFFICIAL FYERS MASTER';
- try{
-  const query=new URLSearchParams({underlying:indexOptionUnderlying.value,side:indexOptionSide,strike:indexOptionStrike.value.trim()});
-  if(indexOptionExpiry.value)query.set('expiry',indexOptionExpiry.value);
-  const response=await fetch('/api/index-option-contracts?'+query.toString(),{cache:'no-store'});
-  const payload=await readJsonResponse(response,'INDEX OPTION CONTRACT SEARCH');
-  if(generation!==indexOptionSearchGeneration)return;
-  if(!response.ok)throw new Error(payload.reason||'Official index option master unavailable');
-  indexOptionContract.replaceChildren();
-  if(!payload.contracts?.length){
-   indexOptionContract.append(new Option('NO ACTIVE CONTRACTS',''));
-   indexOptionStatus.textContent='NO ACTIVE CONTRACTS · '+payload.underlying+' · '+indexOptionSide;
-   indexOptionSelectedSymbol=null;
-   document.querySelector('#index-option-lot').textContent='—';
-   document.querySelector('#index-option-tick').textContent='—';
-   document.querySelector('#index-option-ltp').textContent='—';
-   return;
-  }
-  if(!indexOptionExpiry.value){
-   const dates=[...new Set(payload.contracts.map(c=>c.expiryDate))];
-   indexOptionExpiry.replaceChildren(new Option('ALL ACTIVE',''));
-   for(const day of dates)indexOptionExpiry.append(new Option(day,day));
-  }
-  for(const contract of payload.contracts){
-   const label=contract.expiryDate+' · '+contract.strike+' '+contract.side+' · LOT '+contract.lotSize+' · TICK '+contract.tickSize;
-   indexOptionContract.append(new Option(label,contract.symbol));
-  }
-  indexOptionStatus.textContent=payload.count+' OFFICIAL ACTIVE CONTRACTS · '+payload.underlying+' · '+indexOptionSide;
-  indexOptionContract.selectedIndex=0;
-  await selectIndexOptionContract(indexOptionContract.value,generation);
- }catch(error){
-  if(generation!==indexOptionSearchGeneration)return;
-  indexOptionContract.replaceChildren(new Option('CONTRACT SEARCH UNAVAILABLE',''));
-  indexOptionStatus.textContent='SEARCH UNAVAILABLE · '+String(error.message||'FYERS master unavailable');
- }
-}
-async function selectIndexOptionContract(symbol,generation=indexOptionSearchGeneration){
- if(!indexEngineUiEnabled||!symbol)return;
- try{
-  const response=await fetch('/api/select-index-option',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol})});
-  const payload=await readJsonResponse(response,'INDEX OPTION CONTRACT VERIFICATION');
-  if(generation!==indexOptionSearchGeneration||indexOptionContract.value!==symbol)return;
-  if(!response.ok||payload.status!=='INDEX_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED')throw new Error(payload.reason||'Contract verification failed');
-  indexOptionSelectedSymbol=payload.contract.symbol;
-  document.querySelector('#index-option-lot').textContent=showNumber(payload.contract.lotSize,0);
-  document.querySelector('#index-option-tick').textContent=showNumber(payload.contract.tickSize,4);
-  document.querySelector('#index-option-ltp').textContent='WAITING FOR FRESH FYERS TICK';
-  indexOptionStatus.textContent='OFFICIAL CONTRACT VERIFIED · '+payload.contract.symbol+' · '+(payload.subscription?.status||'SUBSCRIPTION REQUESTED');
- }catch(error){
-  if(generation!==indexOptionSearchGeneration)return;
-  indexOptionSelectedSymbol=null;
-  document.querySelector('#index-option-ltp').textContent='—';
-  indexOptionStatus.textContent='CONTRACT NOT VERIFIED · '+String(error.message||'No action');
- }
-}
-async function refreshIndexOptionQuote(){
- if(!indexEngineUiEnabled||!indexOptionSelectedSymbol)return;
- try{
-  const response=await fetch('/api/index-option-quote?symbol='+encodeURIComponent(indexOptionSelectedSymbol),{cache:'no-store'});
-  const payload=await response.json();
-  if(indexOptionSelectedSymbol!==payload.contract?.symbol)return;
-  const tick=payload.tick;
-  document.querySelector('#index-option-ltp').textContent=payload.status==='FRESH'&&tick?.fresh
-   ?'₹'+showNumber(tick.price,2):payload.status==='STALE'?'STALE · NO TRADE':'WAITING FOR FRESH TICK';
- }catch{}
-}
-indexOptionSideButtons.CE.addEventListener('click',()=>{indexOptionSide='CE';indexOptionSideButtons.CE.classList.add('active');indexOptionSideButtons.PE.classList.remove('active');void searchIndexOptionContracts();});
-indexOptionSideButtons.PE.addEventListener('click',()=>{indexOptionSide='PE';indexOptionSideButtons.PE.classList.add('active');indexOptionSideButtons.CE.classList.remove('active');void searchIndexOptionContracts();});
-document.querySelector('#index-option-search-button').addEventListener('click',()=>{if(indexEngineUiEnabled)void searchIndexOptionContracts();});
-indexOptionUnderlying.addEventListener('change',()=>{indexOptionExpiry.replaceChildren(new Option('ALL ACTIVE',''));void searchIndexOptionContracts();});
-indexOptionExpiry.addEventListener('change',()=>void searchIndexOptionContracts());
-indexOptionContract.addEventListener('change',()=>{if(indexEngineUiEnabled)void selectIndexOptionContract(indexOptionContract.value);});
 const chartIndicatorInputs = [
   ['chart-indicator-ema20', 'ema20'],
   ['chart-indicator-ema50', 'ema50'],
@@ -2409,5 +2082,3 @@ for (const [id, key] of chartIndicatorInputs) {
     if (chartCandles.length) renderChartViewport();
   });
 }
-let indexOptionQuoteRefreshAt=0;
-setInterval(()=>{if(indexOptionSelectedSymbol&&Date.now()-indexOptionQuoteRefreshAt>=2500){indexOptionQuoteRefreshAt=Date.now();void refreshIndexOptionQuote();}},2500);

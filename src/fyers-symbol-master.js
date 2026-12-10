@@ -39,7 +39,7 @@ function expiryDay(value) {
   const epoch = expiryEpoch(value);
   return epoch ? new Date(epoch * 1000 + 19800000).toISOString().slice(0, 10) : '';
 }
-const NSE_INDEX_FNO_UNDERLYINGS = new Set(['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50']);
+const NON_STOCK_FNO_UNDERLYINGS = new Set(['BANKNIFTY','FINNIFTY','MIDCPNIFTY','NIFTY','NIFTYFPI','NIFTYNXT50']);
 function normaliseUnderlying(value) {
   return String(value || '').trim().toUpperCase().replace(/^NSE:/, '').replace(/-EQ$/, '').replace(/-INDEX$/, '');
 }

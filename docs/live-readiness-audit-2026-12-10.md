@@ -103,3 +103,17 @@ The probe still consumes the ordinary global two-request/minute and six-request/
 Code-level readiness: improvements are covered by CI/Verify before merge.
 Production live readiness: NOT YET CERTIFIED until the market-session gates above are evidenced after deployment.
 Order mode: PAPER ONLY; broker orders DISABLED.
+
+
+## Post-audit hardening addendum — 10 December 2026
+
+The follow-up deep code audit added these deterministic safeguards (PR #382):
+
+- Paper entry and manual paper exit independently verify that the fresh FYERS quote symbol is the exact retained option contract, in addition to the server route's contract check.
+- Paper trade creation validates NSE equity/option symbol shape and a real ISO NSE session date.
+- Durable paper journal restore rejects invalid/mismatched paper IDs, non-NSE symbols, invalid session dates, broker/order state, unsupported fill models, non-integer quantities, invalid option-side identity, fixed-risk plans below 2R, inconsistent open/closed exit fields, and PnL inconsistent with recorded entry/exit prices.
+- Regression tests cover mismatched quote symbols and corrupted durable records.
+- Verify workflow now syntax-checks every repository JavaScript file, not only a hand-maintained subset.
+- Validation is evidence-based: CI runs the full test suite plus Redis 7 AOF restart proof and production dependency audit; Verify runs all-JavaScript syntax checks and the full test suite.
+
+These checks harden application data integrity; they do not establish live market feed continuity or trading profitability. Production live acceptance remains subject to current-session FYERS evidence. Real broker orders remain disabled.

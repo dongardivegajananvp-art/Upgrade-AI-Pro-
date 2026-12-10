@@ -7,7 +7,7 @@ import { assessFeed } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -723,6 +723,7 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
   const market = getMarketData(now);
   // Stock candidates are gated by their own fresh tick and completed candles;
+  // index-feed readiness is reserved for index-dependent strategy workflows.
   const rest = getRestDiagnostics();
   if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
   const snapshot = getFnoUniverseSnapshot();
@@ -760,7 +761,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const sessionDateAtStart = getNseSessionDate(now);
   const underlyingTick = getMarketTick(pending.underlying, now);
   // Stock Entry validation depends on this stock and its exact option contract,
-  // never on any unrelated market-data stream.
+  // never on unrelated spot-index ticks.
   if (!isFreshFnoTick(underlyingTick,now) || !isFreshFnoTick(optionTick,now)) {
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
@@ -1248,7 +1249,7 @@ function ensureFyersMarketStarted() {
   const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
   const market = startMarketSocket();
-  // Stock/F&O is the only market engine; all Index trading workflows are removed.
+  // Stock Engine is continuous. Index Engine is explicitly opt-in per user request.
   startActiveSetupMonitor();
   // Wait until the authenticated browser restores its persisted active-setup
   // ledger before arming Entry. This prevents post-restart duplicate candidates
@@ -1417,8 +1418,151 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{status:'OFFICIAL_FNO_MASTER_MATCHES',query,universeCount:snapshot.universe?.length||0,resultCount:results.length,results});
   }
 
-  if (req.method === 'GET') {
+  if (url.pathname.startsWith('/api/execution/')) return send(res,410,{status:'BROKER_EXECUTION_DISABLED',reason:'FYERS is used only for live market data. Real orders are placed manually outside this app.',brokerOrderIntegration:false});
+  if (req.method === 'GET' && url.pathname === '/api/market-data') return send(res,200,getSessionMarketData());
+  if (req.method === 'GET' && url.pathname === '/api/paper-journal') {
+    if (paperJournalRestorePromise) await paperJournalRestorePromise;
+    const journal=paperJournal?.state()||null;
+    return send(res,paperJournalStatus==='PAPER_JOURNAL_READY'?200:503,{status:paperJournalStatus,mode:'PAPER_ONLY',broker:'NONE',journal});
+  }
+  if (req.method === 'POST' && (url.pathname === '/api/paper-journal/enter' || url.pathname === '/api/paper-journal/exit')) {
     try {
+      if (!hasFyersSession || !getAuthStatus().tokenStored) return send(res,401,{status:'FYERS_SESSION_REQUIRED',reason:'Restore the existing FYERS browser session before paper trading'});
+      if (paperJournalRestorePromise) await paperJournalRestorePromise;
+      if (paperJournalStatus!=='PAPER_JOURNAL_READY' || !paperJournal?.state().ready) return send(res,503,{status:'PAPER_JOURNAL_NOT_READY',reason:'Durable paper journal is not ready; no paper order was recorded'});
+      const now=Date.now();
+      if (!isNseSignalWindow(now)) return send(res,409,{status:'OUTSIDE_NSE_SESSION_NO_TRADE',reason:'Paper entry/exit requires the regular NSE session and fresh exchange quotes'});
+      if (!(await waitForCurrentFnoMaster({loadPromise:fnoUniverseLoadPromise,isCurrent:isFnoMasterCurrent}))) return send(res,503,{status:'OFFICIAL_FNO_MASTER_NOT_READY',reason:'Current-session official NSE F&O master is required'});
+      const body=await readJson(req);
+      const setupId=String(body.setupId||'').trim();
+      if (!setupId) return send(res,400,{status:'PAPER_SETUP_ID_REQUIRED'});
+      resetActiveSetupSessionIfNeeded(now);
+      const setup=activeSetupLedger.get(setupId);
+      if (!setup || setup.sessionDate!==getNseSessionDate(now)) return send(res,404,{status:'ACTIVE_SETUP_NOT_FOUND',reason:'The requested setup is not in the current server-side NSE session ledger'});
+      if (setup.status!=='ACTIVE') return send(res,409,{status:'SETUP_NOT_ACTIVE',reason:'Only a currently active retained setup can be paper-entered or manually exited'});
+      const contract=getVerifiedOptionContract(setup.contract);
+      const expectedUnderlying=String(setup.underlying).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
+      if (!contract || contract.symbol!==setup.contract || contract.underlying!==expectedUnderlying ||
+          !['CE','PE'].includes(contract.side) || !(Number(contract.lotSize)>0) || !(Number(contract.tickSize)>0))
+        return send(res,409,{status:'OFFICIAL_OPTION_CONTRACT_NOT_VERIFIED',reason:'Exact option contract no longer matches the current official NSE F&O master'});
+      const underlyingTick=getMarketTick(setup.underlying,now);
+      const optionTick=getMarketTick(setup.contract,now);
+      if (!isFreshFnoTick(underlyingTick,now)) return send(res,409,{status:'UNDERLYING_TICK_STALE_NO_TRADE',reason:'Fresh underlying FYERS tick is required'});
+      if (!isFreshFnoTick(optionTick,now) || optionTick.symbol!==contract.symbol) return send(res,409,{status:'OPTION_TICK_STALE_NO_TRADE',reason:'Fresh exact option-contract FYERS tick is required'});
+      let result;
+      if (url.pathname==='/api/paper-journal/enter') {
+        const plan=validateFixedRiskPlan({entry:optionTick.price,stopLoss:setup.stopLoss,target:setup.target,minRR:2,tickSize:contract.tickSize});
+        if (!plan.ok) return send(res,409,{status:'LIVE_QUOTE_RISK_PLAN_REJECTED',reason:plan.reason||'Fresh option quote no longer supports the retained minimum 1:2 risk plan',rr:plan.rr??null});
+        result=await paperJournal.openFromFreshQuote({...setup,lotSize:contract.lotSize},optionTick,{now});
+      } else {
+        result=await paperJournal.exitAtFreshQuote(setupId,optionTick,{now});
+      }
+      paperJournalStatus='PAPER_JOURNAL_READY';
+      console.info('[PAPER_JOURNAL] manual paper action committed:',JSON.stringify({action:url.pathname.endsWith('/enter')?'PAPER_BUY':'PAPER_SELL',setupId,contract:contract.symbol,price:optionTick.price,created:result.created??null,closed:result.closed??null,broker:'NONE'}));
+      return send(res,200,{status:url.pathname.endsWith('/enter')?(result.created?'PAPER_ENTRY_RECORDED':'PAPER_ENTRY_ALREADY_EXISTS'):(result.closed?'PAPER_EXIT_RECORDED':'PAPER_TRADE_ALREADY_CLOSED'),mode:'PAPER_ONLY',broker:'NONE',trade:result.trade,journal:result.journal});
+    } catch(error) {
+      console.warn('[PAPER_JOURNAL] manual paper action rejected:',String(error?.message||error).slice(0,160));
+      return send(res,409,{status:'PAPER_ACTION_REJECTED_NO_TRADE',reason:String(error?.message||'Paper action failed').slice(0,180),broker:'NONE'});
+    }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
+  if (req.method === 'POST' && url.pathname === '/api/active-setups') {
+    resetActiveSetupSessionIfNeeded();
+    const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+    if (durableConfigured) {
+      // Drain but never trust the browser-local payload when server durability is enabled.
+      await readJson(req,256*1024);
+      ensureFyersMarketStarted();
+      if (!activeSetupLedgerRestorePromise && fnoUniverseLoadPromise) await fnoUniverseLoadPromise;
+      if (activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_CONFIGURATION_INVALID') return send(res,503,{status:activeSetupLedgerDurabilityStatus,reason:'Both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required; browser state cannot replace the server ledger'});
+      const result=activeSetupLedgerRestorePromise?await activeSetupLedgerRestorePromise:null;
+      if (!result || activeSetupLedgerDurabilityStatus!=='DURABLE_LEDGER_READY') return send(res,503,{status:'ACTIVE_SETUP_DURABLE_RESTORE_PENDING',reason:'Server durable ledger has not been restored and exact option pins confirmed; browser restore cannot arm Entry',durability:activeSetupLedgerDurabilityStatus});
+      const worker=durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'};
+      return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController.state().revision},worker});
+    }
+    try {
+      // Active setup restoration may contain many independently retained setups;
+      // allow a bounded payload sized for the 100-symbol FYERS monitoring ceiling.
+      const body = await readJson(req,256*1024);
+      const restore = planActiveSetupRestore({
+        currentSetups:[...activeSetupLedger.values()],
+        incomingSetups:body.setups,
+        normalizeSetup:normalizeActiveSetup
+      });
+      if (!restore.ok) return send(res,400,{status:'REJECTED',reason:restore.reason});
+      activeSetupLedger.clear();
+      for (const row of restore.setups) activeSetupLedger.set(row.id,row);
+      const contracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract))];
+      const subscription=setActiveTradeOptionSymbols(contracts);
+      if (subscription.status !== 'ACTIVE_TRADE_OPTIONS_PINNED') {
+        return send(res,503,{status:'ACTIVE_SETUP_RESTORE_PENDING',reason:subscription.reason||'Active option feed pins are not ready; autonomous Entry remains paused',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription});
+      }
+      const worker = startAutonomousEntryWorker();
+      activeSetupLedgerDurabilityStatus='LEGACY_BROWSER_RESTORE_ACTIVE';
+      console.info('[AUTONOMOUS_ENTRY] browser active-setup restore acknowledged; server worker armed:',JSON.stringify({activeSetups:contracts.length,workerStatus:worker.status,orders:'DISABLED'}));
+      return send(res,200,{status:'ACTIVE_SETUPS_RESTORED',setups:[...activeSetupLedger.values()].map(row=>({...row})),subscription,worker});
+    } catch(error) {
+      return send(res,400,{status:'REJECTED',reason:String(error.message||'Active setup restore failed').slice(0,180)});
+    }
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
+    try {
+      if (url.pathname === '/api/backtest/historical-fno') return send(res,410,{status:'BACKTEST_ISOLATED',reason:'Historical backtests are not available inside the live trading process'});
+      if (url.pathname === '/api/history') {
+        const symbol=String(url.searchParams.get('symbol')||'');
+        const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();
+        if(!['5m','15m','1d'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Chart interval must be 5m, 15m or 1D'});
+        if(interval==='1d'&&/-INDEX$/.test(symbol)) return send(res,400,{status:'DAILY_INDEX_HISTORY_UNSUPPORTED',reason:'Daily chart history is currently supported for NSE equity symbols only'});
+        const now=Date.now();
+        const history=interval==='5m'
+          ? await getFiveMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history')
+          : interval==='15m'
+            ? await getFifteenMinuteHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-15m')
+            : await getDailyHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-daily');
+        return send(res,200,{...history,chartInterval:interval==='1d'?'1D':interval});
+      }
+      if (url.pathname === '/api/option-history') {
+        const symbol=url.searchParams.get('symbol');
+        const contract=getVerifiedOptionContract(symbol);
+        if(!contract||contract.symbol!==symbol||!['CE','PE'].includes(contract.side))
+          return send(res,400,{status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'The requested strike is not an exact current-session FYERS option-master contract'});
+        const history=await getFiveMinuteSessionHistory(symbol,Date.now(),REST_PRIORITY.CHART,'retained-option-chart-history');
+        return send(res,200,{...history,contract:{symbol:contract.symbol,underlying:contract.underlying,side:contract.side,strike:contract.strike,expiry:contract.expiry},chartSource:'FYERS_VERIFIED_OPTION_HISTORY'});
+      }
+      if (url.pathname === '/api/research-context') {
+        const symbol = url.searchParams.get('symbol');
+        if (!validateNseSymbol(symbol)) return send(res,400,{status:'INVALID_SYMBOL',reason:'A verified NSE F&O underlying is required'});
+        // Keep context warmup inside the shared REST pacing instead of
+        // enqueueing two lower-priority history requests as a burst.
+        const fifteenMinute = await getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'research-context-15m');
+        return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'});
+      }
+      if (url.pathname === '/api/research/historical-universe') {
+        if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'SYMBOL_MASTER_NOT_LOADED',mode:'HISTORICAL_ONLY',universeCount:0,evaluatedCount:0,blockedCount:0,candidateCount:0,candidates:[],reason:'Current-session official FYERS NSE F&O master is not verified'});
+        const snapshot=getFnoUniverseSnapshot();
+        const histories=getCachedResearchHistories();
+        const candidates=[],evaluations=[];
+        for (const item of snapshot.universe||[]) {
+          const history=histories.fiveMinute.get(item.symbol);
+          if (!history?.candles?.length) {
+            evaluations.push({symbol:item.symbol,status:'BLOCKED',reason:'No cached verified FYERS 5-minute history for this underlying'});
+            continue;
+          }
+          const last=history.candles.at(-1);
+          const historicalAsOf=Number(last?.time)+300;
+          const result=detectNineStrategySetup({
+            underlyingCandles:history.candles,underlyingTick:null,
+            dailyCandles:histories.daily.get(item.symbol)?.candles||[],
+            fifteenMinuteCandles:histories.fifteenMinute.get(item.symbol)?.candles||[],
+            isTopGainer:false,researchEnabled:false,now:Date.now(),historicalAsOf
+          });
+          const row={symbol:item.symbol,name:item.name||item.underlying||item.symbol,status:result.status,reason:result.reason||null,strategyLedger:result.strategyLedger||[],strategy:result.strategy||null,side:result.side||null,breakoutLevel:result.breakoutLevel||null,confirmedAt:result.confirmedAt||null,underlyingPrice:result.underlyingPrice||null,asOfCandleTime:last.time,source:'FYERS_VERIFIED_COMPLETED_5M_HISTORY'};
+          evaluations.push(row);
+          if(result.status==='UNDERLYING_SETUP_CONFIRMED') candidates.push({...row,status:'LAST_SESSION_RESEARCH_CANDIDATE'});
+        }
+        candidates.sort((a,b)=>Number(b.confirmedAt||0)-Number(a.confirmedAt||0));
+        return send(res,200,{status:candidates.length?'HISTORICAL_CANDIDATES_AVAILABLE':'NO_HISTORICAL_CANDIDATE',mode:'HISTORICAL_ONLY_NOT_LIVE',universeCount:snapshot.universe?.length||0,evaluatedCount:evaluations.filter(row=>row.status!=='BLOCKED').length,blockedCount:evaluations.filter(row=>row.status==='BLOCKED').length,candidateCount:candidates.length,candidates:candidates.slice(0,20),evaluations,note:'Historical FYERS completed candles only. No live tick, option quote, option candle, entry, stop or target is inferred. This list is research-only and cannot authorize a trade.'});
+      }
       if (url.pathname === '/api/research/universe') {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'SYMBOL_MASTER_NOT_LOADED',marketSession:isNseRegularSession(Date.now())?'OPEN':'CLOSED',scannerStatus:'WAITING_FOR_OFFICIAL_MASTER',universeCount:0,evaluatedCount:0,blockedCount:0,candidateCount:0,top3:[],scanner:fnoStrategyScanStats,scanPerSlice:1,note:'Current IST session official FYERS NSE F&O master is pending; no prior-session universe is ranked.'});
         const snapshot=getFnoUniverseSnapshot();
@@ -1560,11 +1704,13 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{
       ...buildHealthStatus({
         market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(Date.now()), sessionDate:getNseSessionDate(),
+        indexEngineEnabled:getIndexEngineState().enabled,
         loadedDate:fnoUniverseLoadedDate, brokerOrderIntegration:false, authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
+      indexScanner:{status:indexStrategyScannerStatus,freshIndexCount:countFreshIndexTicks(market.indices||{},Date.now()),totalIndexCount:INDEX_STRATEGY_SYMBOLS.length,scans:Object.values(indexStrategyScanStats).map(row=>({...row,actionable:false,orders:'DISABLED'}))},
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(Date.now()),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
       monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
@@ -1579,7 +1725,7 @@ const server = http.createServer(async (req,res) => {
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
         marketData:{
-          socketStatus:'NOT_AUTHENTICATED',selectedUnderlying:null,
+          socketStatus:'NOT_AUTHENTICATED',indices:{},selectedUnderlying:null,
           selectedOption:null,selectedOptionSymbol:null,
           optionSubscription:{status:'SESSION_REQUIRED'},
           fno:{status:'SESSION_REQUIRED',topGainers:[]}
@@ -1599,7 +1745,7 @@ const server = http.createServer(async (req,res) => {
     const authSnapshot=getAuthStatus();
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(),
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(), indexEngine:getIndexEngineState(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),
@@ -1609,7 +1755,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno, scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata'
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

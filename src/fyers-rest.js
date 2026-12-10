@@ -96,11 +96,10 @@ function recordUpstreamRequest(now = Date.now(), source = 'UNCLASSIFIED', path =
 }
 
 export function validateNseSymbol(symbol) {
-  return typeof symbol === 'string' && /^NSE:[A-Z0-9&._-]{1,48}$/.test(symbol);
+  return typeof symbol === 'string' && /^NSE:[A-Z0-9&._-]{1,48}$/.test(symbol) && !/-INDEX$/.test(symbol);
 }
-const INDEX_HISTORY_SYMBOLS = new Set(['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX']);
 export function validateHistorySymbol(symbol) {
-  return validateNseSymbol(symbol) || INDEX_HISTORY_SYMBOLS.has(symbol);
+  return validateNseSymbol(symbol);
 }
 export function normalizeFiveMinuteCandles(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];

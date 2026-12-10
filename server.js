@@ -498,7 +498,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Fresh FYERS underlying/futures tick is required; history request not queued';
       return;
     }
-    const dispatchGate=getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history');
+    const dispatchGate=getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history',Date.now(),'fno-scanner-5m');
     if(!dispatchGate.ready) {
       fnoStrategyScanRetrySymbol=symbol;
       fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';

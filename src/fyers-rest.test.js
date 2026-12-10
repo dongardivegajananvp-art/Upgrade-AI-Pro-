@@ -172,11 +172,16 @@ test('REST priority keeps entry verification ahead of chart, research, scanner a
 
 
 
-test('every backend restart starts behind an interactive REST recovery gate', () => {
+test('backend restart recovery is automatic for one guarded stock-history probe without a manual chart request', () => {
   assert.equal(REST_RECOVERY_REQUIRED_ON_START, true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,priority:REST_PRIORITY.SCANNER}), false);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,priority:REST_PRIORITY.CHART}), true);
-  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,recoveryProbeAttempted:true,priority:REST_PRIORITY.CHART}), false);
+  const probe={recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,recoveryProbeAttempted:false,
+    priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',path:'/history',
+    sharedSafetyStoreConfigured:true,cooldownActive:false};
+  assert.equal(canRunRestRecoveryProbe(probe),true);
+  assert.equal(canRunRestRecoveryProbe({...probe,sharedSafetyStoreConfigured:false}),false);
+  assert.equal(canRunRestRecoveryProbe({...probe,cooldownActive:true}),false);
+  assert.equal(canRunRestRecoveryProbe({...probe,recoveryProbeAttempted:true}),false);
+  assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,priority:REST_PRIORITY.CHART}),true);
 });
 
 

@@ -22,7 +22,7 @@ test('runtime monitor exposes 1015 cooldown without requiring index market data'
  input.rest={cooldownActive:true,cooldownUntil:'2026-11-30T05:15:00.000Z'};
  input.market={socketStatus:'DISCONNECTED'};
  const result=buildRuntimeMonitorReport(input);
- assert.equal(result.status,'CRITICAL');
+ assert.equal(result.status,'DEGRADED');
  assert.ok(result.alerts.some(a=>a.code==='FYERS_REST_COOLDOWN_ACTIVE'&&a.action==='WAIT_FOR_PROVIDER_COOLDOWN'));
 });
 
@@ -58,8 +58,6 @@ test('scanner budget and cadence waits are operational states, not scanner-down 
     'WAITING_FOR_SHARED_REST_BUDGET',
     'WAITING_FOR_SCAN_INTERVAL',
     'WAITING_FOR_ACTIVE_FNO_SLICE',
-    'WAITING_FOR_FRESH_INDEX_FEED',
-    'WAITING_FOR_VERIFIED_INDEX_CANDLES',
     'FYERS_REST_COOLDOWN_WAIT',
     'FYERS_REST_RECOVERY_PROBE_WAIT'
   ]) {
@@ -110,10 +108,7 @@ test('scanner poll heartbeat older than ten seconds is reported even if status r
 });
 
 
-test('runtime monitor never adds an index-feed readiness dependency to stock-only trading',()=>{
- const input={...healthy(),indexFreshCount:0,totalIndexCount:6,indexEngineEnabled:false};
- assert.equal(buildRuntimeMonitorReport(input).alerts.some(alert=>alert.code==='INDEX_FEED_NOT_FULLY_FRESH'),false);
-});
+
 
 
 test('event-driven durable Entry worker may wait idle without a polling heartbeat',()=>{

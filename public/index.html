@@ -12,23 +12,7 @@
   <div class="head-actions"><div id="feed" class="status">FYERS FEED · CHECKING STATUS</div><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
 </header>
 <main>
-  <section class="panel index-engine-control" aria-label="Index Engine controls">
-    <div class="section-heading">
-      <div><h2>INDEX ENGINE</h2><small id="index-engine-status">OFF · STOCK ENGINE RUNS CONTINUOUSLY</small></div>
-      <button id="index-engine-toggle" type="button" aria-pressed="false">START INDEX ENGINE</button>
-    </div>
-    <p class="safety-note">Index feeds, Index strategy scanning and Index option live subscriptions run only while this engine is ON. Stock scanning, strategies, Entry and charts remain independent.</p>
-  </section>
-  <section class="indices" aria-label="Market indices">
-    <article data-symbol="NSE:NIFTY50-INDEX" tabindex="0" role="button" aria-label="Open NIFTY 50 five-minute chart"><small>NIFTY 50 · <span id="nifty-feed-age">WAITING</span></small><strong id="nifty">—</strong><span id="nifty-change">—</span></article>
-    <article data-symbol="NSE:NIFTYBANK-INDEX" tabindex="0" role="button" aria-label="Open BANK NIFTY five-minute chart"><small>BANK NIFTY · <span id="bank-feed-age">WAITING</span></small><strong id="bank">—</strong><span id="bank-change">—</span></article>
-    <article data-symbol="NSE:FINNIFTY-INDEX" tabindex="0" role="button" aria-label="Open FIN NIFTY five-minute chart"><small>FIN NIFTY · <span id="finnifty-feed-age">WAITING</span></small><strong id="finnifty">—</strong><span id="finnifty-change">—</span></article>
-  </section>
 
-  <section class="panel research" hidden data-background-runner="index-nine-strategy-scan">
-    <div class="section-heading"><h2>INDEX · NINE-STRATEGY SCAN</h2><small id="index-strategy-status">WAITING FOR 3/3 FRESH FYERS INDEX TICKS</small></div>
-    <div id="index-strategy-results" class="research-results"><div class="empty-inline">NIFTY 50, BANK NIFTY and FIN NIFTY are evaluated independently on verified completed FYERS 5-minute candles. Underlying setup only; option confirmation is still required. No orders.</div></div>
-  </section>
 
   <section class="panel movers">
     <div class="section-heading"><h2>TOP F&amp;O GAINERS</h2><small id="movers-status">FYERS F&amp;O FEED PENDING</small></div>
@@ -97,25 +81,6 @@
     <p class="safety-note">Verified FYERS contract and official lot quantity · Entry/SL/Target shown only after strategy and live-data checks · Orders disabled during verification</p>
   </section>
 
-  <section class="panel options" id="index-option-search">
-    <div class="section-heading"><h2>INDEX OPTION STRIKE SEARCH</h2><small id="index-option-status">OFFICIAL FYERS F&amp;O MASTER · SIX INDEX UNDERLYINGS</small></div>
-    <div class="option-row">
-      <div class="option-field"><small>INDEX</small><select id="index-option-underlying">
-        <option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="FINNIFTY">FINNIFTY</option><option value="MIDCPNIFTY">MIDCPNIFTY</option><option value="NIFTYNXT50">NIFTYNXT50</option><option value="NIFTYFPI">NIFTYFPI</option>
-      </select></div>
-      <div class="option-choice"><button id="index-ce-select" class="option-pill active" type="button">CE</button><button id="index-pe-select" class="option-pill" type="button">PE</button></div>
-      <div class="option-field"><small>EXPIRY</small><select id="index-option-expiry"><option value="">ALL ACTIVE</option></select></div>
-      <div class="option-field"><small>STRIKE SEARCH</small><input id="index-option-strike-search" type="search" inputmode="decimal" placeholder="e.g. 25000"></div>
-      <button id="index-option-search-button" type="button">SEARCH STRIKES</button>
-    </div>
-    <div class="option-row">
-      <div class="option-field"><small>OFFICIAL CONTRACT</small><select id="index-option-contract" style="min-width:240px"><option value="">SELECT A CONTRACT</option></select></div>
-      <div class="option-field"><small>LOT SIZE</small><strong id="index-option-lot">—</strong></div>
-      <div class="option-field"><small>TICK SIZE</small><strong id="index-option-tick">—</strong></div>
-      <div class="option-field"><small>LIVE OPTION LTP</small><strong id="index-option-ltp">—</strong></div>
-    </div>
-    <p class="safety-note">Separate from Stock Option Search · active official contracts only · live quote appears only after FYERS confirms a fresh exchange tick · no synthetic data · Orders disabled</p>
-  </section>
 
   <section class="panel bottom">
     <div class="section-heading"><h2>PAPER TRADING · STRATEGY PERFORMANCE</h2><small>PAPER ONLY · NO BROKER ORDERS</small></div>

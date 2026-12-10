@@ -190,3 +190,15 @@ test('autonomous option pin timeout distinguishes a queued SDK subscription from
   assert.match(timeout,/pending\.pinSubscriptionSent !== false/);
   assert.match(timeout,/PIN_CAPACITY_WAIT_TIMEOUT/);
 });
+
+
+test('F&O scanner reaches the exact guarded dispatch gate instead of early-returning on startup recovery state', async () => {
+  const server=await read('../server.js');
+  const start=server.indexOf('fnoStrategyScanTimer=setInterval');
+  const end=server.indexOf('\nfunction isFnoMasterCurrent()',start);
+  const scanner=server.slice(start,end);
+  assert.ok(start>=0&&end>start,'F&O scanner poll loop is present');
+  assert.match(scanner,/if \(restGate\.cooldownActive\)/);
+  assert.doesNotMatch(scanner,/restGate\.cooldownActive \|\| restGate\.recoveryProbeRequired/);
+  assert.match(scanner,/getRestDispatchReadiness\(REST_PRIORITY\.SCANNER,'\/history',Date\.now\(\),'fno-scanner-5m'\)/);
+});

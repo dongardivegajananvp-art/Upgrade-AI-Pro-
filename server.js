@@ -46,6 +46,7 @@ import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durab
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
+import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
@@ -917,8 +918,23 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
-  const underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
-  const optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+  let underlyingHistory, optionHistory;
+  try {
+    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+  } catch (error) {
+    const reason=String(error?.message||error);
+    if (isStaleCompletedEntryCandleError(reason)) {
+      const retryAfterMs=getEntryCandleBoundaryRetryDelayMs(Date.now());
+      console.warn('[AUTONOMOUS_ENTRY] waiting for next completed FYERS candle:',JSON.stringify({
+        underlying:pending.underlying,contract:pending.contract.symbol,
+        retryAfterMs,reason:reason.slice(0,180),orders:'DISABLED'
+      }));
+      return {retryable:true,retryAfterMs,status:'WAITING_FOR_FRESH_COMPLETED_CANDLE',
+        reason:'FYERS history has not published the latest completed 5-minute candle yet; retry aligned to the next candle boundary'};
+    }
+    throw error;
+  }
   // DAILY_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
   // not a daily/15-minute strategy. No current live strategy requires daily history;
   // keep the explicit hook for a future separately specified daily strategy only.

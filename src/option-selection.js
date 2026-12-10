@@ -1,5 +1,7 @@
-// Deterministic option-chain selection. The selected contract is still verified
-// against the official FYERS symbol master by the server before subscription.
+// Deterministic, liquidity-aware option-chain selection. The selected contract is
+// still verified against the official FYERS symbol master before subscription.
+// Liquidity metrics rank contracts; they never replace the independent fresh-tick,
+// completed-candle, premium-breakout or fixed-risk gates.
 export function chooseDirectionalOption({ optionsChain = [], underlyingPrice, side } = {}) {
   if (!['LONG', 'SHORT'].includes(side)) {
     return { status: 'UNAVAILABLE', reason: 'A confirmed LONG or SHORT underlying direction is required' };
@@ -13,16 +15,54 @@ export function chooseDirectionalOption({ optionsChain = [], underlyingPrice, si
     .filter(row => row && row.option_type === optionSide &&
       typeof row.symbol === 'string' && /^NSE:[A-Z0-9&._-]+$/.test(row.symbol) &&
       Number.isFinite(Number(row.strike_price)) && Number(row.strike_price) > 0)
-    .sort((a, b) => Math.abs(Number(a.strike_price) - price) - Math.abs(Number(b.strike_price) - price) ||
-      Number(a.strike_price) - Number(b.strike_price));
+    .map(row => {
+      const bid=Number(row.bid),ask=Number(row.ask),oi=Number(row.oi),volume=Number(row.volume);
+      const hasTwoSidedQuote=Number.isFinite(bid)&&Number.isFinite(ask)&&bid>0&&ask>=bid;
+      const mid=hasTwoSidedQuote?(bid+ask)/2:null;
+      const spreadPct=hasTwoSidedQuote&&mid>0?(ask-bid)/mid*100:null;
+      const rawDelta=Number(row.greeks?.delta);
+      const absDelta=Number.isFinite(rawDelta)&&Math.abs(rawDelta)<=1?Math.abs(rawDelta):null;
+      return {
+        row,bid:hasTwoSidedQuote?bid:null,ask:hasTwoSidedQuote?ask:null,
+        spreadPct,oi:Number.isFinite(oi)&&oi>=0?oi:null,
+        volume:Number.isFinite(volume)&&volume>=0?volume:null,
+        absDelta,deltaDistance:absDelta===null?null:Math.abs(absDelta-0.5),
+        atmDistance:Math.abs(Number(row.strike_price)-price)/price
+      };
+    });
   if (!candidates.length) {
     return { status: 'UNAVAILABLE', reason: 'No matching directional option contracts were returned by the selected FYERS expiry' };
   }
-  const chosen = candidates[0];
+  const withLiquidity=candidates.filter(item=>item.spreadPct!==null&&item.oi!==null&&item.oi>0);
+  let chosen,selection;
+  if(withLiquidity.length) {
+    withLiquidity.sort((a,b)=>
+      a.spreadPct-b.spreadPct ||
+      (a.deltaDistance??Infinity)-(b.deltaDistance??Infinity) ||
+      (b.volume??0)-(a.volume??0) ||
+      b.oi-a.oi ||
+      a.atmDistance-b.atmDistance ||
+      a.row.symbol.localeCompare(b.row.symbol)
+    );
+    chosen=withLiquidity[0];
+    selection='LIQUIDITY_AWARE_SPREAD_DELTA_VOLUME_OI';
+  } else {
+    // Compatibility fallback for providers that omit chain liquidity fields.
+    // It is explicitly labelled and remains non-actionable until the exact
+    // contract receives its own fresh FYERS exchange tick.
+    candidates.sort((a,b)=>a.atmDistance-b.atmDistance||Number(a.row.strike_price)-Number(b.row.strike_price));
+    chosen=candidates[0];
+    selection='NEAREST_ATM_LIQUIDITY_FIELDS_UNAVAILABLE';
+  }
   return {
-    status: 'CANDIDATE_SELECTED', symbol: chosen.symbol, side: optionSide,
-    strike: Number(chosen.strike_price), underlyingSide: side,
-    selection: 'NEAREST_ATM_IN_SELECTED_EXPIRY', actionable: false
+    status: 'CANDIDATE_SELECTED', symbol: chosen.row.symbol, side: optionSide,
+    strike: Number(chosen.row.strike_price), underlyingSide: side,
+    selection, actionable: false,
+    liquidity: {
+      bid:chosen.bid,ask:chosen.ask,spreadPercent:chosen.spreadPct,
+      openInterest:chosen.oi,volume:chosen.volume,absoluteDelta:chosen.absDelta,
+      atmDistancePercent:Number((chosen.atmDistance*100).toFixed(3))
+    }
   };
 }
 

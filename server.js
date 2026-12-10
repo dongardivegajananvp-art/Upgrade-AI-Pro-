@@ -389,8 +389,8 @@ function startFnoStrategyScanner() {
         researchEnabled:false,now:Date.now()
       });
       fnoStrategyScanStats.scannedCount++;
-      const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status!=='BLOCKED').length;
-      if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount++;fnoStrategyScanStats.sliceStrategyCheckCount++;}
+      const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
+      if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;
@@ -1085,7 +1085,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     autonomousEntryPending.set(key,pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
-      strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize
+      strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,
+      optionSelection:selection.selection,liquidity:selection.liquidity||null
     }));
   }
   if (!pending.pinActive) {

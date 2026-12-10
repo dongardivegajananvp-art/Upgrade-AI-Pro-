@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol } from '../src/socket-subscription-utils.js';
 
 test('FYERS auto-reconnect with unchanged symbols sends no duplicate subscriptions', () => {
   const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
@@ -129,4 +129,18 @@ test('setup-pinned option ticks are included in bounded live tick telemetry', ()
     symbol:'NSE:ACTIVE26DEC100PE',
     activeTradeOptionSymbols:['NSE:ACTIVE26DEC100PE']
   }),true);
+});
+
+
+test('underlying setup pins are not mislabeled as pinned option contracts', () => {
+  const pins=['NSE:PNBHOUSING-EQ','NSE:PNBHOUSING26DEC1120PE'];
+  assert.equal(isSetupEvaluationPinnedOptionSymbol({symbol:'NSE:PNBHOUSING-EQ',setupEvaluationSymbols:pins}),false);
+  assert.equal(isSetupEvaluationPinnedOptionSymbol({symbol:'NSE:PNBHOUSING26DEC1120PE',setupEvaluationSymbols:pins}),true);
+});
+
+
+test('FYERS socket imports the exact setup-pinned option telemetry classifier it calls', async () => {
+  const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
+  assert.match(socket,/isSetupEvaluationPinnedOptionSymbol.*from '\.\/socket-subscription-utils\.js'/);
+  assert.match(socket,/setupEvaluationPinnedOption:isSetupEvaluationPinnedOptionSymbol/);
 });

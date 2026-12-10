@@ -55,7 +55,7 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
     if (row.tradeStatus !== undefined && Number(row.tradeStatus) !== 1) continue;
     const expiry = expiryDay(row.expiryDate);
     const underlying = normaliseUnderlying(row.underSym);
-    if (expiry && expiry >= today && underlying && !NSE_INDEX_FNO_UNDERLYINGS.has(underlying)) {
+    if (expiry && expiry >= today && underlying && !NON_STOCK_FNO_UNDERLYINGS.has(underlying)) {
       activeOptionContracts++;
       activeUnderlyings.add(underlying);
     }

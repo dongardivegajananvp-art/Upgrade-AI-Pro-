@@ -39,7 +39,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v28/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -57,7 +57,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v28/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
@@ -76,7 +76,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v28/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -226,7 +226,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v28/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -312,7 +312,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v28/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -553,7 +553,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v27/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v28/);
 });
 
 
@@ -598,4 +598,15 @@ test('stock and F&O feed status stays independent from the optional index engine
   assert.match(app, /md\.socketStatus === 'CONNECTED' && !indexEngineUiEnabled && Number\(md\.fno\?\.freshCount\) > 0/);
   assert.match(app, /F&O FEED ACTIVE · ' \+ freshCount \+ ' FRESH OBSERVATIONS · TOP GAINERS BUILDING/);
   assert.match(app, /verified rolling Top 5 is not ready yet/);
+});
+
+test('overall F&O feed health is independent from selected-underlying readiness and never actionable by itself',()=>{
+  assert.match(server,/const selectedUnderlyingFeed=assessFeed\(market\.selectedUnderlying\)/);
+  assert.match(server,/market\.socketStatus==='CONNECTED'&&activeFnoFreshCount>0/);
+  assert.match(server,/scope:'FNO_ROTATION',freshSymbols:activeFnoFreshCount/);
+  assert.match(server,/actionable:false/);
+  assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
+  assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
+  assert.match(html,/FYERS FEED · CHECKING STATUS/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v28/);
 });

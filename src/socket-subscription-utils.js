@@ -281,3 +281,9 @@ export function isSocketTickTelemetrySymbol({
     [universeSymbols, setupEvaluationSymbols, activeTradeOptionSymbols]
       .some(group => Array.isArray(group) && group.includes(value));
 }
+
+export function isSetupEvaluationPinnedOptionSymbol({symbol,setupEvaluationSymbols=[]}={}) {
+  const value=String(symbol||'');
+  return value.startsWith('NSE:')&&!value.endsWith('-EQ')&&
+    Array.isArray(setupEvaluationSymbols)&&setupEvaluationSymbols.includes(value);
+}

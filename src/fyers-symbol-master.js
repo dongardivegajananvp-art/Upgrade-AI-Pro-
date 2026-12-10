@@ -40,7 +40,7 @@ function expiryDay(value) {
   return epoch ? new Date(epoch * 1000 + 19800000).toISOString().slice(0, 10) : '';
 }
 function normaliseUnderlying(value) {
-  return String(value || '').trim().toUpperCase().replace(/^NSE:/, '').replace(/-EQ$/, '').replace(/-INDEX$/, '');
+  return String(value || '').trim().toUpperCase().replace(/^NSE:/, '').replace(/-EQ$/, '');
 }
 export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
   const today = dateKey(now);

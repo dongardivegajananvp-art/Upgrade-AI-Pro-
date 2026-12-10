@@ -1106,6 +1106,10 @@ function selectUserSymbol(symbol, livePrice=null) {
   userSelectedSymbol=true;
   return selectSymbol(symbol,livePrice);
 }
+window.addEventListener('upgrade-ai-pro:select-symbol',event=>{
+  const symbol=String(event.detail?.symbol||'').trim();
+  if(symbol) selectUserSymbol(symbol);
+});
 
 function drawHistoryChart(candles) {
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
@@ -2075,3 +2079,5 @@ for (const [id, key] of chartIndicatorInputs) {
     if (chartCandles.length) renderChartViewport();
   });
 }
+
+window.__upgradeAiProAppReady = true;

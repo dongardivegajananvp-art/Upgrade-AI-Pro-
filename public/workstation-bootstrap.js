@@ -1,0 +1,144 @@
+// Independent mobile-workstation bootstrap. This module deliberately has no imports,
+// so stock discovery and journal diagnostics still run if the larger chart module fails.
+const byId = id => document.getElementById(id);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+let searchBusy = false;
+let searchTimer = null;
+let journalBusy = false;
+
+function showSearchMessage(message, status = 'stale') {
+  const node = byId('fno-search-results');
+  const label = byId('fno-search-status');
+  if (label) label.textContent = message;
+  if (node) {
+    node.replaceChildren();
+    const note = document.createElement('div');
+    note.className = 'empty-inline';
+    note.textContent = message;
+    node.append(note);
+  }
+}
+
+function renderSearch(payload) {
+  const node = byId('fno-search-results');
+  const label = byId('fno-search-status');
+  const input = byId('fno-search-input');
+  if (!node || !label || !input) return;
+  const rows = Array.isArray(payload.results) ? payload.results : [];
+  node.replaceChildren();
+  label.textContent = rows.length + ' MATCHES · ' + (payload.universeCount || 0) + ' OFFICIAL UNDERLYINGS';
+  if (!rows.length) {
+    const note = document.createElement('div');
+    note.className = 'empty-inline';
+    note.textContent = 'No matching active NSE F&O underlying found in the official FYERS master.';
+    node.append(note);
+    return;
+  }
+  for (const item of rows) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fno-search-result';
+    const name = document.createElement('strong');
+    name.textContent = String(item.name || item.underlying || item.symbol || 'NSE STOCK');
+    const symbol = document.createElement('small');
+    symbol.textContent = String(item.symbol || '') + ' · OFFICIAL F&O MASTER';
+    button.append(name, symbol);
+    button.addEventListener('click', () => {
+      const selected = String(item.symbol || item.underlying || '').trim();
+      input.value = selected.replace(/^NSE:/, '').replace(/-EQ$/, '');
+      const note = document.createElement('div');
+      note.className = 'empty-inline';
+      note.textContent = 'Selected ' + selected + ' · requesting verified chart and option chain…';
+      node.replaceChildren(note);
+      window.dispatchEvent(new CustomEvent('upgrade-ai-pro:select-symbol', { detail: { symbol: selected } }));
+    });
+    node.append(button);
+  }
+}
+
+async function loadSearch() {
+  if (searchBusy) return;
+  const input = byId('fno-search-input');
+  if (!input) return;
+  searchBusy = true;
+  const query = input.value.trim();
+  const label = byId('fno-search-status');
+  if (label) label.textContent = query ? 'SEARCHING OFFICIAL FYERS F&O MASTER…' : 'LOADING OFFICIAL NSE F&O STOCKS…';
+  try {
+    const response = await fetch('/api/fno/search' + (query ? '?q=' + encodeURIComponent(query) : ''), {
+      cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' }
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.reason || payload.status || 'F&O SEARCH HTTP ' + response.status);
+    renderSearch(payload);
+  } catch (error) {
+    showSearchMessage(String(error.message || 'F&O search unavailable') + ' · RETRYING');
+  } finally {
+    searchBusy = false;
+  }
+}
+
+function renderJournalState(payload) {
+  const panel = byId('paper-journal-panel');
+  if (!panel) return;
+  if (window.__upgradeAiProAppReady && payload.status === 'PAPER_JOURNAL_READY') return;
+  panel.replaceChildren();
+  const heading = document.createElement('strong');
+  heading.textContent = 'PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';
+  panel.append(heading);
+  const line = document.createElement('div');
+  line.textContent = 'STATUS · ' + String(payload.status || 'UNKNOWN');
+  panel.append(line);
+  const journal = payload.journal;
+  if (journal?.ready) {
+    const trades = Array.isArray(journal.trades) ? journal.trades : [];
+    const summary = document.createElement('div');
+    summary.textContent = 'DURABLE JOURNAL READY · ' + trades.length + ' SAVED TRADES · PAPER ONLY';
+    panel.append(summary);
+  } else if (payload.status === 'AUTHENTICATION_REQUIRED') {
+    const note = document.createElement('div');
+    note.textContent = 'This browser needs its FYERS session cookie to view the private paper journal.';
+    panel.append(note);
+    const link = document.createElement('a');
+    link.href = '/api/fyers/login';
+    link.className = 'connect';
+    link.textContent = 'CONNECT FYERS';
+    panel.append(link);
+  } else {
+    const note = document.createElement('div');
+    note.textContent = String(payload.reason || 'Waiting for durable journal restore. No paper trade is assumed.');
+    panel.append(note);
+  }
+}
+
+async function loadJournal() {
+  if (journalBusy) return;
+  journalBusy = true;
+  try {
+    const response = await fetch('/api/paper-journal', { cache: 'no-store', credentials: 'same-origin' });
+    const payload = await response.json().catch(() => ({}));
+    if (response.status === 401) payload.status = 'AUTHENTICATION_REQUIRED';
+    if (!response.ok && !payload.status) payload.status = 'HTTP_' + response.status;
+    renderJournalState(payload);
+  } catch (error) {
+    renderJournalState({ status: 'JOURNAL_CHECK_FAILED', reason: String(error.message || error) });
+  } finally {
+    journalBusy = false;
+  }
+}
+
+function start() {
+  const input = byId('fno-search-input');
+  if (!input) return;
+  input.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { void loadSearch(); }, 250);
+  });
+  void loadSearch();
+  void loadJournal();
+  window.setInterval(() => { void loadJournal(); }, 10000);
+  // Retry a temporarily unavailable master without requiring a page reload.
+  window.setInterval(() => { if (!searchBusy && !byId('fno-search-results')?.querySelector('.fno-search-result')) void loadSearch(); }, 15000);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();

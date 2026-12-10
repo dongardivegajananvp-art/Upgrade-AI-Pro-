@@ -1,0 +1,24 @@
+// Pure display helpers for the NSE-session paper journal. All amounts are option-premium points multiplied by verified contract quantity.
+export function getNseSessionDate(value=Date.now()) {
+  const stamp=typeof value==='number'&&Number.isFinite(value)?value:Date.parse(value||'');
+  return Number.isFinite(stamp)?new Date(stamp+19_800_000).toISOString().slice(0,10):'';
+}
+export function filterPaperTradesForNseSession(trades=[],sessionDate=getNseSessionDate()) {
+  const target=String(sessionDate||'');
+  if(!target)return [];
+  return (Array.isArray(trades)?trades:[]).filter(trade=>{
+    const entryDate=getNseSessionDate(trade?.entryAt)||String(trade?.sessionDate||'').slice(0,10);
+    return entryDate===target;
+  });
+}
+export function calculatePaperTradeAmounts(trade={}) {
+  const quantity=Math.max(1,Number(trade.quantity)||1);
+  const entry=Number(trade.entryPrice),stop=Number(trade.stopLoss),target=Number(trade.target);
+  const riskPoints=entry-stop,rewardPoints=target-entry;
+  const riskAmount=Number.isFinite(riskPoints)&&riskPoints>0?Number((riskPoints*quantity).toFixed(2)):null;
+  const rewardAmount=Number.isFinite(rewardPoints)&&rewardPoints>0?Number((rewardPoints*quantity).toFixed(2)):null;
+  const pnlPoints=Number(trade.pnlPoints);
+  const hasRealizedPnl=trade.pnlPoints!==null&&trade.pnlPoints!==undefined&&trade.pnlPoints!==''&&Number.isFinite(pnlPoints);
+  const pnlAmount=trade.status!=='OPEN'&&hasRealizedPnl?Number((pnlPoints*quantity).toFixed(2)):null;
+  return {quantity,riskAmount,rewardAmount,rr:riskAmount>0&&rewardAmount!==null?Number((rewardAmount/riskAmount).toFixed(2)):null,pnlAmount};
+}

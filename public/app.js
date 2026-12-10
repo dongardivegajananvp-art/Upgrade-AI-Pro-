@@ -6,6 +6,7 @@ import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, ca
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
+import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const labels = [
   ['NSE:NIFTY50-INDEX','nifty','nifty-change','nifty-feed-age'],
   ['NSE:NIFTYBANK-INDEX','bank','bank-change','bank-feed-age'],
@@ -284,11 +285,25 @@ function renderActiveSetups(){
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
  if(!panel){panel=document.createElement('section');panel.id='paper-journal-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const active=document.getElementById('active-setups-panel');if(active?.parentNode)active.parentNode.insertBefore(panel,active.nextSibling);}
- panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
+ panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const journal=paperJournalCache?.journal;if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
- const a=journal.analytics||{};const stats=document.createElement('div');stats.textContent='TRADES '+(a.totalTrades??0)+' · OPEN '+(a.openTrades??0)+' · CLOSED '+(a.closedTrades??0)+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET '+showNumber(a.netPnlPoints,2)+' POINTS';stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
- const note=document.createElement('div');note.textContent='PAPER BUY records the fresh FYERS option LTP only after your click; PAPER SELL exits at a fresh FYERS tick. No broker fills, positions or order IDs.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
- for(const trade of [...(journal.trades||[])].reverse().slice(0,25)){const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:6px 0;font-size:10px;line-height:1.6;';row.textContent=trade.underlying+' · '+trade.strategy+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · ENTRY ₹'+showNumber(trade.entryPrice)+' · '+(trade.exitPrice==null?'OPEN':'EXIT ₹'+showNumber(trade.exitPrice)+' · P&L '+showNumber(trade.pnlPoints,2)+' pts');panel.append(row);}
+ const today=getNseSessionDate(Date.now());
+ const trades=filterPaperTradesForNseSession(journal.trades||[],today);
+ const a=calculatePaperAnalytics(trades);
+ const netPnlAmount=trades.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
+ const stats=document.createElement('div');stats.textContent='NSE DATE '+today+' · TRADES '+a.totalTrades+' · OPEN '+a.openTrades+' · CLOSED '+a.closedTrades+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET P&L ₹'+showNumber(netPnlAmount,2);stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
+ const note=document.createElement('div');note.textContent='TODAY’S ENTRIES ONLY · RISK / REWARD AND REALIZED P&L ARE SHOWN IN ₹ USING THE CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
+ if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES ENTERED TODAY';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
+ for(const trade of [...trades].reverse().slice(0,25)){
+  const money=calculatePaperTradeAmounts(trade);
+  const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:7px 0;font-size:10px;line-height:1.7;';
+  const riskReward=money.riskAmount!==null&&money.rewardAmount!==null
+   ?'RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · RR 1:'+showNumber(money.rr,2)
+   :'RISK / REWARD PLAN UNAVAILABLE';
+  const realized=money.pnlAmount===null?'OPEN':'P&L ₹'+showNumber(money.pnlAmount,2);
+  row.textContent=trade.underlying+' · '+trade.strategy+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · QTY '+money.quantity+' · ENTRY ₹'+showNumber(trade.entryPrice)+' · '+riskReward+' · '+(trade.exitPrice==null?'OPEN':'EXIT ₹'+showNumber(trade.exitPrice)+' · '+realized);
+  panel.append(row);
+ }
 }
 function showNumber(value, digits=2) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-IN',{maximumFractionDigits:digits}) : '—';

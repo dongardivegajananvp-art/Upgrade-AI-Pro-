@@ -21,7 +21,7 @@ return cjson.encode({ok=true,revision=nextState.revision,trades=nextState.trades
 function validSessionDate(value) {
   const date=String(value??'').trim();
   const parsed=new Date(date+'T00:00:00Z');
-  return /^\\d{4}-\\d{2}-\\d{2}$/.test(date)&&!Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
 }
 function validateTrades(value) {
   if(!Array.isArray(value)||value.length>MAX_TRADES) throw new TypeError('Paper journal must be an array of at most '+MAX_TRADES+' trades');

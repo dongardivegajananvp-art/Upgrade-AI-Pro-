@@ -944,13 +944,6 @@ async function refreshCompletedChartHistory(tokenStored) {
 }
 async function ensureResearchContext(symbol) {
   if (!symbol) return;
-  // Index charts do not require equity 15m/5m trend context context. Mark them
-  // ready locally rather than repeatedly requesting an endpoint that correctly
-  // accepts only official NSE F&O underlyings.
-  if (labels.some(([indexSymbol]) => indexSymbol === symbol)) {
-    researchContextReadySymbol = symbol;
-    return;
-  }
   if (researchContextReadySymbol === symbol || Date.now() < researchContextRetryAt) return;
   if (researchContextLoadingSymbol === symbol && researchContextLoadingPromise) return researchContextLoadingPromise;
   researchContextLoadingSymbol = symbol;
@@ -1007,8 +1000,7 @@ async function selectSymbol(symbol, livePrice = null) {
   setupEvaluationRunning = false;
   chartLiveCandle = null;
   chartHistoryRefreshAt = 0;
-  // A prior index selection must not leave index-only labels visible while a
-  // stock is loading. Reset every dependent panel immediately on symbol change.
+  // Reset every dependent stock panel immediately on symbol change.
   document.querySelector('#setup-state').textContent = 'STOCK SELECTED · VERIFYING LIVE DATA';
   document.querySelector('#setup-state').dataset.state = 'blocked';
   document.querySelector('#chart-candle-status').textContent = 'COMPLETED STOCK CANDLES · LIVE CANDLE VERIFYING';

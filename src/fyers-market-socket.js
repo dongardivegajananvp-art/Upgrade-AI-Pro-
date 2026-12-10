@@ -419,27 +419,6 @@ function accept(item) {
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
-  if (false) {
-    const bucket = Math.floor(exchangeTime / 300) * 300;
-    const local = new Date((bucket + 19800) * 1000);
-    const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
-    if (minute >= 555 && minute < 930) {
-      let candle = indexLiveCandles.get(symbol);
-      if (!candle || candle.time !== bucket) {
-        candle = { time: bucket, open: price, high: price, low: price, close: price, volume: 0, completed: false, source: 'FYERS_LIVE_TICKS' };
-        indexLiveCandles.set(symbol, candle);
-      } else {
-        candle.high = Math.max(candle.high, price);
-        candle.low = Math.min(candle.low, price);
-        candle.close = price;
-      }
-      if (tick.cumulativeVolume !== null) {
-        const previousVolume = indexLastCumulativeVolume.get(symbol);
-        if (previousVolume !== undefined && tick.cumulativeVolume >= previousVolume) candle.volume += tick.cumulativeVolume - previousVolume;
-        indexLastCumulativeVolume.set(symbol, tick.cumulativeVolume);
-      }
-    }
-  }
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
   if (universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
     const previousLogAt = tickTelemetryLoggedAt.get(symbol) || 0;

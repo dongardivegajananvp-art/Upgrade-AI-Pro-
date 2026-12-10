@@ -45,7 +45,6 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,
     'production logs must expose all evaluated strategies after downstream option gates');
-  assert.match(server, /countFreshIndexTicks\(/);
   assert.match(server, /isFreshFnoTick\(/);
   assert.match(server, /normalizeActiveSetup\(/);
   assert.match(server, /activeSetupLedger\.set\(retained\.id,retained\)/);

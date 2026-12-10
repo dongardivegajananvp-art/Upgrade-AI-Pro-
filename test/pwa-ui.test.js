@@ -511,16 +511,8 @@ test('interactive underlying and option history retry once only after local queu
 
 
 test('Index trading surfaces and API calls are removed from the stock-only workstation', () => {
-  for (const text of ['INDEX ENGINE','INDEX OPTION STRIKE SEARCH','NIFTY 50','BANK NIFTY','FIN NIFTY','index-nine-strategy-scan']) {
-    assert.doesNotMatch(html, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\test('index chart history helper does not reference the removed fetch response', () => {
-  const start = app.indexOf('async function selectIndexSymbol(');
-  const end = app.indexOf('async function readJsonResponse(', start);
-  assert.ok(start >= 0 && end > start, 'index selection flow is present');
-  const flow = app.slice(start, end);
-  assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
-  assert.ok(!flow.includes('response.ok'), 'the helper returns parsed payload and owns HTTP status handling');
-});
-')));
+  for (const label of ['INDEX ENGINE','INDEX OPTION STRIKE SEARCH','NIFTY 50','BANK NIFTY','FIN NIFTY','index-nine-strategy-scan']) {
+    assert.equal(html.includes(label), false, 'removed Index UI label: ' + label);
   }
   assert.doesNotMatch(app, /indexEngineUiEnabled|refreshIndexStrategyScan|searchIndexOptionContracts|selectIndexSymbol/);
   assert.doesNotMatch(server, /\/api\/index-engine|\/api\/research\/indices|\/api\/index-option-contracts|\/api\/select-index-option/);

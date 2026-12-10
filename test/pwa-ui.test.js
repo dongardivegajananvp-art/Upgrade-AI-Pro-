@@ -651,10 +651,10 @@ test('standalone workstation bootstrap loads official stock search and reports j
   const bootstrap = await readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /workstation-bootstrap\\.js/);
-  assert.match(bootstrap, /fetch\\('\\/api\\/fno\\/search/);
-  assert.match(bootstrap, /upgrade-ai-pro:select-symbol/);
-  assert.match(bootstrap, /AUTHENTICATION_REQUIRED/);
-  assert.match(access, /'\\/api\\/fno\\/search'/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v36/);
+  assert.ok(html.includes('workstation-bootstrap.js'));
+  assert.ok(bootstrap.includes("fetch('/api/fno/search"));
+  assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
+  assert.ok(bootstrap.includes('AUTHENTICATION_REQUIRED'));
+  assert.ok(access.includes("'/api/fno/search'"));
+  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v36'));
 });

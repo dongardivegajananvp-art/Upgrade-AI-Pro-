@@ -52,11 +52,12 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
     const ageSeconds = Math.max(0, Math.floor((now - Number(tick.receivedAt)) / 1000));
     if (ageSeconds > maxObservationAgeSeconds) continue;
     const fresh = ageSeconds <= 10 && isFreshFnoTick(tick, now);
+    const hasChangePercent = tick.changePercent !== null && tick.changePercent !== undefined && !(typeof tick.changePercent === 'string' && tick.changePercent.trim() === '') && Number.isFinite(Number(tick.changePercent));
     if (fresh && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0) {
       freshPriceTickCount++;
-      if (tick.changePercent === null || tick.changePercent === undefined || (typeof tick.changePercent === 'string' && tick.changePercent.trim() === '') || !Number.isFinite(Number(tick.changePercent))) freshWithoutChangePercentCount++;
+      if (!hasChangePercent) freshWithoutChangePercentCount++;
     }
-    if (tick.changePercent === null || tick.changePercent === undefined || !Number.isFinite(Number(tick.changePercent))) continue;
+    if (!hasChangePercent) continue;
     const row = { ...tick, fresh, ageSeconds };
     observed.push(row);
     if (fresh) freshObserved.push(row);

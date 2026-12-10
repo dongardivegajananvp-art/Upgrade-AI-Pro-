@@ -103,3 +103,16 @@ test('transient dependency failures retry but permanent authorization failures r
   assert.equal(isRetryableRuntimeDependencyError(new Error('Active setup ledger storage request failed with HTTP 403')), false);
   assert.equal(isRetryableRuntimeDependencyError(new Error('invalid active setup contract')), false);
 });
+
+test('stopped Entry worker is restarted only after its ledger is ready', async () => {
+  let received;
+  const base = { marketSessionOpen:true, authenticated:true, safetyStoreReady:true,
+    masterCurrent:true, socketStatus:'CONNECTED', scannerTimerActive:true,
+    workerRestartAllowed:true, workerStatus:'STOPPED' };
+  const h = harness(base, async actions => { received = actions; });
+  await h.supervisor.poll();
+  assert.deepEqual(received, ['RESTART_ENTRY_WORKER']);
+  const blocked = harness({...base, workerRestartAllowed:false}, async actions => { received = actions; });
+  const result = await blocked.supervisor.poll();
+  assert.deepEqual(result.actions, []);
+});

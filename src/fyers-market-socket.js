@@ -418,7 +418,13 @@ function accept(item) {
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
-  if (universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
+  if (isSocketTickTelemetrySymbol({
+    symbol,
+    universeSymbols:universe.map(item=>item.symbol),
+    selectedOptionSymbol,
+    setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
+    activeTradeOptionSymbols
+  })) {
     const previousLogAt = tickTelemetryLoggedAt.get(symbol) || 0;
     const logIntervalMs = 60_000;
     if (!previousLogAt || tick.receivedAt - previousLogAt >= logIntervalMs) {
@@ -431,7 +437,9 @@ function accept(item) {
         receiveAgeMs: Date.now() - tick.receivedAt, exchangeAgeMs: Math.round((Date.now() / 1000 - tick.exchangeTime) * 1000),
         fresh: isFresh(tick),
         selectedUnderlying: symbol === selectedUnderlyingSymbol,
-        selectedOption: symbol === selectedOptionSymbol
+        selectedOption: symbol === selectedOptionSymbol,
+        setupEvaluationPinnedOption:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins).includes(symbol),
+        activeTradeOption:activeTradeOptionSymbols.includes(symbol)
       }));
     }
   }

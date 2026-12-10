@@ -2,7 +2,6 @@
 // so stock discovery and journal diagnostics still run if the larger chart module fails.
 const byId = id => document.getElementById(id);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-let searchBusy = false;
 let searchTimer = null;
 let searchSequence = 0;
 let journalBusy = false;
@@ -58,7 +57,6 @@ function renderSearch(payload) {
 }
 
 async function loadSearch() {
-  if (searchBusy) return;
   const input = byId('fno-search-input');
   if (!input) return;
   const query = input.value.trim();
@@ -75,7 +73,6 @@ async function loadSearch() {
     if (label) label.textContent = 'TYPE ONE MORE CHARACTER';
     return;
   }
-  searchBusy = true;
   if (label) label.textContent = 'SEARCHING OFFICIAL FYERS F&O MASTER…';
   try {
     const response = await fetch('/api/fno/search' + (query ? '?q=' + encodeURIComponent(query) : ''), {
@@ -88,8 +85,6 @@ async function loadSearch() {
   } catch (error) {
     if (sequence !== searchSequence || input.value.trim() !== query) return;
     showSearchMessage(String(error.message || 'F&O search unavailable') + ' · RETRY');
-  } finally {
-    searchBusy = false;
   }
 }
 

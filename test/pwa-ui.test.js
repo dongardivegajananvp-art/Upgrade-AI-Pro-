@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket, sessionSnapshot] = await Promise.all([
+const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket, sessionSnapshot, bootstrap] = await Promise.all([
   readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/style.css', import.meta.url), 'utf8'),
   readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
@@ -11,7 +11,8 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket,
   readFile(new URL('../server.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8'),
-  readFile(new URL('../public/session-snapshot.js', import.meta.url), 'utf8')
+  readFile(new URL('../public/session-snapshot.js', import.meta.url), 'utf8'),
+  readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8')
 ]);
 
 test('stock/F&O research panels remain hidden without disabling their refresh jobs', () => {

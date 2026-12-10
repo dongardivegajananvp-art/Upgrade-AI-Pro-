@@ -19,8 +19,8 @@ test('Upstash paper store loads empty journal and uses a dedicated paper namespa
 });
 test('Upstash paper store rejects invalid or duplicate trade identities',async()=>{
  const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async()=>{throw new Error('must not call storage')}});
- await assert.rejects(store.replace({expectedRevision:0,trades:[trade,{...trade,id:'PAPER:s2'}]}),/Duplicate or missing paper trade identity/);
- await assert.rejects(store.replace({expectedRevision:0,trades:[{...trade,entryPrice:0}]}),/Invalid paper trade entryPrice/);
+ await assert.rejects(store.replace({expectedRevision:0,trades:[trade,{...trade,id:'PAPER:s2'}]}),/Duplicate or invalid paper trade identity/);
+ await assert.rejects(store.replace({expectedRevision:0,trades:[{...trade,entryPrice:0}]}),/Invalid paper trade fixed risk plan/);
 });
 
 

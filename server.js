@@ -1963,8 +1963,18 @@ const server = http.createServer(async (req,res) => {
       });
     }
     const market = getSessionMarketData();
+    const selectedUnderlyingFeed=assessFeed(market.selectedUnderlying);
+    const activeFnoFreshCount=Number(market.fnoTickCoverage?.fresh)||0;
+    // Report overall F&O transport health separately from selected-symbol readiness.
+    // A missing chart selection must not hide fresh stock ticks, and aggregate feed
+    // health must never be promoted to trade actionability.
+    const feed=market.socketStatus==='CONNECTED'&&activeFnoFreshCount>0
+      ? {status:'FRESH',fresh:true,actionable:false,scope:'FNO_ROTATION',freshSymbols:activeFnoFreshCount,activeSymbols:Number(market.fnoTickCoverage?.activeSymbols)||0,reason:'Fresh FYERS F&O rotation ticks are arriving; selected-symbol candles and strategy gates remain independent'}
+      : {...selectedUnderlyingFeed,scope:'SELECTED_UNDERLYING'};
+    const authSnapshot=getAuthStatus();
+    const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed:assessFeed(market.selectedUnderlying), auth:getAuthStatus(), marketData:market, rest:getRestDiagnostics(), indexEngine:getIndexEngineState(),
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(), indexEngine:getIndexEngineState(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),

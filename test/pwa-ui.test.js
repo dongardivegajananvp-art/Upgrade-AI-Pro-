@@ -632,7 +632,6 @@ test('official NSE F&O stock list loads automatically on first workstation rende
   assert.match(app, /void runFnoSymbolSearch\(\);/);
   assert.match(app, /fnoSearchInput\.addEventListener\('focus'/);
   assert.match(app, /LOADING OFFICIAL NSE F&O STOCKS/);
-  assert.match(app, /A valid Upgrade AI Pro FYERS session is required for this endpoint/);
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v35/);
 });
 

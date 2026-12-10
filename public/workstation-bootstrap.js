@@ -4,6 +4,7 @@ const byId = id => document.getElementById(id);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let searchBusy = false;
 let searchTimer = null;
+let searchSequence = 0;
 let journalBusy = false;
 
 function showSearchMessage(message, status = 'stale') {
@@ -60,19 +61,33 @@ async function loadSearch() {
   if (searchBusy) return;
   const input = byId('fno-search-input');
   if (!input) return;
-  searchBusy = true;
   const query = input.value.trim();
+  const sequence = ++searchSequence;
+  const node = byId('fno-search-results');
   const label = byId('fno-search-status');
-  if (label) label.textContent = query ? 'SEARCHING OFFICIAL FYERS F&O MASTER…' : 'LOADING OFFICIAL NSE F&O STOCKS…';
+  if (!query) {
+    if (node) node.replaceChildren();
+    if (label) label.textContent = 'TYPE A STOCK SYMBOL OR COMPANY NAME';
+    return;
+  }
+  if (query.length === 1) {
+    if (node) node.replaceChildren();
+    if (label) label.textContent = 'TYPE ONE MORE CHARACTER';
+    return;
+  }
+  searchBusy = true;
+  if (label) label.textContent = 'SEARCHING OFFICIAL FYERS F&O MASTER…';
   try {
     const response = await fetch('/api/fno/search' + (query ? '?q=' + encodeURIComponent(query) : ''), {
       cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' }
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.reason || payload.status || 'F&O SEARCH HTTP ' + response.status);
+    if (sequence !== searchSequence || input.value.trim() !== query) return;
     renderSearch(payload);
   } catch (error) {
-    showSearchMessage(String(error.message || 'F&O search unavailable') + ' · RETRYING');
+    if (sequence !== searchSequence || input.value.trim() !== query) return;
+    showSearchMessage(String(error.message || 'F&O search unavailable') + ' · RETRY');
   } finally {
     searchBusy = false;
   }
@@ -134,11 +149,8 @@ function start() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { void loadSearch(); }, 250);
   });
-  void loadSearch();
   void loadJournal();
   window.setInterval(() => { void loadJournal(); }, 10000);
-  // Retry a temporarily unavailable master without requiring a page reload.
-  window.setInterval(() => { if (!searchBusy && !byId('fno-search-results')?.querySelector('.fno-search-result')) void loadSearch(); }, 15000);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();

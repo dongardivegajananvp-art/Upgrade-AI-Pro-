@@ -2053,6 +2053,10 @@ fnoSearchInput.addEventListener('keydown',event=>{
   if(event.key==='Enter'){clearTimeout(fnoSearchDebounce);runFnoSymbolSearch();}
 });
 
+// Populate the official F&O stock list on first render; do not require the user
+// to discover/focus the search field before any stocks become visible.
+void runFnoSymbolSearch();
+
 renderActiveSetups();
 
 

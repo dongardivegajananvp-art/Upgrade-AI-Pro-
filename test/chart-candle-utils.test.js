@@ -38,3 +38,19 @@ test('chart candle merge handles 15-minute intervals and bounds retained history
   });
   assert.deepEqual(merged.map(row => row.time), [7200, 8100, 9000, 9900, 10800]);
 });
+
+
+test('chart candle merge rejects internally inconsistent OHLC ranges', () => {
+  const merged = mergeCompletedChartCandles(
+    [
+      candle(300, 100),
+      { time: 600, open: 100, high: 99, low: 98, close: 101, volume: 10 },
+      { time: 900, open: 100, high: 102, low: 101, close: 99, volume: 10 },
+      { time: 1200, open: 100, high: 99, low: 98, close: 98.5, volume: 10 },
+      { time: 1500, open: 100, high: 102, low: 101, close: 100, volume: 10 }
+    ],
+    [],
+    { intervalSeconds: 300, now: 1800_000 }
+  );
+  assert.deepEqual(merged.map(row => row.time), [300]);
+});

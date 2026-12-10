@@ -1248,7 +1248,7 @@ function ensureFyersMarketStarted() {
   const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
   const market = startMarketSocket();
-  // Stock Engine is continuous. Index Engine is explicitly opt-in per user request.
+  // Stock/F&O is the only market engine; all Index trading workflows are removed.
   startActiveSetupMonitor();
   // Wait until the authenticated browser restores its persisted active-setup
   // ledger before arming Entry. This prevents post-restart duplicate candidates

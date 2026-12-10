@@ -1006,7 +1006,7 @@ function renderMovers(fno, feedCoverage = {}) {
   } else if (view.mode === 'LAST_OBSERVED') {
     status.textContent = 'FYERS FEED STALE / DISCONNECTED · LAST OBSERVED TOP 5 · NOT LIVE';
   } else {
-    const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS' };
+    const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS', FRESH_TICKS_MISSING_CHANGE_PERCENT: 'FRESH FYERS TICKS · CHANGE % DATA MISSING' };
     const freshCount = Number(fno.freshCount) || 0;
     const rotationFreshCount = Number(feedCoverage.fresh) || 0;
     status.textContent = rotationFreshCount > 0
@@ -1026,6 +1026,8 @@ function renderMovers(fno, feedCoverage = {}) {
         ? 'Official FYERS NSE F&O symbol master is not loaded. No sample gainers are shown.'
         : fno.status === 'SOCKET_ERROR'
           ? 'FYERS rejected or closed the F&O subscription. ' + (fno.lastError || 'Socket error detail unavailable.')
+          : fno.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'
+            ? 'Fresh FYERS prices are arriving, but verified change % is missing for ' + Number(fno.freshWithoutChangePercentCount || 0) + ' fresh symbols. Top Gainers cannot be ranked safely until FYERS supplies change % or previous-close data.'
           : Number(fno.freshCount) > 0
             ? 'Fresh exchange-timestamped F&O observations are available, but a verified rolling Top 5 is not ready yet. No sample gainers are shown.'
             : 'Waiting for fresh exchange-timestamped F&O underlying ticks. No sample gainers are shown.';

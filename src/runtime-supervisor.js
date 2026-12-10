@@ -49,6 +49,7 @@ export function createRuntimeSupervisor({
     const socketStatus = String(snapshot.socketStatus || 'NOT_STARTED');
     if (!snapshot.masterCurrent || !['CONNECTED', 'CONNECTING'].includes(socketStatus)) actions.push('ENSURE_FYERS_MARKET');
     if (snapshot.masterCurrent && snapshot.scannerTimerActive === false) actions.push('START_FNO_SCANNER');
+    if (snapshot.workerRestartAllowed === true && snapshot.workerStatus === 'STOPPED') actions.push('RESTART_ENTRY_WORKER');
     if (snapshot.ledgerRestoreRetryable === true && Number(snapshot.ledgerRestoreRetryAt) > 0 &&
         timestamp >= Number(snapshot.ledgerRestoreRetryAt)) actions.push('RESTORE_DURABLE_LEDGER');
 

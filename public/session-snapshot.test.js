@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTopGainersSnapshot, resolveTopGainersView } from './session-snapshot.js';
+import { normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
 
 const exchangeTime = Math.floor(Date.UTC(2026, 11, 10, 4, 30, 0) / 1000);
 const snapshot = {
@@ -79,4 +79,10 @@ test('rolling Top 5 rejects observations outside the same-session age window', (
     observedTopGainers: observed
   }, null, marketOpen);
   assert.notEqual(view.mode, 'ROLLING');
+});
+
+test('chart snapshot retains its timeframe and defaults legacy snapshots to five minutes', () => {
+  const candles = [{time:1760000000,open:100,high:105,low:95,close:102,volume:1000}];
+  assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',interval:'15m',candles}).interval,'15m');
+  assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',candles}).interval,'5m');
 });

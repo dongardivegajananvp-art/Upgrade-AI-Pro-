@@ -38,7 +38,7 @@ function validateTrades(value) {
     if(!/^NSE:[A-Z0-9&._-]+-EQ$/.test(underlying)||!/^NSE:[A-Z0-9&._-]+(?:CE|PE)$/.test(contract)) throw new TypeError('Invalid NSE paper trade contract identity');
     if(!validSessionDate(row.sessionDate)) throw new TypeError('Invalid paper trade session date');
     if(!String(row.strategy||'').trim()) throw new TypeError('Invalid paper trade strategy');
-    if(row.broker!=='NONE'||row.brokerOrderId!==null) throw new TypeError('Paper journal cannot contain broker order state');
+    if(row.broker!=='NONE'||row.brokerOrderId!=null) throw new TypeError('Paper journal cannot contain broker order state');
     if(!['SIMULATED_AT_STRATEGY_ENTRY','SIMULATED_AT_FRESH_FYERS_OPTION_TICK'].includes(row.fillModel)) throw new TypeError('Invalid paper trade fill model');
     const entryPrice=Number(row.entryPrice),stopLoss=Number(row.stopLoss),target=Number(row.target);
     if(![entryPrice,stopLoss,target].every(Number.isFinite)||entryPrice<=0||stopLoss<=0||stopLoss>=entryPrice||target<=entryPrice) throw new TypeError('Invalid paper trade fixed risk plan');
@@ -55,7 +55,7 @@ function validateTrades(value) {
       const expectedPnl=Number((exitPrice-entryPrice).toFixed(4));
       if(Math.abs(pnl-expectedPnl)>0.0001) throw new TypeError('Paper trade PnL does not match its recorded exit price');
     }
-    return {...row,id,setupId,status,underlying,contract,entryPrice,stopLoss,target,quantity,rr:Number(rr.toFixed(4))};
+    return {...row,id,setupId,status,underlying,contract,entryPrice,stopLoss,target,quantity,brokerOrderId:null,rr:Number(rr.toFixed(4))};
   });
 }
 export function createUpstashPaperJournalStore({url,token,key='upgrade-ai-pro:paper-journal:v1:nse',fetchImpl=globalThis.fetch,timeoutMs=8000}={}) {

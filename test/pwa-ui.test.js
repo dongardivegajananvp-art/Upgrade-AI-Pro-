@@ -554,3 +554,14 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(serviceWorker, /chart-candle-utils\.js/);
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v25/);
 });
+
+
+test('a failed status poll is shown as a retrying status-check failure, not a false backend outage', () => {
+  const start=app.indexOf('async function refresh()');
+  const end=app.indexOf('\nrestorePersistedChart()',start);
+  const flow=app.slice(start,end);
+  assert.ok(start>=0&&end>start,'status refresh implementation is present');
+  assert.match(flow,/STATUS CHECK FAILED · RETRYING/);
+  assert.match(flow,/feed\.dataset\.state='stale'/);
+  assert.doesNotMatch(flow,/BACKEND DISCONNECTED/);
+});

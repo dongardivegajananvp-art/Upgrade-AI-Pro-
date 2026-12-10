@@ -7,7 +7,7 @@ import { assessFeed } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketData, getMarketTick, getFnoUniverseSnapshot, getIndexEngineState, setIndexEngineEnabled, setFnoUniverse, setSelectedOptionSymbol, setIndexOptionWatchSymbol, setVerifiedIndexSymbols, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getIndexOptionContracts, getIndexSpotSymbolMap, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -1094,6 +1094,16 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
   if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {
+    const feedState=getSetupEvaluationPinFeedState(pendingAtStart.pinKey);
+    const subscriptionSent=feedState.sent===true;
+    if(subscriptionSent) {
+      if(pendingAtStart.pinSubscriptionSent!==true) pendingAtStart.pinSentAtMs=now;
+      pendingAtStart.pinQueueSinceAtMs=null;
+    } else {
+      if(pendingAtStart.pinSubscriptionSent!==false) pendingAtStart.pinQueueSinceAtMs=now;
+      pendingAtStart.pinSentAtMs=null;
+    }
+    pendingAtStart.pinSubscriptionSent=subscriptionSent;
     const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);
     if (isFreshFnoTick(observedOptionTick,now)) {
       pendingAtStart.lastFreshOptionTickAtMs=Number(observedOptionTick.receivedAt)||now;
@@ -1108,7 +1118,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     const queueTimedOut = pinExpiryReason === 'PIN_CAPACITY_WAIT_TIMEOUT';
     console.warn('[AUTONOMOUS_ENTRY] stalled option feed pin expired:',JSON.stringify({
       key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
-      pinActive:Boolean(pendingAtStart.pinActive),pinExpiryReason,pinIdleAgeMs:pendingIdleAgeMs,
+      pinActive:Boolean(pendingAtStart.pinActive),pinSubscriptionSent:pendingAtStart.pinSubscriptionSent===true,
+      pinQueueSinceAt:pendingAtStart.pinQueueSinceAtMs?new Date(pendingAtStart.pinQueueSinceAtMs).toISOString():null,
+      pinExpiryReason,pinIdleAgeMs:pendingIdleAgeMs,
       lastFreshOptionTickAt:pendingAtStart.lastFreshOptionTickAtMs?new Date(pendingAtStart.lastFreshOptionTickAtMs).toISOString():null,
       pinRequestedAt:pendingAtStart.pinRequestedAtMs?new Date(pendingAtStart.pinRequestedAtMs).toISOString():null,
       maxIdleAgeMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS,
@@ -1118,8 +1130,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     return {
       status:queueTimedOut?'OPTION_FEED_PIN_QUEUE_TIMEOUT':'OPTION_FEED_PIN_TIMEOUT',
       reason:queueTimedOut
-        ? 'Exact option feed pin capacity remained unavailable for ten minutes; candidate released so newer setups can proceed'
-        : 'Exact option feed has had no fresh exchange tick for four minutes after pin request; pin released so other candidates can proceed'
+        ? 'Exact option subscription remained queued or disconnected for ten minutes; candidate released so newer setups can proceed'
+        : 'Exact option feed had no fresh exchange tick for four minutes after the SDK subscription was sent; pin released so other candidates can proceed'
     };
   }
   const restState = getRestDiagnostics();

@@ -1476,6 +1476,9 @@ const server = http.createServer(async (req,res) => {
   const appId=process.env.FYERS_APP_ID, appSecret=process.env.FYERS_SECRET_KEY;
   let hasFyersSession=Boolean(requestCookies.fyers_session && restoreSessionCookie(requestCookies.fyers_session,{appId,appSecret}));
   if (hasFyersSession) {
+    // Seed/refresh the encrypted durable access-session snapshot from any valid
+    // authenticated workstation request, not only an explicit Connect click.
+    await persistFyersAccessSession('browser-session-restore');
     const restoredSafety=restoreRestSafetyCookie(requestCookies.fyers_rest_safety,{appId,appSecret});
     if (restoredSafety) {
       restoreRestSafetyState(restoredSafety);
@@ -1964,7 +1967,6 @@ const server = http.createServer(async (req,res) => {
       const auth = getAuthStatus();
       if (shouldReuseAuthenticatedSession({auth,hasSession:hasFyersSession})) {
         ensureFyersMarketStarted();
-        await persistFyersAccessSession('browser-session-restore');
         const session = createSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});
         const sessionCookie = `fyers_session=${session.value}; Max-Age=${session.maxAge}; Path=/api; HttpOnly; Secure; SameSite=Lax`;
         const refresh = createRefreshSessionCookie({appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY});

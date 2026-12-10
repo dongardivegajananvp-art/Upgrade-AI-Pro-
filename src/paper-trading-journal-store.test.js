@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createUpstashPaperJournalStore} from './paper-trading-journal-store.js';
 
-const trade={id:'PAPER:s1',setupId:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',entryPrice:100,stopLoss:90,target:120,status:'OPEN',broker:'NONE'};
+const trade={id:'PAPER:s1',setupId:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',entryPrice:100,stopLoss:90,target:120,status:'OPEN',broker:'NONE',brokerOrderId:null,fillModel:'SIMULATED_AT_FRESH_FYERS_OPTION_TICK',quantity:1,optionSide:'CE'};
 test('Upstash paper store loads empty journal and uses a dedicated paper namespace',async()=>{
  const commands=[];
  const fetchImpl=async(url,init)=>{
@@ -34,4 +34,18 @@ test('Upstash paper store persists a manual paper exit status',async()=>{
  const saved=await store.replace({expectedRevision:0,trades:[manualExit]});
  assert.equal(saved.ok,true);
  assert.equal(saved.trades[0].status,'MANUAL_EXIT');
+});
+
+test('Upstash paper store rejects corrupted risk, broker, quantity and contract records on restore',async()=>{
+ const invalidRows=[
+  {...trade,stopLoss:101},
+  {...trade,broker:'FYERS'},
+  {...trade,quantity:1.5},
+  {...trade,contract:'MCX:CRUDEOIL26DECCALL'},
+  {...trade,id:'wrong-id'}
+ ];
+ for(const row of invalidRows){
+  const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async()=>({ok:true,status:200,async json(){return{result:JSON.stringify({ok:true,revision:1,trades:[row]})}}})});
+  await assert.rejects(store.load());
+ }
 });

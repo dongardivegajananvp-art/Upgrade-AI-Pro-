@@ -13,7 +13,6 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
 // Index spot and derivative subscriptions are removed; this socket is stock/F&O only.
-let INDEX_SYMBOLS = [];
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
 // Six verified indices + twenty rotating F&O symbols + five pinned gainers +
 // selected underlying/option stay comfortably below the Standard 100-symbol ceiling.

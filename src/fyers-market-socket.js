@@ -12,7 +12,6 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-// Index spot and derivative subscriptions are removed; this socket is stock/F&O only.
 // Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
 // Six verified indices + twenty rotating F&O symbols + five pinned gainers +
 // selected underlying/option stay comfortably below the Standard 100-symbol ceiling.
@@ -83,7 +82,7 @@ let socketCloseCount = 0;
 let socketErrorCount = 0;
 
 function sessionFeedReady(now = Date.now()) {
-  // Stock F&O rotation is governed by NSE session state, not by unrelated index ticks.
+  // Stock F&O rotation is governed only by the NSE session state.
   return isNseRegularSession(now);
 }
 
@@ -476,7 +475,7 @@ function applyFnoRotation(advance = false) {
   if (!ready) {
     activeFnoSymbols = [];
     if (socket && socketStatus === 'CONNECTED') {
-      try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'nse-session-or-index-feed-not-ready'); }
+      try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'nse-session-not-ready'); }
       catch (error) {
         lastError = safeError(error);
         socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';

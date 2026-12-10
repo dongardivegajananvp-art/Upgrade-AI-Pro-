@@ -42,7 +42,7 @@ test('setup evaluation feed pin helper ignores invalid and duplicate symbols', (
 test('idle socket does not reconnect when no market subscriptions are desired', () => {
   assert.equal(shouldReconnectSocketForDesiredSubscriptions([]), false);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(null), false);
-  assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:NIFTY50-INDEX']), true);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:SBIN-EQ']), true);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(['', 'NSE:ABC-EQ']), true);
 });
 

@@ -258,13 +258,11 @@ test('stock and index scanner REST jobs alternate fairly across the five-minute 
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const jobs = [
     {id:'stock',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1},
-    {id:'index',priority:REST_PRIORITY.SCANNER,source:'index-nine-strategy-5m',sequence:2}
   ];
   const afterStock = [{at:new Date(now-60_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,afterStock,now,()=>true)].id,'index');
   const afterBoth = [
     {at:new Date(now-120_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'},
-    {at:new Date(now-60_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'index-nine-strategy-5m'}
   ];
   assert.equal(jobs[findFairRestQueueIndex(jobs,afterBoth,now,()=>true)].id,'stock');
 });

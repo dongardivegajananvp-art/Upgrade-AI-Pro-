@@ -39,3 +39,16 @@ test('disconnected socket never reports connected even with an old positive coun
   });
   assert.equal(result.state, 'disconnected');
 });
+
+test('active F&O tick coverage wins when the rolling slice counter is temporarily zero', () => {
+  const result = resolveFeedBanner({
+    auth: { tokenStored: true },
+    marketData: {
+      socketStatus: 'CONNECTED',
+      fno: { freshCount: 0, activeSymbols: 20 },
+      fnoTickCoverage: { fresh: 20, activeSymbols: 20 }
+    }
+  });
+  assert.equal(result.state, 'connected');
+  assert.match(result.text, /20\/20 F&O TICKS FRESH/);
+});

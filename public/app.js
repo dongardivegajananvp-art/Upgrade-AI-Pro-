@@ -785,15 +785,24 @@ function readTopGainersSnapshot() {
 function renderMovers(fno, feedCoverage = {}) {
   const container = document.querySelector('#movers');
   container.replaceChildren();
-  const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
-  if (isNseRegularSession(Date.now()) && fno.status === 'ROTATING_LIVE_COVERAGE' && live.length && live.every(item => item?.fresh === true)) {
-    try { localStorage.setItem(TOP_GAINERS_SNAPSHOT_KEY, JSON.stringify({ savedAt: Date.now(), items: live })); } catch {}
+  const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5) : [];
+  const maxAge = Number(fno.maxObservationAgeSeconds);
+  const sessionDate = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
+  if (isNseRegularSession(Date.now()) && observed.length === 5 && Number.isFinite(maxAge) && maxAge > 0 &&
+      observed.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
+        Number(item.price) > 0 && Number.isFinite(Number(item.price)) &&
+        item.changePercent !== null && item.changePercent !== undefined && String(item.changePercent).trim() !== '' &&
+        Number.isFinite(Number(item.changePercent)) && Number(item.exchangeTime) > 0 &&
+        Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 && Number(item.ageSeconds) <= maxAge)) {
+    try { localStorage.setItem(TOP_GAINERS_SNAPSHOT_KEY, JSON.stringify({ sessionDate, savedAt: Date.now(), source: 'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS', items: observed })); } catch {}
   }
   const snapshot = readTopGainersSnapshot();
   const view = resolveTopGainersView(fno, snapshot, Date.now());
   const top = view.items;
   const status = document.querySelector('#movers-status');
-  if (view.mode === 'LIVE') {
+  if (view.mode === 'ROLLING') {
+    status.textContent = 'ROLLING NSE F&O TOP 5 · ' + (fno.observedCount ?? view.items.length) + '/' + fno.universeCount + ' OBSERVED · NON-SIMULTANEOUS · NOT ACTIONABLE';
+  } else if (view.mode === 'LIVE') {
     const coverageText = (fno.observedCount ?? 0) + '/' + fno.universeCount + ' OBSERVED';
     status.textContent = (fno.coverageComplete ? 'ROLLING FULL-UNIVERSE · ' : 'ROLLING PARTIAL · ') + coverageText + ' · ' + (fno.freshCount ?? 0) + ' FRESH · ' + Math.round((fno.rotationIntervalMs || 60000) / 1000) + 's/SLICE · NON-SIMULTANEOUS · ' + fno.subscriptionCount + '/100 SYMBOLS';
   } else if (view.mode === 'LAST_SESSION') {
@@ -840,14 +849,14 @@ function renderMovers(fno, feedCoverage = {}) {
     const cardState = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
     button.dataset.state = cardState;
     button.dataset.rank = String(index + 1);
-    button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE'));
+    button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE')));
     button.addEventListener('click', () => selectUserSymbol(item.symbol, item.price));
     const name = document.createElement('strong');
     name.textContent = item.symbol.replace(/^NSE:/, '').replace(/-EQ$/, '');
     const price = document.createElement('span');
     price.textContent = `₹${showNumber(item.price)}`;
     const change = document.createElement('span');
-    change.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% · ' + (view.mode === 'LIVE' && item.fresh ? 'FRESH' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION' : 'LAST OBSERVED · NOT LIVE');
+    change.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% · ' + (view.mode === 'LIVE' && item.fresh ? 'FRESH' : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION' : 'LAST OBSERVED · NOT LIVE');
     change.dataset.state = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
     button.append(name, price, change);
     container.append(button);

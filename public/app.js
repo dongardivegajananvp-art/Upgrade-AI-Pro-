@@ -799,7 +799,7 @@ function renderMovers(fno, feedCoverage = {}) {
   } else if (view.mode === 'LAST_SESSION') {
     status.textContent = 'MARKET CLOSED · LAST SESSION TOP 5 · NOT LIVE';
   } else if (view.mode === 'LAST_OBSERVED') {
-    status.textContent = 'FYERS FEED STALE / DISCONNECTED · LAST OBSERVED TOP 5 · NOT LIVE';
+    status.textContent = 'FYERS TICKS AGED · LAST OBSERVED TOP 5 · NOT LIVE';
   } else {
     const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS', FRESH_TICKS_MISSING_CHANGE_PERCENT: 'FRESH FYERS TICKS · CHANGE % DATA MISSING' };
     const freshCount = Number(fno.freshCount) || 0;
@@ -2026,11 +2026,17 @@ function renderFnoSearchResults(payload, sequence) {
 async function runFnoSymbolSearch() {
   const query=fnoSearchInput.value.trim();
   const sequence=++fnoSearchSequence;
+  if(!query) {
+    fnoSearchResults.replaceChildren();
+    fnoSearchStatus.textContent='TYPE A STOCK SYMBOL OR COMPANY NAME';
+    return;
+  }
   if(query.length===1) {
+    fnoSearchResults.replaceChildren();
     fnoSearchStatus.textContent='TYPE ONE MORE CHARACTER';
     return;
   }
-  fnoSearchStatus.textContent=query?'SEARCHING OFFICIAL FYERS F&O MASTER…':'LOADING OFFICIAL NSE F&O STOCKS…';
+  fnoSearchStatus.textContent='SEARCHING OFFICIAL FYERS F&O MASTER…';
   try {
     const response=await fetch('/api/fno/search'+(query?'?q='+encodeURIComponent(query):''),{cache:'no-store'});
     const payload=await readJsonResponse(response,'OFFICIAL F&O SYMBOL SEARCH');
@@ -2046,9 +2052,6 @@ async function runFnoSymbolSearch() {
     fnoSearchResults.append(note);
   }
 }
-fnoSearchInput.addEventListener('focus',()=>{
-  if(!fnoSearchInput.value.trim())void runFnoSymbolSearch();
-});
 fnoSearchInput.addEventListener('input',()=>{
   clearTimeout(fnoSearchDebounce);
   fnoSearchDebounce=setTimeout(runFnoSymbolSearch,250);
@@ -2057,9 +2060,6 @@ fnoSearchInput.addEventListener('keydown',event=>{
   if(event.key==='Enter'){clearTimeout(fnoSearchDebounce);runFnoSymbolSearch();}
 });
 
-// Populate the official F&O stock list on first render; do not require the user
-// to discover/focus the search field before any stocks become visible.
-void runFnoSymbolSearch();
 
 renderActiveSetups();
 

@@ -40,6 +40,14 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
   if (isNseRegularSession(now) && fno.status === 'ROTATING_LIVE_COVERAGE' && validRollingObservations) {
     return { mode: 'LIVE', items: live };
   }
+  const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5).filter(item =>
+    item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
+    Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+    item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
+    Number.isFinite(Number(item.changePercent)) && Number.isFinite(Number(item.ageSeconds)) &&
+    Number(item.ageSeconds) >= 0 && Number(item.ageSeconds) <= maxAge
+  ).map(item => ({ ...item, fresh: false, actionable: false })) : [];
+  if (observed.length) return { mode: 'LAST_OBSERVED', items: observed };
   const cached = normalizeTopGainersSnapshot(snapshot);
   if (cached) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt };
   return { mode: isNseRegularSession(now) ? 'WAITING' : 'MARKET_CLOSED_NO_SNAPSHOT', items: [] };

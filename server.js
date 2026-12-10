@@ -390,7 +390,7 @@ function startFnoStrategyScanner() {
       });
       fnoStrategyScanStats.scannedCount++;
       const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status!=='BLOCKED').length;
-      if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount++;fnoStrategyScanStats.sliceStrategyCheckCount++;}
+      if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;

@@ -247,7 +247,7 @@ export function createDurableAutonomousEntryWorker({
 
       if (result?.retryable) {
         const requested = Number(result.retryAfterMs);
-        const retryLimit = result?.status === 'WAITING_FOR_OPTION_CANDLE_CONFIRMATION' ? 302_000 : maxRetryDelayMs;
+        const retryLimit = ['WAITING_FOR_OPTION_CANDLE_CONFIRMATION','WAITING_FOR_FRESH_COMPLETED_CANDLE'].includes(result?.status) ? 302_000 : maxRetryDelayMs;
         // A one-second option-breakout retry needlessly performs a durable
         // Redis claim/retry cycle while the exact option feed is already pinned.
         // Keep breakout checks responsive, but bound queue churn to >=5 seconds.

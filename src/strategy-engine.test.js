@@ -15,6 +15,25 @@ test('no strategy requires daily-history REST context', () => {
   assert.equal(requiresDailyHistoryForStrategy(null), false);
 });
 
+test('strategy ledger rejection reasons do not falsely make optional retests mandatory',()=>{
+  const start=Date.parse('2026-11-20T03:45:00Z')/1000;
+  const underlyingCandles=Array.from({length:5},(_,i)=>({time:start+i*300,open:100,high:101,low:99,close:100,volume:100}));
+  const now=(start+1500)*1000;
+  const result=detectNineStrategySetup({
+    underlyingCandles,
+    underlyingTick:{symbol:'NSE:ABC-EQ',price:100,exchangeTime:now/1000,receivedAt:now},
+    researchEnabled:false,now
+  });
+  assert.equal(result.status,'NO_TRADE',JSON.stringify(result));
+  const dayHighLow=result.strategyLedger.find(row=>row.strategy==='DAY_HIGH_LOW_BREAK_RETEST');
+  assert.match(dayHighLow.reason,/direct completed-candle close/);
+  assert.match(dayHighLow.reason,/optional break/);
+  assert.doesNotMatch(dayHighLow.reason,/followed by a retest/);
+  const openingRange=result.strategyLedger.find(row=>row.strategy==='OPENING_RANGE_BREAKOUT');
+  assert.match(openingRange.reason,/direct completed-candle break/);
+  assert.match(openingRange.reason,/optional later break\/retest/);
+});
+
 test('Day-Low reversal requires an established session low, bullish rejection and next-candle high breakout', () => {
   const start = Date.parse('2026-11-20T03:45:00Z') / 1000;
   const rows = [

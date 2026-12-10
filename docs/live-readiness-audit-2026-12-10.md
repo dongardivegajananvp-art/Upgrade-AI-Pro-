@@ -33,7 +33,7 @@ All ten detectors are evaluated independently before a candidate is selected. A 
 | EMA20_EMA50_TREND | 50 contiguous completed 5-minute candles; LONG when close > EMA20 > EMA50, SHORT when close < EMA20 < EMA50. | Insufficient/discontinuous 50-bar window or EMA/close alignment absent. |
 | TOP_GAINER_MOMENTUM_BREAKOUT | Verified current rolling Top-Gainer membership plus two contiguous completed 5-minute candles; latest close breaks the previous candle high. | Membership unavailable/absent, missing candle, or no close-through. |
 | DAILY_TREND_5M_PULLBACK | 23 contiguous completed 5-minute candles; rising/falling 5-minute EMA20 trend, prior directional structure, EMA20 pullback touch, then next candle continuation close. | Missing trend, touch, or continuation. Despite the legacy DAILY name, the current implementation is 5-minute-only and does not require daily history. |
-| DAY_HIGH_LOW_BREAK_RETEST | At least four contiguous current-session 5-minute candles; a completed break of the developing day high/low followed by a retest and hold/rejection close. | Insufficient current-session history, session gap, or no break-and-retest sequence. |
+| DAY_HIGH_LOW_BREAK_RETEST | At least four contiguous current-session 5-minute candles; either a direct completed close above the prior established session high / below the prior established session low, OR a completed break followed by retest and hold/rejection close. Retest is optional, not mandatory. | Insufficient/discontinuous current-session history, or neither a direct close-through nor a valid break-and-retest sequence. |
 | DAY_LOW_REVERSAL_BREAKOUT | Established session low before rejection; support touch/hold, bullish rejection with lower wick at least the body, then next candle closes above rejection high. | No pre-established low, no support hold/rejection, or no next-candle high breakout. Long-only by design. |
 | DOUBLE_TOP_BOTTOM_NECKLINE_RETEST | 48 contiguous completed 5-minute candles; comparable swing highs/lows, neckline break, then neckline retest. | Insufficient structure/window, no neckline break, or no retest. |
 | BULLISH_CONTINUATION | 30 contiguous completed 5-minute candles; bullish impulse at least 1.5x consolidation range, 12-candle consolidation, then bullish close above its ceiling. | No qualifying impulse/consolidation or no bullish breakout close. |
@@ -48,6 +48,11 @@ All ten detectors are evaluated independently before a candidate is selected. A 
 - After any underlying detector passes, the common downstream safety gates still apply: fresh underlying exchange tick; strategy-required contiguous completed candles; official current NSE contract; CE for LONG / PE for SHORT; exact underlying identity, active expiry, strike, lot size, FY token and tick size; fresh exact-option exchange quote; completed option 5-minute candle confirmation; premium breakout trigger; tick-aligned Entry/SL/Target; RR at least 2; and chase rejection beyond 0.5R.
 - Missing, stale, mismatched, incomplete, or unverified data remains NO TRADE. Multiple independent candidates may coexist; there is no fixed daily entry cap and no forced trade.
 - Existing strategy unit and full-evaluator negative E2E suites exercise all ten strategy IDs. Passing fixtures establish rule behavior for those cases, not profitability or a future 80–90% win rate.
+
+## Follow-up strategy correction — direct day high/low breakout
+- `DAY_HIGH_LOW_BREAK_RETEST` now has two valid paths: direct completed-candle close above the prior established session high / below the prior established session low, or the original break-and-retest hold/rejection. A retest is no longer compulsory.
+- Four contiguous current-session 5-minute candles remain required. Incomplete/stale candles, fresh underlying tick, official NSE option contract, fresh option quote, completed bullish option candle, premium breakout, tick-aligned Entry/SL/Target and minimum 2R remain mandatory common safety gates.
+- Both direct LONG and SHORT breakout paths and the retained retest path have regression coverage. No other strategy rules or global risk gates changed.
 
 ## Changes included in this consolidated pass
 

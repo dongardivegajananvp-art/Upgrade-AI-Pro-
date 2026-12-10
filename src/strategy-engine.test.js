@@ -550,7 +550,43 @@ test('Top Gainer detector requires verified leaderboard membership and completed
   assert.equal(detectTopGainerMomentum(rows.slice(0,1),true),null);
 });
 
-test('day high/low retest detector confirms only after a close-through and retest hold', () => {
+test('day high/low detector accepts direct completed-candle breakout without retest in both directions',()=>{
+  const start=Date.parse('2026-11-20T03:45:00Z')/1000;
+  const longRows=[
+    {time:start,open:100,high:101,low:99,close:100,volume:100},
+    {time:start+300,open:100,high:102,low:99.5,close:101.8,volume:120},
+    {time:start+600,open:101.7,high:102.5,low:101.4,close:102.2,volume:130},
+    {time:start+900,open:102.3,high:104,low:102.1,close:103.8,volume:140}
+  ];
+  const long=detectDayHighLowRetest(longRows);
+  assert.equal(long?.side,'LONG');
+  assert.equal(long?.breakoutLevel,102.5);
+  assert.equal(long?.pattern,'DIRECT_DAY_HIGH_BREAKOUT');
+
+  const shortRows=[
+    {time:start,open:100,high:101,low:99,close:100,volume:100},
+    {time:start+300,open:100,high:100.5,low:98,close:98.2,volume:120},
+    {time:start+600,open:98.3,high:98.6,low:97.5,close:97.8,volume:130},
+    {time:start+900,open:97.7,high:97.9,low:96,close:96.2,volume:140}
+  ];
+  const short=detectDayHighLowRetest(shortRows);
+  assert.equal(short?.side,'SHORT');
+  assert.equal(short?.breakoutLevel,97.5);
+  assert.equal(short?.pattern,'DIRECT_DAY_LOW_BREAKDOWN');
+});
+
+test('day high/low detector retains the optional break-and-retest route',()=>{
+  const start=Date.parse('2026-11-20T03:45:00Z')/1000;
+  const rows=[
+    {time:start,open:100,high:101,low:99,close:100,volume:100},
+    {time:start+300,open:100.5,high:102,low:100,close:101.5,volume:160},
+    {time:start+600,open:101.5,high:103,low:101,close:102.5,volume:170},
+    {time:start+900,open:101.2,high:102,low:100.9,close:101.7,volume:180}
+  ];
+  assert.equal(detectDayHighLowRetest(rows)?.pattern,'DAY_HIGH_BREAK_RETEST');
+});
+
+test('day high/low retest route still confirms after a close-through and retest hold', () => {
   const start=Date.parse('2026-11-20T03:45:00Z')/1000;
   const rows=[
     {time:start,open:100,high:101,low:99,close:100,volume:100},

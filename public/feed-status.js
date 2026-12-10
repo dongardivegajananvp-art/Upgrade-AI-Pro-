@@ -1,0 +1,66 @@
+export function resolveFeedBanner(status = {}) {
+  const market = status.marketData || {};
+  const fno = market.fno || {};
+  const socket = String(market.socketStatus || 'UNKNOWN').toUpperCase();
+  const fresh = Number(fno.freshCount ?? market.fnoTickCoverage?.fresh ?? status.feed?.freshSymbols ?? 0);
+  const active = Number(fno.activeSymbols ?? market.fnoTickCoverage?.activeSymbols ?? status.feed?.activeSymbols ?? 0);
+  const tokenStored = Boolean(status.auth?.tokenStored);
+
+  if (!tokenStored) {
+    return { text: 'FYERS SESSION REQUIRED · CONNECT FYERS', state: 'disconnected' };
+  }
+  if (socket === 'CONNECTED' && fresh > 0) {
+    return {
+      text: 'FYERS CONNECTED · ' + fresh + (active > 0 ? '/' + active : '') + ' F&O TICKS FRESH · INDEX ENGINE ' + (status.indexEngine?.enabled ? 'ON' : 'OFF'),
+      state: 'connected'
+    };
+  }
+  if (socket === 'CONNECTED') {
+    return { text: 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS', state: 'stale' };
+  }
+  if (socket === 'CONNECTING') {
+    return { text: 'FYERS WS CONNECTING · WAITING FOR VERIFIED TICKS', state: 'stale' };
+  }
+  if (socket === 'SUBSCRIPTION_LIMIT_BLOCKED') {
+    return { text: 'FYERS SUBSCRIPTION LIMIT · STOCK FEED BLOCKED', state: 'stale' };
+  }
+  if (socket === 'ERROR' || socket === 'DISCONNECTED') {
+    return { text: 'FYERS DISCONNECTED · NO VERIFIED LIVE TICK', state: 'disconnected' };
+  }
+  return { text: 'FYERS STATUS UNKNOWN · RETRYING', state: 'stale' };
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof fetch === 'function') {
+  const pollFeedStatus = async () => {
+    const node = document.querySelector('#feed');
+    if (!node || pollFeedStatus.running) return;
+    pollFeedStatus.running = true;
+    try {
+      const response = await fetch('/api/status', { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) {
+        node.textContent = response.status === 401
+          ? 'FYERS SESSION REQUIRED · CONNECT FYERS'
+          : 'STATUS HTTP ' + response.status + ' · RETRYING';
+        node.dataset.state = response.status === 401 ? 'disconnected' : 'stale';
+        return;
+      }
+      const status = await response.json();
+      const banner = resolveFeedBanner(status);
+      node.textContent = banner.text;
+      node.dataset.state = banner.state;
+      node.title = [
+        status.feed?.reason || '',
+        'Selected symbol: ' + (status.selectedUnderlyingFeed?.status || 'NOT SELECTED'),
+        'Actionable: ' + (status.feed?.actionable === true ? 'YES' : 'NO — safety gates still apply')
+      ].filter(Boolean).join(' · ');
+    } catch (error) {
+      node.textContent = 'STATUS CHECK FAILED · RETRYING';
+      node.dataset.state = 'stale';
+      node.title = String(error?.message || 'Status request failed');
+    } finally {
+      pollFeedStatus.running = false;
+    }
+  };
+  void pollFeedStatus();
+  window.setInterval(pollFeedStatus, 2000);
+}

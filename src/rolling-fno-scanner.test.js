@@ -272,3 +272,14 @@ test('fresh price ticks without verified change percent are diagnosed instead of
   assert.equal(result.freshCount,0);
   assert.equal(result.topGainers.length,0);
 });
+
+test('blank change-percent strings are not treated as verified zero-percent observations',()=>{
+  const now=Date.parse('2026-12-10T05:00:00Z');
+  const symbol='NSE:BLANK-CHANGE-EQ';
+  const tick={symbol,price:1250,changePercent:'',receivedAt:now,exchangeTime:now/1000};
+  const result=buildRollingFnoLeaderboard({universe:[{symbol}],ticks:new Map([[symbol,tick]]),now});
+  assert.equal(result.freshPriceTickCount,1);
+  assert.equal(result.freshWithoutChangePercentCount,1);
+  assert.equal(result.freshCount,0);
+  assert.equal(result.topGainers.length,0);
+});

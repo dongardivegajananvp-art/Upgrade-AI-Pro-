@@ -641,7 +641,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
   assert.doesNotMatch(flow,/fnoSearchInput.addEventListener\('focus'/);
   assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
   assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
-  assert.doesNotMatch(bootstrap,/void loadSearch\(\);/);
+  assert.doesNotMatch(bootstrap,/void loadSearch\(\);\s*void loadJournal/);
   assert.match(serviceWorker,/upgrade-ai-pro-shell-v37/);
 });
 

@@ -25,10 +25,18 @@ function saveWorkstationState() {
     localStorage.setItem(WORKSTATION_STATE_KEY, JSON.stringify(next));
   } catch {}
 }
+function saveSelectedWorkstationSymbol() {
+  try {
+    const next = normalizeWorkstationState({ ...(workstationState || {}), version: 1, symbol: selectedSymbol });
+    if (!next) return;
+    workstationState = next;
+    localStorage.setItem(WORKSTATION_STATE_KEY, JSON.stringify(next));
+  } catch {}
+}
 function applyWorkstationViewState() {
   const state = workstationState;
   if (!state || !chartCandles.length) return;
-  if (Number.isFinite(state.chartZoom)) chartZoom = Math.max(1, Math.min(state.chartZoom, Math.max(1, chartCandles.length / 8)));
+  if (state.chartZoom !== null && Number.isFinite(state.chartZoom)) chartZoom = Math.max(1, Math.min(state.chartZoom, Math.max(1, chartCandles.length / 8)));
   const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
   chartPan = state.chartFollowLive ? 0 : Math.max(0, Math.min(state.chartPan || 0, chartCandles.length - visibleCount));
   chartPriceZoom = Math.max(.5, Math.min(state.chartPriceZoom || 1, 20));
@@ -1037,7 +1045,7 @@ async function selectSymbol(symbol, livePrice = null) {
   const selectionGeneration = ++symbolSelectionGeneration;
   optionSelectionGeneration++;
   selectedSymbol = symbol;
-  saveWorkstationState();
+  saveSelectedWorkstationSymbol();
   selectedContractSymbol = null;
   renderOptionIdentity(null,symbol);
   optionChainRows = [];
@@ -1195,6 +1203,8 @@ function restorePersistedChart() {
     if (chartIntervalSelect) chartIntervalSelect.value = chartInterval;
     if (snapshot) {
       chartCandles = snapshot.candles;
+      chartZoom = Math.max(1, chartCandles.length / 75);
+      chartPan = 0; chartPriceZoom = 1; chartFollowLive = true;
       applyWorkstationViewState();
       chartRestoredFromCache = true;
       const title = document.querySelector('#symbol');

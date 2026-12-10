@@ -85,15 +85,12 @@ export function buildSetupEvaluationSubscriptionSymbols(pins = []) {
     .filter(symbol=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+$/.test(symbol)))];
 }
 
-export function buildDesiredSocketSubscriptions(indexSymbols = [], activeSymbols = [], selectedOptionSymbol = null) {
-  const indices = Array.isArray(indexSymbols) ? indexSymbols : [...(indexSymbols || [])];
+export function buildDesiredSocketSubscriptions(activeSymbols = [], selectedOptionSymbol = null) {
   const active = Array.isArray(activeSymbols) ? activeSymbols : [];
   const option = typeof selectedOptionSymbol === 'string' && selectedOptionSymbol ? [selectedOptionSymbol] : [];
-  return [...new Set([...indices, ...active, ...option].filter(symbol => typeof symbol === 'string' && symbol))];
+  return [...new Set([...active, ...option].filter(symbol => typeof symbol === 'string' && symbol))];
 }
 
-// Keep index subscriptions available off-session, but only subscribe rotating
-// underlyings and the selected option when the NSE session/feed is confirmed.
 export function buildSocketSubscriptionDiagnostics({ desired = [], sentToSdk = [], pending = [] } = {}) {
   const normalize = values => [...new Set((Array.isArray(values) ? values : [])
     .filter(symbol => typeof symbol === 'string' && symbol))];

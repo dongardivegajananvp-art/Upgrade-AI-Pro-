@@ -5,7 +5,7 @@ import { buildRuntimeMonitorReport, createRuntimeMonitor } from '../src/runtime-
 const healthy = () => ({
   now:Date.parse('2026-11-30T05:00:00Z'),marketSessionOpen:true,
   authStatus:{tokenStored:true},market:{socketStatus:'CONNECTED'},
-  indexFreshCount:3,totalIndexCount:3,masterCurrent:true,
+  masterCurrent:true,
   scanner:{status:'RUNNING',lastPollAt:'2026-11-30T05:00:00.000Z'},worker:{status:'RUNNING',heartbeatAt:'2026-11-30T05:00:00.000Z'},
   rest:{cooldownActive:false}
 });
@@ -17,15 +17,13 @@ test('runtime monitor reports healthy only when every live dependency is ready',
  assert.deepEqual(result.alerts,[]);
 });
 
-test('runtime monitor exposes 1015 cooldown and stale index as explicit non-actionable alerts',()=>{
+test('runtime monitor exposes 1015 cooldown without requiring index market data',()=>{
  const input=healthy();
  input.rest={cooldownActive:true,cooldownUntil:'2026-11-30T05:15:00.000Z'};
  input.market={socketStatus:'DISCONNECTED'};
- input.indexFreshCount=1;
  const result=buildRuntimeMonitorReport(input);
  assert.equal(result.status,'CRITICAL');
  assert.ok(result.alerts.some(a=>a.code==='FYERS_REST_COOLDOWN_ACTIVE'&&a.action==='WAIT_FOR_PROVIDER_COOLDOWN'));
- assert.ok(result.alerts.some(a=>a.code==='INDEX_FEED_NOT_FULLY_FRESH'&&a.action==='NO_TRADE_UNTIL_ALL_INDEX_FEEDS_ARE_FRESH'));
 });
 
 test('runtime monitor flags stale Entry worker heartbeat and does not hide it behind process liveness',()=>{
@@ -50,13 +48,6 @@ test('runtime monitor suppresses market-closed noise and emits alert/recovery tr
  let snapshot=healthy();
  const monitor=createRuntimeMonitor({getSnapshot:()=>snapshot,onAlert:event=>events.push(event),now:()=>snapshot.now});
  assert.equal(monitor.poll().status,'HEALTHY');
- snapshot={...healthy(),indexFreshCount:1};
- assert.equal(monitor.poll().status,'CRITICAL');
- assert.equal(monitor.poll().status,'CRITICAL');
- assert.equal(events.filter(e=>e.event==='ALERT'&&e.alert.code==='INDEX_FEED_NOT_FULLY_FRESH').length,1);
- snapshot=healthy();
- monitor.poll();
- assert.equal(events.filter(e=>e.event==='RECOVERED'&&e.alert.code==='INDEX_FEED_NOT_FULLY_FRESH').length,1);
  snapshot={...healthy(),marketSessionOpen:false};
  assert.equal(buildRuntimeMonitorReport(snapshot).status,'OUTSIDE_NSE_SESSION');
 });
@@ -119,10 +110,9 @@ test('scanner poll heartbeat older than ten seconds is reported even if status r
 });
 
 
-test('runtime monitor does not block stock-only trading on index freshness while Index Engine is OFF',()=>{
- const input={...healthy(),indexEngineEnabled:false,indexFreshCount:0,totalIndexCount:6};
- const result=buildRuntimeMonitorReport(input);
- assert.equal(result.alerts.some(alert=>alert.code==='INDEX_FEED_NOT_FULLY_FRESH'),false);
+test('runtime monitor never adds an index-feed readiness dependency to stock-only trading',()=>{
+ const input={...healthy(),indexFreshCount:0,totalIndexCount:6,indexEngineEnabled:false};
+ assert.equal(buildRuntimeMonitorReport(input).alerts.some(alert=>alert.code==='INDEX_FEED_NOT_FULLY_FRESH'),false);
 });
 
 

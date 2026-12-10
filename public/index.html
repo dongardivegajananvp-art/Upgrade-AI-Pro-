@@ -76,15 +76,15 @@
       <div class="option-field"><small>STRIKE</small><select id="strike-select"><option value="">—</option></select></div>
       <div class="option-field"><small>LOT QTY</small><strong id="option-quantity">—</strong></div>
       <div class="option-field"><small>OPTION LTP</small><strong id="option-ltp">—</strong></div>
-      <button disabled>ORDERS DISABLED</button>
+      <button id="paper-order-button" type="button" disabled>PAPER ORDER · WAITING FOR VERIFIED SETUP</button>
     </div>
-    <p class="safety-note">Verified FYERS contract and official lot quantity · Entry/SL/Target shown only after strategy and live-data checks · Orders disabled during verification</p>
+    <p class="safety-note">Verified FYERS contract and official lot quantity · PAPER BUY / PAPER SELL only after active strategy setup and fresh quote validation · No real broker orders are sent.</p>
   </section>
 
 
   <section class="panel bottom">
     <div class="section-heading"><h2>PAPER TRADING · STRATEGY PERFORMANCE</h2><small>PAPER ONLY · NO BROKER ORDERS</small></div>
-    <p class="safety-note">UPGRADE AI PRO uses FYERS only for live NSE market data. Real orders are placed manually outside this app. Paper trades and journal are independent and do not read broker positions or order status.</p>
+    <p class="safety-note">UPGRADE AI PRO uses FYERS only for live NSE market data. All in-app orders are simulated paper trades; broker execution remains disabled and no real order is sent.</p>
     <div id="paper-journal-panel" class="paper-journal-panel" aria-live="polite"><strong>PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS</strong><div>Waiting for authenticated durable journal status…</div></div>
   </section>
 </main>

@@ -569,6 +569,12 @@ async function refresh() {
     if ((!selectedSymbol || (chartRestoredFromCache && selectedSymbol === underlyingTick?.symbol)) &&
         underlyingTick?.symbol && underlyingTick.fresh) {
       selectSymbol(underlyingTick.symbol, underlyingTick.price);
+    } else if (!selectedSymbol && !userSelectedSymbol && !String(document.querySelector('#fno-search-input')?.value||'').trim()) {
+      // Chart convenience only: choose the first currently fresh symbol from the
+      // active official F&O rotation when no verified strategy candidate exists.
+      // This never creates a setup, entry, or trade signal.
+      const firstFresh=(md.fnoTickCoverage?.symbols||[]).find(row=>row?.status==='FRESH'&&/^NSE:[A-Z0-9&._-]+-EQ$/.test(String(row.symbol||'')));
+      if(firstFresh?.symbol) selectSymbol(firstFresh.symbol);
     }
     // Update the chart candle from this exact status snapshot before rendering
     // its summary. This keeps OHLCV and live price aligned to one FYERS tick.
@@ -2016,15 +2022,13 @@ function renderFnoSearchResults(payload, sequence) {
 async function runFnoSymbolSearch() {
   const query=fnoSearchInput.value.trim();
   const sequence=++fnoSearchSequence;
-  if(query.length<2) {
-    fnoSearchStatus.textContent='TYPE AT LEAST 2 CHARACTERS';
-    fnoSearchResults.replaceChildren();
-    const note=document.createElement('div');note.className='empty-inline';note.textContent='Enter a symbol or company name to search the complete official F&O universe.';
-    fnoSearchResults.append(note);return;
+  if(query.length===1) {
+    fnoSearchStatus.textContent='TYPE ONE MORE CHARACTER';
+    return;
   }
-  fnoSearchStatus.textContent='SEARCHING OFFICIAL FYERS F&O MASTER…';
+  fnoSearchStatus.textContent=query?'SEARCHING OFFICIAL FYERS F&O MASTER…':'LOADING OFFICIAL NSE F&O STOCKS…';
   try {
-    const response=await fetch('/api/fno/search?q='+encodeURIComponent(query),{cache:'no-store'});
+    const response=await fetch('/api/fno/search'+(query?'?q='+encodeURIComponent(query):''),{cache:'no-store'});
     const payload=await readJsonResponse(response,'OFFICIAL F&O SYMBOL SEARCH');
     if(!response.ok)throw new Error(payload.reason||'Official F&O search unavailable');
     if(sequence!==fnoSearchSequence)return;
@@ -2038,6 +2042,9 @@ async function runFnoSymbolSearch() {
     fnoSearchResults.append(note);
   }
 }
+fnoSearchInput.addEventListener('focus',()=>{
+  if(!fnoSearchInput.value.trim())void runFnoSymbolSearch();
+});
 fnoSearchInput.addEventListener('input',()=>{
   clearTimeout(fnoSearchDebounce);
   fnoSearchDebounce=setTimeout(runFnoSymbolSearch,250);

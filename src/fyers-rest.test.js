@@ -6,11 +6,11 @@ import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } 
 
 test('FYERS REST accepts only a single NSE symbol', () => {
   assert.equal(validateNseSymbol('NSE:SBIN-EQ'), true);
-  assert.equal(validateNseSymbol('NSE:NIFTY50-INDEX'), true);
+  assert.equal(validateNseSymbol('NSE:NIFTY50-INDEX'), false);
   assert.equal(validateNseSymbol('BSE:SENSEX-INDEX'), false);
   assert.equal(validateHistorySymbol('BSE:SENSEX-INDEX'), false);
-  assert.equal(validateHistorySymbol('NSE:NIFTY50-INDEX'), true);
-  assert.equal(validateHistorySymbol('NSE:FINNIFTY-INDEX'), true);
+  assert.equal(validateHistorySymbol('NSE:NIFTY50-INDEX'), false);
+  assert.equal(validateHistorySymbol('NSE:FINNIFTY-INDEX'), false);
   assert.equal(validateHistorySymbol('BSE:INVALID-EQ'), false);
   assert.equal(validateNseSymbol('NSE:SBIN-EQ,NSE:TCS-EQ'), false);
   assert.equal(validateNseSymbol('../orders'), false);
@@ -75,7 +75,7 @@ test('FYERS API paths preserve the data and v3 base path', () => {
   assert.equal(buildFyersUrl('https://api-t1.fyers.in/data','/options-chain-v3').pathname, '/data/options-chain-v3');
 });
 
-test('15-minute index and equity history normalization excludes incomplete, malformed and out-of-session rows', () => {
+test('15-minute stock history normalization excludes incomplete, malformed and out-of-session rows', () => {
   const first=Date.UTC(2027,0,4,3,45)/1000; // 09:15 IST
   const now=(first+1800)*1000+1000;
   const rows=[
@@ -254,20 +254,6 @@ test('background REST scheduling rotates fairly across scanner and research clas
   assert.equal(jobs[findFairRestQueueIndex(jobs, withScanner, now, eligible)].id, 'research');
 });
 
-test('stock and index scanner REST jobs alternate fairly across the five-minute history window', () => {
-  const now = Date.UTC(2026, 10, 23, 5, 0, 0);
-  const jobs = [
-    {id:'stock',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1},
-    {id:'index',priority:REST_PRIORITY.SCANNER,source:'index-nine-strategy-5m',sequence:2}
-  ];
-  const afterStock = [{at:new Date(now-60_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'}];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,afterStock,now,()=>true)].id,'index');
-  const afterBoth = [
-    {at:new Date(now-120_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'},
-    {at:new Date(now-60_000).toISOString(),priority:REST_PRIORITY.SCANNER,source:'index-nine-strategy-5m'}
-  ];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,afterBoth,now,()=>true)].id,'stock');
-});
 
 test('aged Stock/F&O scanner work gets a dispatch before chart refreshes but never preempts Entry or option-chain', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);

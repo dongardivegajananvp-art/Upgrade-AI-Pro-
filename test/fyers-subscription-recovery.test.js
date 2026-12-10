@@ -4,13 +4,13 @@ import { readFile } from 'node:fs/promises';
 import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation } from '../src/socket-subscription-utils.js';
 
 test('FYERS auto-reconnect with unchanged symbols sends no duplicate subscriptions', () => {
-  const current = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX', 'NSE:ABC-EQ'];
+  const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
   assert.deepEqual(getSocketSubscriptionDelta(current, current), { removed: [], added: [] });
 });
 
 test('FYERS reconnect reconciles only symbols changed while disconnected', () => {
-  const current = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX', 'NSE:ABC-EQ', 'NSE:OLD26NOVCE'];
-  const desired = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX', 'NSE:XYZ-EQ', 'NSE:NEW26NOVPE'];
+  const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ', 'NSE:OLD26NOVCE'];
+  const desired = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:XYZ-EQ', 'NSE:NEW26NOVPE'];
   assert.deepEqual(getSocketSubscriptionDelta(current, desired), {
     removed: ['NSE:ABC-EQ', 'NSE:OLD26NOVCE'],
     added: ['NSE:XYZ-EQ', 'NSE:NEW26NOVPE']
@@ -18,8 +18,8 @@ test('FYERS reconnect reconciles only symbols changed while disconnected', () =>
 });
 
 test('FYERS subscription reconciliation deduplicates symbols and preserves the 24-symbol design', () => {
-  const current = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX', 'NSE:ABC-EQ', 'NSE:ABC-EQ'];
-  const desired = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX', ...Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ'), 'NSE:OPT26NOVCE'];
+  const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ', 'NSE:ABC-EQ'];
+  const desired = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', ...Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ'), 'NSE:OPT26NOVCE'];
   const delta = getSocketSubscriptionDelta(current, desired);
   assert.equal(new Set([...desired]).size, 24);
   assert.equal(delta.added.length, 21);
@@ -29,8 +29,8 @@ test('FYERS subscription reconciliation deduplicates symbols and preserves the 2
 
 test('WebSocket diagnostics distinguish desired symbols, SDK sends and pending subscriptions', () => {
   const state = buildSocketSubscriptionDiagnostics({
-    desired:['NSE:NIFTY50-INDEX','NSE:ABC-EQ','NSE:ABC-EQ'],
-    sentToSdk:['NSE:NIFTY50-INDEX'],
+    desired:['NSE:SBIN-EQ','NSE:ABC-EQ','NSE:ABC-EQ'],
+    sentToSdk:['NSE:SBIN-EQ'],
     pending:['NSE:ABC-EQ','NSE:ABC-EQ']
   });
   assert.equal(state.desiredCount,2);

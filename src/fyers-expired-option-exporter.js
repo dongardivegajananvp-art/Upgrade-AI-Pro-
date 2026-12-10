@@ -197,7 +197,7 @@ export async function exportExpiredOptionPair({
       typeof client.fno_historical_data!=='function') {
     throw new Error('A FYERS client adapter with expiry_dates, history_underlying_symbols and fno_historical_data is required');
   }
-  if (typeof underlying!=='string' || !/^NSE:[A-Z0-9&._-]+(?:-EQ|-INDEX)$/.test(underlying)) throw new Error('A verified NSE equity/index underlying is required');
+  if (typeof underlying!=='string' || !/^NSE:[A-Z0-9&._-]+-EQ$/.test(underlying)) throw new Error('A verified NSE F&O equity underlying is required');
   const expiryMs=parseDate(expiry), startMs=parseDate(start), endMs=parseDate(end);
   if (!(startMs<=endMs && endMs<=expiryMs && expiryMs<Date.parse(istDate(now)+'T00:00:00Z'))) throw new Error('Expired option research range must be historical and end on/before expiry');
   if (start !== end) throw new Error('Historical ATM option export must be scoped to one trading date so a single underlying close cannot mislabel contracts across sessions');

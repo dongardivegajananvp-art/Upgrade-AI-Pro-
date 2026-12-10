@@ -400,7 +400,6 @@ test('one automatic stock-scanner recovery probe requires verified shared cooldo
   const guarded={recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER,
     source:'fno-scanner-5m',path:'/history',sharedSafetyStoreConfigured:true,cooldownActive:false};
   assert.equal(canRunRestRecoveryProbe(guarded),true);
-  assert.equal(canRunRestRecoveryProbe({...guarded,source:'index-nine-strategy'}),false);
   assert.equal(canRunRestRecoveryProbe({...guarded,path:'/options-chain-v3'}),false);
   assert.equal(canRunRestRecoveryProbe({...guarded,sharedSafetyStoreConfigured:false}),false);
   assert.equal(canRunRestRecoveryProbe({...guarded,cooldownActive:true}),false);

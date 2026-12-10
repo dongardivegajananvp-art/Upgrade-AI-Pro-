@@ -1,27 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, buildIndexEngineSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
-
-test('Index Engine OFF removes Index subscriptions but preserves the continuous Stock Engine feed', () => {
-  const stockSymbols=['NSE:RELIANCE-EQ','NSE:INFY-EQ'];
-  const off=buildIndexEngineSocketSubscriptions({
-    enabled:false,indexSymbols:['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX'],
-    activeStockSymbols:stockSymbols,selectedStockOptionSymbol:'NSE:RELIANCE26DEC2500CE',
-    indexOptionSymbol:'NSE:NIFTY26DEC25000CE',sessionReady:true
-  });
-  assert.deepEqual(off,[
-    'NSE:RELIANCE-EQ','NSE:INFY-EQ','NSE:RELIANCE26DEC2500CE'
-  ]);
-  const on=buildIndexEngineSocketSubscriptions({
-    enabled:true,indexSymbols:['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX'],
-    activeStockSymbols:stockSymbols,selectedStockOptionSymbol:'NSE:RELIANCE26DEC2500CE',
-    indexOptionSymbol:'NSE:NIFTY26DEC25000CE',sessionReady:true
-  });
-  assert.deepEqual(on,[
-    'NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:RELIANCE-EQ',
-    'NSE:INFY-EQ','NSE:NIFTY26DEC25000CE','NSE:RELIANCE26DEC2500CE'
-  ]);
-});
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -40,10 +19,10 @@ test('invalid batch sizes fall back to a safe positive size', () => {
 });
 
 test('desired subscriptions are rebuilt from the current underlying slice and selected option', () => {
-  const initial=buildDesiredSocketSubscriptions(['IDX'],['OLD-A','OLD-B'],'NSE:OLDCE');
-  const afterSelectionChange=buildDesiredSocketSubscriptions(['IDX'],['NEW-A','NEW-B'],'NSE:NEWCE');
-  assert.deepEqual(initial,['IDX','OLD-A','OLD-B','NSE:OLDCE']);
-  assert.deepEqual(afterSelectionChange,['IDX','NEW-A','NEW-B','NSE:NEWCE']);
+  const initial=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ','NSE:OLD-A-EQ','NSE:OLD-B-EQ'],'NSE:OLDCE');
+  const afterSelectionChange=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ','NSE:NEW-A-EQ','NSE:NEW-B-EQ'],'NSE:NEWCE');
+  assert.deepEqual(initial,['NSE:RELIANCE-EQ','NSE:OLD-A-EQ','NSE:OLD-B-EQ','NSE:OLDCE']);
+  assert.deepEqual(afterSelectionChange,['NSE:RELIANCE-EQ','NSE:NEW-A-EQ','NSE:NEW-B-EQ','NSE:NEWCE']);
   assert.equal(afterSelectionChange.includes('OLD-A'),false);
   assert.equal(afterSelectionChange.includes('NSE:OLDCE'),false);
 });
@@ -52,8 +31,7 @@ test('desired subscriptions are rebuilt from the current underlying slice and se
 test('reconnect reconciliation resubscribes the complete desired set after transport close', async () => {
   const { getSocketSubscriptionDelta, buildDesiredSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
   const desired = buildDesiredSocketSubscriptions(
-    ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX'],
-    ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ'],
+    ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ'],
     'NSE:RELIANCE26NOV2500CE'
   );
   // A transport close clears the locally acknowledged set. On reconnect every
@@ -64,27 +42,15 @@ test('reconnect reconciliation resubscribes the complete desired set after trans
   assert.equal(new Set(delta.added).size, desired.length);
 });
 
-test('reconnect desired subscription reconciliation remains within the Standard symbol cap', async () => {
+test('reconnect desired stock subscription reconciliation remains within the Standard symbol cap', async () => {
   const { buildDesiredSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
   const active = Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
   const desired = buildDesiredSocketSubscriptions(
-    ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX', 'BSE:SENSEX-INDEX'],
-    active,
+    [...active,'NSE:RELIANCE-EQ','NSE:TCS-EQ','NSE:INFY-EQ'],
     'NSE:RELIANCE26NOV2500CE'
   );
   assert.equal(desired.length,24);
   assert.ok(desired.length<=100);
-});
-
-
-test('off-session socket plan retains indices but excludes F&O and selected option', async () => {
-  const { buildSessionSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
-  assert.deepEqual(buildSessionSocketSubscriptions(['IDX-A','IDX-B'],['NSE:ABC-EQ'],'NSE:ABC26NOV100CE',false),['IDX-A','IDX-B']);
-});
-
-test('session-ready socket plan includes active F&O and selected option', async () => {
-  const { buildSessionSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
-  assert.deepEqual(buildSessionSocketSubscriptions(['IDX-A'],['NSE:ABC-EQ'],'NSE:ABC26NOV100CE',true),['IDX-A','NSE:ABC-EQ','NSE:ABC26NOV100CE']);
 });
 
 
@@ -178,17 +144,6 @@ test('F&O candle observation symbol selection rejects invalid symbols and remain
 });
 
 
-test('official index symbols are batched together while background F&O stays one per minute',()=>{
-  const queue=['NSE:RELIANCE-EQ','NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX','NSE:TCS-EQ'];
-  const ordered=prioritizeSubscriptionQueue(queue,['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX']);
-  assert.deepEqual(ordered.slice(0,3),['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX']);
-  assert.equal(getSocketSubscriptionBatchSize(ordered,['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'],1),3);
-  assert.equal(getSocketSubscriptionBatchSize(['NSE:RELIANCE-EQ','NSE:TCS-EQ'],['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'],1),1);
-  assert.deepEqual(buildNextSocketSubscriptionOperation([],ordered,3),{
-    type:'subscribe',symbols:['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX']
-  });
-});
-
 test('WebSocket control queue serializes unsubscribe before subscribe in bounded batches', () => {
   assert.deepEqual(buildNextSocketSubscriptionOperation(['OLD-A','OLD-B','OLD-C'], ['NEW-A'], 2), {type:'unsubscribe',symbols:['OLD-A','OLD-B']});
   assert.deepEqual(buildNextSocketSubscriptionOperation(['OLD-C'], ['NEW-A'], 2), {type:'unsubscribe',symbols:['OLD-C']});
@@ -249,27 +204,13 @@ test('setup-evaluation and active trade option feeds outrank chart-only option s
   ]);
 });
 
-test('priority queue helper keeps indices and an exact Entry pair ahead of background symbols', () => {
-  const pending=[
-    'NSE:BACKGROUND-A-EQ','NSE:ENTRY-UNDERLYING-EQ','NSE:FINNIFTY-INDEX',
-    'NSE:ENTRY-OPTION','NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:BACKGROUND-B-EQ'
-  ];
+test('priority queue helper keeps the exact Stock/F&O Entry pair ahead of background symbols',()=>{
+  const pending=['NSE:BACKGROUND-A-EQ','NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:CHART-OPTION','NSE:BACKGROUND-B-EQ'];
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
-  const ordered=prioritizeSubscriptionQueueByGroups(pending,[
-    ['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'],
-    critical
-  ]);
-  assert.deepEqual(ordered,[
-    'NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX',
-    'NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION',
-    'NSE:BACKGROUND-A-EQ','NSE:BACKGROUND-B-EQ'
-  ]);
-  assert.equal(getSocketSubscriptionBatchSize(ordered,critical,1,2),1);
-  const afterIndexes=ordered.slice(3);
-  assert.equal(getSocketSubscriptionBatchSize(afterIndexes,critical,1,2),2);
-  assert.deepEqual(buildNextSocketSubscriptionOperation([],afterIndexes,2),{
-    type:'subscribe',symbols:['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION']
-  });
+  const ordered=prioritizeSubscriptionQueueByGroups(pending,[critical]);
+  assert.deepEqual(ordered,['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION','NSE:BACKGROUND-A-EQ','NSE:CHART-OPTION','NSE:BACKGROUND-B-EQ']);
+  assert.equal(getSocketSubscriptionBatchSize(ordered,critical,1,2),2);
+  assert.deepEqual(buildNextSocketSubscriptionOperation([],ordered,2),{type:'subscribe',symbols:critical});
 });
 
 test('grouped subscription priority preserves active feed pairs and de-duplicates overlap', () => {
@@ -280,23 +221,17 @@ test('grouped subscription priority preserves active feed pairs and de-duplicate
 });
 
 
-test('paced socket batching combines initial indices and stock slice without adding provider operations', async () => {
-  const { getPacedSubscriptionBatchSize, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } = await import('../src/socket-subscription-utils.js');
-  const indices=['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','NSE:FINNIFTY-INDEX'];
+test('paced socket batching handles only critical Stock/F&O and background symbols',async()=>{
+  const {getPacedSubscriptionBatchSize,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE}=await import('../src/socket-subscription-utils.js');
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
   const background=Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical}),5);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithIndices:true}),5);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithIndices:true,includeBackgroundWithCritical:true}),25);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...indices,...background],indexSymbols:indices,includeBackgroundWithIndices:true}),23);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical}),2);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],indexSymbols:indices,criticalSymbols:critical,includeBackgroundWithCritical:true}),22);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background,indexSymbols:indices,criticalSymbols:critical}),20);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],criticalSymbols:critical}),2);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],criticalSymbols:critical,includeBackgroundWithCritical:true}),22);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background}),20);
   assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),20);
   assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...background,'NSE:EXTRA-EQ']}),20);
 });
-
 
 test('critical Stock/F&O option pair can bypass rotation removals only with verified socket headroom', () => {
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];

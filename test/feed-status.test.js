@@ -2,16 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveFeedBanner } from '../public/feed-status.js';
 
-test('aggregate fresh F&O ticks report connected while Index Engine is off', () => {
+test('aggregate fresh F&O ticks report connected in the stock-only workstation', () => {
   const result = resolveFeedBanner({
     auth: { tokenStored: true },
-    indexEngine: { enabled: false },
     marketData: { socketStatus: 'CONNECTED', fno: { freshCount: 20, activeSymbols: 20 } },
     feed: { actionable: false }
   });
   assert.equal(result.state, 'connected');
   assert.match(result.text, /20\/20 F&O TICKS FRESH/);
-  assert.match(result.text, /INDEX ENGINE OFF/);
+  assert.doesNotMatch(result.text, /INDEX ENGINE/);
 });
 
 test('connected socket without fresh stock ticks remains waiting, not connected', () => {
@@ -57,7 +56,6 @@ test('active F&O tick coverage wins when the rolling slice counter is temporaril
 test('fresh pinned F&O ticks do not create an impossible fresh/rotation ratio', () => {
   const result = resolveFeedBanner({
     auth: { tokenStored: true },
-    indexEngine: { enabled: false },
     marketData: { socketStatus: 'CONNECTED', fno: { freshCount: 20, activeSymbols: 20 }, fnoTickCoverage: { fresh: 23, activeSymbols: 20 } },
     feed: { actionable: false }
   });

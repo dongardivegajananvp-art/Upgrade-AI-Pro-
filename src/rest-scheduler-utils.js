@@ -210,7 +210,6 @@ export function getRestRequestClass(job = {}) {
   if (priority >= REST_PRIORITY.CHART) return 'INTERACTIVE';
   if (priority === REST_PRIORITY.SCANNER) {
     const source = String(job.source || '').toLowerCase();
-    if (source.includes('index-nine-strategy')) return 'INDEX_SCANNER';
     if (source.includes('fno-scanner')) return 'STOCK_SCANNER';
     return 'SCANNER';
   }

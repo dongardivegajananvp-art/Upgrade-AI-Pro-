@@ -12,12 +12,11 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest] = await Promi
   readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8')
 ]);
 
-test('background scanner panels are hidden without disabling their refresh jobs', () => {
-  for (const id of ['index-nine-strategy-scan','ai-multi-timeframe-research','full-nse-fno-nine-strategy-scan']) {
+test('stock/F&O research panels remain hidden without disabling their refresh jobs', () => {
+  for (const id of ['ai-multi-timeframe-research','full-nse-fno-nine-strategy-scan']) {
     assert.match(html, new RegExp('hidden data-background-runner="' + id + '"'));
   }
   assert.match(app, /refreshUniverseScan\(\)/);
-  assert.match(app, /refreshIndexStrategyScan\(\)/);
   assert.match(app, /ensureResearchContext\(selectedSymbol\)/);
   assert.match(app, /fetch\('\/api\/research\?symbol='/);
   assert.match(app, /document\.hidden/);
@@ -39,7 +38,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v32/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -57,7 +56,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v32/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
@@ -76,7 +75,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v32/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -226,7 +225,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v32/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -276,12 +275,10 @@ test('scanner UI reports twenty-symbol rotation and actual strategy checks', () 
 });
 
 
-test('ten-strategy index scanner uses daily context and avoids an unused 15m REST request', () => {
-  assert.match(app, /CHECKS '\+\(row\.strategyCheckCount\|\|0\)\+'\/10 · DAILY CONTEXT/);
-  assert.match(server, /NOT_REQUIRED_STRATEGY3_USES_DAILY/);
-  assert.doesNotMatch(server, /getFifteenMinuteHistory\(symbol,Date\.now\(\),REST_PRIORITY\.CONTEXT,'index-nine-strategy-15m'\)/);
+test('stock-only ten-strategy scanner uses daily context without index strategy work', () => {
   assert.match(app, /VERIFYING 10 STRATEGIES/);
   assert.match(app, /TEN-STRATEGY DIAGNOSTIC LEDGER/);
+  assert.doesNotMatch(server, /index-nine-strategy/);
 });
 
 test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', () => {
@@ -292,7 +289,7 @@ test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', ()
   assert.equal(view.mode, 'MARKET_CLOSED_NO_SNAPSHOT');
   assert.match(app, /if \(!isNseRegularSession\(Date\.now\(\)\)\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
   assert.match(app, /const nseSessionOpen = isNseRegularSession\(Date\.now\(\)\)/);
-  assert.match(app, /if \(nseSessionOpen && tick\?\.fresh\)/);
+  assert.match(app, /md\.socketStatus === 'CONNECTED' && freshFnoCount > 0/);
   assert.match(app, /if \(!nseSessionOpen\) \{/);
 });
 
@@ -312,7 +309,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v32/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -388,10 +385,6 @@ test('research context warms fresh 15m history without requesting daily candles'
   assert.match(flow, /researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'/);
 });
 
-test('index chart selection does not request equity-only research context', () => {
-  assert.match(app, /labels\.some\(\(\[indexSymbol\]\) => indexSymbol === symbol\)/);
-  assert.match(app, /researchContextReadySymbol = symbol;[\s\S]*?return;/);
-});
 
 test('live setup loads daily strategy context only when the verified 5m prefilter passes', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
@@ -449,7 +442,7 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   assert.doesNotMatch(retainFlow,/row\.underlying===underlying/,'same-underlying independent contracts must not be suppressed');
   assert.doesNotMatch(app,/activeUnderlyings\.has\(item\.symbol\)/,'active setups must not suppress independent same-underlying candidate discovery');
   assert.doesNotMatch(retainFlow,/length\s*>=\s*2|Two verified setups are already active/,'verified setups must not be capped at two');
-  assert.match(server,/Ten independent NSE strategies/);
+  assert.match(server,/all ten named strategies in DETECTED or REJECTED status/);
   assert.doesNotMatch(server,/Nine underlying strategies only/);
   assert.match(app,/const nextCandidate=data\.top3\.find/);
   assert.match(app,/qualityScore!==null/);
@@ -511,20 +504,18 @@ test('interactive underlying and option history retry once only after local queu
   assert.ok(app.includes('queued request expired before upstream submission|queue capacity|queue is full'));
   assert.ok(app.includes('setTimeout(resolve, 13_000)'));
   assert.ok(app.includes('Never retry provider 429/1015 or stale/invalid market data'));
-  assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
   assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol=' + encodeURIComponent(symbol), 'FYERS HISTORY /api/history')"));
   assert.ok(app.includes("fetchVerifiedHistoryWithQueueRetry('/api/option-history?symbol='+encodeURIComponent(contract),'FYERS OPTION HISTORY')"));
   assert.ok(!app.includes('while (true)'), 'retry remains bounded rather than an open-ended loop');
 });
 
 
-test('index chart history helper does not reference the removed fetch response', () => {
-  const start = app.indexOf('async function selectIndexSymbol(');
-  const end = app.indexOf('async function readJsonResponse(', start);
-  assert.ok(start >= 0 && end > start, 'index selection flow is present');
-  const flow = app.slice(start, end);
-  assert.ok(flow.includes("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='+encodeURIComponent(symbol),'FYERS INDEX HISTORY')"));
-  assert.ok(!flow.includes('response.ok'), 'the helper returns parsed payload and owns HTTP status handling');
+test('Index trading surfaces and API calls are removed from the stock-only workstation', () => {
+  for (const label of ['INDEX ENGINE','INDEX OPTION STRIKE SEARCH','NIFTY 50','BANK NIFTY','FIN NIFTY','index-nine-strategy-scan']) {
+    assert.equal(html.includes(label), false, 'removed Index UI label: ' + label);
+  }
+  assert.doesNotMatch(app, /indexEngineUiEnabled|refreshIndexStrategyScan|searchIndexOptionContracts|selectIndexSymbol/);
+  assert.doesNotMatch(server, /\/api\/index-engine|\/api\/research\/indices|\/api\/index-option-contracts|\/api\/select-index-option/);
 });
 
 test('order controls are explicitly paper-only and require fresh quote entry/exit routes',()=>{
@@ -553,7 +544,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v32/);
 });
 
 
@@ -593,9 +584,11 @@ test('paper journal is filtered to the current NSE day and displays RR and reali
  assert.doesNotMatch(app,/NET '\+showNumber\(a\.netPnlPoints,2\)\+' POINTS/);
 });
 
-test('stock and F&O feed status stays independent from the optional index engine', () => {
-  assert.match(app, /if \(!indexEngineUiEnabled\) \{[\s\S]*?md\.fno\?\.freshCount[\s\S]*?F&O TICKS FRESH · INDEX ENGINE OFF/);
-  assert.match(app, /md\.socketStatus === 'CONNECTED' && !indexEngineUiEnabled && Number\(md\.fno\?\.freshCount\) > 0/);
+test('stock and F&O feed status is independent of all index market data', () => {
+  assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
+  assert.match(app, /FYERS CONNECTED · ' \+ fresh \+ ' F&O TICKS FRESH · NSE ONLY/);
+  assert.doesNotMatch(app, /INDEX ENGINE/);
+  assert.doesNotMatch(css, /\.indices\b|index-engine-control/);
   assert.match(app, /F&O FEED ACTIVE · ' \+ freshCount \+ ' FRESH OBSERVATIONS · TOP GAINERS BUILDING/);
   assert.match(app, /verified rolling Top 5 is not ready yet/);
 });
@@ -608,7 +601,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v32/);
 });
 
 
@@ -616,7 +609,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v31/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v32/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {

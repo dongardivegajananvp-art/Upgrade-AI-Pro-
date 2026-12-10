@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { exportExpiredOptionPair } from './fyers-expired-option-exporter.js';
 
-const underlying='NSE:NIFTY50-INDEX';
+const underlying='NSE:SBIN-EQ';
 const expiry='2025-03-27';
 const start='2025-03-26';
 const end='2025-03-26';
@@ -24,10 +24,10 @@ function clientFixture({ce='ok',pe='ok'}={}) {
     },
     async history_underlying_symbols(args) {
       calls.push(['history_underlying_symbols',args]);
-      return {s:'ok',data:{symbol:'NIFTY50',expiry_date:expiry,contracts:{options:[
-        'NSE:NIFTY25MAR22950CE','NSE:NIFTY25MAR22950PE',
-        'NSE:NIFTY25MAR23000CE','NSE:NIFTY25MAR23000PE',
-        'NSE:NIFTY25MAR23050CE','NSE:NIFTY25MAR23050PE'
+      return {s:'ok',data:{symbol:'SBIN',expiry_date:expiry,contracts:{options:[
+        'NSE:SBIN25MAR22950CE','NSE:SBIN25MAR22950PE',
+        'NSE:SBIN25MAR1000CE','NSE:SBIN25MAR1000PE',
+        'NSE:SBIN25MAR23050CE','NSE:SBIN25MAR23050PE'
       ],futures:[]}}};
     },
     async fno_historical_data(args) {
@@ -45,7 +45,7 @@ async function withOutput(run) {
   try { return await run(outputDir); } finally { await rm(outputDir,{recursive:true,force:true}); }
 }
 const base=outputDir=>({
-  client:null,underlying,expiry,start,end,underlyingPrice:23012,
+  client:null,underlying,expiry,start,end,underlyingPrice:1005,
   selectionTime:stamp,outputDir,budgetDir:outputDir,now,clock:quietSafeClock,
   pause:async()=>{},minRequestGapMs:1000,maxIntradayRequests:10
 });
@@ -55,9 +55,9 @@ test('expired option export discovers provider expiry and exact nearest-ATM CE/P
     const {client,calls}=clientFixture();
     const result=await exportExpiredOptionPair({...base(outputDir),client});
     assert.equal(result.report.status,'PAIR_EXPORTED');
-    assert.equal(result.report.strike,23000);
-    assert.equal(result.report.contracts.CE,'NSE:NIFTY25MAR23000CE');
-    assert.equal(result.report.contracts.PE,'NSE:NIFTY25MAR23000PE');
+    assert.equal(result.report.strike,1000);
+    assert.equal(result.report.contracts.CE,'NSE:SBIN25MAR1000CE');
+    assert.equal(result.report.contracts.PE,'NSE:SBIN25MAR1000PE');
     assert.equal(result.report.requestCount,4);
     assert.equal(result.report.requestBudget.remaining,6);
     assert.deepEqual(calls.map(row=>row[0]),[
@@ -67,7 +67,7 @@ test('expired option export discovers provider expiry and exact nearest-ATM CE/P
     assert.equal(calls[2][1].include_greeks,'0');
     assert.equal(calls[2][1].resolution,'5');
     assert.equal(result.report.actionable,false);
-    const payload=JSON.parse(await readFile(path.join(outputDir,'NSE_NIFTY25MAR23000CE-'+start+'-'+String(stamp)+'.json'),'utf8'));
+    const payload=JSON.parse(await readFile(path.join(outputDir,'NSE_SBIN25MAR1000CE-'+start+'-'+String(stamp)+'.json'),'utf8'));
     assert.equal(payload.selection.historicalAtmSelection,true);
     assert.equal(payload.candles[0].source,'FYERS_EXPIRED_FO_5M');
     assert.equal(payload.candles[0].time,candleStamp);

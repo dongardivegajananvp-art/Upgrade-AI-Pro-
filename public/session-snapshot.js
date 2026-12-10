@@ -56,12 +56,12 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
   // requires a newly verified live tick and completed candles.
   if (inSession && observed.length === 5) return { mode: 'ROLLING', items: observed };
   const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
-  const validLive = live.length === 5 && Number.isFinite(maxAge) && maxAge > 0 &&
+  const validLive = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
     live.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
       Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
       item.changePercent !== null && item.changePercent !== undefined &&
       !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
-      Number.isFinite(Number(item.changePercent)) && item.fresh === true &&
+      Number.isFinite(Number(item.changePercent)) &&
       Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
       Number(item.ageSeconds) <= maxAge);
   if (inSession && fno.status === 'ROTATING_LIVE_COVERAGE' && validLive) {

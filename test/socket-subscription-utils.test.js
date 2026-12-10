@@ -19,8 +19,8 @@ test('invalid batch sizes fall back to a safe positive size', () => {
 });
 
 test('desired subscriptions are rebuilt from the current underlying slice and selected option', () => {
-  const initial=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ'],['NSE:OLD-A-EQ','NSE:OLD-B-EQ'],'NSE:OLDCE');
-  const afterSelectionChange=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ'],['NSE:NEW-A-EQ','NSE:NEW-B-EQ'],'NSE:NEWCE');
+  const initial=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ','NSE:OLD-A-EQ','NSE:OLD-B-EQ'],'NSE:OLDCE');
+  const afterSelectionChange=buildDesiredSocketSubscriptions(['NSE:RELIANCE-EQ','NSE:NEW-A-EQ','NSE:NEW-B-EQ'],'NSE:NEWCE');
   assert.deepEqual(initial,['NSE:RELIANCE-EQ','NSE:OLD-A-EQ','NSE:OLD-B-EQ','NSE:OLDCE']);
   assert.deepEqual(afterSelectionChange,['NSE:RELIANCE-EQ','NSE:NEW-A-EQ','NSE:NEW-B-EQ','NSE:NEWCE']);
   assert.equal(afterSelectionChange.includes('OLD-A'),false);
@@ -32,7 +32,6 @@ test('reconnect reconciliation resubscribes the complete desired set after trans
   const { getSocketSubscriptionDelta, buildDesiredSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
   const desired = buildDesiredSocketSubscriptions(
     ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ'],
-    ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ'],
     'NSE:RELIANCE26NOV2500CE'
   );
   // A transport close clears the locally acknowledged set. On reconnect every
@@ -47,8 +46,7 @@ test('reconnect desired stock subscription reconciliation remains within the Sta
   const { buildDesiredSocketSubscriptions } = await import('../src/socket-subscription-utils.js');
   const active = Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
   const desired = buildDesiredSocketSubscriptions(
-    ['NSE:RELIANCE-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ'],
-    active,
+    [...active,'NSE:RELIANCE-EQ','NSE:TCS-EQ','NSE:INFY-EQ'],
     'NSE:RELIANCE26NOV2500CE'
   );
   assert.equal(desired.length,24);

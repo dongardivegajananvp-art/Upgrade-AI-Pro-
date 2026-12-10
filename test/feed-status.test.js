@@ -52,3 +52,17 @@ test('active F&O tick coverage wins when the rolling slice counter is temporaril
   assert.equal(result.state, 'connected');
   assert.match(result.text, /20\/20 F&O TICKS FRESH/);
 });
+
+
+test('fresh pinned F&O ticks do not create an impossible fresh/rotation ratio', () => {
+  const result = resolveFeedBanner({
+    auth: { tokenStored: true },
+    indexEngine: { enabled: false },
+    marketData: { socketStatus: 'CONNECTED', fno: { freshCount: 20, activeSymbols: 20 }, fnoTickCoverage: { fresh: 23, activeSymbols: 20 } },
+    feed: { actionable: false }
+  });
+  assert.equal(result.state, 'connected');
+  assert.match(result.text, /23 F&O TICKS FRESH/);
+  assert.match(result.text, /20 ROTATION SYMBOLS/);
+  assert.doesNotMatch(result.text, /23\/20/);
+});

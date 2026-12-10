@@ -716,7 +716,7 @@ async function refresh() {
     }
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
     if(s.auth?.tokenStored && indexEngineUiEnabled && Date.now()-lastIndexScanRefresh>=15000) refreshIndexStrategyScan();
-    renderMovers(md.fno || {});
+    renderMovers(md.fno || {}, md.fnoTickCoverage || {});
     // Warm selected-stock 15m research context independently of option-feed readiness.
     // Entry waits for live option ticks; research warmup must not wait for Entry completion.
     if (selectedSymbol && researchContextReadySymbol !== selectedSymbol && !researchContextLoadingSymbol && Date.now() >= researchContextRetryAt) {
@@ -987,7 +987,7 @@ function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }
   catch { return null; }
 }
-function renderMovers(fno) {
+function renderMovers(fno, feedCoverage = {}) {
   const container = document.querySelector('#movers');
   container.replaceChildren();
   const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
@@ -1008,11 +1008,14 @@ function renderMovers(fno) {
   } else {
     const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS' };
     const freshCount = Number(fno.freshCount) || 0;
-    status.textContent = labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
-      ? 'MARKET CLOSED · NO SAVED SESSION SNAPSHOT'
-      : freshCount > 0
-        ? 'F&O FEED ACTIVE · ' + freshCount + ' FRESH OBSERVATIONS · TOP GAINERS BUILDING'
-        : 'F&O FEED PENDING');
+    const rotationFreshCount = Number(feedCoverage.fresh) || 0;
+    status.textContent = rotationFreshCount > 0
+      ? 'F&O LIVE TICKS ACTIVE · ' + rotationFreshCount + ' FRESH ROTATION TICKS · TOP GAINERS BUILDING'
+      : labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
+        ? 'MARKET CLOSED · NO SAVED SESSION SNAPSHOT'
+        : freshCount > 0
+          ? 'F&O FEED ACTIVE · ' + freshCount + ' FRESH OBSERVATIONS · TOP GAINERS BUILDING'
+          : 'F&O FEED PENDING');
   }
   if (!top.length) {
     const note = document.createElement('div');

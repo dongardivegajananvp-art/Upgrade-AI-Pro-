@@ -54,7 +54,7 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
     const fresh = ageSeconds <= 10 && isFreshFnoTick(tick, now);
     if (fresh && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0) {
       freshPriceTickCount++;
-      if (tick.changePercent === null || tick.changePercent === undefined || !Number.isFinite(Number(tick.changePercent))) freshWithoutChangePercentCount++;
+      if (tick.changePercent === null || tick.changePercent === undefined || (typeof tick.changePercent === 'string' && tick.changePercent.trim() === '') || !Number.isFinite(Number(tick.changePercent))) freshWithoutChangePercentCount++;
     }
     if (tick.changePercent === null || tick.changePercent === undefined || !Number.isFinite(Number(tick.changePercent))) continue;
     const row = { ...tick, fresh, ageSeconds };

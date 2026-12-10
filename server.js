@@ -1196,12 +1196,15 @@ function persistVerifiedFnoTopGainers(market, now = Date.now()) {
   if (!store || fnoTopGainersSnapshotPersistBusy || !isNseRegularSession(now) || !isFnoMasterCurrent()) return;
   if (now - fnoTopGainersSnapshotLastPersistAt < 15_000) return;
   const fno = market?.fno || {};
-  const items = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
+  const items = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5) : [];
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const sessionDate = getNseSessionDate(now);
-  if (fno.status !== 'ROTATING_LIVE_COVERAGE' || items.length !== 5 ||
-      !Number.isFinite(maxAge) || maxAge <= 0 ||
-      !items.every(item => item?.fresh === true && Number(item.ageSeconds) >= 0 &&
+  if (items.length !== 5 || !Number.isFinite(maxAge) || maxAge <= 0 ||
+      !items.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
+        Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+        item.changePercent !== null && item.changePercent !== undefined &&
+        String(item.changePercent).trim() !== '' && Number.isFinite(Number(item.changePercent)) &&
+        Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
         Number(item.ageSeconds) <= maxAge && Number(item.exchangeTime) > 0 &&
         new Date(Number(item.exchangeTime) * 1000 + 19_800_000).toISOString().slice(0, 10) === sessionDate)) return;
   fnoTopGainersSnapshotPersistBusy = true;
@@ -1214,7 +1217,7 @@ function persistVerifiedFnoTopGainers(market, now = Date.now()) {
     console.info('[FNO_TOP_GAINERS] verified rolling Top 5 snapshot persisted:', JSON.stringify({
       saved: result.saved, sessionDate: result.snapshot?.sessionDate || sessionDate,
       itemCount: result.snapshot?.items?.length || 0,
-      savedAt: result.snapshot?.savedAt || now, source: 'FYERS_EXCHANGE_TICKS'
+      savedAt: result.snapshot?.savedAt || now, source: 'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS'
     }));
   }).catch(error => {
     console.error('[FNO_TOP_GAINERS] durable snapshot save failed:', String(error?.message || error).slice(0, 180));

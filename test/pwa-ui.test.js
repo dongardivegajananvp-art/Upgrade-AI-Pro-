@@ -684,3 +684,11 @@ test('chart snapshots accept NSE stock symbols only and reject removed index ins
   assert.match(sessionSnapshot, /if \(!\/\^NSE:\[A-Z0-9&_-\]\+-EQ\$\//);
   assert.doesNotMatch(sessionSnapshot, /NIFTY50-INDEX|NIFTYBANK-INDEX|SENSEX-INDEX/);
 });
+
+test('Top Gainers ranks the rolling same-session F&O observation list and persists it safely', () => {
+  assert.match(sessionSnapshot, /if \(inSession && observed\.length === 5\) return \{ mode: 'ROLLING', items: observed \}/);
+  assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
+  assert.match(app, /ROLLING NSE F&O TOP 5/);
+  assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
+  assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
+});

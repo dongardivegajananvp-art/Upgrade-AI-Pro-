@@ -12,7 +12,7 @@ export function isNseRegularSession(now = Date.now()) {
 export function normalizeTopGainersSnapshot(value) {
   if (!value || !Array.isArray(value.items)) return null;
   const items = value.items.slice(0, 5).filter(item =>
-    item && /^NSE:[A-Z0-9&_-]+-EQ$/.test(String(item.symbol || '')) &&
+    item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
     Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
     item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') && Number.isFinite(Number(item.changePercent))
   ).map(item => ({
@@ -33,35 +33,46 @@ export function normalizeTopGainersSnapshot(value) {
 }
 
 export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now()) {
-  const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
   const durable = normalizeTopGainersSnapshot(fno.lastSessionTopGainers);
-  if (!isNseRegularSession(now) && durable) {
+  const inSession = isNseRegularSession(now);
+  if (!inSession && durable) {
     return { mode: 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   }
   const maxAge = Number(fno.maxObservationAgeSeconds);
-  const validRollingObservations = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
+  const observed = Array.isArray(fno.observedTopGainers) && Number.isFinite(maxAge) && maxAge > 0
+    ? fno.observedTopGainers.slice(0, 5).filter(item =>
+      item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
+      Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+      item.changePercent !== null && item.changePercent !== undefined &&
+      !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
+      Number.isFinite(Number(item.changePercent)) &&
+      Number.isFinite(Number(item.exchangeTime)) && Number(item.exchangeTime) > 0 &&
+      Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
+      Number(item.ageSeconds) <= maxAge
+    ).map(item => ({ ...item, fresh: item.fresh === true, actionable: false }))
+    : [];
+  // Rank the rolling same-session observations, not only the currently subscribed
+  // 20-symbol socket slice. A card remains non-actionable; Entry independently
+  // requires a newly verified live tick and completed candles.
+  if (inSession && observed.length === 5) return { mode: 'ROLLING', items: observed };
+  const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
+  const validLive = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
     live.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
       Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
-      item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') && Number.isFinite(Number(item.changePercent)) &&
+      item.changePercent !== null && item.changePercent !== undefined &&
+      !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
+      Number.isFinite(Number(item.changePercent)) &&
       Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
       Number(item.ageSeconds) <= maxAge);
-  if (isNseRegularSession(now) && fno.status === 'ROTATING_LIVE_COVERAGE' && validRollingObservations) {
+  if (inSession && fno.status === 'ROTATING_LIVE_COVERAGE' && validLive) {
     return { mode: 'LIVE', items: live };
   }
-  const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5).filter(item =>
-    item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
-    Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
-    item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
-    Number.isFinite(Number(item.changePercent)) && Number.isFinite(Number(item.ageSeconds)) &&
-    Number(item.ageSeconds) >= 0 && Number(item.ageSeconds) <= maxAge
-  ).map(item => ({ ...item, fresh: false, actionable: false })) : [];
   if (observed.length) return { mode: 'LAST_OBSERVED', items: observed };
-  if (durable) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
+  if (durable) return { mode: inSession ? 'LAST_OBSERVED' : 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   const cached = normalizeTopGainersSnapshot(snapshot);
-  if (cached) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt, sessionDate: cached.sessionDate, source: cached.source };
-  return { mode: isNseRegularSession(now) ? 'WAITING' : 'MARKET_CLOSED_NO_SNAPSHOT', items: [] };
+  if (cached) return { mode: inSession ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt, sessionDate: cached.sessionDate, source: cached.source };
+  return { mode: inSession ? 'WAITING' : 'MARKET_CLOSED_NO_SNAPSHOT', items: [] };
 }
-
 export function normalizeChartSnapshot(value) {
   if (!value || typeof value !== 'object') return null;
   const symbol = String(value.symbol || '');

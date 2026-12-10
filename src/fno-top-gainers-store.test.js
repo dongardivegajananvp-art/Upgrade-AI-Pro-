@@ -38,7 +38,7 @@ test('snapshot accepts only verified same-session NSE equity ticks and restores 
   assert.equal(normalizeFnoTopGainersSnapshot({ ...base, items: [items[0], items[0]] }).items.length, 1);
 });
 
-test('Upstash store saves, reloads, and never overwrites a newer session snapshot', async () => {
+test('Upstash store saves rolling same-session observations, reloads non-actionable, and protects newer snapshots', async () => {
   let stored = null;
   const fetchImpl = async (_url, options) => {
     const body = JSON.parse(options.body);
@@ -57,7 +57,8 @@ test('Upstash store saves, reloads, and never overwrites a newer session snapsho
     throw new Error('unexpected command');
   };
   const store = createUpstashFnoTopGainersStore({ url: 'https://example.upstash.io', token: 'test-token', fetchImpl });
-  const saved = await store.save(base);
+  const rolling = { ...base, items: items.map(item => ({ ...item, fresh: false, ageSeconds: 90 })) };
+  const saved = await store.save(rolling);
   assert.equal(saved.saved, true);
   const loaded = await store.load();
   assert.equal(loaded.sessionDate, sessionDate);

@@ -53,3 +53,30 @@ test('browser cache remains a fallback only when server snapshot is unavailable'
   assert.equal(view.mode, 'LAST_SESSION');
   assert.equal(view.items.length, 5);
 });
+
+test('rolling Top 5 uses same-session observed universe rather than only the active fresh socket slice', () => {
+  const observed = snapshot.items.map((item, index) => ({
+    ...item, fresh: index === 0, ageSeconds: 30 + index * 10, actionable: false
+  }));
+  const view = resolveTopGainersView({
+    status: 'WAITING_FOR_FNO_TICKS',
+    maxObservationAgeSeconds: 3600,
+    observedCount: 28,
+    universeCount: 218,
+    topGainers: [],
+    observedTopGainers: observed
+  }, null, marketOpen);
+  assert.equal(view.mode, 'ROLLING');
+  assert.equal(view.items.length, 5);
+  assert.equal(view.items[0].fresh, true);
+  assert.equal(view.items.every(item => item.actionable === false), true);
+});
+
+test('rolling Top 5 rejects observations outside the same-session age window', () => {
+  const observed = snapshot.items.map(item => ({ ...item, ageSeconds: 3601 }));
+  const view = resolveTopGainersView({
+    maxObservationAgeSeconds: 3600,
+    observedTopGainers: observed
+  }, null, marketOpen);
+  assert.notEqual(view.mode, 'ROLLING');
+});

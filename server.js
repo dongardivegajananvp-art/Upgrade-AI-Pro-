@@ -17,7 +17,7 @@ import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHi
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
-import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS } from './src/scanner-scheduler.js';
+import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 
@@ -151,6 +151,7 @@ let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
 let fnoStrategyScanWaitLoggedAt = 0;
+let fnoStrategyScanDispatchWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
 // Strategy candidates remain independent, but nearby candidates for the same
@@ -503,6 +504,15 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
       fnoStrategyScanStats.lastReason='Scanner request held by REST safety gate: '+dispatchGate.blockers.join(',')+
         (dispatchGate.waitMs>0?'; estimatedWaitMs='+dispatchGate.waitMs:'');
+      const dispatchWaitAt=Date.now();
+      if(shouldLogFnoScanDispatchWait(fnoStrategyScanDispatchWaitLoggedAt,dispatchWaitAt)){
+        fnoStrategyScanDispatchWaitLoggedAt=dispatchWaitAt;
+        console.info('[FYERS_SCANNER] REST dispatch wait:',JSON.stringify({
+          symbol,source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER,
+          blockers:dispatchGate.blockers,waitMs:dispatchGate.waitMs,
+          at:new Date(dispatchWaitAt).toISOString()
+        }));
+      }
       return;
     }
     if(!retryCandidate) fnoStrategyScanCursor++;

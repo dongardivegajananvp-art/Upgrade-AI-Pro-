@@ -20,7 +20,7 @@ import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
-import { createRuntimeSupervisor } from './src/runtime-supervisor.js';
+import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
@@ -742,10 +742,6 @@ function initializePaperJournal() {
     return false;
   }
 }
-function isRetryableActiveSetupLedgerRestoreError(error) {
-  const message=String(error?.message||error||'');
-  return /HTTP (408|425|429|5\d\d)|timed? ?out|timeout|fetch failed|ECONNRESET|ECONNREFUSED|EAI_AGAIN|network/i.test(message);
-}
 function initializeDurableActiveSetupLedger() {
   initializePaperJournal();
   const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
@@ -776,11 +772,14 @@ function initializeDurableActiveSetupLedger() {
     activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_RESTORE_PENDING';
     activeSetupLedgerRestorePromise=activeSetupLedgerController.restore().then(result=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_READY';
+      activeSetupLedgerRestoreAttempt=0;
+      activeSetupLedgerRestoreRetryAt=0;
+      activeSetupLedgerRestoreRetryable=false;
       console.info('[ACTIVE_SETUPS] durable server ledger restored; exact active contracts pinned before worker start:',JSON.stringify({sessionDate,revision:result.revision,setupCount:result.setups.length,workerStatus:result.worker?.status||null,orders:'DISABLED'}));
       return result;
     }).catch(error=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
-      if (isRetryableActiveSetupLedgerRestoreError(error)) {
+      if (isRetryableRuntimeDependencyError(error)) {
         activeSetupLedgerRestoreAttempt += 1;
         const retryDelayMs=Math.min(300_000,15_000*Math.pow(2,Math.min(activeSetupLedgerRestoreAttempt-1,4)));
         activeSetupLedgerRestoreRetryable=true;

@@ -1009,9 +1009,11 @@ function renderMovers(fno, feedCoverage = {}) {
     const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS', FRESH_TICKS_MISSING_CHANGE_PERCENT: 'FRESH FYERS TICKS · CHANGE % DATA MISSING' };
     const freshCount = Number(fno.freshCount) || 0;
     const rotationFreshCount = Number(feedCoverage.fresh) || 0;
-    status.textContent = rotationFreshCount > 0
-      ? 'F&O LIVE TICKS ACTIVE · ' + rotationFreshCount + ' FRESH ROTATION TICKS · TOP GAINERS BUILDING'
-      : labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
+    status.textContent = fno.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'
+      ? labels[fno.status]
+      : rotationFreshCount > 0
+        ? 'F&O LIVE TICKS ACTIVE · ' + rotationFreshCount + ' FRESH ROTATION TICKS · TOP GAINERS BUILDING'
+        : labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
         ? 'MARKET CLOSED · NO SAVED SESSION SNAPSHOT'
         : freshCount > 0
           ? 'F&O FEED ACTIVE · ' + freshCount + ' FRESH OBSERVATIONS · TOP GAINERS BUILDING'

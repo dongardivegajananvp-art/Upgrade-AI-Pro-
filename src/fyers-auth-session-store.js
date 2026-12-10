@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 const MAX_TTL_SECONDS=15*24*60*60;
-export function createUpstashFyersAuthSessionStore({url,token,appId,keyPrefix='upgrade-ai-pro:fyers-auth-session:v1',fetchImpl=globalThis.fetch,timeoutMs=5000}={}) {
+export function createUpstashFyersAuthSessionStore({url,token,appId,keyPrefix='upgrade-ai-pro:fyers-access-session:v1',fetchImpl=globalThis.fetch,timeoutMs=5000}={}) {
  const endpoint=String(url||'').trim(),secret=String(token||'').trim(),applicationId=String(appId||'').trim();
  if(!endpoint||!secret||!applicationId)throw new Error('Upstash URL, token and FYERS app ID are required for durable auth-session storage');
  if(new URL(endpoint).protocol!=='https:')throw new Error('FYERS auth-session storage requires HTTPS');
@@ -14,7 +14,7 @@ export function createUpstashFyersAuthSessionStore({url,token,appId,keyPrefix='u
  }
  return Object.freeze({
   async read(){const value=await command(['GET',redisKey]);if(value==null||value==='')return null;if(typeof value!=='string'||value.length<40||value.length>3800||!/^[A-Za-z0-9_-]+$/.test(value))throw new Error('FYERS auth-session storage returned an invalid encrypted snapshot');return value;},
-  async persist(encryptedSnapshot,ttlSeconds){const value=String(encryptedSnapshot||''),ttl=Math.floor(Number(ttlSeconds));if(value.length<40||value.length>3800||!/^[A-Za-z0-9_-]+$/.test(value))throw new TypeError('Encrypted FYERS refresh-session snapshot is invalid');if(!Number.isInteger(ttl)||ttl<60||ttl>MAX_TTL_SECONDS)throw new TypeError('FYERS refresh-session TTL is invalid');const result=await command(['SET',redisKey,value,'EX',String(ttl)]);if(result!=='OK')throw new Error('FYERS auth-session storage did not confirm persistence');return {ok:true,ttlSeconds:ttl};}
+  async persist(encryptedSnapshot,ttlSeconds){const value=String(encryptedSnapshot||''),ttl=Math.floor(Number(ttlSeconds));if(value.length<40||value.length>3800||!/^[A-Za-z0-9_-]+$/.test(value))throw new TypeError('Encrypted FYERS access-session snapshot is invalid');if(!Number.isInteger(ttl)||ttl<60||ttl>MAX_TTL_SECONDS)throw new TypeError('FYERS access-session TTL is invalid');const result=await command(['SET',redisKey,value,'EX',String(ttl)]);if(result!=='OK')throw new Error('FYERS auth-session storage did not confirm persistence');return {ok:true,ttlSeconds:ttl};}
  });
 }
 export function createFyersAuthSessionStoreFromEnv(env=process.env,options={}) {

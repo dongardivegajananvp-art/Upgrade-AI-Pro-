@@ -1607,7 +1607,7 @@ function renderChartViewportNow() {
     if(event.pointerType==='touch'&&pointers.size===0){
       const now=Date.now();
       if(now-chartLastTouchTap<320){
-        chartLastTouchTap=0;resetChartViewport();chartGestureActive=false;renderChartViewport();return;
+        chartLastTouchTap=0;resetChartViewport();chartGestureActive=false;renderChartViewport();saveWorkstationState();return;
       }
       chartLastTouchTap=now;
     }
@@ -1644,7 +1644,7 @@ function renderChartViewportNow() {
   svg.addEventListener('pointerup',finishGesture);
   svg.addEventListener('pointercancel',finishGesture);
   svg.addEventListener('lostpointercapture',finishGesture);
-  svg.addEventListener('dblclick',()=>{resetChartViewport();chartGestureActive=false;renderChartViewport();});
+  svg.addEventListener('dblclick',()=>{resetChartViewport();chartGestureActive=false;renderChartViewport();saveWorkstationState();});
   // Draw the watermark after candles/zones so it remains visible on dark charts.
   // Pointer events stay disabled so chart crosshair and OHLCV inspection keep working.
   const watermark = document.createElementNS(ns, 'text');

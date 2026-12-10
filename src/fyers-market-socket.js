@@ -739,6 +739,27 @@ export function pinSetupEvaluationSymbols(key, symbols = []) {
   console.info('[FYERS_DATA] setup evaluation feed symbols pinned:',JSON.stringify({key:id,symbols:next,refCount:setupEvaluationPins.get(id).refCount}));
   return {status:'SETUP_EVALUATION_SYMBOLS_PINNED',symbols:next};
 }
+// Report whether the exact setup pair has actually been sent to the connected
+// FYERS SDK. A registered desired pin can still be queued behind the one-minute
+// socket-control governor; generic ACKs are not symbol-level confirmation.
+export function getSetupEvaluationPinFeedState(key) {
+  const id=typeof key==='string'?key.trim():'';
+  const current=setupEvaluationPins.get(id);
+  if(!current) return {registered:false,sent:false,pending:false,symbols:[]};
+  const symbols=[...current.symbols];
+  const sentSymbols=symbols.filter(symbol=>
+    socketTransportConnected && socketSdkRequestedSymbols.has(symbol) && !pendingUnsubscriptionSet.has(symbol)
+  );
+  const pendingSymbols=symbols.filter(symbol=>pendingSubscriptionSet.has(symbol));
+  return {
+    registered:true,
+    sent:sentSymbols.length===symbols.length,
+    pending:pendingSymbols.length>0,
+    symbols,
+    sentSymbols,
+    pendingSymbols
+  };
+}
 export function releaseSetupEvaluationSymbols(key) {
   const id=typeof key==='string'?key.trim():'';
   const current=setupEvaluationPins.get(id);

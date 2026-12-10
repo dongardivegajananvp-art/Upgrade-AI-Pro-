@@ -9,9 +9,15 @@ export function getOptionFeedPinIdleAgeMs(pending, now = Date.now()) {
   if (!pending) return 0;
   const current = Number(now);
   if (!Number.isFinite(current)) return Infinity;
-  const anchor = pending.pinActive
-    ? timestamp(pending.lastFreshOptionTickAtMs) ?? timestamp(pending.pinRequestedAtMs) ?? timestamp(pending.createdAtMs)
-    : timestamp(pending.createdAtMs);
+  // A registered pin is not yet a live feed: it may still be waiting in the
+  // serialized FYERS socket subscription queue. Start the short idle timer only
+  // after the SDK has accepted the exact underlying+option subscription pair.
+  const subscriptionSent = pending.pinActive && pending.pinSubscriptionSent !== false;
+  const latest = values => values.map(timestamp).filter(value => value !== null);
+  const candidates = subscriptionSent
+    ? latest([pending.lastFreshOptionTickAtMs,pending.pinSentAtMs,pending.pinRequestedAtMs,pending.createdAtMs])
+    : latest([pending.pinQueueSinceAtMs,pending.pinRequestedAtMs,pending.createdAtMs]);
+  const anchor = candidates.length ? Math.max(...candidates) : null;
   if (anchor === null) return Infinity;
   return Math.max(0, current - anchor);
 }
@@ -28,6 +34,7 @@ export function getOptionFeedPinExpiryReason(pending, now = Date.now(), {
 } = {}) {
   if (!pending) return null;
   const ageMs = getOptionFeedPinIdleAgeMs(pending, now);
-  if (pending.pinActive) return ageMs >= Math.max(0, Number(maxIdleAgeMs) || 0) ? 'PIN_IDLE_TIMEOUT' : null;
+  const subscriptionSent = pending.pinActive && pending.pinSubscriptionSent !== false;
+  if (subscriptionSent) return ageMs >= Math.max(0, Number(maxIdleAgeMs) || 0) ? 'PIN_IDLE_TIMEOUT' : null;
   return ageMs >= Math.max(0, Number(maxQueueAgeMs) || 0) ? 'PIN_CAPACITY_WAIT_TIMEOUT' : null;
 }

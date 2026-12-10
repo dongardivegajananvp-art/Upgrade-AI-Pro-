@@ -680,6 +680,8 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store'});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    const statusFeed=document.querySelector('#feed');
+    if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
     updateIndexEngineControls(s.indexEngine||{enabled:false,status:'OFF'});
     const md = s.marketData || {};
@@ -864,9 +866,13 @@ async function refresh() {
       ' · last message: ' + (ws.lastMessageAt || 'unknown') +
       ' · last valid tick: ' + (ws.lastTickAt || 'unknown') +
       ' · last socket error: ' + (ws.lastErrorAt || 'none');
-  } catch {
-    document.querySelector('#feed').textContent = 'BACKEND DISCONNECTED';
-    document.querySelector('#feed').dataset.state = 'disconnected';
+  } catch(error) {
+    // A failed status fetch can be transient, aborted, or a response-format
+    // problem. Do not claim the whole backend/FYERS socket is disconnected.
+    const feed=document.querySelector('#feed');
+    feed.textContent='STATUS CHECK FAILED · RETRYING';
+    feed.dataset.state='stale';
+    feed.title='The latest /api/status check failed; this alone does not prove the backend or FYERS socket is offline. '+String(error?.message||'');
   } finally {
     refreshRunning = false;
   }

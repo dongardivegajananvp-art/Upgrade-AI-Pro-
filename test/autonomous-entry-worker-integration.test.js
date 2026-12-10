@@ -177,3 +177,16 @@ test('same underlying and exact option contract share one socket pin across inde
   assert.match(processor, /pinSetupEvaluationSymbols\(pending\.pinKey,\[pending\.underlying,pending\.contract\.symbol\]\)/);
   assert.match(server, /releaseSetupEvaluationSymbols\(pending\.pinKey\)/);
 });
+
+
+test('autonomous option pin timeout distinguishes a queued SDK subscription from a live feed outage', async () => {
+  const server=await read('../server.js');
+  const socket=await read('../src/fyers-market-socket.js');
+  const timeout=await read('../src/option-feed-pin-timeout.js');
+  assert.match(server,/getSetupEvaluationPinFeedState\(pendingAtStart\.pinKey\)/);
+  assert.match(server,/pendingAtStart\.pinSubscriptionSent=subscriptionSent/);
+  assert.match(socket,/export function getSetupEvaluationPinFeedState\(/);
+  assert.match(socket,/socketTransportConnected && socketSdkRequestedSymbols\.has\(symbol\)/);
+  assert.match(timeout,/pending\.pinSubscriptionSent !== false/);
+  assert.match(timeout,/PIN_CAPACITY_WAIT_TIMEOUT/);
+});

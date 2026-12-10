@@ -49,3 +49,33 @@ test('missing timestamps fail closed for both pin states', () => {
   assert.equal(getOptionFeedPinExpiryReason({ pinActive: true }, 10_000), 'PIN_IDLE_TIMEOUT');
   assert.equal(getOptionFeedPinExpiryReason({ pinActive: false }, 10_000), 'PIN_CAPACITY_WAIT_TIMEOUT');
 });
+
+test('registered option pin waiting for the paced SDK subscription uses the longer queue deadline', () => {
+  const pending = {
+    createdAtMs: 1_000, pinRequestedAtMs: 10_000, pinQueueSinceAtMs: 20_000,
+    pinActive: true, pinSubscriptionSent: false
+  };
+  assert.equal(getOptionFeedPinIdleAgeMs(pending, 259_999), 239_999);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 259_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 619_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 620_000), 'PIN_CAPACITY_WAIT_TIMEOUT');
+});
+
+test('four-minute live-feed inactivity timer starts only after the SDK sends the pinned pair', () => {
+  const pending = {
+    createdAtMs: 1_000, pinRequestedAtMs: 10_000, pinSentAtMs: 200_000,
+    pinActive: true, pinSubscriptionSent: true
+  };
+  assert.equal(getOptionFeedPinIdleAgeMs(pending, 439_999), 239_999);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 439_999), null);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 440_000), 'PIN_IDLE_TIMEOUT');
+});
+
+test('a reconnect resets the live-feed idle timer after an older fresh tick', () => {
+  const pending = {
+    createdAtMs: 1_000, pinRequestedAtMs: 10_000, pinSentAtMs: 400_000,
+    lastFreshOptionTickAtMs: 100_000, pinActive: true, pinSubscriptionSent: true
+  };
+  assert.equal(getOptionFeedPinIdleAgeMs(pending, 639_999), 239_999);
+  assert.equal(getOptionFeedPinExpiryReason(pending, 640_000), 'PIN_IDLE_TIMEOUT');
+});

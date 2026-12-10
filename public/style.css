@@ -9,13 +9,8 @@
 :root{--bg:#070d18;--panel:#0d192a;--panel2:#101f33;--line:#223650;--muted:#8fa5c1;--text:#eaf2ff;--blue:#4c9aff;--green:#16c784;--red:#ea3943;--amber:#f0b90b}
 body{background:radial-gradient(ellipse at 50% -18%,#173052 0%,#0a1423 38%,#070d18 78%);color:var(--text)}
 header{background:rgba(10,20,35,.94);backdrop-filter:blur(14px);border-bottom:1px solid #29415f;box-shadow:0 8px 28px #0005}
-.brand{font-size:15px;letter-spacing:.16em;color:#f4f8ff}.brand span{color:#90a9c8;letter-spacing:.18em}
-.panel,.indices article{background:linear-gradient(145deg,rgba(17,32,52,.98),rgba(10,22,38,.98));border-color:#263d59;box-shadow:0 10px 30px #0003,inset 0 1px #ffffff08}
+.brand{font-size:15px;letter-spacing:.16em;color:#f4f8ff}.brand span{color:#90a9c8;letter-spacing:.18em}.panel{background:linear-gradient(145deg,rgba(17,32,52,.98),rgba(10,22,38,.98));border-color:#263d59;box-shadow:0 10px 30px #0003,inset 0 1px #ffffff08}
 .panel{border-radius:13px}.section-heading{border-bottom:1px solid #223650;padding-bottom:10px}.panel h2{color:#dceaff;letter-spacing:.13em}
-.indices article{position:relative;overflow:hidden;min-height:106px}.indices article:after{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(180deg,#4c9aff,#275b9c)}
-.indices small{font-size:10px;letter-spacing:.14em;color:#91a9c7}.indices strong{font-size:clamp(22px,2.1vw,31px);font-variant-numeric:tabular-nums;letter-spacing:-.035em}.indices span{font-size:13px;font-weight:800;letter-spacing:.025em;font-variant-numeric:tabular-nums}
-.indices span[data-state="up"]{color:var(--green)}.indices span[data-state="down"]{color:var(--red)}.indices span[data-state="flat"]{color:#a8b8ce}.indices span[data-state="stale"],.indices span[data-state="unknown"]{color:var(--amber)}
-.indices strong[data-state="stale"]{color:#f2c45b}.indices strong[data-state="fresh"]{color:#f3f7ff}
 .status{padding:8px 11px;border:1px solid #59481d;border-radius:999px;background:#241d0d;color:#f5c451;font-weight:800;font-size:10px;letter-spacing:.06em}
 .status[data-state="connected"]{color:#3ee0a1;background:#08281e;border-color:#176847;box-shadow:0 0 18px #16c78420}
 .status[data-state="stale"]{color:#f6c453;background:#2a210d;border-color:#7a5a16}
@@ -46,9 +41,6 @@ footer{color:#7890ae}
 .live-candle-metric small{color:#8fa9c7;font-size:9px;letter-spacing:.1em}
 .live-candle-metric b{color:#f2f7ff;font-size:13px;font-variant-numeric:tabular-nums}
 @media(max-width:700px){.live-candle-summary{gap:5px;padding:8px}.live-candle-summary>strong{width:100%;border-right:0;border-bottom:1px solid #31506b;padding:0 0 7px}.live-candle-state{padding:3px 0;width:100%}.live-candle-metric{min-width:calc(25% - 5px);padding:4px 3px}.live-candle-metric b{font-size:12px}}
-
-.indices article[data-symbol]{cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s}
-.indices article[data-symbol]:hover,.indices article[data-symbol]:focus-visible{outline:none;border-color:#4c9aff;transform:translateY(-2px);box-shadow:0 10px 28px #0006,0 0 0 1px #4c9aff55}
 .research-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .research-card{min-width:0;padding:12px;border:1px solid #29415f;border-radius:9px;background:linear-gradient(145deg,#12243a,#0a1728);display:grid;gap:8px}
 .research-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -80,11 +72,9 @@ button,select,a{-webkit-tap-highlight-color:transparent}
 button,select{max-width:100%}
 main{width:min(100%,1800px)}
 .chart-area{position:relative;min-width:0}
-.chart-area svg{max-width:100%;touch-action:pan-y}
-.account-grid,.research-results,.indices{min-width:0}
+.chart-area svg{max-width:100%;touch-action:pan-y}.account-grid,.research-results{min-width:0}
 @media(min-width:1200px){
   main{padding:18px 24px 28px}
-  .indices{gap:14px}
   .panel{margin-bottom:15px}
   .mover-card{flex-basis:190px;padding:14px 16px}
   .chart-area{height:min(68vh,820px);min-height:520px}
@@ -107,11 +97,6 @@ main{width:min(100%,1800px)}
   .status{max-width:100%;white-space:normal;text-align:right;line-height:1.4;font-size:9px;padding:6px 8px}
   .connect{font-size:10px;padding:8px 10px}
   main{padding:9px 8px 16px}
-  .indices{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
-  .indices article{min-width:0;min-height:88px;padding:8px 7px}
-  .indices small{font-size:8px;letter-spacing:.06em}
-  .indices strong{font-size:clamp(14px,4.3vw,19px);overflow-wrap:anywhere}
-  .indices span{font-size:9px;overflow-wrap:anywhere}
   .panel{padding:11px 10px;border-radius:10px}
   .section-heading{align-items:flex-start;gap:7px}
   .panel h2{font-size:11px;letter-spacing:.07em}
@@ -142,12 +127,10 @@ main{width:min(100%,1800px)}
 }
 @media(max-width:380px){
   .head-actions{max-width:54%}
-  .indices strong{font-size:13px}
   .mover-card{flex-basis:132px}
   .chart-area{min-height:300px}
 }
-@media(hover:none){
-  .mover-card:hover,.indices article[data-symbol]:hover{transform:none}
+@media(hover:none){.mover-card:hover{transform:none}
 }
 
 .strategy-ledger-row{display:grid;gap:3px;padding:7px 9px;border:1px solid #29415f;border-radius:7px;background:#0b192a}
@@ -249,18 +232,13 @@ button.research-card:focus-visible{outline:2px solid #63b3ff;outline-offset:2px}
 
 
 /* Responsive contract: phone, tablet, laptop and wide desktop */
-html,body{width:100%;max-width:100%;overflow-x:hidden}
-main,header,.panel,.indices,.chart,.options,.bottom,.account-grid,
-.research-results,.fno-search-results{min-width:0;max-width:100%}
+html,body{width:100%;max-width:100%;overflow-x:hidden}main,header,.panel,.chart,.options,.bottom,.account-grid,.research-results,.fno-search-results{min-width:0;max-width:100%}
 img,svg,canvas,video{max-width:100%}
 input,select,button{font:inherit}
 button,a,input,select{touch-action:manipulation}
 .mover-strip{overscroll-behavior-x:contain}
 @media(min-width:701px) and (max-width:1199px){
   main{padding:clamp(12px,1.8vw,20px)}
-  .indices{gap:clamp(7px,1vw,12px)}
-  .indices article{min-width:0;padding:clamp(10px,1.3vw,14px)}
-  .indices strong{font-size:clamp(19px,2.4vw,27px)}
   .panel{padding:clamp(12px,1.5vw,17px)}
   .chart-area{
     height:clamp(390px,58vh,650px);
@@ -288,7 +266,6 @@ button,a,input,select{touch-action:manipulation}
   .head-actions{min-width:0}
   .connect{white-space:nowrap}
   main{width:100%;padding-left:8px;padding-right:8px}
-  .indices article{overflow:hidden}
   .mover-strip{max-width:100%}
   .chart-area{width:100%;min-width:0}
   .chart-area svg{width:100%;height:100%}

@@ -120,8 +120,16 @@ document.querySelectorAll('.indices article[data-symbol]').forEach(card => {
   });
 });
 function tickStatusText(md, freshCount) {
-  if (!indexEngineUiEnabled) return 'INDEX ENGINE OFF · START WHEN INDEX DATA IS REQUIRED';
   if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
+  if (!indexEngineUiEnabled) {
+    const fnoFreshCount = Number(md.fno?.freshCount) || 0;
+    if (md.socketStatus === 'CONNECTED' && fnoFreshCount > 0) {
+      return 'FYERS CONNECTED · ' + fnoFreshCount + ' F&O TICKS FRESH · INDEX ENGINE OFF';
+    }
+    if (md.socketStatus === 'CONNECTED') return 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS · INDEX ENGINE OFF';
+    if (md.socketStatus === 'CONNECTING') return 'FYERS WS CONNECTING · INDEX ENGINE OFF';
+    return 'FYERS STOCK FEED NOT VERIFIED · INDEX ENGINE OFF';
+  }
   if (freshCount === 3 && md.socketStatus !== 'CONNECTED') return 'FYERS RECONNECTING · LAST TICKS NOT CONFIRMED';
   if (freshCount > 0) return 'FYERS PARTIAL / STALE · ' + freshCount + '/3 INDEX TICKS FRESH';
   return 'FYERS STALE · WAITING FOR FRESH EXCHANGE TICKS';
@@ -883,6 +891,9 @@ async function refresh() {
     } else if (md.socketStatus === 'CONNECTED' && freshCount === 3) {
       feed.textContent = 'FYERS CONNECTED · 3/3 INDEX TICKS FRESH · NSE ONLY';
       feed.dataset.state = 'connected';
+    } else if (md.socketStatus === 'CONNECTED' && !indexEngineUiEnabled && Number(md.fno?.freshCount) > 0) {
+      feed.textContent = tickStatusText(md, freshCount);
+      feed.dataset.state = 'connected';
     } else if (md.socketStatus === 'CONNECTED' || md.socketStatus === 'CONNECTING' || freshCount > 0 || (s.auth?.tokenStored && !['ERROR','DISCONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(md.socketStatus))) {
       feed.textContent = tickStatusText(md, freshCount);
       feed.dataset.state = 'stale';
@@ -996,7 +1007,12 @@ function renderMovers(fno) {
     status.textContent = 'FYERS FEED STALE / DISCONNECTED · LAST OBSERVED TOP 5 · NOT LIVE';
   } else {
     const labels = { SYMBOL_MASTER_NOT_LOADED: 'SYMBOL MASTER NOT READY', SOCKET_ERROR: 'FYERS SOCKET ERROR', WAITING_FOR_FNO_TICKS: 'WAITING FOR F&O TICKS' };
-    status.textContent = labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT' ? 'MARKET CLOSED · NO SAVED SESSION SNAPSHOT' : 'F&O FEED PENDING');
+    const freshCount = Number(fno.freshCount) || 0;
+    status.textContent = labels[fno.status] || (view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
+      ? 'MARKET CLOSED · NO SAVED SESSION SNAPSHOT'
+      : freshCount > 0
+        ? 'F&O FEED ACTIVE · ' + freshCount + ' FRESH OBSERVATIONS · TOP GAINERS BUILDING'
+        : 'F&O FEED PENDING');
   }
   if (!top.length) {
     const note = document.createElement('div');
@@ -1007,7 +1023,9 @@ function renderMovers(fno) {
         ? 'Official FYERS NSE F&O symbol master is not loaded. No sample gainers are shown.'
         : fno.status === 'SOCKET_ERROR'
           ? 'FYERS rejected or closed the F&O subscription. ' + (fno.lastError || 'Socket error detail unavailable.')
-          : 'Waiting for fresh exchange-timestamped F&O underlying ticks. No sample gainers are shown.';
+          : Number(fno.freshCount) > 0
+            ? 'Fresh exchange-timestamped F&O observations are available, but a verified rolling Top 5 is not ready yet. No sample gainers are shown.'
+            : 'Waiting for fresh exchange-timestamped F&O underlying ticks. No sample gainers are shown.';
     container.append(note);
     return;
   }

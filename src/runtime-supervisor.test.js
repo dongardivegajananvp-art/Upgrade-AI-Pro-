@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRuntimeSupervisor } from './runtime-supervisor.js';
+import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './runtime-supervisor.js';
 
 function harness(snapshot, ensure, options = {}) {
   let clock = 1_000_000;
@@ -95,4 +95,11 @@ test('supervisor only retries a durable ledger restore when explicitly marked re
   const h = harness(base, async actions => { received = actions; });
   await h.supervisor.poll();
   assert.deepEqual(received, ['RESTORE_DURABLE_LEDGER']);
+});
+
+test('transient dependency failures retry but permanent authorization failures remain fail-closed', () => {
+  assert.equal(isRetryableRuntimeDependencyError(new Error('Active setup ledger storage request failed with HTTP 503')), true);
+  assert.equal(isRetryableRuntimeDependencyError(new Error('fetch failed: ECONNRESET')), true);
+  assert.equal(isRetryableRuntimeDependencyError(new Error('Active setup ledger storage request failed with HTTP 403')), false);
+  assert.equal(isRetryableRuntimeDependencyError(new Error('invalid active setup contract')), false);
 });

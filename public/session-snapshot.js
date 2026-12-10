@@ -21,13 +21,23 @@ export function normalizeTopGainersSnapshot(value) {
     changePercent: Number(item.changePercent),
     exchangeTime: Number(item.exchangeTime) || null,
     fresh: false,
+    actionable: false,
     ageSeconds: null
   }));
-  return items.length ? { savedAt: Number(value.savedAt) || null, items } : null;
+  return items.length ? {
+    sessionDate: /^\d{4}-\d{2}-\d{2}$/.test(String(value.sessionDate || '')) ? String(value.sessionDate) : null,
+    savedAt: Number(value.savedAt) || null,
+    source: String(value.source || 'BROWSER_LAST_OBSERVED'),
+    items
+  } : null;
 }
 
 export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now()) {
   const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
+  const durable = normalizeTopGainersSnapshot(fno.lastSessionTopGainers);
+  if (!isNseRegularSession(now) && durable) {
+    return { mode: 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
+  }
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const validRollingObservations = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
     live.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
@@ -46,8 +56,9 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
     Number(item.ageSeconds) >= 0 && Number(item.ageSeconds) <= maxAge
   ).map(item => ({ ...item, fresh: false, actionable: false })) : [];
   if (observed.length) return { mode: 'LAST_OBSERVED', items: observed };
+  if (durable) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   const cached = normalizeTopGainersSnapshot(snapshot);
-  if (cached) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt };
+  if (cached) return { mode: isNseRegularSession(now) ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt, sessionDate: cached.sessionDate, source: cached.source };
   return { mode: isNseRegularSession(now) ? 'WAITING' : 'MARKET_CLOSED_NO_SNAPSHOT', items: [] };
 }
 

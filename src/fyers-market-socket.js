@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSessionSocketSubscriptions, buildIndexEngineSocketSubscriptions, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -109,11 +109,8 @@ function scheduleSubscriptionFlush(delay = 0) {
     subscriptionFlushTimer = null;
     if (!socket || socketStatus !== 'CONNECTED' || !socketTransportConnected) return;
 
-    // Serialize both control operations through one paced queue. Rotation
+    // Serialize stock/F&O control operations through one paced queue. Rotation
     // unsubscribe calls must not bypass the same provider backoff as subscribe.
-    // Unsubscriptions remain strictly one-at-a-time. For new subscriptions,
-    // send the three official indices together so the FYERS SDK performs one HSM
-    // mapping lookup; all F&O/background symbols continue at one per minute.
     const sessionOpen = isNseRegularSession();
     const criticalSymbols = buildCriticalSubscriptionPriority({
       activeTradeSymbols:activeTradeOptionSymbols,
@@ -121,46 +118,36 @@ function scheduleSubscriptionFlush(delay = 0) {
       selectedOptionSymbol,
       selectedUnderlyingSymbol
     });
-    // Preserve strict group order: the three indices first, then exact
-    // underlying+option pairs for autonomous Entry, then retained/chart feeds,
-    // and finally background F&O symbols. The previous implementation computed
-    // a critical batch size against the un-reordered FIFO queue, so critical
-    // symbols behind background subscriptions never formed a batch.
+    // Preserve strict group order: exact underlying+option pairs for autonomous
+    // Entry first, then retained/chart feeds, and finally background F&O symbols.
     const prioritizedSubscriptionQueue = prioritizeSubscriptionQueueByGroups(
       pendingSubscriptionSymbols,
-      [INDEX_SYMBOLS, criticalSymbols]
+      [criticalSymbols]
     );
-    // One serialized operation remains paced at 60 seconds. Batch the three
-    // official indices, one critical Entry pair, or up to twenty background
-    // F&O symbols as separate homogeneous operations; unsubscribe before subscribe.
+    // One serialized operation remains paced at 60 seconds; Entry pairs and
+    // background F&O batches retain their existing provider-safe limits.
     const subscriptionBatchSize = getPacedSubscriptionBatchSize({
       pendingUnsubscribeSymbols:pendingUnsubscriptionSymbols,
       pendingSubscribeSymbols:prioritizedSubscriptionQueue,
-      indexSymbols:INDEX_SYMBOLS,
       criticalSymbols,
       backgroundBatchSize:SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
       criticalBatchSize:2,
-      includeBackgroundWithIndices:true,
       includeBackgroundWithCritical:true
     });
     pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
-    // When Index Engine is OFF, allow one critical Stock/F&O Entry pair to
-    // subscribe ahead of rotation removals only if the SDK-requested count plus
-    // the pair stays within the actual 100-symbol provider cap. If there is no
-    // headroom, preserve unsubscribe-first behavior to free slots safely.
+    // Allow one critical Stock/F&O Entry pair ahead of rotation removals only
+    // when it fits within the actual 100-symbol provider cap.
     const entryCriticalSymbols = buildCriticalSubscriptionPriority({
       activeTradeSymbols:activeTradeOptionSymbols,
       setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)
     });
-    const criticalBeforeUnsubscribe = !indexEngineEnabled
-      ? getCriticalSubscriptionBatchBeforeUnsubscribe({
-          pendingSubscribeSymbols:pendingSubscriptionSymbols,
-          criticalSymbols:entryCriticalSymbols,
-          currentCount:socketSdkRequestedSymbols.size,
-          providerLimit:100,
-          maxBatchSize:2
-        })
-      : [];
+    const criticalBeforeUnsubscribe = getCriticalSubscriptionBatchBeforeUnsubscribe({
+      pendingSubscribeSymbols:pendingSubscriptionSymbols,
+      criticalSymbols:entryCriticalSymbols,
+      currentCount:socketSdkRequestedSymbols.size,
+      providerLimit:100,
+      maxBatchSize:2
+    });
     const nextOperation = criticalBeforeUnsubscribe.length && pendingUnsubscriptionSymbols.length
       ? {type:'subscribe',symbols:criticalBeforeUnsubscribe}
       : buildNextSocketSubscriptionOperation(
@@ -432,7 +419,7 @@ function accept(item) {
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
-  if (INDEX_SYMBOLS.includes(symbol)) {
+  if (false) {
     const bucket = Math.floor(exchangeTime / 300) * 300;
     const local = new Date((bucket + 19800) * 1000);
     const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -454,10 +441,9 @@ function accept(item) {
     }
   }
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
-  // Index ticks are observed independently; they never gate the individual-stock F&O rotation.
-  if (INDEX_SYMBOLS.includes(symbol) || universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
+  if (universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
     const previousLogAt = tickTelemetryLoggedAt.get(symbol) || 0;
-    const logIntervalMs = INDEX_SYMBOLS.includes(symbol) ? 15_000 : 60_000;
+    const logIntervalMs = 60_000;
     if (!previousLogAt || tick.receivedAt - previousLogAt >= logIntervalMs) {
       tickTelemetryLoggedAt.set(symbol, tick.receivedAt);
       console.info('[FYERS_DATA] market tick received:', JSON.stringify({
@@ -466,7 +452,7 @@ function accept(item) {
         receivedAt: new Date(tick.receivedAt).toISOString(),
         exchangeTime: new Date(tick.exchangeTime * 1000).toISOString(),
         receiveAgeMs: Date.now() - tick.receivedAt, exchangeAgeMs: Math.round((Date.now() / 1000 - tick.exchangeTime) * 1000),
-        fresh: isFresh(tick), index: INDEX_SYMBOLS.includes(symbol),
+        fresh: isFresh(tick),
         selectedUnderlying: symbol === selectedUnderlyingSymbol,
         selectedOption: symbol === selectedOptionSymbol
       }));
@@ -545,11 +531,10 @@ function applyFnoRotation(advance = false) {
       // coverage diagnostics but must not hold scarce socket slots or delay
       // replacement by newly moving symbols.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions([...buildIndexEngineSocketSubscriptions({
-        enabled:indexEngineEnabled,indexSymbols:INDEX_SYMBOLS,
-        activeStockSymbols:[...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)],
-        selectedStockOptionSymbol:selectedOptionSymbol,indexOptionSymbol:indexOptionWatchSymbol,sessionReady:true
-      }), ...activeTradeOptionSymbols], advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      syncSocketSubscriptions([...new Set([
+        ...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
+        ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
+      ].filter(Boolean))], advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -985,11 +970,6 @@ export function getMarketTick(symbol, now = Date.now()) {
   return tick?{...tick,fresh:isFresh(tick,now)}:null;
 }
 export function getMarketData(now = Date.now()) {
-  const indices = {};
-  for (const symbol of INDEX_SYMBOLS) {
-    const tick = ticks.get(symbol) || null;
-    indices[symbol] = tick ? { ...tick, fresh: isFresh(tick, now), liveCandle: isFresh(tick, now) && indexLiveCandles.has(symbol) ? { ...indexLiveCandles.get(symbol) } : null } : null;
-  }
   const rolling = buildRollingFnoLeaderboard({ universe, ticks, now, slotCount: MAX_UNDERLYING_SLOTS, rotationIntervalMs: ROTATION_INTERVAL_MS });
   const topGainers = rolling.topGainers;
   const optionTick = selectedOptionSymbol ? ticks.get(selectedOptionSymbol) || null : null;
@@ -1044,7 +1024,7 @@ export function getMarketData(now = Date.now()) {
     selectedUnderlying: selectedUnderlyingSymbol && ticks.get(selectedUnderlyingSymbol) ? { ...ticks.get(selectedUnderlyingSymbol), fresh: isFresh(ticks.get(selectedUnderlyingSymbol), now), liveCandle: selectedLiveCandle ? { ...selectedLiveCandle } : null } : null,
     selectedOptionSymbol,
     subscriptionCount: desiredSocketSubscriptions(now).length,
-    symbolLimit: 100, indices,
+    symbolLimit: 100,
     fno: {
       status: !universe.length ? 'SYMBOL_MASTER_NOT_LOADED' : ['ERROR','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_UPDATE_ERROR','SUBSCRIPTION_LIMIT_BLOCKED','DISCONNECTED'].includes(socketStatus) ? 'SOCKET_ERROR' : topGainers.length ? 'ROTATING_LIVE_COVERAGE' : rolling.freshPriceTickCount > 0 && rolling.freshCount === 0 ? 'FRESH_TICKS_MISSING_CHANGE_PERCENT' : 'WAITING_FOR_FNO_TICKS',
       lastError, universeCount: universe.length, activeCount: activeFnoSymbols.length,

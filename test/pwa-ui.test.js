@@ -692,3 +692,23 @@ test('Top Gainers ranks the rolling same-session F&O observation list and persis
   assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
   assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
 });
+
+
+test('paper order control replaces the disabled-order placeholder and binds only to a verified active setup',()=>{
+  assert.match(html,/id="paper-order-button" type="button" disabled>PAPER ORDER/);
+  assert.doesNotMatch(html,/ORDERS DISABLED/);
+  assert.match(app,/function renderSelectedPaperOrderButton\(\)/);
+  assert.match(app,/row\.contract===selectedContractSymbol/);
+  assert.match(app,/submitPaperAction\(setup,trade\?\.status==='OPEN'\?'exit':'enter',button\)/);
+  assert.match(app,/PAPER ORDERS ONLY · BROKER EXECUTION DISABLED/);
+  assert.match(html,/All in-app orders are simulated paper trades/);
+});
+
+test('live candle tick updates mutate the existing SVG instead of rebuilding the full chart',()=>{
+  assert.match(app,/function updateLiveCandleGraphics\(\)/);
+  assert.match(app,/if\(updateLiveCandleGraphics\(\)\)return/);
+  assert.match(app,/data-live-candle-wick/);
+  assert.match(app,/data-live-candle-body/);
+  assert.match(app,/data-live-price-line/);
+  assert.match(app,/chartRenderFramePending/);
+});

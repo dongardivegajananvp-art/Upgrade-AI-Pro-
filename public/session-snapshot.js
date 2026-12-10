@@ -1,5 +1,3 @@
-const INDEX_SYMBOLS = new Set(['NSE:NIFTY50-INDEX','NSE:NIFTYBANK-INDEX','BSE:SENSEX-INDEX']);
-
 export function isNseRegularSession(now = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit',
@@ -56,7 +54,7 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
 export function normalizeChartSnapshot(value) {
   if (!value || typeof value !== 'object') return null;
   const symbol = String(value.symbol || '');
-  if (!INDEX_SYMBOLS.has(symbol) && !/^NSE:[A-Z0-9&_-]+-EQ$/.test(symbol)) return null;
+  if (!/^NSE:[A-Z0-9&_-]+-EQ$/.test(symbol)) return null;
   if (!Array.isArray(value.candles)) return null;
   const candles = value.candles.slice(-800).filter(candle =>
     candle && Number.isFinite(Number(candle.time)) && Number(candle.time) > 0 &&

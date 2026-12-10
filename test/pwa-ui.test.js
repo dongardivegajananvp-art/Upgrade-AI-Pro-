@@ -677,3 +677,10 @@ test('Top Gainers shows verified same-session last observations when no fresh ti
   assert.match(app, /FYERS TICKS AGED · LAST OBSERVED TOP 5 · NOT LIVE/);
   assert.match(app, /NOT LIVE OR ACTIONABLE/);
 });
+
+
+test('chart snapshots accept NSE stock symbols only and reject removed index instruments', () => {
+  assert.doesNotMatch(sessionSnapshot, /INDEX_SYMBOLS/);
+  assert.match(sessionSnapshot, /if \(!\/\^NSE:\[A-Z0-9&_-\]\+-EQ\$\//);
+  assert.doesNotMatch(sessionSnapshot, /NIFTY50-INDEX|NIFTYBANK-INDEX|SENSEX-INDEX/);
+});

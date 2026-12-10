@@ -179,6 +179,16 @@ let durableWorkerStartedAtMs = 0;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
 const fnoSymbolScanLedger = new Map();
+// Keep stock/F&O scanner diagnostics independent of Index trading features.
+// This state is consumed by the scanner, status APIs, and runtime monitor.
+const fnoStrategyScanStats = {
+  status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0,
+  candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
+  lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null,
+  warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0,
+  warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0,
+  warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null
+};
 let runtimeMonitor = null;
 
 function startFnoStrategyScanner() {

@@ -84,7 +84,6 @@ if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
   const next=String(chartIntervalSelect.value||'5m').toLowerCase();
   if(!['5m','15m','1d'].includes(next)) { chartIntervalSelect.value=chartInterval; return; }
   if(chartViewMode!=='UNDERLYING'||!selectedSymbol) { chartIntervalSelect.value='5m'; return; }
-  if(/-INDEX$/.test(selectedSymbol)&&next==='1d') { chartIntervalSelect.value=chartInterval; document.querySelector('#chart-candle-status').textContent='DAILY INDEX CHART NOT SUPPORTED · SELECT 5m OR 15m'; return; }
   const previous=chartInterval; chartInterval=next;
   const generation=++symbolSelectionGeneration, symbol=selectedSymbol;
   chartLiveCandle=null;
@@ -104,13 +103,7 @@ if(chartIntervalSelect) chartIntervalSelect.addEventListener('change',async()=>{
     document.querySelector('#chart-candle-status').textContent='TIMEFRAME LOAD FAILED · '+String(error.message||'History unavailable')+' · NO TRADE';
   }
 });
-document.querySelectorAll('.indices article[data-symbol]').forEach(card => {
-  const open = () => selectIndexSymbol(card.dataset.symbol);
-  card.addEventListener('click', open);
-  card.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
-  });
-});
+
 function tickStatusText(md) {
   if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;
@@ -1255,9 +1248,7 @@ function renderChartViewport() {
   const chartSymbolLabel = (chartViewSymbol || selectedSymbol || 'SELECT SYMBOL')
     .replace(/^(NSE|BSE):/, '')
     .replace(/-EQ$/, '')
-    .replace('-INDEX', '')
-    .replace('NIFTY50', 'NIFTY 50')
-    .replace('NIFTYBANK', 'BANK NIFTY');
+    ;
   svg.setAttribute('aria-label', chartSymbolLabel + ' FYERS '+chartInterval+' candlestick chart with supply and demand structure zones');
   const optionPriceLevels = chartViewMode === 'OPTION' && chartSetupLevels
     ? [chartSetupLevels.entry, chartSetupLevels.stopLoss, chartSetupLevels.target].map(Number).filter(value => Number.isFinite(value) && value > 0)

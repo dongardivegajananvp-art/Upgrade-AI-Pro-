@@ -21,10 +21,11 @@ export function normalizeTopGainersSnapshot(value) {
     changePercent: Number(item.changePercent),
     exchangeTime: Number(item.exchangeTime) || null,
     fresh: false,
+    actionable: false,
     ageSeconds: null
   }));
   return items.length ? {
-    sessionDate: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value.sessionDate || '')) ? String(value.sessionDate) : null,
+    sessionDate: /^\d{4}-\d{2}-\d{2}$/.test(String(value.sessionDate || '')) ? String(value.sessionDate) : null,
     savedAt: Number(value.savedAt) || null,
     source: String(value.source || 'BROWSER_LAST_OBSERVED'),
     items

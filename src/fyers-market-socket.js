@@ -439,7 +439,7 @@ function accept(item) {
   const fallbackPercent = Number.isFinite(previousClose) && previousClose > 0 ? ((price - previousClose) / previousClose) * 100 : null;
   const reportedChange = item.ch ?? item.change;
   const reportedPercent = item.chp ?? item.changePercent;
-  const hasReportedPercent = reportedPercent !== undefined && reportedPercent !== null && Number.isFinite(Number(reportedPercent));
+  const hasReportedPercent = reportedPercent !== undefined && reportedPercent !== null && !(typeof reportedPercent === 'string' && reportedPercent.trim() === '') && Number.isFinite(Number(reportedPercent));
   const change = reportedChange !== undefined && reportedChange !== null && Number.isFinite(Number(reportedChange)) ? Number(reportedChange) : fallbackChange;
   const changePercent = hasReportedPercent ? Number(reportedPercent) : fallbackPercent;
   const changePercentSource = hasReportedPercent ? 'FYERS_REPORTED' : fallbackPercent !== null ? 'PREVIOUS_CLOSE_FALLBACK' : 'MISSING';

@@ -11,9 +11,9 @@ export function normalizeWorkstationState(value) {
     version: 1, symbol,
     chartInterval: VALID_INTERVALS.has(String(value.chartInterval)) ? String(value.chartInterval) : '5m',
     indicators,
-    chartZoom: finite(value.chartZoom) ? clamp(value.chartZoom, 1, 60) : null,
+    chartZoom: value.chartZoom !== null && value.chartZoom !== '' && finite(value.chartZoom) ? clamp(value.chartZoom, 1, 60) : null,
     chartPan: finite(value.chartPan) ? clamp(Math.floor(Number(value.chartPan)), 0, 5000) : 0,
-    chartPriceZoom: finite(value.chartPriceZoom) ? clamp(value.chartPriceZoom, .5, 20) : 1,
+    chartPriceZoom: value.chartPriceZoom !== null && value.chartPriceZoom !== '' && finite(value.chartPriceZoom) ? clamp(value.chartPriceZoom, .5, 20) : 1,
     chartFollowLive: value.chartFollowLive !== false
   };
 }

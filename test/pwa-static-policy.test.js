@@ -9,7 +9,7 @@ const [worker,app]=await Promise.all([
 test('service worker uses a versioned shell cache and installs the complete app shell',()=>{
   assert.match(worker,/const CACHE='upgrade-ai-pro-shell-v\d+'/);
   assert.match(worker,/caches\.open\(CACHE\)\.then\(c=>c\.addAll\(FILES\)\)/);
-  for(const path of ['/','/style.css','/app.js','/manifest.webmanifest','/session-snapshot.js'])assert.ok(worker.includes(path));
+  for(const path of ['/','/style.css','/app.js','/manifest.webmanifest','/session-snapshot.js','/feed-status.js'])assert.ok(worker.includes(path));
 });
 
 test('service worker never caches API or cross-origin responses and uses network-first shell fetch',()=>{

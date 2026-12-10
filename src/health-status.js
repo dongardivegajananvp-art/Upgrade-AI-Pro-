@@ -2,9 +2,8 @@
 export function buildHealthStatus({
   market = {}, masterCurrent = false, marketSessionOpen = false, sessionDate = null, loadedDate = null,
   ordersEnabled = false, scanner = {}, scanPerSlice = null, rotationIntervalMs = null,
-  rest = {}, runtimeMemory = {}, authStatus = {}, indexEngineEnabled = true
+  rest = {}, runtimeMemory = {}, authStatus = {}
 } = {}) {
-  const indices = market.indices && typeof market.indices === 'object' ? Object.values(market.indices) : [];
   const fno = market.fno || {};
   const endpointHealth = rest.endpointHealth || {};
   const positions = endpointHealth.positions || { status:'NOT_VERIFIED', ok:false };
@@ -16,7 +15,6 @@ export function buildHealthStatus({
   if (!marketSessionOpen) blockers.push('NSE_MARKET_CLOSED');
   if (!authStatus.tokenStored) blockers.push('FYERS_AUTH_NOT_READY');
   if (market.socketStatus !== 'CONNECTED') blockers.push('WEBSOCKET_NOT_CONNECTED');
-  if (indexEngineEnabled && indices.filter(tick => Boolean(tick?.fresh)).length !== 3) blockers.push('THREE_FRESH_INDEX_TICKS_REQUIRED');
   if (!masterCurrent) blockers.push('CURRENT_SESSION_FNO_MASTER_NOT_READY');
   if (!market.selectedUnderlying?.fresh) blockers.push('SELECTED_UNDERLYING_TICK_NOT_FRESH');
   if (!market.selectedOption?.fresh) blockers.push('SELECTED_OPTION_TICK_NOT_FRESH');
@@ -44,12 +42,6 @@ export function buildHealthStatus({
     mode: 'NSE_ONLY',
     marketSession: marketSessionOpen ? 'OPEN' : 'CLOSED',
     marketData: market.socketStatus || 'NOT_STARTED',
-    indexFeed: {
-      engineEnabled: Boolean(indexEngineEnabled),
-      required: Boolean(indexEngineEnabled),
-      freshCount: indices.filter(tick => Boolean(tick?.fresh)).length,
-      totalCount: indices.length
-    },
     fnoMaster: { status: masterCurrent ? 'CURRENT' : 'REFRESH_PENDING', sessionDate, loadedDate },
     fno: {
       status: fno.status || 'UNKNOWN',

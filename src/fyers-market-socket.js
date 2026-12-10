@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -418,7 +418,13 @@ function accept(item) {
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
-  if (universe.some(item => item.symbol === symbol) || symbol === selectedOptionSymbol) {
+  if (isSocketTickTelemetrySymbol({
+    symbol,
+    universeSymbols:universe.map(item=>item.symbol),
+    selectedOptionSymbol,
+    setupEvaluationSymbols:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),
+    activeTradeOptionSymbols
+  })) {
     const previousLogAt = tickTelemetryLoggedAt.get(symbol) || 0;
     const logIntervalMs = 60_000;
     if (!previousLogAt || tick.receivedAt - previousLogAt >= logIntervalMs) {
@@ -431,7 +437,9 @@ function accept(item) {
         receiveAgeMs: Date.now() - tick.receivedAt, exchangeAgeMs: Math.round((Date.now() / 1000 - tick.exchangeTime) * 1000),
         fresh: isFresh(tick),
         selectedUnderlying: symbol === selectedUnderlyingSymbol,
-        selectedOption: symbol === selectedOptionSymbol
+        selectedOption: symbol === selectedOptionSymbol,
+        setupEvaluationPinnedOption:buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins).includes(symbol),
+        activeTradeOption:activeTradeOptionSymbols.includes(symbol)
       }));
     }
   }

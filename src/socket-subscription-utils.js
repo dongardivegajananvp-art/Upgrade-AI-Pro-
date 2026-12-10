@@ -270,3 +270,14 @@ export function shouldReconnectSocketForDesiredSubscriptions(desiredSymbols = []
 export function buildSessionSetupEvaluationSubscriptionSymbols(pins, sessionOpen = true) {
   return sessionOpen ? buildSetupEvaluationSubscriptionSymbols(pins) : [];
 }
+
+export function isSocketTickTelemetrySymbol({
+  symbol, universeSymbols = [], selectedOptionSymbol = null,
+  setupEvaluationSymbols = [], activeTradeOptionSymbols = []
+} = {}) {
+  const value=String(symbol || '');
+  if (!value) return false;
+  return value === selectedOptionSymbol ||
+    [universeSymbols, setupEvaluationSymbols, activeTradeOptionSymbols]
+      .some(group => Array.isArray(group) && group.includes(value));
+}

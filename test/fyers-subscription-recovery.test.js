@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol } from '../src/socket-subscription-utils.js';
 
 test('FYERS auto-reconnect with unchanged symbols sends no duplicate subscriptions', () => {
   const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
@@ -111,4 +111,22 @@ test('paced subscription flush references the declared unsubscribe queue and gua
     'paced batch helper must receive the declared queue; an undeclared timer callback reference can terminate Node');
   assert.doesNotMatch(flush, /pendingUnsubscribeSymbols:\s*pendingUnsubscribeSymbols\b/,
     'the previous typo must never return');
+});
+
+
+test('setup-pinned option ticks are included in bounded live tick telemetry', () => {
+  assert.equal(isSocketTickTelemetrySymbol({
+    symbol:'NSE:NHPC26DEC78PE',
+    universeSymbols:['NSE:NHPC-EQ'],
+    setupEvaluationSymbols:['NSE:NHPC-EQ','NSE:NHPC26DEC78PE']
+  }),true);
+  assert.equal(isSocketTickTelemetrySymbol({
+    symbol:'NSE:UNRELATED26DEC100CE',
+    universeSymbols:['NSE:NHPC-EQ'],
+    setupEvaluationSymbols:['NSE:NHPC26DEC78PE']
+  }),false);
+  assert.equal(isSocketTickTelemetrySymbol({
+    symbol:'NSE:ACTIVE26DEC100PE',
+    activeTradeOptionSymbols:['NSE:ACTIVE26DEC100PE']
+  }),true);
 });

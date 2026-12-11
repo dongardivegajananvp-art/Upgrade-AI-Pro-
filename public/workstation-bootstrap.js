@@ -140,10 +140,14 @@ async function loadJournal() {
 function start() {
   const input = byId('fno-search-input');
   if (!input) return;
-  input.addEventListener('input', () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { void loadSearch(); }, 250);
-  });
+  // app.js owns search and chart selection in the normal workstation. Keep
+  // this listener only as a fallback when the main application module failed.
+  if (!window.__upgradeAiProAppReady) {
+    input.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { void loadSearch(); }, 250);
+    });
+  }
   void loadJournal();
   window.setInterval(() => { void loadJournal(); }, 10000);
 }

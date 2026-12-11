@@ -108,7 +108,7 @@ test('strategy ledger explains direct opening-range break and optional later ret
   assert.doesNotMatch(dayHighLow.reason, /followed by a retest/);
   const openingRange = result.strategyLedger.find(row => row.strategy === 'OPENING_RANGE_BREAKOUT');
   assert.match(openingRange.reason, /direct completed-candle break/);
-  assert.match(openingRange.reason, /optional later break\\/retest/);
+  assert.match(openingRange.reason, /optional later break.*retest/);
   assert.doesNotMatch(openingRange.reason, /broke and retested/);
 });
 

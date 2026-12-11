@@ -746,3 +746,12 @@ test('active setup panel displays rupee risk and reward using the official optio
   assert.match(app, /RISK ₹'.*REWARD ₹'.*LOT SIZE/);
   assert.match(app, /OFFICIAL LOT SIZE PENDING/);
 });
+
+
+test('active setup panel shows completed target/SL outcomes with rupee plan and monitored move amounts', () => {
+  assert.match(app, /function retainTerminalSetupResults\(rows=\[\]\)/);
+  assert.match(app, /closedSetupResults=retainTerminalSetupResults\(Array\.isArray\(rows\)\?rows:\[\]\)/);
+  assert.match(app, /TODAY’S COMPLETED SETUP RESULTS · TARGET \/ SL/);
+  assert.match(app, /TARGET MOVE ₹/);
+  assert.match(app, /SETUP MONITOR ONLY, NOT A BROKER FILL/);
+});

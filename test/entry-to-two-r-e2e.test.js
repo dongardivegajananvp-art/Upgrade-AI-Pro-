@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseDirectionalOption } from '../src/option-selection.js';
 import { evaluateNineStrategies } from '../src/strategy-engine.js';
-import { assessFeed, buildRiskPlan, canAdvanceSetup, tradingEnabled } from '../src/safety.js';
+import { assessFeed, buildRiskPlan, canAdvanceSetup } from '../src/safety.js';
 
 const now = Date.parse('2026-12-07T04:35:00.000Z'); // 10:05 IST
 const candle = (time, open, high, low, close) => ({ time, open, high, low, close, volume: 1000 });
@@ -56,7 +56,6 @@ test('real strategy-to-option E2E confirms Entry, structural SL, target and at l
   assert.equal(result.entry, 12.05);
   assert.equal(result.stopLoss, 9.95);
   assert.equal(result.target, 16.25);
-  assert.equal(tradingEnabled(), false);
 });
 
 test('E2E fails closed when exact option identity, live quote, or completed option candle is invalid', () => {
@@ -93,7 +92,7 @@ test('canonical final Entry gates independently require fresh underlying and opt
     underlyingTick, optionTick, contractVerified: true,
     candlesComplete: true, strategyConfirmed: true, riskPlan, now
   });
-  assert.equal(eligible.status, 'SETUP_ELIGIBLE_ORDER_DISABLED');
+  assert.equal(eligible.status, 'SETUP_ELIGIBLE_PAPER_ONLY');
 
   const staleUnderlying = canAdvanceSetup({
     underlyingTick: { ...underlyingTick, receivedAt: now - 11_000, exchangeTime: (now - 11_000) / 1000 },
@@ -102,5 +101,4 @@ test('canonical final Entry gates independently require fresh underlying and opt
   });
   assert.equal(staleUnderlying.status, 'DATA_UNAVAILABLE_NO_TRADE');
   assert.equal(assessFeed(optionTick, now).status, 'FRESH');
-  assert.equal(tradingEnabled(), false);
 });

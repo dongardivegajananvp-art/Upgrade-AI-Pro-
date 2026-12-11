@@ -24,3 +24,49 @@ test('open paper trade shows planned rupee risk/reward but no realized P&L',()=>
  assert.equal(amounts.rr,2);
  assert.equal(amounts.pnlAmount,null);
 });
+
+test('workstation helper exports every named local module import', async () => {
+  const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+  const imports = [...source.matchAll(/import\\s*\\{([^}]+)\\}\\s*from\\s*['"](.\\/[^'"]+)['"]/g)];
+  assert.ok(imports.length > 0);
+  for (const match of imports) {
+    const moduleUrl = new URL(match[2], import.meta.url);
+    const module = await import(moduleUrl.href);
+    for (const binding of match[1].split(',').map(value => value.trim()).filter(Boolean)) {
+      const importedName = binding.split(/\\s+as\\s+/)[0];
+      assert.ok(importedName in module, `${match[2]} must export ${importedName}`);
+    }
+  }
+});
+
+test('paper analytics reports closed outcomes and per-strategy performance', () => {
+  const result = calculatePaperAnalytics([
+    { status: 'OPEN', pnlPoints: null, strategy: 'EMA20_EMA50_TREND' },
+    { status: 'TARGET_HIT', pnlPoints: 20, strategy: 'EMA20_EMA50_TREND' },
+    { status: 'STOP_LOSS_HIT', pnlPoints: -10, strategy: 'EMA20_EMA50_TREND' },
+    { status: 'CLOSED', pnlPoints: 0, strategy: 'DAY_HIGH_LOW_BREAK_RETEST' }
+  ]);
+  assert.equal(result.totalTrades, 4);
+  assert.equal(result.openTrades, 1);
+  assert.equal(result.closedTrades, 3);
+  assert.equal(result.wins, 1);
+  assert.equal(result.losses, 1);
+  assert.equal(result.breakeven, 1);
+  assert.equal(result.winRate, 50);
+  assert.equal(result.netPnlPoints, 10);
+  assert.equal(result.grossProfitPoints, 20);
+  assert.equal(result.grossLossPoints, 10);
+  assert.equal(result.profitFactor, 2);
+  assert.equal(result.strategies.EMA20_EMA50_TREND.winRate, 50);
+  assert.equal(result.strategies.DAY_HIGH_LOW_BREAK_RETEST.winRate, null);
+});
+
+test('paper journal analytics handles empty trade sets without inventing a win rate', () => {
+  const result = calculatePaperAnalytics([]);
+  assert.equal(result.totalTrades, 0);
+  assert.equal(result.openTrades, 0);
+  assert.equal(result.closedTrades, 0);
+  assert.equal(result.winRate, null);
+  assert.equal(result.profitFactor, null);
+  assert.deepEqual(result.strategies, {});
+});

@@ -1658,6 +1658,7 @@ const server = http.createServer(async (req,res) => {
           const prior=fnoSymbolScanLedger.get(item.symbol)||null;
           const tick=snapshot.ticks.get(item.symbol)||null;
           const tickFresh=isFreshFnoTick(tick,now);
+          const tickAgeMs=tick?now-Number(tick.receivedAt):null;
           return {symbol:item.symbol,name:item.name||item.underlying||item.symbol,
             scanStatus:prior?.status||'NOT_SCANNED',lastScanAt:prior?.scannedAt||null,
             scanAttempts:prior?.attemptCount||0,scanReason:prior?.reason||'Awaiting its rotation slot',

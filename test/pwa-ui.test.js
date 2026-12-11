@@ -172,7 +172,7 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
   assert.match(app, /refreshPaperJournal/);
-  assert.match(app, /PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS/);
+  assert.match(app, /TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
 });
 
 
@@ -586,15 +586,14 @@ test('stock option panel exposes exact subscription state, exchange tick age and
   assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
 });
 
-test('paper journal displays RR and realized P&L in rupees for all saved sessions',()=>{
- assert.match(app,/const trades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
- assert.match(app,/PAPER TRADING JOURNAL · ALL SAVED TRADES/);
- assert.match(app,/calculatePaperAnalytics\(trades\)/);
- assert.match(app,/calculatePaperTradeAmounts\(trade\)/);
+test('paper journal displays only same-day trades and their realized P&L in rupees',()=>{
+ assert.match(app,/const allTrades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
+ assert.match(app,/filterPaperTradesForNseSession\(allTrades,sessionDate\)/);
+ assert.match(app,/TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
  assert.match(app,/NET P&L ₹/);
- assert.match(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
  assert.match(app,/P&L ₹/);
- assert.doesNotMatch(app,/NET '\+showNumber\(a\.netPnlPoints,2\)\+' POINTS/);
+ assert.doesNotMatch(app,/ALL SAVED TRADES/);
+ assert.doesNotMatch(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
 });
 
 test('stock and F&O feed status is independent of all index market data', () => {

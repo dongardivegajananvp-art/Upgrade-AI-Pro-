@@ -79,3 +79,26 @@ test('a reconnect resets the live-feed idle timer after an older fresh tick', ()
   assert.equal(getOptionFeedPinIdleAgeMs(pending, 639_999), 239_999);
   assert.equal(getOptionFeedPinExpiryReason(pending, 640_000), 'PIN_IDLE_TIMEOUT');
 });
+
+
+test('fresh option tick activity is recorded immediately for matching exact-option pins', async () => {
+  const { recordFreshOptionTickForPins } = await import('../src/option-feed-pin-timeout.js');
+  const pins = new Map([
+    ['setup-a', { symbols:['NSE:ABC-EQ','NSE:ABC26DEC100CE'], refCount:1 }],
+    ['setup-b', { symbols:['NSE:ABC-EQ','NSE:ABC26DEC100CE'], refCount:2 }],
+    ['setup-c', { symbols:['NSE:XYZ-EQ','NSE:XYZ26DEC200PE'], refCount:1 }]
+  ]);
+  assert.equal(recordFreshOptionTickForPins(pins,'NSE:ABC26DEC100CE',500_000,true),2);
+  assert.equal(pins.get('setup-a').lastFreshOptionTickAtMs,500_000);
+  assert.equal(pins.get('setup-b').lastFreshOptionTickAtMs,500_000);
+  assert.equal(pins.get('setup-b').refCount,2);
+  assert.equal(pins.get('setup-c').lastFreshOptionTickAtMs,undefined);
+});
+
+test('underlying and stale option ticks do not refresh an exact-option pin idle timer', async () => {
+  const { recordFreshOptionTickForPins } = await import('../src/option-feed-pin-timeout.js');
+  const pins = new Map([['setup-a',{symbols:['NSE:ABC-EQ','NSE:ABC26DEC100CE'],refCount:1,lastFreshOptionTickAtMs:100_000}]]);
+  assert.equal(recordFreshOptionTickForPins(pins,'NSE:ABC-EQ',200_000,true),0);
+  assert.equal(recordFreshOptionTickForPins(pins,'NSE:ABC26DEC100CE',200_000,false),0);
+  assert.equal(pins.get('setup-a').lastFreshOptionTickAtMs,100_000);
+});

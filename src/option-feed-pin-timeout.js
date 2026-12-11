@@ -38,3 +38,24 @@ export function getOptionFeedPinExpiryReason(pending, now = Date.now(), {
   if (subscriptionSent) return ageMs >= Math.max(0, Number(maxIdleAgeMs) || 0) ? 'PIN_IDLE_TIMEOUT' : null;
   return ageMs >= Math.max(0, Number(maxQueueAgeMs) || 0) ? 'PIN_CAPACITY_WAIT_TIMEOUT' : null;
 }
+
+
+// Record option-feed activity at tick receipt time, not only when the durable
+// Entry worker next evaluates a candidate. This keeps the idle timer accurate
+// even when a tick is no longer within the five-second actionable window by
+// the time the serial REST verifier runs.
+export function recordFreshOptionTickForPins(pins, symbol, receivedAt, fresh = true) {
+  const optionSymbol = typeof symbol === 'string' ? symbol.trim() : '';
+  const timestampMs = Number(receivedAt);
+  if (!fresh || !optionSymbol || !Number.isFinite(timestampMs) || timestampMs <= 0 ||
+      !pins || typeof pins.entries !== 'function' || typeof pins.set !== 'function') return 0;
+  let updated = 0;
+  for (const [key, pending] of pins.entries()) {
+    if (pending?.symbols?.[1] !== optionSymbol) continue;
+    const previous = Number(pending.lastFreshOptionTickAtMs) || 0;
+    if (timestampMs <= previous) continue;
+    pins.set(key, { ...pending, lastFreshOptionTickAtMs: timestampMs });
+    updated++;
+  }
+  return updated;
+}

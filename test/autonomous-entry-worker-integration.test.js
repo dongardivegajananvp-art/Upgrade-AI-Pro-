@@ -112,8 +112,11 @@ test('stalled autonomous option-feed pins expire only after four minutes without
     'pin expiry must use idle age rather than total candidate age');
   assert.match(processor, /pendingAtStart = autonomousEntryPending\.get\(key\)/);
   assert.match(processor, /createdAtMs:now/);
-  assert.match(processor, /pendingAtStart\.lastFreshOptionTickAtMs=Number\(observedOptionTick\.receivedAt\)\|\|now/,
-    'each fresh exchange tick must refresh the pin idle timer');
+  assert.match(processor, /feedState\.lastFreshOptionTickAtMs/,
+    'the serial worker must consume the last fresh tick recorded at socket receipt');
+  const socket = await read('../src/fyers-market-socket.js');
+  assert.match(socket, /recordFreshOptionTickForPins\(setupEvaluationPins, symbol, receivedAt, isFresh\(tick, receivedAt\)\)/,
+    'each fresh exact-option tick must refresh the pin idle timer immediately at receipt');
   assert.match(processor, /pending\.pinRequestedAtMs=now/,
     'the idle timer must start when the exact option feed pin is actually requested');
   assert.match(processor, /getOptionFeedPinExpiryReason\(pendingAtStart,now/);

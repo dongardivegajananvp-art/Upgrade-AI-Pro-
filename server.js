@@ -999,9 +999,11 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       pendingAtStart.pinSentAtMs=null;
     }
     pendingAtStart.pinSubscriptionSent=subscriptionSent;
+    const feedLastFreshAtMs=Number(feedState.lastFreshOptionTickAtMs)||0;
+    if(feedLastFreshAtMs>0) pendingAtStart.lastFreshOptionTickAtMs=Math.max(Number(pendingAtStart.lastFreshOptionTickAtMs)||0,feedLastFreshAtMs);
     const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);
     if (isFreshFnoTick(observedOptionTick,now)) {
-      pendingAtStart.lastFreshOptionTickAtMs=Number(observedOptionTick.receivedAt)||now;
+      pendingAtStart.lastFreshOptionTickAtMs=Math.max(Number(pendingAtStart.lastFreshOptionTickAtMs)||0,Number(observedOptionTick.receivedAt)||now);
     }
   }
   const pendingIdleAgeMs = getOptionFeedPinIdleAgeMs(pendingAtStart,now);

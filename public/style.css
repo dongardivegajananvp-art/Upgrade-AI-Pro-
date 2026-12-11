@@ -61,8 +61,13 @@ footer{color:#7890ae}
 .mover-card[data-state="up"] strong,.mover-card[data-state="up"] span[data-state="up"]{color:#39e0a0}
 .mover-card[data-state="down"] strong,.mover-card[data-state="down"] span[data-state="down"]{color:#ff737c}
 .mover-card[data-state="flat"] strong{color:#d5dfed}
-.mover-card[data-state="stale"] strong,.mover-card[data-state="stale"] span{color:#f4c75d}
-.mover-card[data-state="stale"] span[data-state="stale"]{color:#f0b90b}
+.mover-card[data-state="stale"] strong{color:#f4c75d}
+.mover-card .mover-change[data-direction="up"]{color:#39e0a0}
+.mover-card .mover-change[data-direction="down"]{color:#ff737c}
+.mover-card .mover-change[data-direction="flat"]{color:#d5dfed}
+.mover-card .mover-freshness{font-size:9px;letter-spacing:.025em}
+.mover-card .mover-freshness[data-state="fresh"]{color:#39e0a0}
+.mover-card .mover-freshness[data-state="stale"]{color:#f0b90b}
 .mover-card:focus-visible{outline:2px solid #8fc4ff;outline-offset:2px}
 
 /* Desktop/tablet/mobile PWA layout */

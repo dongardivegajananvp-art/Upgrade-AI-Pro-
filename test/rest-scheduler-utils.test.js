@@ -6,7 +6,7 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
@@ -256,6 +256,15 @@ test('Entry and official option-chain verification retain one shared REST slot f
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,eligible)].id,'entry');
   const optionOnly=jobs.filter(job=>job.id!=='entry');
   assert.equal(optionOnly[findFairRestQueueIndex(optionOnly,[],now,eligible)].id,'option-chain');
+});
+
+test('scanner preflight counts chart traffic in the same non-reserved lane as the REST drain', () => {
+  const now = Date.UTC(2026, 11, 11, 5, 0, 0);
+  const recent = [{ at:new Date(now - 2_000).toISOString(), path:'/data/history', priority:REST_PRIORITY.CHART }];
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.SCANNER), 58_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.RESEARCH), 58_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.CHART), 0);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.OPTION_CHAIN), 0);
 });
 
 test('all REST priorities share a two-request rolling-minute ceiling', () => {

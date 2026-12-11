@@ -775,11 +775,14 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
 });
 
-test('paper journal shows RR amount for every saved trade across sessions without a 25-row truncation',()=>{
-  assert.match(app,/PAPER TRADING JOURNAL · ALL SAVED TRADES/);
-  assert.match(app,/const trades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
-  assert.match(app,/for\(const trade of \[\.\.\.trades\]\.reverse\(\)\)/);
-  assert.match(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
-  assert.doesNotMatch(app,/filterPaperTradesForNseSession\(journal\.trades/);
-  assert.doesNotMatch(app,/\.reverse\(\)\.slice\(0,25\)/);
+test('paper journal shows only today's NSE-session trades and realized rupee P&L',()=>{
+  assert.match(app,/TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
+  assert.match(app,/const allTrades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
+  assert.match(app,/const sessionDate=getNseSessionDate\(\)/);
+  assert.match(app,/filterPaperTradesForNseSession\(allTrades,sessionDate\)/);
+  assert.match(app,/NET P&L ₹/);
+  assert.match(app,/P&L ₹'.*showNumber\(money\.pnlAmount,2\)/);
+  assert.doesNotMatch(app,/ALL SAVED TRADES/);
+  assert.doesNotMatch(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
+  assert.doesNotMatch(app,/for\(const trade of \[\.\.\.journal\.trades\]\.reverse\(\)\)/);
 });

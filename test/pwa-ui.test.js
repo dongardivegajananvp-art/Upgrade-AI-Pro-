@@ -339,7 +339,7 @@ test('live candle summary is rendered only after the matching fresh tick updates
 
 test('option contract identity check is independent of selected underlying tick freshness', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/select-option')");
-  const end = server.indexOf("if (req.method === 'POST' && url.pathname.startsWith('/api/orders'))", start);
+  const end = server.indexOf("if (req.method !== 'GET')", start);
   assert.ok(start >= 0 && end > start, 'manual option-selection route is present');
   const route = server.slice(start, end);
   assert.match(route, /verifyOptionContractUnderlying\(contract, market\.selectedUnderlyingSymbol\)/);

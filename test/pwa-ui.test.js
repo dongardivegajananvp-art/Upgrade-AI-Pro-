@@ -738,3 +738,11 @@ test('live candle tick updates mutate the existing SVG instead of rebuilding the
   assert.match(app,/livePriceLine/);
   assert.match(app,/chartRenderFramePending/);
 });
+
+
+test('active setup panel displays rupee risk and reward using the official option lot size', () => {
+  assert.match(app, /lotSize:Number\(setup\.contractDetails\?\.lotSize\)\|\|null/);
+  assert.match(app, /quantity:row\.lotSize,status:'OPEN'/);
+  assert.match(app, /RISK ₹'.*REWARD ₹'.*LOT SIZE/);
+  assert.match(app, /OFFICIAL LOT SIZE PENDING/);
+});

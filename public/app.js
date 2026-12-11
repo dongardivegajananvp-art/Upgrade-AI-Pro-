@@ -66,11 +66,13 @@ const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
 let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
+let closedSetupResults = [];
 function ensureActiveSetupSessionDate() {
   const current=nseSetupSessionDate();
   if(current===ACTIVE_SETUP_SESSION_DATE)return false;
   ACTIVE_SETUP_SESSION_DATE=current;
   activeSetups=[];
+  closedSetupResults=[];
   try { localStorage.setItem(ACTIVE_SETUP_KEY,'[]'); } catch {}
   return true;
 }
@@ -154,9 +156,15 @@ function retainSetupHistory(rows=[]) {
   // terminal outcomes (SL and target) immediately and keep only today's ACTIVE rows.
   return rows.filter(row=>row&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
 }
+function retainTerminalSetupResults(rows=[]) {
+  const byId=new Map();
+  for(const row of rows) if(row?.id&&['TARGET_HIT','STOP_LOSS_HIT'].includes(row.status)&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE) byId.set(row.id,row);
+  return [...byId.values()].sort((x,y)=>String(y.closedAt||'').localeCompare(String(x.closedAt||''))).slice(0,50);
+}
 function saveActiveSetups() { ensureActiveSetupSessionDate(); try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
 function mergeActiveSetups(rows=[]) {
   if(!Array.isArray(rows))return;
+  closedSetupResults=retainTerminalSetupResults([...closedSetupResults,...rows]);
   const activeBefore=activeSetups.filter(row=>row.status==='ACTIVE').length;
   const byId=new Map(activeSetups.map(row=>[row.id,row]));
   for(const row of rows) { if(!row?.id)continue; const prior=byId.get(row.id); byId.set(row.id,prior?.status&&prior.status!=='ACTIVE'?prior:{...prior,...row}); }
@@ -174,6 +182,7 @@ function applyServerActiveSetups(rows=[], durabilityStatus='') {
   if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
+    closedSetupResults=retainTerminalSetupResults(Array.isArray(rows)?rows:[]);
     activeSetups=retainSetupHistory(Array.isArray(rows)?rows:[]);
     saveActiveSetups();
     renderActiveSetups();
@@ -199,7 +208,7 @@ function registerTriggeredSetup(setup,underlying,contract) {
   // No daily or concurrent active-setup cap: retain every independent verified opportunity.
   const entry=Number(setup.entry),stopLoss=Number(setup.stopLoss),target=Number(setup.target),risk=entry-stopLoss,reward=target-entry;
   if(!(entry>0&&stopLoss>0&&stopLoss<entry&&target>entry&&risk>0&&reward/risk>=2))return {ok:false,reason:'Fixed Entry/SL/Target failed minimum 1:2 risk validation'};
-  const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};
+  const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,lotSize:Number(setup.contractDetails?.lotSize)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};
   activeSetups.push(row);
   // After an entry is retained, let the independent scanner hand off the next
   // eligible underlying instead of remaining pinned to the just-triggered one.
@@ -303,12 +312,14 @@ function renderActiveSetups(){
  panel.replaceChildren();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
- if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderSelectedPaperOrderButton();return;}
+ if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
   const title=document.createElement('strong');title.textContent=(row.underlying||'NSE STOCK')+' · '+(row.optionSide||'OPTION')+(row.strike?' '+showNumber(row.strike,2):'')+' · '+(row.contract||'OPTION');
   const status=document.createElement('span');status.textContent='  ·  '+(row.status==='ACTIVE'?'ACTIVE · '+(row.feedStatus||'WAITING FOR TICK'):row.status.replaceAll('_',' '));status.style.color=row.status==='ACTIVE'?'#72e5c0':row.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
-  const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2);
+  const hasOfficialLotSize=Number.isSafeInteger(Number(row.lotSize))&&Number(row.lotSize)>0;
+   const amounts=hasOfficialLotSize?calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:row.lotSize,status:'OPEN'}):{riskAmount:null,rewardAmount:null,quantity:null};
+   const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2)+(amounts.riskAmount!==null&&amounts.rewardAmount!==null?'  ·  RISK ₹'+showNumber(amounts.riskAmount)+'  ·  REWARD ₹'+showNumber(amounts.rewardAmount)+'  ·  LOT SIZE '+showNumber(amounts.quantity,0):'  ·  OFFICIAL LOT SIZE PENDING');
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
   const paperAction=document.createElement('button');paperAction.type='button';
@@ -320,7 +331,21 @@ function renderActiveSetups(){
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
   card.append(title,status,levels,observed,paperAction,view);panel.append(card);
  }
+ renderClosedSetupResults(panel);
  renderSelectedPaperOrderButton();
+}
+function renderClosedSetupResults(panel){
+ if(!Array.isArray(closedSetupResults)||!closedSetupResults.length)return;
+ const heading=document.createElement('strong');heading.textContent='TODAY’S COMPLETED SETUP RESULTS · TARGET / SL';heading.style.cssText='display:block;font-size:11px;margin:12px 0 6px;padding-top:8px;border-top:1px solid #31445f;';panel.append(heading);
+ for(const result of closedSetupResults){
+  const card=document.createElement('div');card.style.cssText='padding:7px 0;border-top:1px solid #263951;font-size:10px;line-height:1.7;';
+  const hasLot=Number.isSafeInteger(Number(result.lotSize))&&Number(result.lotSize)>0;
+  const money=hasLot?calculatePaperTradeAmounts({entryPrice:result.entry,stopLoss:result.stopLoss,target:result.target,quantity:result.lotSize,status:result.status,pnlPoints:Number((Number(result.exitPrice)-Number(result.entry)).toFixed(4))}):null;
+  const title=document.createElement('strong');title.textContent=(result.underlying||'NSE STOCK')+' · '+(result.contract||'OPTION')+' · '+String(result.status||'CLOSED').replaceAll('_',' ');title.style.color=result.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
+  const plan=document.createElement('div');plan.textContent='ENTRY ₹'+showNumber(result.entry)+' · SL ₹'+showNumber(result.stopLoss)+' · TARGET ₹'+showNumber(result.target)+' · RR 1:'+showNumber(result.rr,2)+(money?' · RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · LOT SIZE '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE PENDING');
+  const outcome=document.createElement('div');const move=money?.pnlAmount;outcome.textContent='EXIT ₹'+showNumber(result.exitPrice)+' · '+(move===null||move===undefined?'SETUP MOVE AMOUNT PENDING':(move>=0?'TARGET MOVE ₹':'STOP MOVE -₹')+showNumber(Math.abs(move),2))+' · SETUP MONITOR ONLY, NOT A BROKER FILL';outcome.style.color='#9fb1c9';
+  card.append(title,plan,outcome);panel.append(card);
+ }
 }
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');

@@ -511,7 +511,7 @@ function isFnoMasterCurrent() {
 function serializeActiveSetupForDurableLedger(setup) {
   return {
     id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
-    strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,
+    strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,lotSize:setup.lotSize,
     entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
     setupCandleTime:setup.setupCandleTime,status:setup.status,
     exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,
@@ -739,7 +739,7 @@ function normalizeActiveSetup(input) {
   const id = String(input.id || (contractSymbol + '|' + entryAt));
   return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
-    entry,stopLoss,target,rr:riskPlan.rr,entryAt,
+    entry,stopLoss,target,rr:riskPlan.rr,lotSize:Number(contract.lotSize),entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};

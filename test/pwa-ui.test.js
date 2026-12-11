@@ -738,3 +738,20 @@ test('live candle tick updates mutate the existing SVG instead of rebuilding the
   assert.match(app,/livePriceLine/);
   assert.match(app,/chartRenderFramePending/);
 });
+
+
+test('active setup panel displays rupee risk and reward using the official option lot size', () => {
+  assert.match(app, /lotSize:Number\(setup\.contractDetails\?\.lotSize\)\|\|null/);
+  assert.match(app, /quantity:row\.lotSize,status:'OPEN'/);
+  assert.match(app, /RISK ₹'.*REWARD ₹'.*LOT SIZE/);
+  assert.match(app, /OFFICIAL LOT SIZE PENDING/);
+});
+
+
+test('active setup panel shows completed target/SL outcomes with rupee plan and monitored move amounts', () => {
+  assert.match(app, /function retainTerminalSetupResults\(rows=\[\]\)/);
+  assert.match(app, /closedSetupResults=retainTerminalSetupResults\(Array\.isArray\(rows\)\?rows:\[\]\)/);
+  assert.match(app, /TODAY’S COMPLETED SETUP RESULTS · TARGET \/ SL/);
+  assert.match(app, /TARGET MOVE ₹/);
+  assert.match(app, /SETUP MONITOR ONLY, NOT A BROKER FILL/);
+});

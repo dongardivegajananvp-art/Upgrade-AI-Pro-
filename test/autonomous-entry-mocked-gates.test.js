@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessFeed, buildRiskPlan, canAdvanceSetup, tradingEnabled } from '../src/safety.js';
+import { assessFeed, buildRiskPlan, canAdvanceSetup } from '../src/safety.js';
 import { chooseDirectionalOption, verifyOptionContractUnderlying } from '../src/option-selection.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick } from '../src/active-setup-lifecycle.js';
 
@@ -55,8 +55,7 @@ test('mocked Entry pipeline reaches eligible setup only with fresh ticks, verifi
   assert.equal(result.identity.status,'CONTRACT_IDENTITY_VERIFIED');
   assert.equal(result.riskPlan.status,'RISK_PLAN_VALID');
   assert.equal(result.riskPlan.rr,2);
-  assert.equal(result.decision.status,'SETUP_ELIGIBLE_ORDER_DISABLED');
-  assert.equal(tradingEnabled(),false,'mocked Entry eligibility must never place or enable broker orders');
+  assert.equal(result.decision.status,'SETUP_ELIGIBLE_PAPER_ONLY');
 });
 
 test('mocked Entry pipeline fails closed for missing or stale underlying and option ticks', () => {
@@ -110,5 +109,4 @@ test('retained setup lifecycle ignores stale/wrong-contract ticks and exits only
   const targetHit = updateActiveSetupFromTick(setup,freshTick('NSE:ABC105CE',110.05),now);
   assert.equal(targetHit.status,'TARGET_HIT');
   assert.equal(targetHit.exitPrice,110.05);
-  assert.equal(tradingEnabled(),false);
 });

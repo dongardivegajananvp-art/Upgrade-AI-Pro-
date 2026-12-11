@@ -901,6 +901,7 @@ function renderMovers(fno, feedCoverage = {}) {
     const direction = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
     const cardState = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
     button.dataset.state = cardState;
+    button.dataset.direction = direction;
     button.dataset.rank = String(index + 1);
     button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE')));
     button.addEventListener('click', () => selectUserSymbol(item.symbol, item.price));
@@ -909,9 +910,14 @@ function renderMovers(fno, feedCoverage = {}) {
     const price = document.createElement('span');
     price.textContent = `₹${showNumber(item.price)}`;
     const change = document.createElement('span');
-    change.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% · ' + (view.mode === 'LIVE' && item.fresh ? 'FRESH' : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION' : 'LAST OBSERVED · NOT LIVE');
-    change.dataset.state = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
-    button.append(name, price, change);
+    change.className = 'mover-change';
+    change.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+    change.dataset.direction = direction;
+    const freshness = document.createElement('span');
+    freshness.className = 'mover-freshness';
+    freshness.dataset.state = view.mode === 'LIVE' && item.fresh ? 'fresh' : 'stale';
+    freshness.textContent = view.mode === 'LIVE' && item.fresh ? 'FRESH FYERS TICK' : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION · NOT LIVE' : 'LAST OBSERVED · NOT LIVE';
+    button.append(name, price, change, freshness);
     container.append(button);
   });
 }

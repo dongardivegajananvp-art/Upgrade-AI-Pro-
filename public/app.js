@@ -156,9 +156,15 @@ function retainSetupHistory(rows=[]) {
   // terminal outcomes (SL and target) immediately and keep only today's ACTIVE rows.
   return rows.filter(row=>row&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE);
 }
+function retainTerminalSetupResults(rows=[]) {
+  const byId=new Map();
+  for(const row of rows) if(row?.id&&['TARGET_HIT','STOP_LOSS_HIT'].includes(row.status)&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE) byId.set(row.id,row);
+  return [...byId.values()].sort((x,y)=>String(y.closedAt||'').localeCompare(String(x.closedAt||''))).slice(0,50);
+}
 function saveActiveSetups() { ensureActiveSetupSessionDate(); try { activeSetups=retainSetupHistory(activeSetups);localStorage.setItem(ACTIVE_SETUP_KEY,JSON.stringify(activeSetups)); } catch {} }
 function mergeActiveSetups(rows=[]) {
   if(!Array.isArray(rows))return;
+  closedSetupResults=retainTerminalSetupResults([...closedSetupResults,...rows]);
   const activeBefore=activeSetups.filter(row=>row.status==='ACTIVE').length;
   const byId=new Map(activeSetups.map(row=>[row.id,row]));
   for(const row of rows) { if(!row?.id)continue; const prior=byId.get(row.id); byId.set(row.id,prior?.status&&prior.status!=='ACTIVE'?prior:{...prior,...row}); }
@@ -325,7 +331,21 @@ function renderActiveSetups(){
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
   card.append(title,status,levels,observed,paperAction,view);panel.append(card);
  }
+ renderClosedSetupResults(panel);
  renderSelectedPaperOrderButton();
+}
+function renderClosedSetupResults(panel){
+ if(!Array.isArray(closedSetupResults)||!closedSetupResults.length)return;
+ const heading=document.createElement('strong');heading.textContent='TODAY’S COMPLETED SETUP RESULTS · TARGET / SL';heading.style.cssText='display:block;font-size:11px;margin:12px 0 6px;padding-top:8px;border-top:1px solid #31445f;';panel.append(heading);
+ for(const result of closedSetupResults){
+  const card=document.createElement('div');card.style.cssText='padding:7px 0;border-top:1px solid #263951;font-size:10px;line-height:1.7;';
+  const hasLot=Number.isSafeInteger(Number(result.lotSize))&&Number(result.lotSize)>0;
+  const money=hasLot?calculatePaperTradeAmounts({entryPrice:result.entry,stopLoss:result.stopLoss,target:result.target,quantity:result.lotSize,status:result.status,pnlPoints:Number((Number(result.exitPrice)-Number(result.entry)).toFixed(4))}):null;
+  const title=document.createElement('strong');title.textContent=(result.underlying||'NSE STOCK')+' · '+(result.contract||'OPTION')+' · '+String(result.status||'CLOSED').replaceAll('_',' ');title.style.color=result.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
+  const plan=document.createElement('div');plan.textContent='ENTRY ₹'+showNumber(result.entry)+' · SL ₹'+showNumber(result.stopLoss)+' · TARGET ₹'+showNumber(result.target)+' · RR 1:'+showNumber(result.rr,2)+(money?' · RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · LOT SIZE '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE PENDING');
+  const outcome=document.createElement('div');const move=money?.pnlAmount;outcome.textContent='EXIT ₹'+showNumber(result.exitPrice)+' · '+(move===null||move===undefined?'SETUP MOVE AMOUNT PENDING':(move>=0?'TARGET MOVE ₹':'STOP MOVE -₹')+showNumber(Math.abs(move),2))+' · SETUP MONITOR ONLY, NOT A BROKER FILL';outcome.style.color='#9fb1c9';
+  card.append(title,plan,outcome);panel.append(card);
+ }
 }
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');

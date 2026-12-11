@@ -308,7 +308,8 @@ function renderActiveSetups(){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
   const title=document.createElement('strong');title.textContent=(row.underlying||'NSE STOCK')+' · '+(row.optionSide||'OPTION')+(row.strike?' '+showNumber(row.strike,2):'')+' · '+(row.contract||'OPTION');
   const status=document.createElement('span');status.textContent='  ·  '+(row.status==='ACTIVE'?'ACTIVE · '+(row.feedStatus||'WAITING FOR TICK'):row.status.replaceAll('_',' '));status.style.color=row.status==='ACTIVE'?'#72e5c0':row.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
-  const amounts=calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:row.lotSize,status:'OPEN'});
+  const hasOfficialLotSize=Number.isSafeInteger(Number(row.lotSize))&&Number(row.lotSize)>0;
+   const amounts=hasOfficialLotSize?calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:row.lotSize,status:'OPEN'}):{riskAmount:null,rewardAmount:null,quantity:null};
    const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RR 1:'+showNumber(row.rr,2)+(amounts.riskAmount!==null&&amounts.rewardAmount!==null?'  ·  RISK ₹'+showNumber(amounts.riskAmount)+'  ·  REWARD ₹'+showNumber(amounts.rewardAmount)+'  ·  LOT SIZE '+showNumber(amounts.quantity,0):'  ·  OFFICIAL LOT SIZE PENDING');
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);

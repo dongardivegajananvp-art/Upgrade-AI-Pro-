@@ -107,3 +107,11 @@ test('durable setup commit checks session again inside the serialized ledger mut
   assert.ok(closedResult > callback && (unavailable < 0 || closedResult < unavailable),
     'normal session close must not be misclassified as a Redis durability outage');
 });
+
+
+test('active setup durable rows retain the official option lot size for rupee risk/reward display', () => {
+  const serializer = section('function serializeActiveSetupForDurableLedger(setup)', 'function validateDurableActiveSetup');
+  const normalizer = section('function normalizeActiveSetup(input)', 'function getAutonomousEntryCandidates');
+  assert.match(serializer, /lotSize:setup\.lotSize/);
+  assert.match(normalizer, /lotSize:Number\(contract\.lotSize\)/);
+});

@@ -308,9 +308,12 @@ export function getAuthStatus(now = Date.now()) {
 }
 
 export function shouldReuseAuthenticatedSession({ auth, hasSession } = {}) {
-  // A valid encrypted access-session cookie is sufficient for this trading day.
-  // Do not require a refresh token: FYERS may disable refresh-token API access.
-  return Boolean(hasSession && auth?.tokenStored);
+  // The server may have restored the encrypted access token from durable storage
+  // after a Render restart while this browser has lost its HttpOnly session cookie.
+  // Re-issue a fresh encrypted cookie from that already-authenticated server token;
+  // never start another OAuth exchange or require a refresh token in this case.
+  // hasSession remains accepted for backwards-compatible callers and diagnostics.
+  return Boolean(auth?.tokenStored);
 }
 
 export function getAccessTokenForServer() { return accessToken; }

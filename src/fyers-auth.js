@@ -308,12 +308,10 @@ export function getAuthStatus(now = Date.now()) {
 }
 
 export function shouldReuseAuthenticatedSession({ auth, hasSession } = {}) {
-  // The server may have restored the encrypted access token from durable storage
-  // after a Render restart while this browser has lost its HttpOnly session cookie.
-  // Re-issue a fresh encrypted cookie from that already-authenticated server token;
-  // never start another OAuth exchange or require a refresh token in this case.
-  // hasSession remains accepted for backwards-compatible callers and diagnostics.
-  return Boolean(auth?.tokenStored);
+  // A server-held access token is not proof that this browser owns the session.
+  // Only reuse it when this browser presents its own valid encrypted session cookie.
+  // Otherwise require the normal OAuth flow; never disclose the shared token to an anonymous visitor.
+  return Boolean(hasSession && auth?.tokenStored);
 }
 
 export function getAccessTokenForServer() { return accessToken; }

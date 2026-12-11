@@ -8,6 +8,7 @@ import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteS
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
+import { recordFreshOptionTickForPins } from './option-feed-pin-timeout.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
@@ -417,6 +418,9 @@ function accept(item) {
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
+  // Track last fresh exact-option tick immediately at receipt. The Entry worker
+  // may not run again until after this tick ages beyond the actionable window.
+  recordFreshOptionTickForPins(setupEvaluationPins, symbol, receivedAt, isFresh(tick, receivedAt));
   if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
   if (isSocketTickTelemetrySymbol({
     symbol,
@@ -629,7 +633,7 @@ export function pinSetupEvaluationSymbols(key, symbols = []) {
     const projected=new Set([...desiredSocketSubscriptions(),...next]);
     if(projected.size>100) return {status:'REJECTED',reason:'FYERS 100-symbol socket capacity is fully allocated; setup pin will retry when feed slots are available'};
   }
-  setupEvaluationPins.set(id,{symbols:next,refCount:(current?.refCount||0)+1});
+  setupEvaluationPins.set(id,{symbols:next,refCount:(current?.refCount||0)+1,lastFreshOptionTickAtMs:current?.lastFreshOptionTickAtMs??null});
   pruneSocketSymbolState();
   try {
     if(socket&&socketStatus==='CONNECTED') syncSocketSubscriptions(desiredSocketSubscriptions(),'setup-evaluation-feed-pins');
@@ -659,7 +663,8 @@ export function getSetupEvaluationPinFeedState(key) {
     pending:pendingSymbols.length>0,
     symbols,
     sentSymbols,
-    pendingSymbols
+    pendingSymbols,
+    lastFreshOptionTickAtMs: Number(current.lastFreshOptionTickAtMs) || null
   };
 }
 export function releaseSetupEvaluationSymbols(key) {

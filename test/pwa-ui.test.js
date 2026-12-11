@@ -755,3 +755,12 @@ test('active setup panel shows completed target/SL outcomes with rupee plan and 
   assert.match(app, /TARGET MOVE ₹/);
   assert.match(app, /SETUP MONITOR ONLY, NOT A BROKER FILL/);
 });
+
+
+test('live FYERS status banner has a fixed footprint and cannot resize the workstation header', () => {
+  assert.match(html, /id="feed" class="status"/);
+  assert.match(css, /\.status\{[\s\S]*?height:36px;[\s\S]*?white-space:nowrap;[\s\S]*?overflow:hidden;[\s\S]*?text-overflow:ellipsis/);
+  assert.match(css, /@media\(max-width:700px\)[\s\S]*?\.head-actions\{[\s\S]*?grid-template-columns:minmax\(0,1fr\) auto/);
+  assert.match(css, /font-variant-numeric:tabular-nums/);
+  assert.match(css, /contain:layout paint/);
+});

@@ -906,6 +906,8 @@ function renderMovers(fno, feedCoverage = {}) {
     button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE')));
     button.addEventListener('click', () => selectUserSymbol(item.symbol, item.price));
     const name = document.createElement('strong');
+    name.className = 'mover-name';
+    name.dataset.direction = direction;
     name.textContent = item.symbol.replace(/^NSE:/, '').replace(/-EQ$/, '');
     const price = document.createElement('span');
     price.textContent = `₹${showNumber(item.price)}`;

@@ -657,6 +657,22 @@ test('workstation keeps paper journal visible and offers stock list plus fresh-t
 });
 
 
+test('anonymous workstation exposes only safe Top Gainers and verified NSE chart history', () => {
+  const statusStart = server.indexOf("if (req.method === 'GET' && url.pathname === '/api/status')");
+  const anonymousStart = server.indexOf('if (!hasFyersSession)', statusStart);
+  const anonymousEnd = server.indexOf('    }\n    await fnoTopGainersSnapshotRestorePromise;', anonymousStart);
+  assert.ok(statusStart >= 0 && anonymousStart > statusStart && anonymousEnd > anonymousStart);
+  const anonymous = server.slice(anonymousStart, anonymousEnd);
+  assert.match(anonymous, /fno:publicMarket\.fno/);
+  assert.match(anonymous, /fnoTickCoverage:publicMarket\.fnoTickCoverage/);
+  assert.doesNotMatch(anonymous, /selectedUnderlying:publicMarket|selectedOption:publicMarket|activeSetups:/);
+  const historyStart = server.indexOf("if (url.pathname === '/api/history')");
+  const historyEnd = server.indexOf("if (url.pathname === '/api/option-history')", historyStart);
+  assert.ok(historyStart >= 0 && historyEnd > historyStart);
+  assert.match(server.slice(historyStart, historyEnd), /validateNseSymbol\(symbol\)/);
+  assert.match(bootstrap, /if \(!window\.__upgradeAiProAppReady\)/);
+});
+
 test('standalone workstation bootstrap loads official stock search and reports journal authentication state', async () => {
   const bootstrap = await readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');

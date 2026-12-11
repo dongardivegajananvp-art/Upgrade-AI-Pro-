@@ -23,6 +23,9 @@ const MAX_UNDERLYING_SLOTS = 20;
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
 const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;
 let socket = null;
+// FYERS getInstance() may return the same transport after an off-session close.
+// Attach lifecycle listeners once per SDK object to prevent duplicate retries.
+const socketEventHandlerInstances = new WeakSet();
 let socketStatus = 'NOT_STARTED';
 let lastError = null;
 let universe = [];
@@ -809,6 +812,7 @@ export function startMarketSocket() {
     socketStatus = 'CONNECTING';
     lastError = null;
     socket = FyersDataSocket.getInstance(`${process.env.FYERS_APP_ID}:${token}`, '', true);
+    if (!socketEventHandlerInstances.has(socket)) {
     socket.on('connect', () => {
       if (socketHasConnected) socketReconnectCount++;
       socketConnectedAt = Date.now();
@@ -944,6 +948,8 @@ export function startMarketSocket() {
         scheduleSocketRateLimitRecovery(retryMs);
       }
     });
+    socketEventHandlerInstances.add(socket);
+    }
     // Leave SDK auto-reconnect disabled. One application-level scheduler owns
     // reconnect attempts and honors provider cooldowns without hidden retry loops.
     connectWithoutSdkAutoReconnect(socket);

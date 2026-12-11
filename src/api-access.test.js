@@ -6,7 +6,6 @@ test('broker-backed endpoints require a verified FYERS session', () => {
   for (const path of [
     '/health',
     '/api/market-data',
-    '/api/history',
     '/api/research',
     '/api/research/universe',
     '/api/quotes',
@@ -17,13 +16,15 @@ test('broker-backed endpoints require a verified FYERS session', () => {
     '/api/select-option',
     '/api/auto-select-option',
     '/api/evaluate-setup',
-    '/api/orders'
+    '/api/orders',
+    '/api/option-history'
   ]) assert.equal(requiresFyersSession(path), true, path);
 });
 
 test('only safe market/status views and OAuth entry routes are public', () => {
   for (const path of [
     '/api/status',
+    '/api/history',
     '/api/fyers/login',
     '/api/fyers/auth/callback'
   ]) assert.equal(requiresFyersSession(path), false, path);

@@ -24,6 +24,8 @@ test('auth status never claims market data is connected before authentication',(
 test('valid browser access session is reusable without a refresh token',()=>{
  assert.equal(shouldReuseAuthenticatedSession({hasSession:true,auth:{tokenStored:true,refreshTokenStored:false}}),true);
  assert.equal(shouldReuseAuthenticatedSession({hasSession:false,auth:{tokenStored:true,refreshTokenStored:true}}),false);
+ assert.equal(shouldReuseAuthenticatedSession({hasSession:false,auth:{tokenStored:true,refreshTokenStored:false}}),false);
+ assert.equal(shouldReuseAuthenticatedSession({hasSession:true,auth:{tokenStored:false,refreshTokenStored:false}}),false);
  assert.equal(shouldReuseAuthenticatedSession({hasSession:true,auth:{tokenStored:false,refreshTokenStored:true}}),false);
 });
 

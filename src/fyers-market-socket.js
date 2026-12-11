@@ -130,7 +130,7 @@ function scheduleSubscriptionFlush(delay = 0) {
       criticalSymbols,
       backgroundBatchSize:SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,
       criticalBatchSize:2,
-      includeBackgroundWithCritical:true
+      includeBackgroundWithCritical:false
     });
     pendingSubscriptionSymbols = prioritizedSubscriptionQueue;
     // Allow one critical Stock/F&O Entry pair ahead of rotation removals only

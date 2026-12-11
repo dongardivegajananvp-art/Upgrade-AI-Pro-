@@ -1579,7 +1579,7 @@ const server = http.createServer(async (req,res) => {
         const symbol=String(url.searchParams.get('symbol')||'');
         const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();
         if(!['5m','15m','1d'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Chart interval must be 5m, 15m or 1D'});
-        if(interval==='1d'&&/-INDEX$/.test(symbol)) return send(res,400,{status:'DAILY_INDEX_HISTORY_UNSUPPORTED',reason:'Daily chart history is currently supported for NSE equity symbols only'});
+        if(!validateNseSymbol(symbol)) return send(res,400,{status:'INVALID_SYMBOL',reason:'Public chart history is restricted to the current official NSE F&O equity universe'});
         const now=Date.now();
         const history=interval==='5m'
           ? await getFiveMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history')
@@ -1783,17 +1783,22 @@ const server = http.createServer(async (req,res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/status') {
     if (!hasFyersSession) {
-      // Do not expose a logged-in user's selected symbols, live ticks, scanner
-      // diagnostics, or broker-session state to anonymous visitors.
+      // Public UI may display only the rolling F&O leaderboard and aggregate
+      // rotation coverage. Never expose selected symbols, option ticks, setup
+      // ledger, scanner diagnostics, or broker-session state anonymously.
+      await fnoTopGainersSnapshotRestorePromise;
+      const publicMarket=getSessionMarketData();
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
         marketData:{
-          socketStatus:'NOT_AUTHENTICATED',indices:{},selectedUnderlying:null,
+          socketStatus:publicMarket.socketStatus,
+          fno:publicMarket.fno,
+          fnoTickCoverage:publicMarket.fnoTickCoverage,
+          indices:{},selectedUnderlying:null,
           selectedOption:null,selectedOptionSymbol:null,
-          optionSubscription:{status:'SESSION_REQUIRED'},
-          fno:{status:'SESSION_REQUIRED',topGainers:[]}
+          optionSubscription:{status:'SESSION_REQUIRED'}
         },
         marketSession:'NSE 09:15-15:30 Asia/Kolkata'
       });

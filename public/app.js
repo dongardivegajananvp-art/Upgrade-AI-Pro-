@@ -66,11 +66,13 @@ const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
 let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
+let closedSetupResults = [];
 function ensureActiveSetupSessionDate() {
   const current=nseSetupSessionDate();
   if(current===ACTIVE_SETUP_SESSION_DATE)return false;
   ACTIVE_SETUP_SESSION_DATE=current;
   activeSetups=[];
+  closedSetupResults=[];
   try { localStorage.setItem(ACTIVE_SETUP_KEY,'[]'); } catch {}
   return true;
 }
@@ -174,6 +176,7 @@ function applyServerActiveSetups(rows=[], durabilityStatus='') {
   if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
+    closedSetupResults=retainTerminalSetupResults(Array.isArray(rows)?rows:[]);
     activeSetups=retainSetupHistory(Array.isArray(rows)?rows:[]);
     saveActiveSetups();
     renderActiveSetups();
@@ -303,7 +306,7 @@ function renderActiveSetups(){
  panel.replaceChildren();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
- if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderSelectedPaperOrderButton();return;}
+ if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
   const title=document.createElement('strong');title.textContent=(row.underlying||'NSE STOCK')+' · '+(row.optionSide||'OPTION')+(row.strike?' '+showNumber(row.strike,2):'')+' · '+(row.contract||'OPTION');

@@ -511,7 +511,7 @@ function isFnoMasterCurrent() {
 function serializeActiveSetupForDurableLedger(setup) {
   return {
     id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
-    strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,
+    strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,lotSize:setup.lotSize,
     entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
     setupCandleTime:setup.setupCandleTime,status:setup.status,
     exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,

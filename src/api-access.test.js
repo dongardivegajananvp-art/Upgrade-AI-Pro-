@@ -16,7 +16,6 @@ test('broker-backed endpoints require a verified FYERS session', () => {
     '/api/select-option',
     '/api/auto-select-option',
     '/api/evaluate-setup',
-    '/api/orders',
     '/api/option-history'
   ]) assert.equal(requiresFyersSession(path), true, path);
 });

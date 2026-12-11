@@ -15,7 +15,9 @@ test('research universe computes tick age in the symbol coverage scope', async (
 test('research universe remains protected by the caller FYERS session gate', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');
-  assert.match(access, /'/api\/status'/[\s\S]*'/api\/fno\/search'/[\s\S]*'/api\/history'/);
-  assert.doesNotMatch(access, /'/api\/research\/universe'/);
+  assert.ok(access.includes("'/api/status'"));
+  assert.ok(access.includes("'/api/fno/search'"));
+  assert.ok(access.includes("'/api/history'"));
+  assert.equal(access.includes("'/api/research/universe'"), false);
   assert.match(server, /requiresFyersSession\(url\.pathname\) && !hasFyersSession/);
 });

@@ -58,6 +58,8 @@ test('scanner budget and cadence waits are operational states, not scanner-down 
     'WAITING_FOR_SHARED_REST_BUDGET',
     'WAITING_FOR_SCAN_INTERVAL',
     'WAITING_FOR_ACTIVE_FNO_SLICE',
+    'WAITING_FOR_FRESH_FNO_TICKS',
+    'WAITING_FOR_SYMBOL_RESCAN_COOLDOWN',
     'FYERS_REST_COOLDOWN_WAIT',
     'FYERS_REST_RECOVERY_PROBE_WAIT'
   ]) {

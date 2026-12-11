@@ -170,7 +170,7 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.doesNotMatch(app, /APPROVE & SUBMIT|BROKER EXECUTION/);
   assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
-  assert.match(server, /url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
+  assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
   assert.match(app, /refreshPaperJournal/);
   assert.match(app, /PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS/);
 });
@@ -541,7 +541,7 @@ test('order controls are explicitly paper-only and require fresh quote entry/exi
   assert.match(server,/isFreshFnoTick\(underlyingTick,now\)/);
   assert.match(server,/isFreshFnoTick\(optionTick,now\)/);
   assert.match(server,/validateFixedRiskPlan\(\{entry:optionTick\.price,stopLoss:setup\.stopLoss,target:setup\.target,minRR:2/);
-  assert.match(server,/url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
+  assert.doesNotMatch(server,/\/api\/orders|\/api\/execution\//);
   assert.match(server,/broker:'NONE'/);
 });
 

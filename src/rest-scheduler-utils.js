@@ -340,6 +340,15 @@ export function getRestNonReservedWindowWaitMs(requests = [], now = Date.now(), 
     Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1);
 }
 
+// Match the drain's non-reserved lane in the preflight readiness estimate.
+// Chart priority is below OPTION_CHAIN for slot accounting, even though it is
+// an interactive class for queue ordering.
+export function getRestDispatchBackgroundWindowWaitMs(requests = [], now = Date.now(), priority = REST_PRIORITY.SCANNER) {
+  return Number(priority) < REST_PRIORITY.CHART
+    ? getRestNonReservedWindowWaitMs(requests, now)
+    : 0;
+}
+
 export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   const value = Number(priority) || 0;
   // Autonomous Entry option-chain discovery shares the same two-request/minute

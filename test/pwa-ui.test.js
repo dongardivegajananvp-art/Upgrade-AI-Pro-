@@ -775,7 +775,7 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
 });
 
-test('paper journal shows only today's NSE-session trades and realized rupee P&L',()=>{
+test('paper journal is restricted to current NSE-session trades and realized rupee P&L',()=>{
   assert.match(app,/TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
   assert.match(app,/const allTrades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
   assert.match(app,/const sessionDate=getNseSessionDate\(\)/);

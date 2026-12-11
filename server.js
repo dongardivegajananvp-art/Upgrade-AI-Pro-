@@ -739,7 +739,7 @@ function normalizeActiveSetup(input) {
   const id = String(input.id || (contractSymbol + '|' + entryAt));
   return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
-    entry,stopLoss,target,rr:riskPlan.rr,entryAt,
+    entry,stopLoss,target,rr:riskPlan.rr,lotSize:Number(contract.lotSize),entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};

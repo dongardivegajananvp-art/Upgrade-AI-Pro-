@@ -28,13 +28,13 @@ test('open paper trade shows planned rupee risk/reward but no realized P&L',()=>
 
 test('workstation helper exports every named local module import', async () => {
   const source = await readFile(new URL('./app.js', import.meta.url), 'utf8');
-  const imports = [...source.matchAll(/import\\s*\\{([^}]+)\\}\\s*from\\s*['"](.\\/[^'"]+)['"]/g)];
+  const imports = [...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"](.\/[^'"]+)['"]/g)];
   assert.ok(imports.length > 0);
   for (const match of imports) {
     const moduleUrl = new URL(match[2], import.meta.url);
     const module = await import(moduleUrl.href);
     for (const binding of match[1].split(',').map(value => value.trim()).filter(Boolean)) {
-      const importedName = binding.split(/\\s+as\\s+/)[0];
+      const importedName = binding.split(/\s+as\s+/)[0];
       assert.ok(importedName in module, `${match[2]} must export ${importedName}`);
     }
   }

@@ -12,6 +12,7 @@ test('live broker order enable switches and API routes do not exist',()=>{
   assert.doesNotMatch(safety,/tradingEnabled|FYERS_LIVE_ORDERS_ENABLED/);
   assert.doesNotMatch(server,/\/api\/orders|\/api\/execution\//);
   assert.doesNotMatch(rest,/placeOrder|place_order|modifyOrder|modify_order|cancelOrder|cancel_order|orders\/sync/);
+  assert.match(rest,/requestMethod !== 'GET'[\s\S]*?FYERS REST adapter is read-only/);
 });
 
 test('setup eligibility is explicitly paper-only, not broker-order eligible',()=>{

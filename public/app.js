@@ -382,7 +382,7 @@ function renderPaperJournal(){
  const a=calculatePaperAnalytics(trades);
  const netPnlAmount=trades.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
  const stats=document.createElement('div');stats.textContent='ALL SESSIONS · TRADES '+a.totalTrades+' · OPEN '+a.openTrades+' · CLOSED '+a.closedTrades+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET P&L ₹'+showNumber(netPnlAmount,2);stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
- const note=document.createElement('div');note.textContent='ALL SAVED ENTRIES · EACH TRADE SHOWS RISK ₹ / REWARD ₹ / RR AND REALIZED P&L USING ITS RECORDED CONTRACT QUANTITY. RISK / REWARD AND REALIZED P&L ARE SHOWN IN ₹ USING THE CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
+ const note=document.createElement('div');note.textContent='ALL SAVED ENTRIES · RISK ₹ / REWARD ₹ / RR AND REALIZED P&L ARE CALCULATED USING EACH TRADE’S RECORDED CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
  if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
  for(const trade of [...trades].reverse()){
   const money=calculatePaperTradeAmounts(trade);

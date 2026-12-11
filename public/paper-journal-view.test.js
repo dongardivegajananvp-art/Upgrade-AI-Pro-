@@ -18,6 +18,19 @@ test('paper trade risk, reward and realized P&L are rupee amounts multiplied by 
  const amounts=calculatePaperTradeAmounts({entryPrice:100,stopLoss:90,target:120,quantity:75,status:'TARGET_HIT',pnlPoints:20});
  assert.deepEqual(amounts,{quantity:75,riskAmount:750,rewardAmount:1500,rr:2,pnlAmount:1500});
 });
+test('today-only journal filter hides older saved rows without deleting them from the source history',()=>{
+ const saved=[
+  {id:'old',entryAt:'2026-12-09T05:00:00.000Z'},
+  {id:'today',entryAt:'2026-12-10T05:00:00.000Z'}
+ ];
+ const visible=filterPaperTradesForNseSession(saved,'2026-12-10');
+ assert.deepEqual(visible.map(row=>row.id),['today']);
+ assert.equal(saved.length,2);
+});
+test('paper journal rupee P&L preserves negative realized results',()=>{
+ const amounts=calculatePaperTradeAmounts({entryPrice:100,stopLoss:90,target:120,quantity:75,status:'STOP_LOSS_HIT',pnlPoints:-10});
+ assert.equal(amounts.pnlAmount,-750);
+});
 test('open paper trade shows planned rupee risk/reward but no realized P&L',()=>{
  const amounts=calculatePaperTradeAmounts({entryPrice:101,stopLoss:91,target:121,quantity:25,status:'OPEN',pnlPoints:null});
  assert.equal(amounts.riskAmount,250);

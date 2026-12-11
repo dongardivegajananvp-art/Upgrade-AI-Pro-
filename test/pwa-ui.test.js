@@ -51,7 +51,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v44/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -69,7 +69,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v44/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
@@ -88,7 +88,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v44/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {
@@ -172,7 +172,7 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
   assert.match(app, /refreshPaperJournal/);
-  assert.match(app, /PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS/);
+  assert.match(app, /TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
 });
 
 
@@ -238,7 +238,7 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v44/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
 });
 
@@ -322,7 +322,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v44/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -557,7 +557,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v44/);
 });
 
 
@@ -586,15 +586,14 @@ test('stock option panel exposes exact subscription state, exchange tick age and
   assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
 });
 
-test('paper journal displays RR and realized P&L in rupees for all saved sessions',()=>{
- assert.match(app,/const trades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
- assert.match(app,/PAPER TRADING JOURNAL · ALL SAVED TRADES/);
- assert.match(app,/calculatePaperAnalytics\(trades\)/);
- assert.match(app,/calculatePaperTradeAmounts\(trade\)/);
+test('paper journal displays only same-day trades and their realized P&L in rupees',()=>{
+ assert.match(app,/const allTrades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
+ assert.match(app,/filterPaperTradesForNseSession\(allTrades,sessionDate\)/);
+ assert.match(app,/TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
  assert.match(app,/NET P&L ₹/);
- assert.match(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
  assert.match(app,/P&L ₹/);
- assert.doesNotMatch(app,/NET '\+showNumber\(a\.netPnlPoints,2\)\+' POINTS/);
+ assert.doesNotMatch(app,/ALL SAVED TRADES/);
+ assert.doesNotMatch(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
 });
 
 test('stock and F&O feed status is independent of all index market data', () => {
@@ -614,7 +613,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v44/);
 });
 
 
@@ -622,7 +621,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v44/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {
@@ -652,7 +651,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
   assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
   assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
   assert.doesNotMatch(bootstrap,/void loadSearch\(\);\s*void loadJournal/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v43/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v44/);
 });
 
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
@@ -692,7 +691,7 @@ test('standalone workstation bootstrap loads official stock search and reports j
   assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
   assert.ok(bootstrap.includes('AUTHENTICATION_REQUIRED'));
   assert.ok(access.includes("'/api/fno/search'"));
-  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v43'));
+  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v44'));
 });
 
 
@@ -775,11 +774,14 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
 });
 
-test('paper journal shows RR amount for every saved trade across sessions without a 25-row truncation',()=>{
-  assert.match(app,/PAPER TRADING JOURNAL · ALL SAVED TRADES/);
-  assert.match(app,/const trades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
-  assert.match(app,/for\(const trade of \[\.\.\.trades\]\.reverse\(\)\)/);
-  assert.match(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
-  assert.doesNotMatch(app,/filterPaperTradesForNseSession\(journal\.trades/);
-  assert.doesNotMatch(app,/\.reverse\(\)\.slice\(0,25\)/);
+test('paper journal is restricted to current NSE-session trades and realized rupee P&L',()=>{
+  assert.match(app,/TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
+  assert.match(app,/const allTrades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
+  assert.match(app,/const sessionDate=getNseSessionDate\(\)/);
+  assert.match(app,/filterPaperTradesForNseSession\(allTrades,sessionDate\)/);
+  assert.match(app,/NET P&L ₹/);
+  assert.match(app,/P&L ₹'.*showNumber\(money\.pnlAmount,2\)/);
+  assert.doesNotMatch(app,/ALL SAVED TRADES/);
+  assert.doesNotMatch(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
+  assert.doesNotMatch(app,/for\(const trade of \[\.\.\.journal\.trades\]\.reverse\(\)\)/);
 });

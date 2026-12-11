@@ -7,7 +7,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
-import { calculatePaperAnalytics, calculatePaperTradeAmounts } from './paper-journal-view.js';
+import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
   try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
@@ -376,22 +376,27 @@ function renderClosedSetupResults(panel){
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
  if(!panel){panel=document.createElement('section');panel.id='paper-journal-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const active=document.getElementById('active-setups-panel');if(active?.parentNode)active.parentNode.insertBefore(panel,active.nextSibling);}
- panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const journal=paperJournalCache?.journal;if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
- const trades=Array.isArray(journal.trades)?journal.trades:[];
- const a=calculatePaperAnalytics(trades);
- const netPnlAmount=trades.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
- const stats=document.createElement('div');stats.textContent='ALL SESSIONS · TRADES '+a.totalTrades+' · OPEN '+a.openTrades+' · CLOSED '+a.closedTrades+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET P&L ₹'+showNumber(netPnlAmount,2);stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
- const note=document.createElement('div');note.textContent='ALL SAVED ENTRIES · RISK ₹ / REWARD ₹ / RR AND REALIZED P&L ARE CALCULATED USING EACH TRADE’S RECORDED CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
- if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
+ panel.replaceChildren();
+ const heading=document.createElement('strong');heading.textContent='TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
+ const journal=paperJournalCache?.journal;
+ if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
+ const allTrades=Array.isArray(journal.trades)?journal.trades:[];
+ const sessionDate=getNseSessionDate();
+ const trades=filterPaperTradesForNseSession(allTrades,sessionDate);
+ const closed=trades.filter(trade=>trade.status!=='OPEN'&&Number.isFinite(Number(trade.pnlPoints)));
+ const netPnlAmount=closed.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
+ const openCount=trades.filter(trade=>trade.status==='OPEN').length;
+ const stats=document.createElement('div');
+ stats.textContent=sessionDate+' · TODAY’S TRADES '+trades.length+' · OPEN '+openCount+' · CLOSED '+closed.length+' · NET P&L ₹'+showNumber(netPnlAmount,2);
+ stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';
+ panel.append(stats);
+ const note=document.createElement('div');note.textContent='ONLY TODAY’S PAPER TRADES ARE SHOWN · REALIZED P&L USES THE RECORDED OPTION CONTRACT QUANTITY. OLDER SAVED TRADES REMAIN IN DURABLE HISTORY BUT ARE HIDDEN HERE.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
+ if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED TODAY';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
  for(const trade of [...trades].reverse()){
   const money=calculatePaperTradeAmounts(trade);
   const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:7px 0;font-size:10px;line-height:1.7;';
-  const riskReward=money.riskAmount!==null&&money.rewardAmount!==null
-   ?'RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · RR 1:'+showNumber(money.rr,2)
-   :'RISK / REWARD PLAN UNAVAILABLE';
-  const realized=money.pnlAmount===null?'OPEN':'P&L ₹'+showNumber(money.pnlAmount,2);
-  row.textContent=trade.underlying+' · '+trade.strategy+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · QTY '+money.quantity+' · ENTRY ₹'+showNumber(trade.entryPrice)+' · '+riskReward+' · '+(trade.exitPrice==null?'OPEN':'EXIT ₹'+showNumber(trade.exitPrice)+' · '+realized);
+  const pnl=money.pnlAmount===null?'OPEN · P&L PENDING':'P&L ₹'+showNumber(money.pnlAmount,2);
+  row.textContent=trade.underlying+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · '+pnl;
   panel.append(row);
  }
 }

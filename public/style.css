@@ -363,3 +363,5 @@ header{min-width:0}
   .status{font-size:8px;padding:0 7px}
   .connect{font-size:9px;padding:8px}
 }
+
+.option-setup-levels{display:grid;gap:5px;margin:0 0 12px;padding:10px 12px;border:1px solid #365477;border-radius:9px;background:#0a1a2d;color:#dceaff;font-size:11px;line-height:1.55;font-variant-numeric:tabular-nums}.option-setup-levels strong{color:#91bfff;font-size:10px;letter-spacing:.08em}.option-setup-levels small{color:#9fb1c9;overflow-wrap:anywhere}.option-setup-levels span{overflow-wrap:anywhere}

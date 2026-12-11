@@ -11,6 +11,22 @@ test('20-symbol F&O slice is sent in one bounded SDK batch at the existing one-m
   assert.deepEqual(splitSubscriptionBatches(symbols,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE),[symbols]);
 });
 
+test('critical Entry option pair is sent ahead of background rotation symbols', () => {
+  const critical=['NSE:ABC-EQ','NSE:ABC26DEC100PE'];
+  const background=Array.from({length:20},(_,i)=>'NSE:SYMBOL'+i+'-EQ');
+  const pending=[...critical,...background];
+  const batchSize=getPacedSubscriptionBatchSize({
+    pendingSubscribeSymbols:pending,
+    criticalSymbols:critical,
+    criticalBatchSize:2,
+    backgroundBatchSize:20,
+    includeBackgroundWithCritical:false
+  });
+  assert.equal(batchSize,2);
+  assert.deepEqual(pending.slice(0,batchSize),critical);
+  assert.equal(pending.length-batchSize,20);
+});
+
 test('subscription batching deduplicates symbols and preserves FIFO order', () => {
   assert.deepEqual(splitSubscriptionBatches(['A','B','A','C'],2),[['A','B'],['C']]);
 });

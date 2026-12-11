@@ -14,7 +14,7 @@ async function reservePort() {
   return port;
 }
 
-test('POST /api/orders has no route or broker execution handler and returns 405', async () => {
+test('POST /api/orders has no broker handler and is blocked by the generic API session gate', async () => {
   const port = await reservePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: process.cwd(),
@@ -43,9 +43,10 @@ test('POST /api/orders has no route or broker execution handler and returns 405'
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ symbol: 'NSE:TEST-EQ', side: 'BUY', quantity: 1 })
     });
-    assert.equal(order.status, 405);
+    assert.equal(order.status, 401);
     const body = await order.json();
-    assert.equal(body.error, 'Method not allowed');
+    assert.equal(body.status, 'AUTHENTICATION_REQUIRED');
+    assert.match(body.reason, /valid Upgrade AI Pro FYERS session is required/);
   } finally {
     child.kill('SIGTERM');
     await new Promise(resolve => {

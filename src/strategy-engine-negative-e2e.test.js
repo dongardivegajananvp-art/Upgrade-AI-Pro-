@@ -99,6 +99,20 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
   }
 });
 
+
+test('strategy ledger explains direct opening-range break and optional later retest correctly', () => {
+  const result = evaluateNineStrategies(neutralPipeline());
+  const dayHighLow = result.strategyLedger.find(row => row.strategy === 'DAY_HIGH_LOW_BREAK_RETEST');
+  assert.match(dayHighLow.reason, /direct completed-candle close/);
+  assert.match(dayHighLow.reason, /optional retest/);
+  assert.doesNotMatch(dayHighLow.reason, /followed by a retest/);
+  const openingRange = result.strategyLedger.find(row => row.strategy === 'OPENING_RANGE_BREAKOUT');
+  assert.match(openingRange.reason, /direct completed-candle break/);
+  assert.match(openingRange.reason, /optional later break.*retest/);
+  assert.doesNotMatch(openingRange.reason, /broke and retested/);
+});
+
+
 test('full evaluator does not block 5m trend pullback when daily history is absent', () => {
   const input = neutralPipeline({ daily: false });
   const result = evaluateNineStrategies(input);

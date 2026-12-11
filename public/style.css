@@ -62,6 +62,9 @@ footer{color:#7890ae}
 .mover-card[data-state="down"] strong,.mover-card[data-state="down"] span[data-state="down"]{color:#ff737c}
 .mover-card[data-state="flat"] strong{color:#d5dfed}
 .mover-card[data-state="stale"] strong{color:#f4c75d}
+.mover-card .mover-name[data-direction="up"]{color:#39e0a0}
+.mover-card .mover-name[data-direction="down"]{color:#ff737c}
+.mover-card .mover-name[data-direction="flat"]{color:#d5dfed}
 .mover-card .mover-change[data-direction="up"]{color:#39e0a0}
 .mover-card .mover-change[data-direction="down"]{color:#ff737c}
 .mover-card .mover-change[data-direction="flat"]{color:#d5dfed}

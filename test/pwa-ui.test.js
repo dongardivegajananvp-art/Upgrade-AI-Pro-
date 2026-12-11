@@ -172,7 +172,7 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.match(server, /url\.pathname\.startsWith\('\/api\/orders'\).*send\(res,423/);
   assert.match(app, /refreshPaperJournal/);
-  assert.match(app, /PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS/);
+  assert.match(app, /PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS/);
 });
 
 

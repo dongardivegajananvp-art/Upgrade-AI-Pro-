@@ -428,12 +428,14 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
   return new Promise((resolve, reject) => {
     const normalizedPriority = Number(priority) || 0;
     const requestMethod=String(options?.method||'GET').toUpperCase();
+    // The FYERS adapter is permanently read-only. Token refresh uses its own
+    // auth module; this shared market-data governor must never submit mutations.
+    if(requestMethod !== 'GET') {
+      reject(new Error('FYERS REST adapter is read-only; only market-data GET requests are supported'));
+      return;
+    }
     const authorization=new Headers(options?.headers||{}).get('authorization')||'';
-    // GET requests may be coalesced. Never coalesce POST requests: two distinct
-    // order bodies sent to the same FYERS endpoint must remain independent jobs.
-    const coalesceKey=requestMethod === 'GET'
-      ? buildRestCoalesceKey({method:requestMethod,url:url.href,authorization})
-      : null;
+    const coalesceKey=buildRestCoalesceKey({method:requestMethod,url:url.href,authorization});
     const duplicateIndex = coalesceKey ? findRestQueueDuplicate(restQueue, coalesceKey) : -1;
     if (duplicateIndex >= 0) {
       const existing = restQueue[duplicateIndex];

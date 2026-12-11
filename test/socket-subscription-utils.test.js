@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -251,4 +251,11 @@ test('critical Stock/F&O option pair can bypass rotation removals only with veri
   assert.deepEqual(getCriticalSubscriptionBatchBeforeUnsubscribe({
     pendingSubscribeSymbols:['NSE:BACKGROUND-EQ'],criticalSymbols:critical,currentCount:90,providerLimit:100,maxBatchSize:2
   }),[]);
+});
+
+
+test('off-session socket recovery stays idle without desired symbols and reconnects only when NSE subscriptions exist',()=>{
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions([]),false);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:ABC-EQ','NSE:ABC26DEC100CE']),true);
+  assert.equal(shouldReconnectSocketForDesiredSubscriptions([null,'']),false);
 });

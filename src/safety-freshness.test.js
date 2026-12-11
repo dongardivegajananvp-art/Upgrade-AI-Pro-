@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessFeed, buildRiskPlan, tradingEnabled } from './safety.js';
+import { assessFeed, buildRiskPlan } from './safety.js';
 
 const baseNow = 1_800_000_000_000;
 function tick(delayMs = 250, receiveAgeMs = 1000) {
@@ -31,8 +31,4 @@ test('risk plan uses Entry minus SL and Target minus Entry and rejects below 2R'
   assert.equal(valid.reward, 10);
   assert.equal(valid.rr, 2);
   assert.equal(buildRiskPlan({ entry: 100, stopLoss: 95, target: 109.95 }).status, 'NO_TRADE');
-});
-
-test('broker trading remains disabled', () => {
-  assert.equal(tradingEnabled(), false);
 });

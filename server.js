@@ -1484,7 +1484,6 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,{status:query?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST',query,universeCount:snapshot.universe?.length||0,resultCount:results.length,results});
   }
 
-  if (url.pathname.startsWith('/api/execution/')) return send(res,410,{status:'BROKER_EXECUTION_DISABLED',reason:'FYERS is used only for live market data. Real orders are placed manually outside this app.',brokerOrderIntegration:false});
   if (req.method === 'GET' && url.pathname === '/api/market-data') {
     await fnoTopGainersSnapshotRestorePromise;
     return send(res,200,getSessionMarketData());
@@ -2104,7 +2103,6 @@ const server = http.createServer(async (req,res) => {
       return send(res,400,{status:'CONTRACT_NOT_VERIFIED',reason:String(error.message || 'Option contract verification failed').slice(0,180)});
     }
   }
-  if (req.method === 'POST' && url.pathname.startsWith('/api/orders')) return send(res,423,{status:'BLOCKED',reason:'Order placement is disabled during build and initial verification'});
   if (req.method !== 'GET') return send(res,405,{error:'Method not allowed'});
   const requested = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
   const safe = normalize(requested).replace(/^([.][.][/\\\\])+/, '');

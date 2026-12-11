@@ -14,7 +14,7 @@ async function reservePort() {
   return port;
 }
 
-test('POST /api/orders rejects unauthenticated requests before broker order handling', async () => {
+test('POST /api/orders has no broker handler and is blocked by the generic API session gate', async () => {
   const port = await reservePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: process.cwd(),

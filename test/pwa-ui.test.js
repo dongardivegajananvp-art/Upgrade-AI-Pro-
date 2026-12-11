@@ -586,9 +586,9 @@ test('stock option panel exposes exact subscription state, exchange tick age and
   assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
 });
 
-test('paper journal is filtered to the current NSE day and displays RR and realized P&L in rupees',()=>{
- assert.match(app,/filterPaperTradesForNseSession\(journal\.trades\|\|\[\],today\)/);
- assert.match(app,/const today=getNseSessionDate\(Date\.now\(\)\)/);
+test('paper journal displays RR and realized P&L in rupees for all saved sessions',()=>{
+ assert.match(app,/const trades=Array\.isArray\(journal\.trades\)\?journal\.trades:\[\]/);
+ assert.match(app,/PAPER TRADING JOURNAL · ALL SAVED TRADES/);
  assert.match(app,/calculatePaperAnalytics\(trades\)/);
  assert.match(app,/calculatePaperTradeAmounts\(trade\)/);
  assert.match(app,/NET P&L ₹/);

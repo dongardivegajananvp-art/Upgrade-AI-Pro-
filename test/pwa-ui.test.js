@@ -25,12 +25,17 @@ test('stock/F&O research panels remain hidden without disabling their refresh jo
   assert.match(app, /document\.hidden/);
 });
 
-test('top five gainer cards expose direction and stale-state styling', () => {
+test('top five gainer cards show price direction independently from tick freshness', () => {
   for (const state of ['up', 'down', 'flat', 'stale']) {
-    assert.ok(css.includes('.mover-card[data-state="' + state + '"]'));
+    assert.ok(css.includes('.mover-card[data-state="' + state + '"]') || css.includes('.mover-card .mover-change[data-direction="' + state + '"]'));
   }
   assert.match(app, /button\.dataset\.state = cardState/);
-  assert.match(app, /change\.dataset\.state = view\.mode === 'LIVE' && item\.fresh \? direction : 'stale'/);
+  assert.match(app, /button\.dataset\.direction = direction/);
+  assert.match(app, /change\.dataset\.direction = direction/);
+  assert.match(app, /freshness\.dataset\.state = view\.mode === 'LIVE' && item\.fresh \? 'fresh' : 'stale'/);
+  assert.match(css, /\.mover-card \.mover-freshness\[data-state="stale"\]/);
+  assert.match(css, /\.mover-card \.mover-change\[data-direction="up"\]/);
+  assert.match(css, /\.mover-card \.mover-change\[data-direction="down"\]/);
 });
 
 test('options panel always identifies the selected underlying and exact verified FYERS option contract',()=>{

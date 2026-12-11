@@ -12,7 +12,7 @@ The first successful OAuth login stores the FYERS refresh token in a separate AE
 - If Render restarts, the next request from the browser can restore the encrypted refresh cookie and renew the access token. The refreshed access-token cookie is then issued automatically.
 - Refresh attempts are single-flight and failures are backed off for five minutes. Tokens and PIN are never logged.
 - If the refresh token is absent/expired, the PIN is missing, or FYERS rejects the refresh request, the app fails closed and requires a fresh OAuth Connect. It never treats the market feed as authenticated based only on process liveness.
-- Broker order placement remains disabled.
+- This project has no real-broker order placement capability; FYERS is used only for market data and paper-trade verification.
 
 ## Provider compatibility limitation
 

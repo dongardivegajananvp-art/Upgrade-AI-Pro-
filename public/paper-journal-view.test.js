@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getNseSessionDate,filterPaperTradesForNseSession,calculatePaperTradeAmounts} from './paper-journal-view.js';
+import { readFile } from 'node:fs/promises';
+import {getNseSessionDate,filterPaperTradesForNseSession,calculatePaperTradeAmounts,calculatePaperAnalytics} from './paper-journal-view.js';
 
 test('paper journal day boundary follows NSE IST, not UTC midnight',()=>{
  const rows=[

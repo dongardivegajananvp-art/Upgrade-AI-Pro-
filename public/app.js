@@ -7,7 +7,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from './chart-candle-utils.js';
-import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
+import { calculatePaperAnalytics, calculatePaperTradeAmounts } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
   try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
@@ -88,6 +88,24 @@ function renderOptionIdentity(contract=null, underlying=selectedSymbol) {
   const display=raw.replace(/^NSE:/,'').replace(/-EQ$/,'');
   if(underlyingNode) underlyingNode.textContent=raw ? display+' · '+raw : '—';
   if(contractNode) contractNode.textContent=contract?.symbol || 'WAITING FOR VERIFIED OPTION CONTRACT';
+  renderOptionSetupLevels();
+}
+function renderOptionSetupLevels() {
+  const panel=document.getElementById('option-setup-levels');
+  if(!panel)return;
+  panel.replaceChildren();
+  const heading=document.createElement('strong');heading.textContent='FIXED TRADE LEVELS · SAME VALUES AS CHART';
+  const contract=chartViewMode==='OPTION'&&chartViewSymbol?chartViewSymbol:selectedContractSymbol;
+  const active=activeSetups.find(row=>row?.status==='ACTIVE'&&row.contract===contract);
+  const closed=[...closedSetupResults].reverse().find(row=>row?.contract===contract);
+  const row=active||closed;
+  if(!row) { const note=document.createElement('span');note.textContent='No retained setup for the selected option contract.';panel.append(heading,note);return; }
+  const identity=document.createElement('small');identity.textContent=(row.underlying||'NSE STOCK')+' · '+row.contract+' · '+(active?'ACTIVE FIXED PLAN':String(row.status||'CLOSED').replaceAll('_',' '));
+  const levels=document.createElement('span');levels.textContent='ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target)+' · RR 1:'+showNumber(row.rr,2);
+  const lot=Number(row.lotSize);
+  if(Number.isSafeInteger(lot)&&lot>0) { const money=calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:lot,status:'OPEN'});levels.textContent+=' · RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · LOT '+showNumber(lot,0); }
+  else levels.textContent+=' · OFFICIAL LOT SIZE PENDING';
+  panel.append(heading,identity,levels);
 }
 let chartCandles = [];
 let chartInterval = workstationState?.chartInterval || '5m';
@@ -151,6 +169,11 @@ function tickStatusText(md) {
   return 'FYERS STOCK FEED NOT VERIFIED · NO ACTIONABLE DATA';
 }
 
+function restoreChartSetupLevelsForSelection() {
+  const retained=activeSetups.find(row=>row?.status==='ACTIVE'&&row.underlying===selectedSymbol&&row.contract===selectedContractSymbol);
+  chartSetupLevels=retained?{entry:Number(retained.entry),stopLoss:Number(retained.stopLoss),target:Number(retained.target)}:null;
+  return retained;
+}
 function retainSetupHistory(rows=[]) {
   // The panel is an active-risk monitor, not a closed-trade archive. Remove BOTH
   // terminal outcomes (SL and target) immediately and keep only today's ACTIVE rows.
@@ -220,6 +243,7 @@ async function viewActiveOptionChart(row) {
   if(!/^NSE:[A-Z0-9&._-]+$/.test(contract)) return;
   const generation=++chartViewGeneration;
   chartViewMode='OPTION';chartViewSymbol=contract;chartLiveCandle=null;chartInterval='5m';
+  renderOptionSetupLevels();
   const intervalControl=document.querySelector('#chart-interval');if(intervalControl){intervalControl.value='5m';intervalControl.disabled=true;}
   chartSetupLevels={
     entry:Number(row.entry),stopLoss:Number(row.stopLoss),target:Number(row.target)
@@ -310,6 +334,7 @@ function renderActiveSetups(){
  let panel=document.getElementById('active-setups-panel');
  if(!panel){panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling);}
  panel.replaceChildren();
+ renderOptionSetupLevels();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
  if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
@@ -344,22 +369,22 @@ function renderClosedSetupResults(panel){
   const title=document.createElement('strong');title.textContent=(result.underlying||'NSE STOCK')+' · '+(result.contract||'OPTION')+' · '+String(result.status||'CLOSED').replaceAll('_',' ');title.style.color=result.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
   const plan=document.createElement('div');plan.textContent='ENTRY ₹'+showNumber(result.entry)+' · SL ₹'+showNumber(result.stopLoss)+' · TARGET ₹'+showNumber(result.target)+' · RR 1:'+showNumber(result.rr,2)+(money?' · RISK ₹'+showNumber(money.riskAmount)+' · REWARD ₹'+showNumber(money.rewardAmount)+' · LOT SIZE '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE PENDING');
   const outcome=document.createElement('div');const move=money?.pnlAmount;outcome.textContent='EXIT ₹'+showNumber(result.exitPrice)+' · '+(move===null||move===undefined?'SETUP MOVE AMOUNT PENDING':(move>=0?'TARGET MOVE ₹':'STOP MOVE -₹')+showNumber(Math.abs(move),2))+' · SETUP MONITOR ONLY, NOT A BROKER FILL';outcome.style.color='#9fb1c9';
-  card.append(title,plan,outcome);panel.append(card);
+  const view=document.createElement('button');view.type='button';view.textContent='VIEW OPTION CHART';view.style.cssText='margin-top:5px;padding:6px 10px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(result));
+  card.append(title,plan,outcome,view);panel.append(card);
  }
 }
 function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
  if(!panel){panel=document.createElement('section');panel.id='paper-journal-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const active=document.getElementById('active-setups-panel');if(active?.parentNode)active.parentNode.insertBefore(panel,active.nextSibling);}
- panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
+ panel.replaceChildren();const heading=document.createElement('strong');heading.textContent='PAPER TRADING JOURNAL · ALL SAVED TRADES · NO REAL ORDERS';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const journal=paperJournalCache?.journal;if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
- const today=getNseSessionDate(Date.now());
- const trades=filterPaperTradesForNseSession(journal.trades||[],today);
+ const trades=Array.isArray(journal.trades)?journal.trades:[];
  const a=calculatePaperAnalytics(trades);
  const netPnlAmount=trades.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
- const stats=document.createElement('div');stats.textContent='NSE DATE '+today+' · TRADES '+a.totalTrades+' · OPEN '+a.openTrades+' · CLOSED '+a.closedTrades+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET P&L ₹'+showNumber(netPnlAmount,2);stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
- const note=document.createElement('div');note.textContent='TODAY’S ENTRIES ONLY · RISK / REWARD AND REALIZED P&L ARE SHOWN IN ₹ USING THE CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
- if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES ENTERED TODAY';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
- for(const trade of [...trades].reverse().slice(0,25)){
+ const stats=document.createElement('div');stats.textContent='ALL SESSIONS · TRADES '+a.totalTrades+' · OPEN '+a.openTrades+' · CLOSED '+a.closedTrades+' · WIN RATE '+(a.winRate==null?'—':a.winRate+'%')+' · NET P&L ₹'+showNumber(netPnlAmount,2);stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';panel.append(stats);
+ const note=document.createElement('div');note.textContent='ALL SAVED ENTRIES · EACH TRADE SHOWS RISK ₹ / REWARD ₹ / RR AND REALIZED P&L USING ITS RECORDED CONTRACT QUANTITY. RISK / REWARD AND REALIZED P&L ARE SHOWN IN ₹ USING THE CONTRACT LOT QUANTITY. PAPER BUY/SELL ONLY · NO BROKER FILLS OR REAL ORDERS.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
+ if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
+ for(const trade of [...trades].reverse()){
   const money=calculatePaperTradeAmounts(trade);
   const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:7px 0;font-size:10px;line-height:1.7;';
   const riskReward=money.riskAmount!==null&&money.rewardAmount!==null
@@ -1953,7 +1978,7 @@ async function evaluateSelectedSetup() {
   researchNote.textContent='Checking each strategy’s own completed 5-minute price rules. Separate 15-minute research context does not block valid Entry evaluation.';
   researchResults.append(researchNote);
   for(const id of ['setup-entry','setup-sl','setup-target','setup-rr']) document.getElementById(id).textContent='—';
-  chartSetupLevels = null;
+  restoreChartSetupLevelsForSelection();
   renderChartViewport();
   try {
     const response=await fetch('/api/evaluate-setup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({underlying:selectedSymbol,contract:selectedContractSymbol})});
@@ -1996,10 +2021,10 @@ async function evaluateSelectedSetup() {
       else chartSetupLevels = { entry: Number(fixed.entry), stopLoss: Number(fixed.stopLoss), target: Number(fixed.target) };
       renderChartViewport();
     } else {
-      chartSetupLevels = null; renderChartViewport();
+      restoreChartSetupLevelsForSelection(); renderChartViewport();
       state.textContent=setup.status==='WAITING_FOR_OPTION_BREAKOUT'&&Number.isFinite(Number(setup.entryTriggerPrice))?'WAITING FOR OPTION BREAKOUT · TRIGGER ₹'+showNumber(setup.entryTriggerPrice)+' · LIVE TICK WATCH':(setup.status||'NO TRADE')+' · '+(setup.reason||'No confirmed setup'); state.dataset.state='blocked';
     }
-  } catch(error) { setupEvaluationDone=true; setupRetryAfter=Date.now()+15000; chartSetupLevels=null; renderChartViewport(); state.textContent='NO TRADE · TEMPORARY REQUEST FAILURE · RETRY SCHEDULED'; state.dataset.state='blocked'; }
+  } catch(error) { setupEvaluationDone=true; setupRetryAfter=Date.now()+15000; restoreChartSetupLevelsForSelection(); renderChartViewport(); state.textContent='NO TRADE · TEMPORARY REQUEST FAILURE · RETRY SCHEDULED'; state.dataset.state='blocked'; }
   finally { setupEvaluationRunning=false; }
 }
 function selectCandidateForEntry(candidate, options={}) {

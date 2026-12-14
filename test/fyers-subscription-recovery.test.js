@@ -86,6 +86,9 @@ test('FYERS subscription reconciliation has a central 100-symbol guard and selec
   const sync = socketSource.slice(syncStart, syncEnd);
   assert.match(sync, /isWithinSocketSubscriptionLimit\(desired, 100\)/);
   assert.match(sync, /SUBSCRIPTION_LIMIT_BLOCKED/);
+  assert.match(socketSource, /function canSyncSocketSubscriptions\(\)/);
+  assert.match(socketSource, /\['CONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'\]\.includes\(socketStatus\)/,
+    'a capacity-blocked transport must be allowed to retry reconciliation when slots are freed');
   const optionStart = socketSource.indexOf('export function setSelectedOptionSymbol');
   const optionEnd = socketSource.indexOf('\nexport function ', optionStart + 1);
   const optionSetter = socketSource.slice(optionStart, optionEnd);

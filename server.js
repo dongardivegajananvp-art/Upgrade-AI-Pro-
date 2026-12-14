@@ -1316,7 +1316,10 @@ function ensureFyersMarketStarted() {
   const hasDurableUrl=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim());
   const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
-  const market = startMarketSocket();
+  const now = Date.now();
+  const market = isPremarketBootstrapWindow(now) || isNseRegularSession(now)
+    ? startMarketSocket()
+    : { status:'MARKET_SESSION_CLOSED', reason:'FYERS WebSocket startup is deferred until the NSE pre-market bootstrap window or regular session' };
   // Stock/F&O is the only market engine; Index trading workflows have been removed.
   startActiveSetupMonitor();
   // Wait until the authenticated browser restores its persisted active-setup

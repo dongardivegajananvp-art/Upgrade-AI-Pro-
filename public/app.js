@@ -170,7 +170,14 @@ function tickStatusText(md) {
 }
 
 function restoreChartSetupLevelsForSelection() {
-  const retained=activeSetups.find(row=>row?.status==='ACTIVE'&&row.underlying===selectedSymbol&&row.contract===selectedContractSymbol);
+  const matchingUnderlying=activeSetups.filter(row=>row?.status==='ACTIVE'&&row.underlying===selectedSymbol);
+  // Underlying charts can still show the option-premium levels in their dedicated
+  // labelled lane while the option chain is loading. Only use an implicit match
+  // when exactly one active contract exists for this stock; never guess between
+  // multiple simultaneous setups. An explicitly selected contract stays exact.
+  const retained=selectedContractSymbol
+    ? matchingUnderlying.find(row=>row.contract===selectedContractSymbol)
+    : matchingUnderlying.length===1?matchingUnderlying[0]:null;
   chartSetupLevels=retained?{entry:Number(retained.entry),stopLoss:Number(retained.stopLoss),target:Number(retained.target)}:null;
   return retained;
 }

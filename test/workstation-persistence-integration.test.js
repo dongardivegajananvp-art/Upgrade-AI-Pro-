@@ -25,11 +25,11 @@ test('chart timeframe and research overlays are restored and persisted', () => {
 test('chart viewport state is saved after wheel, pinch, drag and reset gestures', () => {
   assert.match(app, /zoomAt\(chartZoom\*factor,event\.clientX\); saveWorkstationState\(\)/);
   assert.match(app, /zoomAt\(requested,centerX\);\s*saveWorkstationState\(\)/);
-  assert.match(app, /renderChartViewport\(\); saveWorkstationState\(\)/);
-  assert.match(app, /resetChartViewport\(\);chartGestureActive=false;renderChartViewport\(\);saveWorkstationState\(\)/);
+  assert.match(app, /renderChartViewport\(true\); saveWorkstationState\(\)/);
+  assert.match(app, /resetChartViewport\(\);chartGestureActive=false;renderChartViewport\(true\);saveWorkstationState\(\)/);
 });
 
 test('service worker fetches the versioned preference module in its shell cache', () => {
-  assert.match(worker, /upgrade-ai-pro-shell-v51/);
+  assert.match(worker, /upgrade-ai-pro-shell-v52/);
   assert.ok(worker.includes('/workstation-state.js'));
 });

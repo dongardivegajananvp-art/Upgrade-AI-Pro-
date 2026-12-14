@@ -1094,7 +1094,7 @@ async function refreshCompletedChartHistory(tokenStored) {
       const snapshot = normalizeChartSnapshot({ symbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });
       if (snapshot) localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
     } catch {}
-    if (!chartGestureActive) renderChartViewport();
+    if (!chartGestureActive) renderChartViewport(true);
 
     const latestCompletedTime = Math.floor(Date.now() / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
     const caughtUp = Number(chartCandles.at(-1)?.time) >= latestCompletedTime;
@@ -1320,7 +1320,7 @@ function drawHistoryChart(candles) {
       }
     } catch {}
   }
-  renderChartViewport();
+  renderChartViewport(true);
 }
 function restorePersistedChart() {
   try {
@@ -1407,18 +1407,18 @@ function ensureChartControls(area) {
       controls.append(button);
       return button;
     };
-    const zoomOut = makeButton('−', 'Zoom out', () => { chartZoom = Math.max(1, chartZoom / 1.2); renderChartViewport(); saveWorkstationState(); });
+    const zoomOut = makeButton('−', 'Zoom out', () => { chartZoom = Math.max(1, chartZoom / 1.2); renderChartViewport(true); saveWorkstationState(); });
     zoomOut.setAttribute('aria-label', 'Zoom out');
-    const zoomIn = makeButton('+', 'Zoom in', () => { chartZoom = Math.min(Math.max(1, chartCandles.length / 8), chartZoom * 1.2); renderChartViewport(); saveWorkstationState(); });
+    const zoomIn = makeButton('+', 'Zoom in', () => { chartZoom = Math.min(Math.max(1, chartCandles.length / 8), chartZoom * 1.2); renderChartViewport(true); saveWorkstationState(); });
     zoomIn.setAttribute('aria-label', 'Zoom in');
     const follow = makeButton('LIVE FOLLOW · ON', 'Keep the latest verified FYERS candle in view', () => {
       chartFollowLive = !chartFollowLive;
       if (chartFollowLive) chartPan = 0;
-      renderChartViewport(); saveWorkstationState();
+      renderChartViewport(true); saveWorkstationState();
     });
     follow.dataset.followButton = 'true';
     const reset = makeButton('RESET VIEW', 'Reset zoom and return to the latest candles', () => {
-      resetChartViewport(); renderChartViewport(); saveWorkstationState();
+      resetChartViewport(); renderChartViewport(true); saveWorkstationState();
     });
     reset.dataset.resetButton = 'true';
     area.parentElement.insertBefore(controls, area);
@@ -1702,7 +1702,7 @@ function renderChartViewportNow() {
     chartZoom=nextZoom;
     chartPan=clamp(candles.length-(nextStart+nextCount),0,candles.length-nextCount);
     chartGestureActive=false;
-    renderChartViewport();
+    renderChartViewport(true);
   };
   svg.addEventListener('wheel',event=>{
     event.preventDefault();
@@ -1711,7 +1711,7 @@ function renderChartViewportNow() {
     const factor=event.deltaY<0?1.15:1/1.15;
     if(event.shiftKey||px>=left+plotW){
       chartPriceZoom=clamp(chartPriceZoom*factor,.5,20);
-      renderChartViewport(); saveWorkstationState();
+      renderChartViewport(true); saveWorkstationState();
     }else { zoomAt(chartZoom*factor,event.clientX); saveWorkstationState(); }
   },{passive:false});
   const pointers=new Map();
@@ -1730,7 +1730,7 @@ function renderChartViewportNow() {
     if(event?.type==='pointercancel'||event?.type==='lostpointercapture'){
       clearGestureTransform();
       pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
-      renderChartViewport();
+      renderChartViewport(true);
       return;
     }
     if(pinchState&&pointers.size>=2){
@@ -1761,7 +1761,7 @@ function renderChartViewportNow() {
     }
     clearGestureTransform();
     pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
-    renderChartViewport(); saveWorkstationState();
+    renderChartViewport(true); saveWorkstationState();
   };
   area.addEventListener('pointerdown',event=>{
     if(event.pointerType==='mouse'&&event.button!==0)return;
@@ -1769,7 +1769,7 @@ function renderChartViewportNow() {
     if(event.pointerType==='touch'&&pointers.size===0){
       const now=Date.now();
       if(now-chartLastTouchTap<320){
-        chartLastTouchTap=0;resetChartViewport();chartGestureActive=false;renderChartViewport();saveWorkstationState();return;
+        chartLastTouchTap=0;resetChartViewport();chartGestureActive=false;renderChartViewport(true);saveWorkstationState();return;
       }
       chartLastTouchTap=now;
     }
@@ -1808,7 +1808,7 @@ function renderChartViewportNow() {
   area.addEventListener('pointerup',finishGesture);
   area.addEventListener('pointercancel',finishGesture);
   area.addEventListener('lostpointercapture',finishGesture);
-  svg.addEventListener('dblclick',()=>{resetChartViewport();chartGestureActive=false;renderChartViewport();saveWorkstationState();});
+  svg.addEventListener('dblclick',()=>{resetChartViewport();chartGestureActive=false;renderChartViewport(true);saveWorkstationState();});
   // Draw the watermark after candles/zones so it remains visible on dark charts.
   // Pointer events stay disabled so chart crosshair and OHLCV inspection keep working.
   const watermark = document.createElementNS(ns, 'text');
@@ -1957,9 +1957,10 @@ function updateLiveCandleGraphics() {
   if(label){label.setAttribute('y',String(y(close)-7));label.textContent='LIVE '+showNumber(close);}
   return true;
 }
-function renderChartViewport() {
-  if(chartLiveCandle&&!chartFollowLive)return;
-  if(updateLiveCandleGraphics())return;
+function renderChartViewport(force=false) {
+  // Tick-only updates can patch the existing live candle; viewport, indicator,
+  // and setup changes must rebuild the SVG even while a live candle is present.
+  if(!force&&updateLiveCandleGraphics())return;
   if(chartRenderFramePending)return;
   chartRenderFramePending=true;
   requestAnimationFrame(()=>{chartRenderFramePending=false;renderChartViewportNow();});
@@ -2075,7 +2076,7 @@ async function evaluateSelectedSetup() {
   researchResults.append(researchNote);
   for(const id of ['setup-entry','setup-sl','setup-target','setup-rr']) document.getElementById(id).textContent='—';
   restoreChartSetupLevelsForSelection();
-  renderChartViewport();
+  renderChartViewport(true);
   try {
     const response=await fetch('/api/evaluate-setup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({underlying:selectedSymbol,contract:selectedContractSymbol})});
     const setup=await response.json();
@@ -2106,7 +2107,7 @@ async function evaluateSelectedSetup() {
     }
     if(setup.status==='SETUP_CONFIRMED') {
       const retained=registerTriggeredSetup(setup,evaluatedSymbol,evaluatedContract);
-      if(!retained.ok) { state.textContent='ENTRY NOT ADDED · '+retained.reason; state.dataset.state='blocked'; chartSetupLevels=null; renderChartViewport(); return; }
+      if(!retained.ok) { state.textContent='ENTRY NOT ADDED · '+retained.reason; state.dataset.state='blocked'; chartSetupLevels=null; renderChartViewport(true); return; }
       const fixed=retained.row;
       document.querySelector('#setup-entry').textContent='₹'+showNumber(fixed.entry);
       document.querySelector('#setup-sl').textContent='₹'+showNumber(fixed.stopLoss);
@@ -2115,12 +2116,12 @@ async function evaluateSelectedSetup() {
       state.textContent=(fixed.status==='ACTIVE'?'ACTIVE ENTRY RETAINED · ':'PREVIOUS TRIGGER · ')+fixed.strategy+' · '+fixed.contract+' · '+(fixed.status==='ACTIVE'?'MONITORING FIXED SL / TARGET':fixed.status.replaceAll('_',' ')); state.dataset.state=fixed.status==='ACTIVE'?'confirmed':'blocked';
       if(!retained.existing) chartSetupLevels = { entry: Number(setup.entry), stopLoss: Number(setup.stopLoss), target: Number(setup.target) };
       else chartSetupLevels = { entry: Number(fixed.entry), stopLoss: Number(fixed.stopLoss), target: Number(fixed.target) };
-      renderChartViewport();
+      renderChartViewport(true);
     } else {
-      restoreChartSetupLevelsForSelection(); renderChartViewport();
+      restoreChartSetupLevelsForSelection(); renderChartViewport(true);
       state.textContent=setup.status==='WAITING_FOR_OPTION_BREAKOUT'&&Number.isFinite(Number(setup.entryTriggerPrice))?'WAITING FOR OPTION BREAKOUT · TRIGGER ₹'+showNumber(setup.entryTriggerPrice)+' · LIVE TICK WATCH':(setup.status||'NO TRADE')+' · '+(setup.reason||'No confirmed setup'); state.dataset.state='blocked';
     }
-  } catch(error) { setupEvaluationDone=true; setupRetryAfter=Date.now()+15000; restoreChartSetupLevelsForSelection(); renderChartViewport(); state.textContent='NO TRADE · TEMPORARY REQUEST FAILURE · RETRY SCHEDULED'; state.dataset.state='blocked'; }
+  } catch(error) { setupEvaluationDone=true; setupRetryAfter=Date.now()+15000; restoreChartSetupLevelsForSelection(); renderChartViewport(true); state.textContent='NO TRADE · TEMPORARY REQUEST FAILURE · RETRY SCHEDULED'; state.dataset.state='blocked'; }
   finally { setupEvaluationRunning=false; }
 }
 function selectCandidateForEntry(candidate, options={}) {
@@ -2171,7 +2172,7 @@ async function autoSelectDirectionalOption(optionSide) {
     selectedContractSymbol=result.contract.symbol;
     renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
-    setupOptionTrigger=null; setupRetryAfter=0; chartSetupLevels=null; renderChartViewport();
+    setupOptionTrigger=null; setupRetryAfter=0; chartSetupLevels=null; renderChartViewport(true);
     const strikeSelect=document.querySelector('#strike-select');
     if(optionChainRows.some(row=>row.symbol===selectedContractSymbol)) strikeSelect.value=selectedContractSymbol;
     document.querySelector('#option-quantity').textContent=showNumber(result.contract.lotSize,0);
@@ -2216,7 +2217,7 @@ async function selectOptionContract(symbol) {
     renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger = null; setupRetryAfter = 0;
-    chartSetupLevels = null; renderChartViewport();
+    chartSetupLevels = null; renderChartViewport(true);
     setupEvaluationDone = false;
     document.querySelector('#option-quantity').textContent = showNumber(result.contract.lotSize,0);
     document.querySelector('#option-ltp').textContent = 'WAITING FOR LIVE OPTION TICK';
@@ -2336,7 +2337,7 @@ for (const [id, key] of chartIndicatorInputs) {
   input?.addEventListener('change', () => {
     chartIndicatorVisibility[key] = input.checked;
     saveWorkstationState();
-    if (chartCandles.length) renderChartViewport();
+    if (chartCandles.length) renderChartViewport(true);
   });
 }
 

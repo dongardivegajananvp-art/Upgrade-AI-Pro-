@@ -7,6 +7,7 @@ import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSocketSubscr
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
+import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
 import { recordFreshOptionTickForPins } from './option-feed-pin-timeout.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
@@ -84,6 +85,9 @@ let socketLastErrorAt = null;
 let socketReconnectCount = 0;
 let socketCloseCount = 0;
 let socketErrorCount = 0;
+let feedSilenceWatchdogTimer = null;
+let feedSilenceRecoveryAttempts = 0;
+let feedSilenceRecoveryNextAttemptAt = 0;
 
 function sessionFeedReady(now = Date.now()) {
   // Stock F&O rotation is governed only by the NSE session state.
@@ -395,6 +399,65 @@ function asEpochSeconds(value) {
 function isFresh(tick, now = Date.now()) {
   return isFreshFnoTick(tick, now);
 }
+
+function startFeedSilenceWatchdog() {
+  if (feedSilenceWatchdogTimer) return;
+  feedSilenceWatchdogTimer = setInterval(() => {
+    const now = Date.now();
+    if (!isNseRegularSession(now)) {
+      feedSilenceRecoveryAttempts = 0;
+      feedSilenceRecoveryNextAttemptAt = 0;
+      return;
+    }
+    const desired = desiredSocketSubscriptions(now);
+    const freshCount = desired.filter(symbol => isFresh(ticks.get(symbol), now)).length;
+    const pendingCount = pendingSubscriptionSymbols.length + pendingUnsubscriptionSymbols.length;
+    const decision = evaluateFeedSilenceRecovery({
+      sessionOpen: true,
+      socketStatus,
+      transportConnected: socketTransportConnected,
+      desiredCount: desired.length,
+      freshCount,
+      pendingCount,
+      connectedAt: socketConnectedAt,
+      lastTickAt: socketLastTickAt,
+      cooldownUntil: socketRateLimitUntil,
+      nextAttemptAt: feedSilenceRecoveryNextAttemptAt,
+      attempts: feedSilenceRecoveryAttempts,
+      now
+    });
+    if (decision.resetAttempts) {
+      feedSilenceRecoveryAttempts = 0;
+      feedSilenceRecoveryNextAttemptAt = 0;
+      return;
+    }
+    if (!decision.recover) return;
+    if (typeof socket?.close !== 'function') {
+      console.error('[FYERS_DATA] feed-silence recovery unavailable: SDK close method is missing');
+      return;
+    }
+    feedSilenceRecoveryAttempts = decision.nextAttempt;
+    const backoffMs = getFeedSilenceRecoveryBackoffMs(feedSilenceRecoveryAttempts);
+    feedSilenceRecoveryNextAttemptAt = now + backoffMs;
+    console.warn('[FYERS_DATA] connected feed remained silent; requesting one bounded transport recovery:', JSON.stringify({
+      attempt: feedSilenceRecoveryAttempts,
+      maxAttempts: 3,
+      silentForMs: Math.max(0, now - Math.max(Number(socketConnectedAt) || 0, Number(socketLastTickAt) || 0)),
+      desiredCount: desired.length,
+      freshCount,
+      pendingCount,
+      retryNotBefore: new Date(feedSilenceRecoveryNextAttemptAt).toISOString(),
+      providerCooldownBypassed: false
+    }));
+    try {
+      socket.close();
+    } catch (error) {
+      console.error('[FYERS_DATA] feed-silence transport recovery close failed:', safeError(error));
+    }
+  }, 15_000);
+  feedSilenceWatchdogTimer.unref?.();
+}
+
 function acceptedSymbols() {
   return new Set(desiredSocketSubscriptions());
 }
@@ -818,6 +881,7 @@ export function startMarketSocket() {
       socketConnectedAt = Date.now();
       socketLastConnectedAt = new Date(socketConnectedAt).toISOString();
       socketTransportConnected = true;
+      startFeedSilenceWatchdog();
       const subscriptions = desiredSocketSubscriptions();
       const waitMs = Math.max(0, socketRateLimitUntil - Date.now());
       if (waitMs > 0) {

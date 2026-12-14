@@ -109,6 +109,11 @@ function desiredSocketSubscriptions(now = Date.now()) {
   return isNseRegularSession(now) ? buildSocketSubscriptionProjection() : [];
 }
 
+function canSyncSocketSubscriptions() {
+  return Boolean(socket && socketTransportConnected &&
+    ['CONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketStatus));
+}
+
 function pruneSocketSymbolState() {
   const allowed = [...universe.map(item => item.symbol), selectedOptionSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
   pruneSymbolMap(ticks, allowed, 300);
@@ -574,7 +579,7 @@ function applyFnoRotation(advance = false) {
   const ready = isNseRegularSession();
   if (!ready) {
     activeFnoSymbols = [];
-    if (socket && socketStatus === 'CONNECTED') {
+    if (canSyncSocketSubscriptions()) {
       try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'nse-session-not-ready'); }
       catch (error) {
         lastError = safeError(error);
@@ -590,7 +595,7 @@ function applyFnoRotation(advance = false) {
   const next=nextSlice(nextIndex);
   if (!next.length) {
     activeFnoSymbols = [];
-    if (socket && socketStatus === 'CONNECTED') {
+    if (canSyncSocketSubscriptions()) {
       try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'empty-fno-universe'); }
       catch (error) {
         lastError = safeError(error);
@@ -600,7 +605,7 @@ function applyFnoRotation(advance = false) {
     }
     return;
   }
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try {
       const leaderboard=buildRollingFnoLeaderboard({universe,ticks,now:Date.now(),slotCount:MAX_UNDERLYING_SLOTS,rotationIntervalMs:ROTATION_INTERVAL_MS,limit:5});
       const nextPinned=getFreshTopGainerSymbols(leaderboard,5);
@@ -773,7 +778,7 @@ export function releaseSetupEvaluationSymbols(key) {
   if(current.refCount>1) setupEvaluationPins.set(id,{...current,refCount:current.refCount-1});
   else setupEvaluationPins.delete(id);
   pruneSocketSymbolState();
-  if(socket&&socketStatus==='CONNECTED') {
+  if(canSyncSocketSubscriptions()) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(),'setup-evaluation-feed-release'); }
     catch(error) { console.warn('[FYERS_DATA] setup evaluation feed pin release sync failed:',safeError(error)); }
   }
@@ -792,7 +797,7 @@ export function setActiveTradeOptionSymbols(symbols = []) {
     return { status:'REJECTED', reason:'FYERS 100-symbol socket capacity would be exceeded; no setup was retained without live exit monitoring', desiredCount };
   }
   pruneSocketSymbolState();
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'active-trade-option-pins'); }
     catch (error) {
       activeTradeOptionSymbols = previous;
@@ -821,7 +826,7 @@ export function setSelectedOptionSymbol(symbol) {
   selectedOptionSymbol = next;
   pruneSocketSymbolState();
   optionFirstTickLoggedFor = null;
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try {
       syncSocketSubscriptions(desiredSocketSubscriptions(), 'selected-option-change');
     } catch (error) {

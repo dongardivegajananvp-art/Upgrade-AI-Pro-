@@ -19,3 +19,19 @@ export function isPremarketBootstrapWindow(now = Date.now()) {
 export function shouldStartFyersSocket(now = Date.now()) {
   return isPremarketBootstrapWindow(now) || isNseRegularSession(now);
 }
+
+export function shouldAttemptPremarketBootstrap({
+  now = Date.now(),
+  safetyReady = false,
+  tokenStored = false,
+  masterCurrent = false,
+  loadInFlight = false,
+  retryAt = 0,
+  socketStatus = 'NOT_STARTED',
+  socketBackoffActive = false
+} = {}) {
+  if (!isPremarketBootstrapWindow(now) || !safetyReady || !tokenStored) return false;
+  if (loadInFlight || Number(now) < Number(retryAt || 0) || socketBackoffActive) return false;
+  if (!masterCurrent) return true;
+  return !['CONNECTING', 'CONNECTED'].includes(String(socketStatus));
+}

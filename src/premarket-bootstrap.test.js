@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isPremarketBootstrapWindow } from './premarket-bootstrap.js';
-import { shouldStartFyersSocket } from './premarket-bootstrap.js';
+import { shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './premarket-bootstrap.js';
 
 function istTimestamp(day, hour, minute, second = 0) {
   // day is a UTC calendar date; subtract the IST offset to obtain epoch ms.
@@ -23,6 +23,42 @@ test('FYERS socket starts only during pre-market or regular NSE session', () => 
   assert.equal(shouldStartFyersSocket(istTimestamp(14, 15, 30)), false);
   assert.equal(shouldStartFyersSocket(istTimestamp(14, 17, 0)), false);
   assert.equal(shouldStartFyersSocket(istTimestamp(19, 8, 45)), false);
+});
+
+test('pre-market scheduler starts a missing socket even when the official master is already current', () => {
+  const now = istTimestamp(14, 8, 45);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:true,
+    socketStatus:'NOT_STARTED'
+  }), true);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:true,
+    socketStatus:'DISCONNECTED'
+  }), true);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:true,
+    socketStatus:'CONNECTING'
+  }), false);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:true,
+    socketStatus:'CONNECTED'
+  }), false);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:false,
+    loadInFlight:true, socketStatus:'NOT_STARTED'
+  }), false);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:true, tokenStored:true, masterCurrent:true,
+    socketStatus:'DISCONNECTED', socketBackoffActive:true
+  }), false);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now, safetyReady:false, tokenStored:true, masterCurrent:true,
+    socketStatus:'NOT_STARTED'
+  }), false);
+  assert.equal(shouldAttemptPremarketBootstrap({
+    now:istTimestamp(14, 10, 0), safetyReady:true, tokenStored:true,
+    masterCurrent:true, socketStatus:'NOT_STARTED'
+  }), false);
 });
 
 test('pre-market warmup does not run on Saturday or Sunday', () => {

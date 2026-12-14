@@ -1736,7 +1736,7 @@ function renderChartViewportNow() {
     if(pinchState&&pointers.size>=2){
       const points=[...pointers.values()];
       const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);
-      const factor=distance/Math.max(1,pinchState.distance);
+      const factor=clamp(distance/Math.max(1,pinchState.distance),.65,1.6);
       const centerX=(points[0].x+points[1].x)/2;
       const requested=pinchState.startZoom*factor;
       clearGestureTransform();
@@ -1749,7 +1749,8 @@ function renderChartViewportNow() {
       const point=event&&pointers.get(event.pointerId)||[...pointers.values()][0];
       const dx=point.x-dragState.startX,dy=point.y-dragState.startY;
       if(dragState.axis){
-        chartPriceZoom=clamp(dragState.startPriceZoom*Math.exp(-dy*.008),.5,20);
+        const factor=clamp(Math.exp(-dy*.008),.7,1.4);
+        chartPriceZoom=clamp(dragState.startPriceZoom*factor,.5,20);
       }else{
         const candleShift=dx/Math.max(1,dragState.bounds.width)*1200/dragState.xStep;
         chartPan=clamp(dragState.startPan+candleShift,0,candles.length-visible.length);

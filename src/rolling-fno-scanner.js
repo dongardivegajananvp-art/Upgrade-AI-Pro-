@@ -187,6 +187,12 @@ export function getFnoScanSliceKey(activeSymbols) {
   return Array.isArray(activeSymbols) ? activeSymbols.filter(Boolean).join('|') : '';
 }
 
+// A retryable final-slot failure is still unfinished work. Do not mark the
+// slice complete while its last symbol is waiting for a fresh tick or REST retry.
+export function isFnoScanSliceComplete(cursor, scanLimit, retryPending = false) {
+  return Number(cursor) >= Number(scanLimit) && retryPending !== true;
+}
+
 export function shouldResetFnoScanCursor(previousRotation, nextRotation, previousSliceKey, nextSliceKey) {
   return previousRotation !== nextRotation || previousSliceKey !== nextSliceKey;
 }

@@ -30,6 +30,6 @@ test('chart viewport state is saved after wheel, pinch, drag and reset gestures'
 });
 
 test('service worker fetches the versioned preference module in its shell cache', () => {
-  assert.match(worker, /upgrade-ai-pro-shell-v49/);
+  assert.match(worker, /upgrade-ai-pro-shell-v50/);
   assert.ok(worker.includes('/workstation-state.js'));
 });

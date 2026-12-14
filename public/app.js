@@ -1740,6 +1740,9 @@ function renderChartViewportNow() {
       const centerX=(points[0].x+points[1].x)/2;
       const requested=pinchState.startZoom*factor;
       clearGestureTransform();
+      // A user-anchored pinch must release LIVE FOLLOW before committing; otherwise
+      // renderChartViewportNow() forces chartPan back to zero and discards the focal anchor.
+      chartFollowLive=false;
       pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
       zoomAt(requested,centerX);
       saveWorkstationState();

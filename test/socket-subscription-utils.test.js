@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
     removed: ['A'], added: ['C']
   });
+});
+
+test('subscription capacity counts unique symbols and never exceeds the Standard 100-symbol cap', () => {
+  assert.equal(isWithinSocketSubscriptionLimit(Array.from({length:100},(_,i)=>'NSE:SYM'+i)), true);
+  assert.equal(isWithinSocketSubscriptionLimit([...Array.from({length:100},(_,i)=>'NSE:SYM'+i),'NSE:EXTRA']), false);
+  assert.equal(isWithinSocketSubscriptionLimit(['NSE:A','NSE:A','NSE:B'], 2), true);
+  assert.equal(isWithinSocketSubscriptionLimit(['NSE:A','NSE:B','NSE:C'], 2), false);
 });
 
 test('subscription batches are bounded, ordered, and de-duplicated', () => {

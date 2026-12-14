@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -14,9 +14,9 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-// Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
-// Six verified indices + twenty rotating F&O symbols + five pinned gainers +
-// selected underlying/option stay comfortably below the Standard 100-symbol ceiling.
+// Keep the rolling F&O slice small and enforce the account-wide 100-symbol cap
+// across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
+// paper-position option feeds. NSE-only: no index subscriptions are allocated.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks use one guarded REST slot per minute. Hold the
 // 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
@@ -94,13 +94,24 @@ function sessionFeedReady(now = Date.now()) {
   return isNseRegularSession(now);
 }
 
-function desiredSocketSubscriptions(now = Date.now()) {
-  const sessionOpen=isNseRegularSession(now);
+function buildSocketSubscriptionProjection({
+  underlyingSymbol = selectedUnderlyingSymbol,
+  optionSymbol = selectedOptionSymbol
+} = {}) {
   const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
   return [...new Set([
-    ...(sessionOpen ? [...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,...setupSymbols] : []),
-    ...(sessionOpen ? activeTradeOptionSymbols : [])
+    ...activeFnoSymbols,...pinnedTopGainerSymbols,underlyingSymbol,optionSymbol,
+    ...setupSymbols,...activeTradeOptionSymbols
   ].filter(Boolean))];
+}
+
+function desiredSocketSubscriptions(now = Date.now()) {
+  return isNseRegularSession(now) ? buildSocketSubscriptionProjection() : [];
+}
+
+function canSyncSocketSubscriptions() {
+  return Boolean(socket && socketTransportConnected &&
+    ['CONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketStatus));
 }
 
 function pruneSocketSymbolState() {
@@ -222,6 +233,22 @@ function scheduleSubscriptionFlush(delay = 0) {
 
 function syncSocketSubscriptions(desiredSymbols, reason = 'unspecified') {
   const desired = [...new Set(desiredSymbols)];
+  if (!isWithinSocketSubscriptionLimit(desired, 100)) {
+    socketStatus = 'SUBSCRIPTION_LIMIT_BLOCKED';
+    lastError = 'Desired FYERS subscription set exceeds the 100-symbol Standard plan limit';
+    console.error('[FYERS_DATA] subscription capacity blocked:', JSON.stringify({
+      reason, desiredCount:desired.length, symbolLimit:100,
+      activeFnoCount:activeFnoSymbols.length,
+      pinnedTopGainerCount:pinnedTopGainerSymbols.length,
+      activeTradeOptionCount:activeTradeOptionSymbols.length,
+      setupPinCount:setupEvaluationPins.size
+    }));
+    return false;
+  }
+  if (socketStatus === 'SUBSCRIPTION_LIMIT_BLOCKED' && socketTransportConnected) {
+    socketStatus = 'CONNECTED';
+    lastError = null;
+  }
   const known = [
     ...socketSdkRequestedSymbols,
     ...pendingSubscriptionSet,
@@ -552,7 +579,7 @@ function applyFnoRotation(advance = false) {
   const ready = isNseRegularSession();
   if (!ready) {
     activeFnoSymbols = [];
-    if (socket && socketStatus === 'CONNECTED') {
+    if (canSyncSocketSubscriptions()) {
       try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'nse-session-not-ready'); }
       catch (error) {
         lastError = safeError(error);
@@ -568,7 +595,7 @@ function applyFnoRotation(advance = false) {
   const next=nextSlice(nextIndex);
   if (!next.length) {
     activeFnoSymbols = [];
-    if (socket && socketStatus === 'CONNECTED') {
+    if (canSyncSocketSubscriptions()) {
       try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'empty-fno-universe'); }
       catch (error) {
         lastError = safeError(error);
@@ -578,7 +605,7 @@ function applyFnoRotation(advance = false) {
     }
     return;
   }
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try {
       const leaderboard=buildRollingFnoLeaderboard({universe,ticks,now:Date.now(),slotCount:MAX_UNDERLYING_SLOTS,rotationIntervalMs:ROTATION_INTERVAL_MS,limit:5});
       const nextPinned=getFreshTopGainerSymbols(leaderboard,5);
@@ -670,7 +697,18 @@ export function setSelectedUnderlyingSymbol(symbol) {
   if (next === selectedUnderlyingSymbol) return { status: 'UNCHANGED', symbol: next };
   const previousUnderlying = selectedUnderlyingSymbol;
   const previousOption = selectedOptionSymbol;
-  selectedOptionSymbol = resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next, selectedOptionSymbol);
+  const nextOption = resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next, selectedOptionSymbol);
+  const projected = buildSocketSubscriptionProjection({underlyingSymbol:next,optionSymbol:nextOption});
+  if (!isWithinSocketSubscriptionLimit(projected, 100)) {
+    return {
+      status:'SUBSCRIPTION_LIMIT_BLOCKED',
+      symbol:previousUnderlying,
+      reason:'FYERS 100-symbol socket capacity would be exceeded; selected underlying was not changed',
+      desiredCount:projected.length,
+      symbolLimit:100
+    };
+  }
+  selectedOptionSymbol = nextOption;
   if (previousOption && !selectedOptionSymbol) {
     optionFirstTickLoggedFor = null;
     optionSubscriptionRequestedAt = null;
@@ -740,7 +778,7 @@ export function releaseSetupEvaluationSymbols(key) {
   if(current.refCount>1) setupEvaluationPins.set(id,{...current,refCount:current.refCount-1});
   else setupEvaluationPins.delete(id);
   pruneSocketSymbolState();
-  if(socket&&socketStatus==='CONNECTED') {
+  if(canSyncSocketSubscriptions()) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(),'setup-evaluation-feed-release'); }
     catch(error) { console.warn('[FYERS_DATA] setup evaluation feed pin release sync failed:',safeError(error)); }
   }
@@ -759,7 +797,7 @@ export function setActiveTradeOptionSymbols(symbols = []) {
     return { status:'REJECTED', reason:'FYERS 100-symbol socket capacity would be exceeded; no setup was retained without live exit monitoring', desiredCount };
   }
   pruneSocketSymbolState();
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try { syncSocketSubscriptions(desiredSocketSubscriptions(), 'active-trade-option-pins'); }
     catch (error) {
       activeTradeOptionSymbols = previous;
@@ -775,10 +813,20 @@ export function setSelectedOptionSymbol(symbol) {
   if (next === selectedOptionSymbol) {
     return { status: optionSubscriptionStatus, symbol: next, reason: optionSubscriptionError };
   }
+  const projected = buildSocketSubscriptionProjection({optionSymbol:next});
+  if (!isWithinSocketSubscriptionLimit(projected, 100)) {
+    return {
+      status:'SUBSCRIPTION_LIMIT_BLOCKED',
+      symbol:selectedOptionSymbol,
+      reason:'FYERS 100-symbol socket capacity would be exceeded; selected option was not changed',
+      desiredCount:projected.length,
+      symbolLimit:100
+    };
+  }
   selectedOptionSymbol = next;
   pruneSocketSymbolState();
   optionFirstTickLoggedFor = null;
-  if (socket && socketStatus === 'CONNECTED') {
+  if (canSyncSocketSubscriptions()) {
     try {
       syncSocketSubscriptions(desiredSocketSubscriptions(), 'selected-option-change');
     } catch (error) {

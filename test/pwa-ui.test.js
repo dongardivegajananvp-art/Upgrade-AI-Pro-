@@ -800,3 +800,13 @@ test('paper journal is restricted to current NSE-session trades and realized rup
   assert.doesNotMatch(app,/RISK ₹'.*REWARD ₹'.*RR 1:/);
   assert.doesNotMatch(app,/for\(const trade of \[\.\.\.journal\.trades\]\.reverse\(\)\)/);
 });
+
+
+test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
+  assert.match(app,/function syncRetainedSetupLevelsToHeader\(\)/);
+  assert.match(app,/const fixed=restoreChartSetupLevelsForSelection\(\)/);
+  assert.match(app,/\['setup-entry',fixed\?\.entry\],\['setup-sl',fixed\?\.stopLoss\],\['setup-target',fixed\?\.target\]/);
+  assert.match(app,/rr\.textContent=fixed\?'1:'\+showNumber\(fixed\.rr,2\):'—'/);
+  assert.match(app,/syncRetainedSetupLevelsToHeader\(\);\s*renderOptionSetupLevels\(\)/);
+  assert.match(app,/ACTIVE SETUP RETAINED · '\+fixed\.strategy\+' · '\+fixed\.contract\+' · FIXED LEVELS/);
+});

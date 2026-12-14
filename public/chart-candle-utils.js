@@ -32,3 +32,29 @@ export function mergeCompletedChartCandles(existing = [], incoming = [], {
   const limit = Math.max(1, Math.floor(Number(maxCandles) || 2000));
   return [...byTime.values()].sort((a, b) => a.time - b.time).slice(-limit);
 }
+
+// Keep isolated provider outliers from flattening the visible price action.
+// This affects chart framing only; raw candles and all trading gates stay unchanged.
+export function getRobustChartPriceRange(candles = [], extraLevels = []) {
+  const prices = [];
+  for (const candle of Array.isArray(candles) ? candles : []) {
+    const open = Number(candle?.open), high = Number(candle?.high);
+    const low = Number(candle?.low), close = Number(candle?.close);
+    if (![open, high, low, close].every(value => Number.isFinite(value) && value > 0)) continue;
+    if (high < Math.max(open, close, low) || low > Math.min(open, close) || high < low) continue;
+    prices.push(low, high, close);
+  }
+  for (const level of Array.isArray(extraLevels) ? extraLevels : []) {
+    const value = Number(level);
+    if (Number.isFinite(value) && value > 0) prices.push(value);
+  }
+  if (!prices.length) return null;
+  prices.sort((a, b) => a - b);
+  if (prices.length < 30) return { min: prices[0], max: prices[prices.length - 1] };
+  const lowIndex = Math.floor((prices.length - 1) * 0.02);
+  const highIndex = Math.ceil((prices.length - 1) * 0.98);
+  const min = prices[lowIndex], max = prices[highIndex];
+  return Number.isFinite(min) && Number.isFinite(max) && max > min
+    ? { min, max }
+    : { min: prices[0], max: prices[prices.length - 1] };
+}

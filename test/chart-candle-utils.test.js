@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles } from '../public/chart-candle-utils.js';
+import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
 
 const candle = (time, close, volume = 10) => ({
   time, open: close - 1, high: close + 1, low: close - 2, close, volume
@@ -53,4 +53,17 @@ test('chart candle merge rejects internally inconsistent OHLC ranges', () => {
     { intervalSeconds: 300, now: 1800_000 }
   );
   assert.deepEqual(merged.map(row => row.time), [300]);
+});
+
+
+test('chart autoscale ignores isolated extreme wicks while preserving ordinary visible price range', () => {
+  const rows = Array.from({length: 75}, (_, index) => candle(index * 300 + 300, 160 + (index % 5) * 0.2));
+  rows[12] = { ...rows[12], high: 6274.94, low: 0.01 };
+  const range = getRobustChartPriceRange(rows);
+  assert.ok(range.max < 162);
+  assert.ok(range.min >= 158);
+});
+
+test('chart autoscale includes fixed option levels and handles short series without trimming', () => {
+  assert.deepEqual(getRobustChartPriceRange([candle(300, 100), candle(600, 101)], [90, 115]), { min: 90, max: 115 });
 });

@@ -7,7 +7,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from './chart-candle-utils.js';
-import { calculatePaperAnalytics, calculatePaperTradeAmounts, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
+import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
   try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
@@ -423,20 +423,28 @@ function renderPaperJournal(){
  const allTrades=Array.isArray(journal.trades)?journal.trades:[];
  const sessionDate=getNseSessionDate();
  const trades=filterPaperTradesForNseSession(allTrades,sessionDate);
- const closed=trades.filter(trade=>trade.status!=='OPEN'&&Number.isFinite(Number(trade.pnlPoints)));
- const netPnlAmount=closed.reduce((sum,trade)=>sum+(calculatePaperTradeAmounts(trade).pnlAmount||0),0);
- const openCount=trades.filter(trade=>trade.status==='OPEN').length;
+ const summary=calculatePaperJournalSessionSummary(allTrades,activeSetups,sessionDate);
  const stats=document.createElement('div');
- stats.textContent=sessionDate+' · TODAY’S TRADES '+trades.length+' · OPEN '+openCount+' · CLOSED '+closed.length+' · NET P&L ₹'+showNumber(netPnlAmount,2);
- stats.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';
+ stats.textContent=sessionDate+' · TRADES '+summary.totalTrades+' · RUNNING '+summary.openTrades+' · CLOSED '+summary.closedTrades+
+  ' · REALIZED ₹'+showNumber(summary.realizedPnl,2)+' · LIVE ₹'+showNumber(summary.unrealizedPnl,2)+
+  ' · TOTAL '+(summary.complete?'':'PARTIAL · ')+ '₹'+showNumber(summary.totalKnownPnl,2)+
+  (summary.unpricedOpenCount?' · '+summary.unpricedOpenCount+' POSITION(S) WAITING FOR FRESH QUOTE':'');
+ stats.style.cssText='font-size:11px;line-height:1.9;color:#9fb1c9;';
  panel.append(stats);
  const note=document.createElement('div');note.textContent='ONLY TODAY’S PAPER TRADES ARE SHOWN · REALIZED P&L USES THE RECORDED OPTION CONTRACT QUANTITY. OLDER SAVED TRADES REMAIN IN DURABLE HISTORY BUT ARE HIDDEN HERE.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
  if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED TODAY';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
  for(const trade of [...trades].reverse()){
   const money=calculatePaperTradeAmounts(trade);
   const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:7px 0;font-size:10px;line-height:1.7;';
-  const pnl=money.pnlAmount===null?'OPEN · P&L PENDING':'P&L ₹'+showNumber(money.pnlAmount,2);
-  row.textContent=trade.underlying+' · '+trade.contract+' · '+trade.status.replaceAll('_',' ')+' · '+pnl;
+  const setup=activeSetups.find(item=>String(item?.id)===String(trade.setupId));
+  const mark=Number(setup?.lastObservedPrice),observedAt=Date.parse(setup?.lastObservedAt||'');
+  const freshMark=trade.status==='OPEN'&&setup?.feedStatus==='FRESH'&&Number.isFinite(mark)&&mark>0&&Number.isFinite(observedAt)&&Date.now()-observedAt>=0&&Date.now()-observedAt<=10_000;
+  const livePnl=freshMark?Number(((mark-Number(trade.entryPrice))*money.quantity).toFixed(2)):null;
+  const pnl=trade.status==='OPEN'?(freshMark?'RUNNING · LIVE ₹'+showNumber(mark)+' · UNREALIZED '+(livePnl>=0?'+':'-')+'₹'+showNumber(Math.abs(livePnl),2):'RUNNING · WAITING FOR FRESH QUOTE · P&L UNAVAILABLE'):'CLOSED · REALIZED P&L ₹'+showNumber(money.pnlAmount,2);
+  row.textContent=trade.underlying+' · '+trade.contract+' · '+(trade.status==='OPEN'?'RUNNING PAPER TRADE':trade.status.replaceAll('_',' '))+
+   ' · ENTRY ₹'+showNumber(trade.entryPrice)+' · SL ₹'+showNumber(trade.stopLoss)+' · TARGET ₹'+showNumber(trade.target)+
+   ' · RR 1:'+showNumber(money.rr,2)+' · '+pnl;
+  row.dataset.tradeStatus=trade.status==='OPEN'?'running':'closed';
   panel.append(row);
  }
 }
@@ -906,7 +914,7 @@ function startStatusPolling() {
   if (refreshTimer || document.hidden) return;
   stopBackgroundHeartbeat();
   void refresh();
-  refreshTimer = setInterval(refresh, 2000);
+  refreshTimer = setInterval(refresh, 5000);
 }
 function stopStatusPolling() {
   if (!refreshTimer) return;
@@ -1706,6 +1714,9 @@ function renderChartViewportNow() {
     }else { zoomAt(chartZoom*factor,event.clientX); saveWorkstationState(); }
   },{passive:false});
   const pointers=new Map();
+  const chartVisuals=()=>[...area.querySelectorAll('svg')];
+  const applyGestureTransform=value=>{for(const visual of chartVisuals()){visual.style.transform=value;visual.style.transformOrigin='center center';}};
+  const clearGestureTransform=()=>{for(const visual of chartVisuals()){visual.style.transform='';visual.style.transformOrigin='';}};
   let dragState=null,pinchState=null;
   const finishGesture=(event)=>{
     if(!chartGestureActive)return;
@@ -1716,7 +1727,7 @@ function renderChartViewportNow() {
       pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
     }
     if(event?.type==='pointercancel'||event?.type==='lostpointercapture'){
-      svg.style.transform='';
+      clearGestureTransform();
       pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
       renderChartViewport();
       return;
@@ -1727,7 +1738,7 @@ function renderChartViewportNow() {
       const factor=distance/Math.max(1,pinchState.distance);
       const centerX=(points[0].x+points[1].x)/2;
       const requested=pinchState.startZoom*factor;
-      svg.style.transform='';
+      clearGestureTransform();
       pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
       zoomAt(requested,centerX);
       saveWorkstationState();
@@ -1743,7 +1754,7 @@ function renderChartViewportNow() {
         chartPan=clamp(dragState.startPan+candleShift,0,candles.length-visible.length);
       }
     }
-    svg.style.transform='';
+    clearGestureTransform();
     pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
     renderChartViewport(); saveWorkstationState();
   };
@@ -1779,12 +1790,11 @@ function renderChartViewportNow() {
       const points=[...pointers.values()];
       const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);
       const factor=clamp(distance/Math.max(1,pinchState.distance),.65,1.6);
-      svg.style.transform='scale('+factor+')';
-      svg.style.transformOrigin='center center';
+      applyGestureTransform('scale('+factor+')');
     }else if(dragState){
       const dx=event.clientX-dragState.startX,dy=event.clientY-dragState.startY;
       if(Math.abs(dx)>6 && !dragState.axis) chartFollowLive=false;
-      svg.style.transform=dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':'translateX('+dx+'px)';
+      applyGestureTransform(dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':'translateX('+dx+'px)');
     }
   });
   area.addEventListener('pointerup',finishGesture);

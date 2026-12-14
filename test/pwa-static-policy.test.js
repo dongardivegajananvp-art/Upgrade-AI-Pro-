@@ -27,7 +27,7 @@ test('frontend pauses full polling while hidden but keeps an authenticated light
   assert.match(app,/if \(refreshTimer \|\| document\.hidden\) return/);
   assert.match(app,/if \(document\.hidden\) \{\s*stopStatusPolling\(\);\s*startBackgroundHeartbeat\(\);/);
   assert.match(app,/else \{\s*stopBackgroundHeartbeat\(\);\s*startStatusPolling\(\);/);
-  assert.match(app,/refreshTimer = setInterval\(refresh, 2000\)/);
+  assert.match(app,/refreshTimer = setInterval\(refresh, 5000\)/);
   assert.match(app,/setInterval\(backgroundHeartbeat, 5 \* 60 \* 1000\)/);
   assert.match(app,/fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
 });

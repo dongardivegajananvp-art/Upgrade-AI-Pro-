@@ -62,3 +62,30 @@ export function calculatePaperAnalytics(trades=[]) {
     strategies:byStrategy
   };
 }
+
+
+export function calculatePaperJournalSessionSummary(trades=[], activeSetups=[], sessionDate=getNseSessionDate()) {
+  const rows=filterPaperTradesForNseSession(trades,sessionDate);
+  const closed=rows.filter(row=>row.status!=='OPEN'&&row.pnlPoints!==null&&row.pnlPoints!==undefined&&row.pnlPoints!==''&&Number.isFinite(Number(row.pnlPoints)));
+  const open=rows.filter(row=>row.status==='OPEN');
+  const realizedPnl=Number(closed.reduce((sum,row)=>sum+(calculatePaperTradeAmounts(row).pnlAmount||0),0).toFixed(2));
+  const setupById=new Map((Array.isArray(activeSetups)?activeSetups:[]).filter(Boolean).map(row=>[String(row.id),row]));
+  let unrealizedPnl=0, markedOpenCount=0;
+  for(const trade of open) {
+    const setup=setupById.get(String(trade.setupId));
+    const mark=Number(setup?.lastObservedPrice);
+    const observedAt=Date.parse(setup?.lastObservedAt||'');
+    const fresh=setup?.feedStatus==='FRESH'&&Number.isFinite(mark)&&mark>0&&Number.isFinite(observedAt)&&Date.now()-observedAt>=0&&Date.now()-observedAt<=10_000;
+    if(!fresh) continue;
+    unrealizedPnl+=(mark-Number(trade.entryPrice))*Math.max(1,Number(trade.quantity)||1);
+    markedOpenCount++;
+  }
+  unrealizedPnl=Number(unrealizedPnl.toFixed(2));
+  const unpricedOpenCount=open.length-markedOpenCount;
+  return {
+    sessionDate, trades:rows, totalTrades:rows.length, openTrades:open.length,
+    closedTrades:closed.length, realizedPnl, unrealizedPnl,
+    totalKnownPnl:Number((realizedPnl+unrealizedPnl).toFixed(2)),
+    markedOpenCount, unpricedOpenCount, complete:unpricedOpenCount===0
+  };
+}

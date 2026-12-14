@@ -386,6 +386,24 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   return 120_000;
 }
 
+// When a coalesced queued request is promoted to a higher-priority caller,
+// extend its queue deadline to the promoted class' allowance. Keep its original
+// enqueue time so the request does not gain an artificial fresh TTL.
+export function promoteRestQueueJob(existing, priority, source = '') {
+  if (!existing || typeof existing !== 'object') return existing;
+  const nextPriority=Number(priority)||0;
+  if (nextPriority<=Number(existing.priority||0)) return existing;
+  return {
+    ...existing,
+    priority:nextPriority,
+    source:String(source||existing.source||'UNCLASSIFIED'),
+    maxQueueAgeMs:Math.max(
+      Math.max(0,Number(existing.maxQueueAgeMs)||0),
+      getRestQueueMaxAgeMs(nextPriority,source)
+    )
+  };
+}
+
 export function isRestQueueExpired(enqueuedAt, now = Date.now(), maxAgeMs = 0) {
   const queuedAt = Number(enqueuedAt);
   const current = Number(now);

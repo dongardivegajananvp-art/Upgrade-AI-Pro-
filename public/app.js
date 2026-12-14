@@ -1360,7 +1360,6 @@ function ensureChartControls(area) {
     panOlder.setAttribute('aria-label', 'Pan to older candles');
     const panNewer = makeButton('NEWER →', 'Pan horizontally to newer candles', () => { const visibleCount = Math.max(8, Math.ceil(chartCandles.length / Math.max(1, chartZoom))); chartFollowLive = false; chartPan = Math.max(0, chartPan - Math.max(1, Math.round(visibleCount * .25))); renderChartViewport(); saveWorkstationState(); });
     panNewer.setAttribute('aria-label', 'Pan to newer candles');
-    zoomIn.setAttribute('aria-label', 'Zoom in');
     const follow = makeButton('LIVE FOLLOW · ON', 'Keep the latest verified FYERS candle in view', () => {
       chartFollowLive = !chartFollowLive;
       if (chartFollowLive) chartPan = 0;

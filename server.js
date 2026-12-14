@@ -23,7 +23,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -310,7 +310,7 @@ function startFnoStrategyScanner() {
       publishDurableEntryCandidates();
       return;
     }
-    if (fnoStrategyScanCursor>=scanLimit) {
+    if (isFnoScanSliceComplete(fnoStrategyScanCursor,scanLimit,retryPendingActive)) {
       fnoStrategyScanStats.status='SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION';
       fnoStrategyScanStats.lastReason='All history-scan slots for the active WebSocket slice are consumed; waiting for the next official 20-symbol rotation';
       return;

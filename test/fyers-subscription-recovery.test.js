@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol } from '../src/socket-subscription-utils.js';
 
-test('FYERS auto-reconnect with unchanged symbols sends no duplicate subscriptions', () => {
+test('unchanged symbols are not duplicated while the same transport remains connected', () => {
   const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
   assert.deepEqual(getSocketSubscriptionDelta(current, current), { removed: [], added: [] });
 });
@@ -77,6 +77,25 @@ test('changing selected underlying atomically clears the prior option; unchanged
   assert.equal(resolveSelectedOptionOnUnderlyingChange(null,'NSE:ABB-EQ',null), null);
 });
 
+
+test('transport close invalidates old SDK sends and reconnect queues every currently desired symbol', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const closeStart = socketSource.indexOf("socket.on('close'");
+  const closeEnd = socketSource.indexOf("\n    });", closeStart);
+  assert.ok(closeStart >= 0 && closeEnd > closeStart, 'socket close handler must be present');
+  const handler = socketSource.slice(closeStart, closeEnd);
+  assert.match(handler, /socketSdkRequestedSymbols\.clear\(\)/);
+  assert.match(handler, /pendingSubscriptionSymbols = \[\]/);
+  assert.match(handler, /pendingSubscriptionSet\.clear\(\)/);
+  assert.match(handler, /pendingUnsubscriptionSymbols = \[\]/);
+  assert.match(handler, /pendingUnsubscriptionSet\.clear\(\)/);
+  assert.match(handler, /lastSentSubscriptionOperation = null/);
+  assert.match(handler, /resubscribeRequired:true/);
+
+  const desired = ['NSE:SBIN-EQ','NSE:TCS-EQ','NSE:INFY-EQ','NSE:SBIN26DEC1000CE'];
+  const reconnectDelta = getSocketSubscriptionDelta([], desired);
+  assert.deepEqual(reconnectDelta, { removed:[], added:desired });
+});
 
 test('1015 recovery is timer-driven on a still-connected socket and requeues the rejected batch', async () => {
   const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');

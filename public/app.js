@@ -62,6 +62,27 @@ let refreshRunning = false;
 let chartRestoredFromCache = false;
 const TOP_GAINERS_SNAPSHOT_KEY = 'upgrade-ai-pro:last-session-top5:v1';
 const CHART_SNAPSHOT_KEY = 'upgrade-ai-pro:last-verified-chart:v1';
+const CHART_SYMBOL_CACHE_PREFIX = 'upgrade-ai-pro:verified-chart:';
+const CHART_SYMBOL_CACHE_INDEX = 'upgrade-ai-pro:verified-chart-index:v1';
+function readSymbolChartSnapshot(symbol, interval=chartInterval) {
+  try {
+    const raw = localStorage.getItem(CHART_SYMBOL_CACHE_PREFIX + encodeURIComponent(symbol) + ':' + interval);
+    const snapshot = normalizeChartSnapshot(JSON.parse(raw || 'null'));
+    return snapshot && snapshot.symbol === symbol && snapshot.interval === interval ? snapshot : null;
+  } catch { return null; }
+}
+function writeSymbolChartSnapshot(snapshot) {
+  if (!snapshot?.symbol || !snapshot?.interval) return;
+  try {
+    const key = CHART_SYMBOL_CACHE_PREFIX + encodeURIComponent(snapshot.symbol) + ':' + snapshot.interval;
+    const storedIndex = JSON.parse(localStorage.getItem(CHART_SYMBOL_CACHE_INDEX) || '[]');
+    const index = Array.isArray(storedIndex) ? storedIndex : [];
+    const next = [key, ...index.filter(item => item !== key)].slice(0, 5);
+    for (const oldKey of index) if (!next.includes(oldKey)) localStorage.removeItem(oldKey);
+    localStorage.setItem(key, JSON.stringify(snapshot));
+    localStorage.setItem(CHART_SYMBOL_CACHE_INDEX, JSON.stringify(next));
+  } catch {}
+}
 const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
@@ -1108,7 +1129,8 @@ async function ensureResearchContext(symbol) {
 async function selectSymbol(symbol, livePrice = null) {
   if (!symbol) return;
   if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return;
-  const keepCachedChart = chartRestoredFromCache && symbol === selectedSymbol && chartViewMode === 'UNDERLYING' && chartCandles.length > 0;
+  const cachedSelectionChart = readSymbolChartSnapshot(symbol, chartInterval);
+  const keepCachedChart = Boolean(cachedSelectionChart?.candles?.length);
   chartViewGeneration++;chartViewMode='UNDERLYING';chartViewSymbol=null;
   // A persisted chart is display-only. Selecting that same symbol must still
   // fetch current verified FYERS history; never let a cache hit suppress reload.
@@ -1122,7 +1144,18 @@ async function selectSymbol(symbol, livePrice = null) {
   selectedUnderlyingPrice = null;
   researchContextReadySymbol = null;
   researchContextRetryAt = 0;
-  chartRestoredFromCache = false;
+  chartRestoredFromCache = keepCachedChart;
+  if (keepCachedChart) {
+    chartCandles = cachedSelectionChart.candles.slice();
+    chartLiveCandle = null;
+    chartZoom = Math.max(1, chartCandles.length / 75);
+    chartPan = 0;
+    chartPriceZoom = 1;
+    chartFollowLive = true;
+  } else {
+    chartCandles = [];
+    chartLiveCandle = null;
+  }
   resetChartViewport();
   setupOptionTrigger = null; setupRetryAfter = 0;
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
@@ -1156,6 +1189,7 @@ async function selectSymbol(symbol, livePrice = null) {
   } else {
     document.querySelector('#chart-candle-status').textContent =
       'CACHED HISTORY · VERIFYING FRESH FYERS DATA · NOT ACTIONABLE UNTIL LIVE TICK IS FRESH';
+    renderChartViewport();
   }
 
   let data;
@@ -1185,6 +1219,7 @@ async function selectSymbol(symbol, livePrice = null) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
 
     drawHistoryChart(data.candles);
+    chartRestoredFromCache = false;
     applyWorkstationViewState();
     saveWorkstationState();
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);
@@ -1258,7 +1293,10 @@ function drawHistoryChart(candles) {
   if(chartViewMode==='UNDERLYING') {
     try {
       const snapshot = normalizeChartSnapshot({ symbol: selectedSymbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });
-      if (snapshot) localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
+      if (snapshot) {
+        localStorage.setItem(CHART_SNAPSHOT_KEY, JSON.stringify(snapshot));
+        writeSymbolChartSnapshot(snapshot);
+      }
     } catch {}
   }
   renderChartViewport();

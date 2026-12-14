@@ -75,7 +75,8 @@ function writeSymbolChartSnapshot(snapshot) {
   if (!snapshot?.symbol || !snapshot?.interval) return;
   try {
     const key = CHART_SYMBOL_CACHE_PREFIX + encodeURIComponent(snapshot.symbol) + ':' + snapshot.interval;
-    const index = JSON.parse(localStorage.getItem(CHART_SYMBOL_CACHE_INDEX) || '[]');
+    const storedIndex = JSON.parse(localStorage.getItem(CHART_SYMBOL_CACHE_INDEX) || '[]');
+    const index = Array.isArray(storedIndex) ? storedIndex : [];
     const next = [key, ...index.filter(item => item !== key)].slice(0, 5);
     for (const oldKey of index) if (!next.includes(oldKey)) localStorage.removeItem(oldKey);
     localStorage.setItem(key, JSON.stringify(snapshot));
@@ -1218,6 +1219,7 @@ async function selectSymbol(symbol, livePrice = null) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
 
     drawHistoryChart(data.candles);
+    chartRestoredFromCache = false;
     applyWorkstationViewState();
     saveWorkstationState();
     selectedUnderlyingPrice = Number(livePrice) > 0 ? Number(livePrice) : (Number(data.candles.at(-1)?.close) || null);

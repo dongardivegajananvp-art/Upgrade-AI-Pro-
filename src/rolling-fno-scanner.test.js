@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -159,6 +159,14 @@ test('fresh never-scanned symbol takes priority over a due previously scanned sy
   const ticks=new Map([[old,tick(old)],[fresh,tick(fresh)]]);
   const ledger=new Map([[old,{scannedAt:new Date(now-FNO_SYMBOL_RESCAN_COOLDOWN_MS).toISOString()}]]);
   assert.equal(getNextFreshFnoScanSymbol([old,fresh],ticks,ledger,now),fresh);
+});
+
+test('retryable final symbol keeps the active slice open until its retry succeeds or is discarded',()=>{
+  assert.equal(isFnoScanSliceComplete(19,20,false),false);
+  assert.equal(isFnoScanSliceComplete(20,20,false),true);
+  assert.equal(isFnoScanSliceComplete(20,20,true),false);
+  assert.equal(isFnoScanSliceComplete(21,20,true),false);
+  assert.equal(isFnoScanSliceComplete(20,20,false),true);
 });
 
 test('scanner cursor resets when active slice membership changes without a rotation-index change',()=>{

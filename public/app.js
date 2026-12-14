@@ -1654,9 +1654,20 @@ function renderChartViewportNow() {
   },{passive:false});
   const pointers=new Map();
   let dragState=null,pinchState=null;
-  const finishGesture=()=>{
+  const finishGesture=(event)=>{
     if(!chartGestureActive)return;
-    const svgRect=svg.getBoundingClientRect();
+    // pointerup fires before pointer capture is released. Keep its final
+    // coordinates for the committed pan/scale, then clear every captured
+    // pointer so a second finger cannot leave a stale gesture behind.
+    if(event&&pointers.has(event.pointerId)){
+      pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    }
+    if(event?.type==='pointercancel'||event?.type==='lostpointercapture'){
+      svg.style.transform='';
+      pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
+      renderChartViewport();
+      return;
+    }
     if(pinchState&&pointers.size>=2){
       const points=[...pointers.values()];
       const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);
@@ -1664,13 +1675,13 @@ function renderChartViewportNow() {
       const centerX=(points[0].x+points[1].x)/2;
       const requested=pinchState.startZoom*factor;
       svg.style.transform='';
-      pointers.clear();dragState=null;pinchState=null;
+      pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
       zoomAt(requested,centerX);
       saveWorkstationState();
       return;
     }
-    if(dragState&&pointers.size===1){
-      const point=[...pointers.values()][0];
+    if(dragState&&pointers.size>=1){
+      const point=event&&pointers.get(event.pointerId)||[...pointers.values()][0];
       const dx=point.x-dragState.startX,dy=point.y-dragState.startY;
       if(dragState.axis){
         chartPriceZoom=clamp(dragState.startPriceZoom*Math.exp(-dy*.008),.5,20);

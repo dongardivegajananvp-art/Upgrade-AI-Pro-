@@ -1402,14 +1402,6 @@ function ensureChartControls(area) {
     zoomOut.setAttribute('aria-label', 'Zoom out');
     const zoomIn = makeButton('+', 'Zoom in', () => { chartZoom = Math.min(Math.max(1, chartCandles.length / 8), chartZoom * 1.2); renderChartViewport(); saveWorkstationState(); });
     zoomIn.setAttribute('aria-label', 'Zoom in');
-    const priceZoomOut = makeButton('PRICE −', 'Zoom out vertically on the price axis', () => { chartPriceZoom = Math.max(.5, chartPriceZoom / 1.15); renderChartViewport(); saveWorkstationState(); });
-    priceZoomOut.setAttribute('aria-label', 'Price zoom out');
-    const priceZoomIn = makeButton('PRICE +', 'Zoom in vertically on the price axis', () => { chartPriceZoom = Math.min(20, chartPriceZoom * 1.15); renderChartViewport(); saveWorkstationState(); });
-    priceZoomIn.setAttribute('aria-label', 'Price zoom in');
-    const panOlder = makeButton('← OLDER', 'Pan horizontally to older candles', () => { const visibleCount = Math.max(8, Math.ceil(chartCandles.length / Math.max(1, chartZoom))); chartFollowLive = false; chartPan = Math.min(Math.max(0, chartCandles.length - visibleCount), chartPan + Math.max(1, Math.round(visibleCount * .25))); renderChartViewport(); saveWorkstationState(); });
-    panOlder.setAttribute('aria-label', 'Pan to older candles');
-    const panNewer = makeButton('NEWER →', 'Pan horizontally to newer candles', () => { const visibleCount = Math.max(8, Math.ceil(chartCandles.length / Math.max(1, chartZoom))); chartFollowLive = false; chartPan = Math.max(0, chartPan - Math.max(1, Math.round(visibleCount * .25))); renderChartViewport(); saveWorkstationState(); });
-    panNewer.setAttribute('aria-label', 'Pan to newer candles');
     const follow = makeButton('LIVE FOLLOW · ON', 'Keep the latest verified FYERS candle in view', () => {
       chartFollowLive = !chartFollowLive;
       if (chartFollowLive) chartPan = 0;

@@ -409,14 +409,16 @@ function startFeedSilenceWatchdog() {
       feedSilenceRecoveryNextAttemptAt = 0;
       return;
     }
-    const market = getMarketData(now);
+    const desired = desiredSocketSubscriptions(now);
+    const freshCount = desired.filter(symbol => isFresh(ticks.get(symbol), now)).length;
+    const pendingCount = pendingSubscriptionSymbols.length + pendingUnsubscriptionSymbols.length;
     const decision = evaluateFeedSilenceRecovery({
       sessionOpen: true,
       socketStatus,
       transportConnected: socketTransportConnected,
-      desiredCount: market.subscriptionCount,
-      freshCount: market.fnoTickCoverage.fresh,
-      pendingCount: market.subscriptionDiagnostics.pendingCount,
+      desiredCount: desired.length,
+      freshCount,
+      pendingCount,
       connectedAt: socketConnectedAt,
       lastTickAt: socketLastTickAt,
       cooldownUntil: socketRateLimitUntil,
@@ -441,9 +443,9 @@ function startFeedSilenceWatchdog() {
       attempt: feedSilenceRecoveryAttempts,
       maxAttempts: 3,
       silentForMs: Math.max(0, now - Math.max(Number(socketConnectedAt) || 0, Number(socketLastTickAt) || 0)),
-      desiredCount: market.subscriptionCount,
-      freshCount: market.fnoTickCoverage.fresh,
-      pendingCount: market.subscriptionDiagnostics.pendingCount,
+      desiredCount: desired.length,
+      freshCount,
+      pendingCount,
       retryNotBefore: new Date(feedSilenceRecoveryNextAttemptAt).toISOString(),
       providerCooldownBypassed: false
     }));

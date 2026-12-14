@@ -6,7 +6,7 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
@@ -450,4 +450,16 @@ test('aged user-selected stock charts are served before aged background F&O scan
   assert.equal(withOptionChain[findFairRestQueueIndex(withOptionChain,[],now,()=>true)].id,'option-chain');
   const withEntry=[...jobs,{id:'entry',priority:REST_PRIORITY.ENTRY,source:'autonomous-entry-history',sequence:4,enqueuedAt:now-1000}];
   assert.equal(withEntry[findFairRestQueueIndex(withEntry,[],now,()=>true)].id,'entry');
+});
+
+test('promoting a coalesced queued REST request extends its deadline to the higher-priority class', () => {
+  const original={priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',enqueuedAt:1000,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m'),waiters:[{resolve(){}}]};
+  const promoted=promoteRestQueueJob(original,REST_PRIORITY.CHART,'chart-history');
+  assert.equal(promoted.priority,REST_PRIORITY.CHART);
+  assert.equal(promoted.source,'chart-history');
+  assert.equal(promoted.enqueuedAt,1000,'promotion must preserve original queue age');
+  assert.equal(promoted.maxQueueAgeMs,180000,'promoted chart must receive chart-class queue lifetime');
+  assert.equal(promoted.waiters,original.waiters,'coalesced waiters must remain attached');
+  const unchanged=promoteRestQueueJob(promoted,REST_PRIORITY.SCANNER,'fno-scanner-5m');
+  assert.equal(unchanged,promoted,'lower-priority duplicate must not downgrade a promoted job');
 });

@@ -1716,7 +1716,7 @@ function renderChartViewportNow() {
   },{passive:false});
   const pointers=new Map();
   const chartVisuals=()=>[...area.querySelectorAll('svg')];
-  const applyGestureTransform=value=>{for(const visual of chartVisuals()){visual.style.transform=value;visual.style.transformOrigin='center center';}};
+  const applyGestureTransform=(value,originX=null)=>{for(const visual of chartVisuals()){visual.style.transform=value;visual.style.transformOrigin=Number.isFinite(originX)?(originX-visual.getBoundingClientRect().left)+'px center':'center center';}};
   const clearGestureTransform=()=>{for(const visual of chartVisuals()){visual.style.transform='';visual.style.transformOrigin='';}};
   let dragState=null,pinchState=null;
   const finishGesture=(event)=>{
@@ -1792,7 +1792,10 @@ function renderChartViewportNow() {
       const points=[...pointers.values()];
       const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);
       const factor=clamp(distance/Math.max(1,pinchState.distance),.65,1.6);
-      applyGestureTransform('scale('+factor+')');
+      const centerX=(points[0].x+points[1].x)/2;
+      // Pinch preview changes only the time axis, matching zoomAt() on release.
+      // Anchor the preview at the same finger midpoint used by the committed viewport.
+      applyGestureTransform('scaleX('+factor+')',centerX);
     }else if(dragState){
       const dx=event.clientX-dragState.startX,dy=event.clientY-dragState.startY;
       if(Math.abs(dx)>6 && !dragState.axis) chartFollowLive=false;

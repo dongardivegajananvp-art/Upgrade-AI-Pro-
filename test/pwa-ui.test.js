@@ -774,7 +774,7 @@ test('paper order control replaces the disabled-order placeholder and binds only
 
 test('live candle tick updates mutate the existing SVG instead of rebuilding the full chart',()=>{
   assert.match(app,/function updateLiveCandleGraphics\(\)/);
-  assert.match(app,/if\(updateLiveCandleGraphics\(\)\)return/);
+  assert.match(app,/if\(!force&&updateLiveCandleGraphics\(\)\)return/);
   assert.match(app,/liveCandleWick/);
   assert.match(app,/liveCandleBody/);
   assert.match(app,/livePriceLine/);
@@ -813,8 +813,8 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/function renderOptionSetupLevels\(\)/);
   assert.match(app,/FIXED TRADE LEVELS · SAME VALUES AS CHART/);
   assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*RR 1:/);
-  assert.match(app,/restoreChartSetupLevelsForSelection\(\);[\s\S]*?renderChartViewport\(\);[\s\S]*?fetch\('\/api\/evaluate-setup'/);
-  assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
+  assert.match(app,/restoreChartSetupLevelsForSelection\(\);[\s\S]*?renderChartViewport\(true\);[\s\S]*?fetch\('\/api\/evaluate-setup'/);
+  assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(true\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
   assert.match(app,/const matchingUnderlying=activeSetups\.filter\(row=>row\?\.status==='ACTIVE'&&row\.underlying===selectedSymbol\)/);
   assert.match(app,/matchingUnderlying\.length===1\?matchingUnderlying\[0\]:null/);
   assert.match(app,/when exactly one active contract exists for this stock; never guess between/);

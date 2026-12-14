@@ -78,6 +78,26 @@ test('changing selected underlying atomically clears the prior option; unchanged
 });
 
 
+test('FYERS subscription reconciliation has a central 100-symbol guard and selected feed setters preflight capacity', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const syncStart = socketSource.indexOf('function syncSocketSubscriptions');
+  const syncEnd = socketSource.indexOf('\nfunction ', syncStart + 1);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart);
+  const sync = socketSource.slice(syncStart, syncEnd);
+  assert.match(sync, /isWithinSocketSubscriptionLimit\(desired, 100\)/);
+  assert.match(sync, /SUBSCRIPTION_LIMIT_BLOCKED/);
+  const optionStart = socketSource.indexOf('export function setSelectedOptionSymbol');
+  const optionEnd = socketSource.indexOf('\nexport function ', optionStart + 1);
+  const optionSetter = socketSource.slice(optionStart, optionEnd);
+  assert.match(optionSetter, /buildSocketSubscriptionProjection\(\{optionSymbol:next\}\)/);
+  assert.match(optionSetter, /SUBSCRIPTION_LIMIT_BLOCKED/);
+  const underlyingStart = socketSource.indexOf('export function setSelectedUnderlyingSymbol');
+  const underlyingEnd = socketSource.indexOf('\nexport function ', underlyingStart + 1);
+  const underlyingSetter = socketSource.slice(underlyingStart, underlyingEnd);
+  assert.match(underlyingSetter, /buildSocketSubscriptionProjection\(\{underlyingSymbol:next,optionSymbol:nextOption\}\)/);
+  assert.match(underlyingSetter, /SUBSCRIPTION_LIMIT_BLOCKED/);
+});
+
 test('transport close invalidates old SDK sends and reconnect queues every currently desired symbol', async () => {
   const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
   const closeStart = socketSource.indexOf("socket.on('close'");

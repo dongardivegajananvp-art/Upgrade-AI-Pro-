@@ -11,6 +11,13 @@ export function canResumeSocketSubscriptionRecovery({ transportConnected = false
     Number.isFinite(Number(now)) && Number.isFinite(Number(cooldownUntil)) && Number(now) >= Number(cooldownUntil);
 }
 
+export function isWithinSocketSubscriptionLimit(symbols = [], limit = 100) {
+  const cap = Math.max(1, Math.floor(Number(limit) || 100));
+  const unique = new Set((Array.isArray(symbols) ? symbols : [])
+    .filter(symbol => typeof symbol === 'string' && symbol.trim().length > 0));
+  return unique.size <= cap;
+}
+
 export function getSocketSubscriptionDelta(currentSymbols = [], desiredSymbols = []) {
   const current = [...new Set((Array.isArray(currentSymbols) ? currentSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];
   const desired = [...new Set((Array.isArray(desiredSymbols) ? desiredSymbols : []).filter(symbol => typeof symbol === 'string' && symbol))];

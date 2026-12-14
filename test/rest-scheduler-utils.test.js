@@ -436,3 +436,18 @@ test('aged Active Setup charts are served before aged background F&O scans', () 
   // available shared slot; this changes queue order only, not request budgets.
   assert.equal(jobs[findFairRestQueueIndex([jobs[0]],[],now,()=>true)].id,'aged-stock-scan');
 });
+
+test('aged user-selected stock charts are served before aged background F&O scans', () => {
+  const now=Date.UTC(2026,11,14,5,10,0);
+  const jobs=[
+    {id:'aged-stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1,enqueuedAt:now-90000},
+    {id:'selected-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-20000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'selected-stock-chart',
+    'a chart-history request waiting 15s must not be starved by an older scanner job');
+  // Entry and official option-chain work still preempt the display-only chart.
+  const withOptionChain=[...jobs,{id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:3,enqueuedAt:now-1000}];
+  assert.equal(withOptionChain[findFairRestQueueIndex(withOptionChain,[],now,()=>true)].id,'option-chain');
+  const withEntry=[...jobs,{id:'entry',priority:REST_PRIORITY.ENTRY,source:'autonomous-entry-history',sequence:4,enqueuedAt:now-1000}];
+  assert.equal(withEntry[findFairRestQueueIndex(withEntry,[],now,()=>true)].id,'entry');
+});

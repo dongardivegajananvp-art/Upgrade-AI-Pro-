@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
   getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics
@@ -159,6 +160,11 @@ test('fresh never-scanned symbol takes priority over a due previously scanned sy
   const ticks=new Map([[old,tick(old)],[fresh,tick(fresh)]]);
   const ledger=new Map([[old,{scannedAt:new Date(now-FNO_SYMBOL_RESCAN_COOLDOWN_MS).toISOString()}]]);
   assert.equal(getNextFreshFnoScanSymbol([old,fresh],ticks,ledger,now),fresh);
+});
+
+test('server scanner consults retry-pending state before declaring the slice complete', async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/isFnoScanSliceComplete\(fnoStrategyScanCursor,scanLimit,retryPendingActive\)/);
 });
 
 test('retryable final symbol keeps the active slice open until its retry succeeds or is discarded',()=>{

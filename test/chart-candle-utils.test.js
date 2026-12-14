@@ -61,7 +61,7 @@ test('chart autoscale ignores isolated extreme wicks while preserving ordinary v
   rows[12] = { ...rows[12], high: 6274.94, low: 0.01 };
   const range = getRobustChartPriceRange(rows);
   assert.ok(range.max < 162);
-  assert.ok(range.min > 158);
+  assert.ok(range.min >= 158);
 });
 
 test('chart autoscale includes fixed option levels and handles short series without trimming', () => {

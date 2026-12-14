@@ -292,3 +292,46 @@ export function isSetupEvaluationPinnedOptionSymbol({symbol,setupEvaluationSymbo
   return value.startsWith('NSE:')&&!value.endsWith('-EQ')&&
     Array.isArray(setupEvaluationSymbols)&&setupEvaluationSymbols.includes(value);
 }
+
+
+/**
+ * Track first accepted market tick after each SDK subscribe send.
+ * This is local send-to-tick telemetry, not an exchange subscription ACK.
+ */
+export function createSubscriptionFirstTickTracker() {
+  const pending = new Map();
+  return Object.freeze({
+    markSent(symbols = [], sentAt = Date.now()) {
+      const at = Number(sentAt);
+      if (!Number.isFinite(at) || at <= 0) return 0;
+      for (const symbol of Array.isArray(symbols) ? symbols : []) {
+        if (typeof symbol === 'string' && symbol) pending.set(symbol, at);
+      }
+      return pending.size;
+    },
+    recordTick(symbol, receivedAt = Date.now()) {
+      if (typeof symbol !== 'string' || !pending.has(symbol)) return null;
+      const sentAt = pending.get(symbol);
+      pending.delete(symbol);
+      const received = Number(receivedAt);
+      if (!Number.isFinite(received) || received < sentAt) return {
+        symbol, sentAt, receivedAt: null, latencyMs: null, clockValid: false
+      };
+      return {
+        symbol, sentAt, receivedAt: received,
+        latencyMs: received - sentAt, clockValid: true
+      };
+    },
+    clear(symbols = null) {
+      if (Array.isArray(symbols)) {
+        for (const symbol of symbols) pending.delete(symbol);
+      } else {
+        pending.clear();
+      }
+      return pending.size;
+    },
+    snapshot() {
+      return { pendingCount: pending.size, pendingSymbols: [...pending.keys()] };
+    }
+  });
+}

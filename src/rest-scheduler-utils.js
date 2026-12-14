@@ -254,21 +254,10 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return agedRetainedOptionCharts[0].index;
   }
 
-  // Keep Stock/F&O coverage moving when a continuous stream of display-only
-  // chart refreshes is queued. Entry and option-chain work remain ahead;
-  // scanner jobs are still subject to every shared REST budget.
-  const agedStockScans = eligible.filter(({ job }) =>
-    getRestRequestClass(job) === 'STOCK_SCANNER' &&
-    Number.isFinite(Number(job.enqueuedAt)) &&
-    current - Number(job.enqueuedAt) >= REST_SCANNER_AGING_PROMOTION_MS
-  );
-  if (agedStockScans.length) {
-    agedStockScans.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return agedStockScans[0].index;
-  }
-  // Once no Entry, option-chain or aged Stock/F&O scan is
-  // waiting, promote the oldest chart that has waited 15s ahead of research.
+  // A user-selected underlying/option chart is interactive. Once it has
+  // waited 15s, serve it before background F&O scans so chart history cannot
+  // expire behind the continuously replenished scanner queue. Entry and official
+  // option-chain discovery remain ahead; all shared REST budgets still apply.
   const agedCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
     Number.isFinite(Number(job.enqueuedAt)) &&
@@ -278,6 +267,19 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     agedCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedCharts[0].index;
+  }
+
+  // Background stock scanning continues in the next eligible shared slot.
+  // It must not starve a chart opened by the user.
+  const agedStockScans = eligible.filter(({ job }) =>
+    getRestRequestClass(job) === 'STOCK_SCANNER' &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_SCANNER_AGING_PROMOTION_MS
+  );
+  if (agedStockScans.length) {
+    agedStockScans.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedStockScans[0].index;
   }
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {

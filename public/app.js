@@ -1348,18 +1348,27 @@ function ensureChartControls(area) {
       controls.append(button);
       return button;
     };
-    const zoomOut = makeButton('−', 'Zoom out', () => { chartZoom = Math.max(1, chartZoom / 1.2); renderChartViewport(); });
+    const zoomOut = makeButton('−', 'Zoom out', () => { chartZoom = Math.max(1, chartZoom / 1.2); renderChartViewport(); saveWorkstationState(); });
     zoomOut.setAttribute('aria-label', 'Zoom out');
-    const zoomIn = makeButton('+', 'Zoom in', () => { chartZoom = Math.min(Math.max(1, chartCandles.length / 8), chartZoom * 1.2); renderChartViewport(); });
+    const zoomIn = makeButton('+', 'Zoom in', () => { chartZoom = Math.min(Math.max(1, chartCandles.length / 8), chartZoom * 1.2); renderChartViewport(); saveWorkstationState(); });
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    const priceZoomOut = makeButton('PRICE −', 'Zoom out vertically on the price axis', () => { chartPriceZoom = Math.max(.5, chartPriceZoom / 1.15); renderChartViewport(); saveWorkstationState(); });
+    priceZoomOut.setAttribute('aria-label', 'Price zoom out');
+    const priceZoomIn = makeButton('PRICE +', 'Zoom in vertically on the price axis', () => { chartPriceZoom = Math.min(20, chartPriceZoom * 1.15); renderChartViewport(); saveWorkstationState(); });
+    priceZoomIn.setAttribute('aria-label', 'Price zoom in');
+    const panOlder = makeButton('← OLDER', 'Pan horizontally to older candles', () => { const visibleCount = Math.max(8, Math.ceil(chartCandles.length / Math.max(1, chartZoom))); chartFollowLive = false; chartPan = Math.min(Math.max(0, chartCandles.length - visibleCount), chartPan + Math.max(1, Math.round(visibleCount * .25))); renderChartViewport(); saveWorkstationState(); });
+    panOlder.setAttribute('aria-label', 'Pan to older candles');
+    const panNewer = makeButton('NEWER →', 'Pan horizontally to newer candles', () => { const visibleCount = Math.max(8, Math.ceil(chartCandles.length / Math.max(1, chartZoom))); chartFollowLive = false; chartPan = Math.max(0, chartPan - Math.max(1, Math.round(visibleCount * .25))); renderChartViewport(); saveWorkstationState(); });
+    panNewer.setAttribute('aria-label', 'Pan to newer candles');
     zoomIn.setAttribute('aria-label', 'Zoom in');
     const follow = makeButton('LIVE FOLLOW · ON', 'Keep the latest verified FYERS candle in view', () => {
       chartFollowLive = !chartFollowLive;
       if (chartFollowLive) chartPan = 0;
-      renderChartViewport();
+      renderChartViewport(); saveWorkstationState();
     });
     follow.dataset.followButton = 'true';
     const reset = makeButton('RESET VIEW', 'Reset zoom and return to the latest candles', () => {
-      resetChartViewport(); renderChartViewport();
+      resetChartViewport(); renderChartViewport(); saveWorkstationState();
     });
     reset.dataset.resetButton = 'true';
     area.parentElement.insertBefore(controls, area);
@@ -1379,6 +1388,9 @@ function renderChartViewportNow() {
   if (!chartCandles.length) return;
   ensureChartControls(area);
   const candles = chartInterval === '5m' && chartLiveCandle && chartLiveCandle.time > 0 ? [...chartCandles, chartLiveCandle] : chartCandles;
+  area.style.touchAction = 'none';
+  area.style.userSelect = 'none';
+  area.style.webkitUserSelect = 'none';
   area.replaceChildren();
   if (!candles.length) return;
   if (chartFollowLive) chartPan = 0;
@@ -1694,7 +1706,7 @@ function renderChartViewportNow() {
     pointers.clear();dragState=null;pinchState=null;chartGestureActive=false;
     renderChartViewport(); saveWorkstationState();
   };
-  svg.addEventListener('pointerdown',event=>{
+  area.addEventListener('pointerdown',event=>{
     if(event.pointerType==='mouse'&&event.button!==0)return;
     event.preventDefault();
     if(event.pointerType==='touch'&&pointers.size===0){
@@ -1707,7 +1719,7 @@ function renderChartViewportNow() {
     const rect=svg.getBoundingClientRect();
     const px=(event.clientX-rect.left)/rect.width*1200;
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
-    try{svg.setPointerCapture(event.pointerId);}catch{}
+    try{area.setPointerCapture(event.pointerId);}catch{}
     chartGestureActive=true;
     if(pointers.size===1){
       dragState={startX:event.clientX,startY:event.clientY,startPan:chartPan,startPriceZoom:chartPriceZoom,
@@ -1718,7 +1730,7 @@ function renderChartViewportNow() {
       dragState=null;
     }
   });
-  svg.addEventListener('pointermove',event=>{
+  area.addEventListener('pointermove',event=>{
     if(!pointers.has(event.pointerId))return;
     event.preventDefault();
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
@@ -1734,9 +1746,9 @@ function renderChartViewportNow() {
       svg.style.transform=dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':'translateX('+dx+'px)';
     }
   });
-  svg.addEventListener('pointerup',finishGesture);
-  svg.addEventListener('pointercancel',finishGesture);
-  svg.addEventListener('lostpointercapture',finishGesture);
+  area.addEventListener('pointerup',finishGesture);
+  area.addEventListener('pointercancel',finishGesture);
+  area.addEventListener('lostpointercapture',finishGesture);
   svg.addEventListener('dblclick',()=>{resetChartViewport();chartGestureActive=false;renderChartViewport();saveWorkstationState();});
   // Draw the watermark after candles/zones so it remains visible on dark charts.
   // Pointer events stay disabled so chart crosshair and OHLCV inspection keep working.

@@ -219,8 +219,8 @@ test('socket logs send-to-first-tick proof without treating generic ACK as symbo
   const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
   assert.match(socket,/subscriptionFirstTickTracker\.markSent\(batch, subscriptionSentAt\)/);
   assert.match(socket,/subscriptionFirstTickTracker\.recordTick\(symbol, receivedAt\)/);
-  assert.match(socket,/sendToTickMs:firstTickAfterSubscribe\.latencyMs/);
-  assert.match(socket,/confirmation:'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'/);
+  assert.match(socket,/sendToTickMs:\s*firstTickAfterSubscribe\.latencyMs/);
+  assert.match(socket,/confirmation:\s*'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'/);
   assert.match(socket,/subscriptionFirstTickTracker\.clear\(\)/);
   assert.match(socket,/subscriptionFirstTickDiagnostics: subscriptionFirstTickTracker\.snapshot\(\)/);
 });

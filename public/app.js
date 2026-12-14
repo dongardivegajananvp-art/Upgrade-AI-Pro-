@@ -443,6 +443,7 @@ function renderPaperJournal(){
   const pnl=trade.status==='OPEN'?(freshMark?'RUNNING · LIVE ₹'+showNumber(mark)+' · UNREALIZED '+(livePnl>=0?'+':'-')+'₹'+showNumber(Math.abs(livePnl),2):'RUNNING · WAITING FOR FRESH QUOTE · P&L UNAVAILABLE'):'CLOSED · REALIZED P&L ₹'+showNumber(money.pnlAmount,2);
   row.textContent=trade.underlying+' · '+trade.contract+' · '+(trade.status==='OPEN'?'RUNNING PAPER TRADE':trade.status.replaceAll('_',' '))+
    ' · ENTRY ₹'+showNumber(trade.entryPrice)+' · SL ₹'+showNumber(trade.stopLoss)+' · TARGET ₹'+showNumber(trade.target)+
+   ' · RISK ₹'+showNumber(money.riskAmount,2)+' · REWARD ₹'+showNumber(money.rewardAmount,2)+
    ' · RR 1:'+showNumber(money.rr,2)+' · '+pnl;
   row.dataset.tradeStatus=trade.status==='OPEN'?'running':'closed';
   panel.append(row);

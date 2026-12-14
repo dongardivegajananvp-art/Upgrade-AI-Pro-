@@ -246,6 +246,16 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
   assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',candles:[]}),null);
 });
 
+test('same-day Paper Journal rows show risk and reward in rupees, not points', () => {
+  const journalStart=app.indexOf('function renderPaperJournal');
+  const journalEnd=app.indexOf('function showNumber',journalStart);
+  const renderer=app.slice(journalStart,journalEnd);
+  assert.ok(journalStart>=0&&journalEnd>journalStart);
+  assert.match(renderer,/RISK ₹'\+showNumber\(money\.riskAmount,2\)/);
+  assert.match(renderer,/REWARD ₹'\+showNumber\(money\.rewardAmount,2\)/);
+  assert.match(renderer,/RR 1:'\+showNumber\(money\.rr,2\)/);
+});
+
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v48/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);

@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -50,6 +50,7 @@ const ticks = new Map();
 const fnoWebsocketCandles = createFnoWebsocketCandleBuilder({maxSymbols:300,maxCandlesPerSymbol:120});
 // Bounded, rate-limited observability: first tick per symbol, then at most once/minute.
 const tickTelemetryLoggedAt = new Map();
+const subscriptionFirstTickTracker = createSubscriptionFirstTickTracker();
 let optionFirstTickLoggedFor = null;
 let socketHasConnected = false;
 // Local record of symbols sent to the SDK. FYERS emits a generic subscribe ACK,
@@ -198,9 +199,12 @@ function scheduleSubscriptionFlush(delay = 0) {
         if (typeof socket.unsubscribe !== 'function') throw new Error('FYERS SDK unsubscribe is unavailable; subscription update stopped to protect the 100-symbol cap');
         socket.unsubscribe(batch);
         for (const symbol of batch) socketSdkRequestedSymbols.delete(symbol);
+        subscriptionFirstTickTracker.clear(batch);
       } else {
+        const subscriptionSentAt = Date.now();
         socket.subscribe(batch);
         for (const symbol of batch) socketSdkRequestedSymbols.add(symbol);
+        subscriptionFirstTickTracker.markSent(batch, subscriptionSentAt);
       }
     } catch (error) {
       lastSentSubscriptionOperation = null;
@@ -511,6 +515,18 @@ function accept(item) {
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
   const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
   ticks.set(symbol, tick);
+  const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt);
+  if (firstTickAfterSubscribe) {
+    console.info('[FYERS_DATA] first accepted tick after SDK subscribe:', JSON.stringify({
+      symbol,
+      sdkSubscribeSentAt: new Date(firstTickAfterSubscribe.sentAt).toISOString(),
+      firstTickReceivedAt: new Date(receivedAt).toISOString(),
+      sendToTickMs: firstTickAfterSubscribe.latencyMs,
+      exchangeReceiptDelayMs: tick.exchangeReceiptDelayMs,
+      fresh: isFresh(tick, receivedAt),
+      confirmation: 'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'
+    }));
+  }
   // Track last fresh exact-option tick immediately at receipt. The Entry worker
   // may not run again until after this tick ages beyond the actionable window.
   recordFreshOptionTickForPins(setupEvaluationPins, symbol, receivedAt, isFresh(tick, receivedAt));
@@ -1047,6 +1063,7 @@ export function startMarketSocket() {
       if (subscriptionFlushTimer) clearTimeout(subscriptionFlushTimer);
       subscriptionFlushTimer = null;
       socketSdkRequestedSymbols.clear();
+      subscriptionFirstTickTracker.clear();
       pendingSubscriptionSymbols = [];
       pendingSubscriptionSet.clear();
       pendingUnsubscriptionSymbols = [];
@@ -1120,6 +1137,7 @@ export function getMarketData(now = Date.now()) {
   return {
     socketStatus, lastError, fnoTickCoverage,
     subscriptionDiagnostics: buildSocketSubscriptionDiagnostics({ desired:desiredSocketSubscriptions(), sentToSdk:[...socketSdkRequestedSymbols], pending:[...pendingUnsubscriptionSymbols, ...pendingSubscriptionSymbols] }),
+    subscriptionFirstTickDiagnostics: subscriptionFirstTickTracker.snapshot(),
     socketRateLimit: { attempt: socketRateLimitAttempt, retryAt: socketRateLimitUntil > now ? new Date(socketRateLimitUntil).toISOString() : null, backoffActive: now < socketRateLimitUntil },
     socketDiagnostics: {
       connectedAt: socketConnectedAt ? new Date(socketConnectedAt).toISOString() : null,

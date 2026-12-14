@@ -772,6 +772,9 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*RR 1:/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\);[\s\S]*?renderChartViewport\(\);[\s\S]*?fetch\('\/api\/evaluate-setup'/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
+  assert.match(app,/const matchingUnderlying=activeSetups\.filter\(row=>row\?\.status==='ACTIVE'&&row\.underlying===selectedSymbol\)/);
+  assert.match(app,/matchingUnderlying\.length===1\?matchingUnderlying\[0\]:null/);
+  assert.match(app,/when exactly one active contract exists for this stock; never guess between/);
 });
 
 test('paper journal is restricted to current NSE-session trades and realized rupee P&L',()=>{

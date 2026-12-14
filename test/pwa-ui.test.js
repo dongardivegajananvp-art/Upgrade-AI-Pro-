@@ -109,14 +109,14 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
 
 test('live-candle fast path cannot suppress viewport gestures or structural chart redraws', () => {
   const start = app.indexOf('function renderChartViewport(force=false)');
-  const end = app.indexOf('\\nfunction renderOptionStrikes', start);
+  const end = app.indexOf('\nfunction renderOptionStrikes', start);
   assert.ok(start >= 0 && end > start, 'chart viewport renderer is present');
   const renderer = app.slice(start, end);
-  assert.match(renderer, /if\\(!force&&updateLiveCandleGraphics\\(\\)\\)return;/);
-  assert.doesNotMatch(renderer, /if\\(chartLiveCandle&&!chartFollowLive\\)return/);
-  assert.match(app, /const zoomAt=\\([\\s\\S]*?renderChartViewport\\(true\\)/);
-  assert.match(app, /const finishGesture=\\([\\s\\S]*?renderChartViewport\\(true\\) saveWorkstationState/);
-  assert.match(app, /chartSetupLevels = \\{ entry: Number\\(setup\\.entry\\), stopLoss: Number\\(setup\\.stopLoss\\), target: Number\\(setup\\.target\\) \\}[\\s\\S]*?renderChartViewport\\(true\\)/);
+  assert.match(renderer, /if\(!force&&updateLiveCandleGraphics\(\)\)return;/);
+  assert.doesNotMatch(renderer, /if\(chartLiveCandle&&!chartFollowLive\)return/);
+  assert.match(app, /const zoomAt=\([\s\S]*?renderChartViewport\(true\)/);
+  assert.match(app, /clearGestureTransform\(\);[\s\S]*?renderChartViewport\(true\); saveWorkstationState\(\);/);
+  assert.match(app, /chartSetupLevels = \{ entry: Number\(setup\.entry\), stopLoss: Number\(setup\.stopLoss\), target: Number\(setup\.target\) \}[\s\S]*?renderChartViewport\(true\)/);
 });
 
 test('early option breakout is rechecked on the live tick, not delayed until the next 5-minute candle', () => {

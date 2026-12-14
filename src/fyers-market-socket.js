@@ -990,14 +990,26 @@ export function startMarketSocket() {
       socketConnectedAt = null;
       socketTransportConnected = false;
       socketStatus = 'DISCONNECTED';
-      // No SDK auto-reconnect: all reconnects are serialized through the app-level
-      // scheduler so provider 1015 holds cannot be bypassed by transport retries.
-      // Keep the SDK-requested set to avoid duplicate sends; it is not an exchange ACK.
-      // Per-symbol fresh ticks, not this set, prove that the feed has resumed.
+      // A transport close invalidates every prior SDK subscription request. The SDK
+      // does not guarantee that subscriptions survive a new transport, so retaining
+      // this set would make reconnect reconciliation incorrectly skip every symbol.
+      // Clear queued operations too: the reconnect callback rebuilds the queue from
+      // the current desired set, preventing stale rotation work from being replayed.
+      const invalidatedRequestedCount = socketSdkRequestedSymbols.size;
+      if (subscriptionFlushTimer) clearTimeout(subscriptionFlushTimer);
+      subscriptionFlushTimer = null;
+      socketSdkRequestedSymbols.clear();
+      pendingSubscriptionSymbols = [];
+      pendingSubscriptionSet.clear();
+      pendingUnsubscriptionSymbols = [];
+      pendingUnsubscriptionSet.clear();
+      lastSentSubscriptionOperation = null;
+      resetRateLimitAfterSubscriptionFlush = false;
       console.warn('[FYERS_DATA] socket closed:', JSON.stringify({
         at:socketLastClosedAt, detail:socketLastCloseDetail,
         reconnectCount:socketReconnectCount, closeCount:socketCloseCount,
-        errorCount:socketErrorCount,
+        errorCount:socketErrorCount, invalidatedRequestedCount,
+        resubscribeRequired:true,
         rateLimitWaitMs:Math.max(0,socketRateLimitUntil-Date.now())
       }));
       const waitMs=Math.max(0,socketRateLimitUntil-Date.now());

@@ -657,7 +657,7 @@ async function refresh() {
   if (refreshRunning || document.hidden) return;
   refreshRunning = true;
   try {
-    const r = await fetch('/api/status',{cache:'no-store'});
+    const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
     const statusFeed=document.querySelector('#feed');

@@ -1,4 +1,5 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
+import { promoteRestQueueJob } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
@@ -441,9 +442,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       const existing = restQueue[duplicateIndex];
       existing.waiters.push({ resolve, reject });
       if (normalizedPriority > existing.priority) {
-        existing.priority = normalizedPriority;
-        existing.source = String(source || existing.source);
-        existing.maxQueueAgeMs = Math.min(existing.maxQueueAgeMs, getRestQueueMaxAgeMs(normalizedPriority, source));
+        restQueue[duplicateIndex] = promoteRestQueueJob(existing, normalizedPriority, source);
       }
       return;
     }

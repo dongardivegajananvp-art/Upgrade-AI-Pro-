@@ -1331,17 +1331,11 @@ function ensureFyersMarketStarted() {
   // Refresh official NSE F&O and option-contract masters once per IST trading day.
   // Fail closed: remove the prior session's universe and selections while today's
   // official master is unavailable; retry master download with bounded backoff.
-  const restCooldown = getRestDiagnostics();
-  const socketCooldown = getSocketRateLimitState();
-  const restHoldUntil = Number(restCooldown.cooldownUntil) || 0;
-  const socketHoldUntil = Number(socketCooldown.socketCooldownUntil) || 0;
-  const fallbackRestHoldUntil = restCooldown.cooldownActive && restHoldUntil <= Date.now()
-    ? (fnoUniverseLoadRetryAt > Date.now() ? fnoUniverseLoadRetryAt : Date.now() + 15 * 60_000)
-    : 0;
-  const providerHoldUntil = Math.max(restHoldUntil, socketHoldUntil, fallbackRestHoldUntil);
-  if (providerHoldUntil > Date.now()) fnoUniverseLoadRetryAt = Math.max(fnoUniverseLoadRetryAt, providerHoldUntil);
+  // The official NSE symbol-master JSON files are public static downloads,
+  // not FYERS market-data REST calls. A quote/history cooldown or WebSocket
+  // 1015 hold must not delay this independent pre-market prerequisite.
   if (fnoUniverseLoadedDate !== sessionDate && !fnoUniverseLoadPromise &&
-      Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {
+      Date.now() >= fnoUniverseLoadRetryAt) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
     fnoUniverseLoadPromise = loadFnoEquityUniverse().then(async ({ date, universe, diagnostics }) => {

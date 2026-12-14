@@ -14,9 +14,9 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
-// Keep a wide safety margin under FYERS Standard's account-wide 100-symbol cap.
-// Six verified indices + twenty rotating F&O symbols + five pinned gainers +
-// selected underlying/option stay comfortably below the Standard 100-symbol ceiling.
+// Keep the rolling F&O slice small and enforce the account-wide 100-symbol cap
+// across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
+// paper-position option feeds. NSE-only: no index subscriptions are allocated.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks use one guarded REST slot per minute. Hold the
 // 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
@@ -94,13 +94,19 @@ function sessionFeedReady(now = Date.now()) {
   return isNseRegularSession(now);
 }
 
-function desiredSocketSubscriptions(now = Date.now()) {
-  const sessionOpen=isNseRegularSession(now);
+function buildSocketSubscriptionProjection({
+  underlyingSymbol = selectedUnderlyingSymbol,
+  optionSymbol = selectedOptionSymbol
+} = {}) {
   const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
   return [...new Set([
-    ...(sessionOpen ? [...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,...setupSymbols] : []),
-    ...(sessionOpen ? activeTradeOptionSymbols : [])
+    ...activeFnoSymbols,...pinnedTopGainerSymbols,underlyingSymbol,optionSymbol,
+    ...setupSymbols,...activeTradeOptionSymbols
   ].filter(Boolean))];
+}
+
+function desiredSocketSubscriptions(now = Date.now()) {
+  return isNseRegularSession(now) ? buildSocketSubscriptionProjection() : [];
 }
 
 function pruneSocketSymbolState() {
@@ -222,6 +228,22 @@ function scheduleSubscriptionFlush(delay = 0) {
 
 function syncSocketSubscriptions(desiredSymbols, reason = 'unspecified') {
   const desired = [...new Set(desiredSymbols)];
+  if (!isWithinSocketSubscriptionLimit(desired, 100)) {
+    socketStatus = 'SUBSCRIPTION_LIMIT_BLOCKED';
+    lastError = 'Desired FYERS subscription set exceeds the 100-symbol Standard plan limit';
+    console.error('[FYERS_DATA] subscription capacity blocked:', JSON.stringify({
+      reason, desiredCount:desired.length, symbolLimit:100,
+      activeFnoCount:activeFnoSymbols.length,
+      pinnedTopGainerCount:pinnedTopGainerSymbols.length,
+      activeTradeOptionCount:activeTradeOptionSymbols.length,
+      setupPinCount:setupEvaluationPins.size
+    }));
+    return false;
+  }
+  if (socketStatus === 'SUBSCRIPTION_LIMIT_BLOCKED' && socketTransportConnected) {
+    socketStatus = 'CONNECTED';
+    lastError = null;
+  }
   const known = [
     ...socketSdkRequestedSymbols,
     ...pendingSubscriptionSet,
@@ -670,7 +692,18 @@ export function setSelectedUnderlyingSymbol(symbol) {
   if (next === selectedUnderlyingSymbol) return { status: 'UNCHANGED', symbol: next };
   const previousUnderlying = selectedUnderlyingSymbol;
   const previousOption = selectedOptionSymbol;
-  selectedOptionSymbol = resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next, selectedOptionSymbol);
+  const nextOption = resolveSelectedOptionOnUnderlyingChange(previousUnderlying, next, selectedOptionSymbol);
+  const projected = buildSocketSubscriptionProjection({underlyingSymbol:next,optionSymbol:nextOption});
+  if (!isWithinSocketSubscriptionLimit(projected, 100)) {
+    return {
+      status:'SUBSCRIPTION_LIMIT_BLOCKED',
+      symbol:previousUnderlying,
+      reason:'FYERS 100-symbol socket capacity would be exceeded; selected underlying was not changed',
+      desiredCount:projected.length,
+      symbolLimit:100
+    };
+  }
+  selectedOptionSymbol = nextOption;
   if (previousOption && !selectedOptionSymbol) {
     optionFirstTickLoggedFor = null;
     optionSubscriptionRequestedAt = null;
@@ -774,6 +807,16 @@ export function setSelectedOptionSymbol(symbol) {
   const next = symbol && /^NSE:[A-Z0-9&._-]+$/.test(symbol) ? symbol : null;
   if (next === selectedOptionSymbol) {
     return { status: optionSubscriptionStatus, symbol: next, reason: optionSubscriptionError };
+  }
+  const projected = buildSocketSubscriptionProjection({optionSymbol:next});
+  if (!isWithinSocketSubscriptionLimit(projected, 100)) {
+    return {
+      status:'SUBSCRIPTION_LIMIT_BLOCKED',
+      symbol:selectedOptionSymbol,
+      reason:'FYERS 100-symbol socket capacity would be exceeded; selected option was not changed',
+      desiredCount:projected.length,
+      symbolLimit:100
+    };
   }
   selectedOptionSymbol = next;
   pruneSocketSymbolState();

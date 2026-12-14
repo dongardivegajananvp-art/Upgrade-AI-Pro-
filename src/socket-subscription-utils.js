@@ -182,10 +182,8 @@ export function buildFnoCandleObservationSymbols(activeSymbols = [], pinnedTopGa
 
 
 // Produce one serialized WebSocket control operation; removals take priority
-// so a rotating slice frees its old slots before new symbols are subscribed.
-// Keep official index symbols in one SDK subscribe call. The FYERS Node SDK
-// fetches public HSM mapping during subscribe; group the three index instruments
-// to avoid three separate mapping lookups while background F&O stays paced.
+// so a rotating NSE F&O slice frees its old slots before new symbols are subscribed.
+// Critical Stock/F&O pairs may be grouped; background F&O batches remain bounded.
 export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymbols = [], defaultBatchSize = 1, maxBatchSize = Infinity) {
   const priority = new Set((Array.isArray(prioritySymbols) ? prioritySymbols : []).filter(Boolean));
   const max = Number.isFinite(Number(maxBatchSize)) ? Math.max(1,Math.floor(Number(maxBatchSize))) : Infinity;

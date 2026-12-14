@@ -10,6 +10,7 @@ import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, cre
 import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
+import { isPremarketBootstrapWindow } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
@@ -1330,17 +1331,11 @@ function ensureFyersMarketStarted() {
   // Refresh official NSE F&O and option-contract masters once per IST trading day.
   // Fail closed: remove the prior session's universe and selections while today's
   // official master is unavailable; retry master download with bounded backoff.
-  const restCooldown = getRestDiagnostics();
-  const socketCooldown = getSocketRateLimitState();
-  const restHoldUntil = Number(restCooldown.cooldownUntil) || 0;
-  const socketHoldUntil = Number(socketCooldown.socketCooldownUntil) || 0;
-  const fallbackRestHoldUntil = restCooldown.cooldownActive && restHoldUntil <= Date.now()
-    ? (fnoUniverseLoadRetryAt > Date.now() ? fnoUniverseLoadRetryAt : Date.now() + 15 * 60_000)
-    : 0;
-  const providerHoldUntil = Math.max(restHoldUntil, socketHoldUntil, fallbackRestHoldUntil);
-  if (providerHoldUntil > Date.now()) fnoUniverseLoadRetryAt = Math.max(fnoUniverseLoadRetryAt, providerHoldUntil);
+  // The official NSE symbol-master JSON files are public static downloads,
+  // not FYERS market-data REST calls. A quote/history cooldown or WebSocket
+  // 1015 hold must not delay this independent pre-market prerequisite.
   if (fnoUniverseLoadedDate !== sessionDate && !fnoUniverseLoadPromise &&
-      Date.now() >= fnoUniverseLoadRetryAt && providerHoldUntil <= Date.now()) {
+      Date.now() >= fnoUniverseLoadRetryAt) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
     fnoUniverseLoadPromise = loadFnoEquityUniverse().then(async ({ date, universe, diagnostics }) => {
@@ -2177,9 +2172,37 @@ runtimeMonitor=createRuntimeMonitor({
 });
 // Restore the paper journal independently of FYERS login, F&O master loading, or market hours.
 initializePaperJournal();
+let premarketBootstrapTimer = null;
+let premarketBootstrapLastLogAt = 0;
+function startPremarketBootstrapScheduler() {
+  if (premarketBootstrapTimer) return;
+  // Best-effort pre-market warmup while this Free instance is awake. No paid
+  // keepalive or hidden order flow: official masters and the existing FYERS
+  // session are prepared early; actual LIVE state still requires fresh ticks.
+  premarketBootstrapTimer = setInterval(() => {
+    const now = Date.now();
+    if (!isPremarketBootstrapWindow(now)) return;
+    if (!sharedFyersSafetyStateReady || !getAuthStatus().tokenStored) return;
+    if (isFnoMasterCurrent() || fnoUniverseLoadPromise || now < fnoUniverseLoadRetryAt) return;
+    const result = ensureFyersMarketStarted();
+    if (now - premarketBootstrapLastLogAt >= 60_000) {
+      premarketBootstrapLastLogAt = now;
+      console.info('[PREMARKET_BOOTSTRAP] official NSE F&O master/session warmup checked:', JSON.stringify({
+        status: result?.status || 'UNKNOWN',
+        masterCurrent: isFnoMasterCurrent(),
+        masterLoadInFlight: Boolean(fnoUniverseLoadPromise),
+        retryAt: fnoUniverseLoadRetryAt > now ? new Date(fnoUniverseLoadRetryAt).toISOString() : null,
+        socketStatus: getMarketData(now).socketStatus,
+        note: 'LIVE requires fresh current-session FYERS ticks; connection alone is not readiness'
+      }));
+    }
+  }, 15_000);
+  premarketBootstrapTimer.unref?.();
+}
 server.listen(port,'0.0.0.0',()=>{
   runtimeMonitor.start();
   runtimeSupervisor.start();
+  startPremarketBootstrapScheduler();
   console.log(`Upgrade AI Pro listening on ${port}`);
   void restoreFyersRuntimeAtStartup();
 });

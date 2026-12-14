@@ -85,6 +85,9 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('wheel'/);
   assert.match(app, /addEventListener\('pointerdown'/);
   assert.match(app, /addEventListener\('pointermove'/);
+  assert.match(app, /const finishGesture=\(event\)=>/);
+  assert.match(app, /pointers\.clear\(\);dragState=null;pinchState=null;chartGestureActive=false/);
+  assert.match(app, /event\?\.type==='pointercancel'\|\|event\?\.type==='lostpointercapture'/);
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);

@@ -10,7 +10,7 @@ import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, cre
 import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
-import { isPremarketBootstrapWindow } from './src/premarket-bootstrap.js';
+import { shouldStartFyersSocket } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
@@ -1317,7 +1317,7 @@ function ensureFyersMarketStarted() {
   const hasDurableToken=Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (hasDurableUrl !== hasDurableToken) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_CONFIGURATION_INVALID';
   const now = Date.now();
-  const market = isPremarketBootstrapWindow(now) || isNseRegularSession(now)
+  const market = shouldStartFyersSocket(now)
     ? startMarketSocket()
     : { status:'MARKET_SESSION_CLOSED', reason:'FYERS WebSocket startup is deferred until the NSE pre-market bootstrap window or regular session' };
   // Stock/F&O is the only market engine; Index trading workflows have been removed.

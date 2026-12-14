@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, createSubscriptionFirstTickTracker } from '../src/socket-subscription-utils.js';
 
 test('unchanged symbols are not duplicated while the same transport remains connected', () => {
   const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
@@ -185,4 +185,31 @@ test('FYERS socket imports the exact setup-pinned option telemetry classifier it
   const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
   assert.match(socket,/isSetupEvaluationPinnedOptionSymbol.*from '\.\/socket-subscription-utils\.js'/);
   assert.match(socket,/setupEvaluationPinnedOption:isSetupEvaluationPinnedOptionSymbol/);
+});
+
+
+test('first-tick tracker measures each symbol from SDK subscribe send to first accepted tick', () => {
+  const tracker=createSubscriptionFirstTickTracker();
+  assert.equal(tracker.markSent(['NSE:AAA-EQ','NSE:BBB-EQ'],1000),2);
+  assert.deepEqual(tracker.recordTick('NSE:AAA-EQ',1450),{
+    symbol:'NSE:AAA-EQ',sentAt:1000,receivedAt:1450,latencyMs:450,clockValid:true
+  });
+  assert.deepEqual(tracker.snapshot(),{
+    pendingCount:1,pendingSymbols:['NSE:BBB-EQ']
+  });
+  assert.equal(tracker.recordTick('NSE:AAA-EQ',1500),null);
+  assert.equal(tracker.markSent(['NSE:BBB-EQ'],2000),1);
+  assert.equal(tracker.recordTick('NSE:BBB-EQ',1900).clockValid,false);
+  assert.deepEqual(tracker.snapshot(),{pendingCount:0,pendingSymbols:[]});
+});
+
+test('first-tick tracker clears only the symbols actually unsubscribed or all on transport close', () => {
+  const tracker=createSubscriptionFirstTickTracker();
+  tracker.markSent(['NSE:AAA-EQ','NSE:BBB-EQ','NSE:CCC-EQ'],1000);
+  assert.equal(tracker.clear(['NSE:BBB-EQ']),2);
+  assert.deepEqual(tracker.snapshot(),{
+    pendingCount:2,pendingSymbols:['NSE:AAA-EQ','NSE:CCC-EQ']
+  });
+  assert.equal(tracker.clear(),0);
+  assert.deepEqual(tracker.snapshot(),{pendingCount:0,pendingSymbols:[]});
 });

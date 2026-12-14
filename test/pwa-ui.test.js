@@ -88,7 +88,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /area\.setPointerCapture\(event\.pointerId\)/);
   assert.match(app, /const factor=clamp\(distance\/Math\.max\(1,pinchState\.distance\),\.65,1\.6\);[\s\S]*?const requested=pinchState\.startZoom\*factor/);
   assert.match(app, /const factor=clamp\(Math\.exp\(-dy\*\.008\),\.7,1\.4\);[\s\S]*?chartPriceZoom=clamp\(dragState\.startPriceZoom\*factor,\.5,20\)/);
-  assert.match(app, /applyGestureTransform\(dragState\.axis\?'scaleY'\(\+clamp\(Math\.exp\(-dy\*\.008\),\.7,1\.4\)/);
+  assert.match(app, /applyGestureTransform\(dragState\.axis\?'scaleY\('\+clamp\(Math\.exp\(-dy\*\.008\),\.7,1\.4\)/);
   assert.doesNotMatch(app, /PRICE [−+]|← OLDER|NEWER →|Price zoom in|Pan to older candles|Pan to newer candles/);
   assert.match(app, /const zoomOut = makeButton\('−', 'Zoom out'/);
   assert.match(app, /const zoomIn = makeButton\('\+', 'Zoom in'/);

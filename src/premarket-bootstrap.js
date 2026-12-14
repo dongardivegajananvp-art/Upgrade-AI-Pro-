@@ -1,3 +1,4 @@
+import { isNseRegularSession } from './nse-session.js';
 // Pre-market bootstrap is a best-effort warmup for the Free Render instance.
 // It never marks the feed LIVE: current-session fresh FYERS ticks remain the
 // only proof of live market data.
@@ -13,4 +14,8 @@ export function isPremarketBootstrapWindow(now = Date.now()) {
   if (day === 0 || day === 6) return false;
   const minuteOfDay = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   return minuteOfDay >= PREMARKET_START_MINUTE && minuteOfDay < NSE_OPEN_MINUTE;
+}
+
+export function shouldStartFyersSocket(now = Date.now()) {
+  return isPremarketBootstrapWindow(now) || isNseRegularSession(now);
 }

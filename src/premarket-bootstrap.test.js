@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isPremarketBootstrapWindow } from './premarket-bootstrap.js';
+import { shouldStartFyersSocket } from './premarket-bootstrap.js';
 
 function istTimestamp(day, hour, minute, second = 0) {
   // day is a UTC calendar date; subtract the IST offset to obtain epoch ms.
@@ -12,6 +13,16 @@ test('pre-market warmup is enabled from 08:30 IST through 09:14:59 IST on weekda
   assert.equal(isPremarketBootstrapWindow(istTimestamp(14, 8, 30)), true);
   assert.equal(isPremarketBootstrapWindow(istTimestamp(14, 9, 14, 59)), true);
   assert.equal(isPremarketBootstrapWindow(istTimestamp(14, 9, 15)), false);
+});
+
+test('FYERS socket starts only during pre-market or regular NSE session', () => {
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 8, 29, 59)), false);
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 8, 30)), true);
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 9, 15)), true);
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 15, 29, 59)), true);
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 15, 30)), false);
+  assert.equal(shouldStartFyersSocket(istTimestamp(14, 17, 0)), false);
+  assert.equal(shouldStartFyersSocket(istTimestamp(19, 8, 45)), false);
 });
 
 test('pre-market warmup does not run on Saturday or Sunday', () => {

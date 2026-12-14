@@ -255,13 +255,14 @@ test('background REST scheduling rotates fairly across scanner and research clas
 });
 
 
-test('aged Stock/F&O scanner work gets a dispatch before chart refreshes but never preempts Entry or option-chain', () => {
+test('aged user-selected chart history gets dispatch before background scanner but never preempts Entry or option-chain', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const scanner = {id:'stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS};
-  const chart = {id:'chart',priority:REST_PRIORITY.CHART,sequence:2,enqueuedAt:now-60_000};
+  const chart = {id:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-60_000};
   const research = {id:'research',priority:REST_PRIORITY.RESEARCH,sequence:3,enqueuedAt:now-90_000};
   const jobs = [chart,research,scanner];
-  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, () => true)].id,'stock-scan');
+  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, () => true)].id,'chart',
+    'a user-selected chart waiting 15s must be promoted ahead of aged background scans');
 
   const entry = {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:4,enqueuedAt:now-5_000};
   assert.equal(jobs.concat(entry)[findFairRestQueueIndex(jobs.concat(entry), [], now, () => true)].id,'entry');
@@ -269,10 +270,11 @@ test('aged Stock/F&O scanner work gets a dispatch before chart refreshes but nev
   const optionChain = {id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:5,enqueuedAt:now-5_000};
   assert.equal(jobs.concat(optionChain)[findFairRestQueueIndex(jobs.concat(optionChain), [], now, () => true)].id,'option-chain');
 
-  const freshScanner = {...scanner,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS+1};
-  const freshJobs = [chart,research,freshScanner];
-  assert.equal(freshJobs[findFairRestQueueIndex(freshJobs, [], now, () => true)].id,'chart',
-    'scanner aging promotion must not bypass its 30-second wait threshold');
+  const freshChart = {...chart,enqueuedAt:now-REST_CHART_AGING_PROMOTION_MS+1};
+  const freshScanner = {...scanner,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS};
+  const freshJobs = [freshChart,research,freshScanner];
+  assert.equal(freshJobs[findFairRestQueueIndex(freshJobs, [], now, () => true)].id,'stock-scan',
+    'chart aging promotion must not bypass its 15-second wait threshold');
 });
 
 test('interactive REST jobs keep priority over fair background classes', () => {

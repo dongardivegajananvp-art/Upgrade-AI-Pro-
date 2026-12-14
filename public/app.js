@@ -357,11 +357,23 @@ function renderSelectedPaperOrderButton(){
  button.title=setup?'Paper action uses this exact retained setup and server-verified fresh option quote.':'Paper order is available only for the exact active strategy setup and verified option contract.';
  button.onclick=setup&&journal?.ready&&(!trade||trade.status==='OPEN')?()=>void submitPaperAction(setup,trade?.status==='OPEN'?'exit':'enter',button):null;
 }
+function syncRetainedSetupLevelsToHeader(){
+ const fixed=restoreChartSetupLevelsForSelection();
+ const fields=[['setup-entry',fixed?.entry],['setup-sl',fixed?.stopLoss],['setup-target',fixed?.target]];
+ for(const [id,value] of fields){const node=document.getElementById(id);if(node)node.textContent=fixed?'₹'+showNumber(value):'—';}
+ const rr=document.getElementById('setup-rr');if(rr)rr.textContent=fixed?'1:'+showNumber(fixed.rr,2):'—';
+ const state=document.getElementById('setup-state');
+ if(state){
+  if(fixed){state.textContent='ACTIVE SETUP RETAINED · '+fixed.strategy+' · '+fixed.contract+' · FIXED LEVELS';state.dataset.state='confirmed';}
+  else if(String(state.textContent||'').startsWith('ACTIVE SETUP RETAINED')){state.textContent='NO ACTIVE SETUP FOR SELECTED CONTRACT';state.dataset.state='blocked';}
+ }
+}
 function renderActiveSetups(){
  ensureActiveSetupSessionDate();
  let panel=document.getElementById('active-setups-panel');
  if(!panel){panel=document.createElement('section');panel.id='active-setups-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const state=document.getElementById('setup-state');if(state?.parentNode)state.parentNode.insertBefore(panel,state.nextSibling);}
  panel.replaceChildren();
+ syncRetainedSetupLevelsToHeader();
  renderOptionSetupLevels();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
  const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);

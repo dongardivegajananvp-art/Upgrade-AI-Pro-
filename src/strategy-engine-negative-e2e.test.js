@@ -41,7 +41,7 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
       strategy: 'FIFTEEN_MIN_TREND_5M_PULLBACK',
       input: neutralPipeline(),
       status: 'REJECTED',
-      reason: /5-minute EMA20 trend|pullback touch|continuation close/i
+      reason: /15m EMA20|5m EMA20|pullback|continuation/i
     },
     {
       strategy: 'DAY_HIGH_LOW_BREAK_RETEST',
@@ -113,14 +113,14 @@ test('strategy ledger explains direct opening-range break and optional later ret
 });
 
 
-test('full evaluator does not block 5m trend pullback when daily history is absent', () => {
+test('full evaluator rejects the 5m pullback prefilter when no valid 15m trend alignment is present', () => {
   const input = neutralPipeline({ daily: false });
   const result = evaluateNineStrategies(input);
   assertNoActionablePlan(result, 'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result.status, 'NO_TRADE');
   const row = result.strategyLedger.find(item => item.strategy === 'FIFTEEN_MIN_TREND_5M_PULLBACK');
-  assert.notEqual(row.status, 'BLOCKED');
-  assert.match(row.reason, /5-minute EMA20 trend|pullback touch|continuation close/i);
+  assert.equal(row.status, 'REJECTED');
+  assert.match(row.reason, /15m EMA20|5m EMA20|pullback|continuation/i);
 });
 
 test('full evaluator runs Top Gainer detector and records a rejection when current membership is absent', () => {

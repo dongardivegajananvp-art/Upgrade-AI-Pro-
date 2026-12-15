@@ -39,7 +39,7 @@ The current source registry contains ten independent rules. The exact detector o
 
 1. `EMA20_EMA50_TREND`: 50 contiguous completed 5m candles; LONG only when close > EMA20 > EMA50, SHORT only when close < EMA20 < EMA50.
 2. `TOP_GAINER_MOMENTUM_BREAKOUT`: verified current rolling Top-Gainer membership plus two contiguous completed 5m candles; latest close must break prior high.
-3. `FIFTEEN_MIN_TREND_5M_PULLBACK`: legacy name; current code is actually a 5m EMA20 pullback/continuation detector using 23 contiguous completed 5m candles. It does not require daily candles or 15m trend. This is a strategy-spec/timeframe naming mismatch, not a runtime crash. Do not silently replace its entry semantics without separate out-of-sample comparison and fixtures.
+3. `FIFTEEN_MIN_TREND_5M_PULLBACK`: 21 fresh contiguous completed 15m candles establish EMA20 slope and close direction; 23 contiguous completed 5m candles establish 5m EMA20 trend structure, pullback touch, and next-candle continuation. Missing/stale 15m history blocks only this strategy. No daily candles are required.
 4. `DAY_HIGH_LOW_BREAK_RETEST`: four or more contiguous current-session 5m candles; direct close beyond established session high/low is valid; retest is optional.
 5. `DAY_LOW_REVERSAL_BREAKOUT`: established session low, support hold, bullish rejection with lower wick at least body, then next candle closes above rejection high; long-only.
 6. `DOUBLE_TOP_BOTTOM_NECKLINE_RETEST`: 48 contiguous 5m candles; comparable swing highs/lows, neckline break and subsequent retest.

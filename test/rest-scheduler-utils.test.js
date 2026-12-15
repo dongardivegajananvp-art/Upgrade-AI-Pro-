@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getRestWaitMs, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
+  getAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
@@ -13,6 +14,28 @@ test('queued REST work waits only for the minimum pacing deadline', () => {
   assert.equal(getRestWaitMs(1000, 5000), 4000);
   assert.equal(getRestWaitMs(6000, 5000), 0);
   assert.equal(getRestWaitMs(10000, 5000), 0);
+});
+
+test('autonomous Entry follow-up reservation only follows a successful option-chain response', () => {
+  const now = Date.parse('2026-12-15T05:00:20Z');
+  const successful = [{
+    at: new Date(now - 12_000).toISOString(), durationMs: 2_000,
+    source: 'autonomous-entry-option-chain', status: 200, apiStatus: 'ok', responseCode: 200
+  }];
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs(successful, now, REST_PRIORITY.SCANNER), 10_000);
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs(successful, now, REST_PRIORITY.RESEARCH), 10_000);
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs(successful, now, REST_PRIORITY.ENTRY), 0,
+    'Entry must never be held by its own follow-up reservation');
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs(successful, now, REST_PRIORITY.CHART), 0,
+    'interactive chart requests are not blocked');
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs([
+    {...successful[0], status: 503}
+  ], now, REST_PRIORITY.SCANNER), 0, 'failed HTTP responses must not reserve a slot');
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs([
+    {...successful[0], apiStatus: 'error', responseCode: -1}
+  ], now, REST_PRIORITY.SCANNER), 0, 'FYERS API-level errors must not reserve a slot');
+  assert.equal(getAutonomousEntryFollowupReservationWaitMs(successful, now + 20_001, REST_PRIORITY.SCANNER), 0,
+    'reservation must release after its bounded 20-second window');
 });
 
 test('mixed FYERS REST traffic is held below eight requests per rolling five minutes',()=>{

@@ -33,6 +33,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
+import { getFnoCoverageRetryDelayMs } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
@@ -209,19 +210,28 @@ let fnoScanCoverageDurabilityStatus = 'NOT_INITIALIZED';
 // Failed final writes remain dirty and are retried before another symbol scan.
 // A restored SCANNING row is intentionally never promoted to completed coverage.
 const fnoCoverageWriteRetryQueue = new Set();
+const fnoCoverageWriteRetryAttempts = new Map();
+const fnoCoverageWriteRetryAt = new Map();
 async function persistFnoSymbolScanLedger(symbol) {
   const record=fnoSymbolScanLedger.get(symbol);
   if(!record||!fnoScanCoverageStore)return false;
   try {
     await fnoScanCoverageStore.save({record});
     fnoCoverageWriteRetryQueue.delete(symbol);
+    fnoCoverageWriteRetryAttempts.delete(symbol);
+    fnoCoverageWriteRetryAt.delete(symbol);
     fnoScanCoverageDurabilityStatus=fnoCoverageWriteRetryQueue.size?'WRITE_RETRY_PENDING':'DURABLE_ACTIVE';
     return true;
   } catch(error) {
     fnoCoverageWriteRetryQueue.add(symbol);
+    const retryAttempt=(fnoCoverageWriteRetryAttempts.get(symbol)||0)+1;
+    fnoCoverageWriteRetryAttempts.set(symbol,retryAttempt);
+    const retryDelayMs=getFnoCoverageRetryDelayMs(retryAttempt);
+    const retryAt=Date.now()+retryDelayMs;
+    fnoCoverageWriteRetryAt.set(symbol,retryAt);
     fnoScanCoverageDurabilityStatus='WRITE_FAILED_RETRY_PENDING';
-    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed; retained for retry:',JSON.stringify({
-      symbol,pendingRetryCount:fnoCoverageWriteRetryQueue.size,reason:String(error?.message||error).slice(0,160)
+    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed; retained for bounded retry:',JSON.stringify({
+      symbol,pendingRetryCount:fnoCoverageWriteRetryQueue.size,retryAttempt,retryDelayMs,retryAt:new Date(retryAt).toISOString(),reason:String(error?.message||error).slice(0,160)
     }));
     return false;
   }
@@ -249,6 +259,12 @@ function startFnoStrategyScanner() {
     // attempt remains visible after restart if Upstash is still unavailable.
     if(fnoCoverageWriteRetryQueue.size && fnoScanCoverageStore) {
       const retrySymbol=fnoCoverageWriteRetryQueue.values().next().value;
+      const retryAt=fnoCoverageWriteRetryAt.get(retrySymbol)||0;
+      if(Date.now()<retryAt) {
+        fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY';
+        fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; new history dispatch is paused until its bounded retry is due';
+        return;
+      }
       fnoStrategyScanBusy=true;
       try { await persistFnoSymbolScanLedger(retrySymbol); }
       finally { fnoStrategyScanBusy=false; }

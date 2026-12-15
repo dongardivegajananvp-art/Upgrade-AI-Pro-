@@ -452,6 +452,16 @@ test('research context warms fresh 15m history without requesting daily candles'
 });
 
 
+test('historical universe does not reject Top Gainer strategy without point-in-time membership', () => {
+  const start = server.indexOf("if (url.pathname === '/api/research/historical-universe')");
+  const end = server.indexOf("if (url.pathname === '/api/research/universe')", start);
+  const flow = server.slice(start, end);
+  assert.match(flow, /historicalAsOf/);
+  assert.match(flow, /topGainerEvaluationAvailable:false/);
+  assert.match(flow, /HISTORICAL_ONLY_NOT_LIVE/);
+  assert.match(flow, /cannot authorize a trade/);
+});
+
 test('live setup loads daily strategy context only when the verified 5m prefilter passes', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
   const end = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/auto-select-option')", start);

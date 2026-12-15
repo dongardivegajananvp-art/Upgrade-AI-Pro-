@@ -1739,7 +1739,7 @@ const server = http.createServer(async (req,res) => {
             underlyingCandles:history.candles,underlyingTick:null,
             dailyCandles:histories.daily.get(item.symbol)?.candles||[],
             fifteenMinuteCandles:histories.fifteenMinute.get(item.symbol)?.candles||[],
-            isTopGainer:false,researchEnabled:false,now:Date.now(),historicalAsOf
+            isTopGainer:false,topGainerEvaluationAvailable:false,researchEnabled:false,now:Date.now(),historicalAsOf
           });
           const row={symbol:item.symbol,name:item.name||item.underlying||item.symbol,status:result.status,reason:result.reason||null,strategyLedger:result.strategyLedger||[],strategy:result.strategy||null,side:result.side||null,breakoutLevel:result.breakoutLevel||null,confirmedAt:result.confirmedAt||null,underlyingPrice:result.underlyingPrice||null,asOfCandleTime:last.time,source:'FYERS_VERIFIED_COMPLETED_5M_HISTORY'};
           evaluations.push(row);

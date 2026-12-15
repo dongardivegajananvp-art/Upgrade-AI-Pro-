@@ -235,6 +235,26 @@ test('aged charts never preempt Entry or official option-chain verification', ()
   assert.equal(background[findFairRestQueueIndex(background,[],now,()=>true)].id,'chart');
 });
 
+test('selected chart outranks background autonomous setup monitoring while manual Entry and option-chain keep priority', () => {
+  const now=Date.UTC(2026,11,15,5,0,0);
+  const jobs=[
+    {id:'setup-monitor-history',priority:REST_PRIORITY.SETUP_MONITOR,sequence:1,enqueuedAt:now-60_000},
+    {id:'selected-chart',priority:REST_PRIORITY.CHART,sequence:2,enqueuedAt:now-20_000},
+    {id:'manual-entry',priority:REST_PRIORITY.ENTRY,sequence:3,enqueuedAt:now-30_000},
+    {id:'user-option-chain',priority:REST_PRIORITY.OPTION_CHAIN,sequence:4,enqueuedAt:now-25_000}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'manual-entry',
+    'manual Entry verification remains the highest-priority user action');
+  const withoutManualEntry=jobs.filter(job=>job.id!=='manual-entry');
+  assert.equal(withoutManualEntry[findFairRestQueueIndex(withoutManualEntry,[],now,()=>true)].id,'user-option-chain',
+    'user-requested official option-chain discovery remains ahead of chart refresh');
+  const withoutUserChain=withoutManualEntry.filter(job=>job.id!=='user-option-chain');
+  assert.equal(withoutUserChain[findFairRestQueueIndex(withoutUserChain,[],now,()=>true)].id,'selected-chart',
+    'a selected chart that has waited 15 seconds must run before autonomous monitoring');
+  const backgroundOnly=withoutUserChain.filter(job=>job.id!=='selected-chart');
+  assert.equal(backgroundOnly[findFairRestQueueIndex(backgroundOnly,[],now,()=>true)].id,'setup-monitor-history');
+});
+
 test('Entry and official option-chain verification retain one shared REST slot from non-reserved traffic', () => {
   const now=Date.UTC(2026,11,7,5,0,0);
   // Model one consumed non-reserved slot; the second slot remains reserved.
@@ -284,6 +304,8 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(90),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'option-chain-panel'),90000);
   assert.equal(getRestQueueMaxAgeMs(90,'autonomous-entry-option-chain'),180000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-option-chain'),180000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-underlying-5m'),180000);
   assert.equal(getRestQueueMaxAgeMs(80),180000);
   assert.equal(getRestQueueMaxAgeMs(20),120000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);

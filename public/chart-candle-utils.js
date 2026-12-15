@@ -36,25 +36,36 @@ export function mergeCompletedChartCandles(existing = [], incoming = [], {
 // Keep isolated provider outliers from flattening the visible price action.
 // This affects chart framing only; raw candles and all trading gates stay unchanged.
 export function getRobustChartPriceRange(candles = [], extraLevels = []) {
-  const prices = [];
+  const candlePrices = [];
   for (const candle of Array.isArray(candles) ? candles : []) {
     const open = Number(candle?.open), high = Number(candle?.high);
     const low = Number(candle?.low), close = Number(candle?.close);
     if (![open, high, low, close].every(value => Number.isFinite(value) && value > 0)) continue;
     if (high < Math.max(open, close, low) || low > Math.min(open, close) || high < low) continue;
-    prices.push(low, high, close);
+    candlePrices.push(low, high, close);
   }
-  for (const level of Array.isArray(extraLevels) ? extraLevels : []) {
-    const value = Number(level);
-    if (Number.isFinite(value) && value > 0) prices.push(value);
+  const levels = (Array.isArray(extraLevels) ? extraLevels : [])
+    .map(Number)
+    .filter(value => Number.isFinite(value) && value > 0);
+  if (!candlePrices.length) {
+    return levels.length ? { min: Math.min(...levels), max: Math.max(...levels) } : null;
   }
-  if (!prices.length) return null;
-  prices.sort((a, b) => a - b);
-  if (prices.length < 30) return { min: prices[0], max: prices[prices.length - 1] };
-  const lowIndex = Math.floor((prices.length - 1) * 0.02);
-  const highIndex = Math.ceil((prices.length - 1) * 0.98);
-  const min = prices[lowIndex], max = prices[highIndex];
+  candlePrices.sort((a, b) => a - b);
+  if (candlePrices.length < 30) {
+    return {
+      min: Math.min(candlePrices[0], ...levels),
+      max: Math.max(candlePrices[candlePrices.length - 1], ...levels)
+    };
+  }
+  const lowIndex = Math.floor((candlePrices.length - 1) * 0.02);
+  const highIndex = Math.ceil((candlePrices.length - 1) * 0.98);
+  const trimmedMin = candlePrices[lowIndex], trimmedMax = candlePrices[highIndex];
+  // Fixed Entry/SL/Target markers are contractual levels, not noisy candle
+  // outliers. Keep every valid marker inside the chart's price transform even
+  // when isolated candle wicks are trimmed for a readable autoscale.
+  const min = Math.min(trimmedMin, ...levels);
+  const max = Math.max(trimmedMax, ...levels);
   return Number.isFinite(min) && Number.isFinite(max) && max > min
     ? { min, max }
-    : { min: prices[0], max: prices[prices.length - 1] };
+    : { min: candlePrices[0], max: candlePrices[candlePrices.length - 1] };
 }

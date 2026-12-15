@@ -67,3 +67,18 @@ test('chart autoscale ignores isolated extreme wicks while preserving ordinary v
 test('chart autoscale includes fixed option levels and handles short series without trimming', () => {
   assert.deepEqual(getRobustChartPriceRange([candle(300, 100), candle(600, 101)], [90, 115]), { min: 90, max: 115 });
 });
+
+test('chart autoscale never trims fixed Entry/SL/Target levels outside the candle percentile range', () => {
+  const rows = Array.from({length:75}, (_, index) => candle(index * 300 + 300, 160 + (index % 5) * 0.2));
+  rows[12] = { ...rows[12], high: 6274.94, low: 0.01 };
+  const range = getRobustChartPriceRange(rows, [80, 165, 220]);
+  assert.equal(range.min, 80);
+  assert.equal(range.max, 220);
+  for (const level of [80, 165, 220]) {
+    assert.ok(level >= range.min && level <= range.max);
+  }
+});
+
+test('chart autoscale still handles fixed levels when candle history is absent', () => {
+  assert.deepEqual(getRobustChartPriceRange([], [45, 50]), { min: 45, max: 50 });
+});

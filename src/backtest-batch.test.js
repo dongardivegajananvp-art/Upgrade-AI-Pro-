@@ -117,7 +117,7 @@ test('batch retains non-Top-Gainer diagnostics when historical membership is una
     fetchHistory: async () => ({ dataProvenance: 'FYERS_HISTORICAL_API', fiveMinuteCandles: [], dailyCandles: [] }),
     replay: () => ({
       status: 'COMPLETE', actionable: false, signalCount: 2,
-      summary: { EMA20_EMA50_TREND: 1, DAILY_TREND_5M_PULLBACK: 1 },
+      summary: { EMA20_EMA50_TREND: 1, FIFTEEN_MIN_TREND_5M_PULLBACK: 1 },
       strategyDiagnostics: {
         TOP_GAINER_MOMENTUM_BREAKOUT: { blocked: 0, rejected: 0, detected: 0, notEvaluated: 12 },
         EMA20_EMA50_TREND: { blocked: 2, rejected: 3, detected: 1, notEvaluated: 0 }

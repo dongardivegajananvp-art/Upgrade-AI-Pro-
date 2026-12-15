@@ -1220,7 +1220,37 @@ async function selectSymbol(symbol, livePrice = null) {
   }
 
   let data;
+  let freshHistoryLoaded = false;
   let socketPinError = null;
+  // If the scanner or an earlier chart view already populated the server cache,
+  // paint those verified candles immediately while the fresh request respects
+  // the shared FYERS REST governor. Cached bars are display-only and never Entry data.
+  if (!keepCachedChart) {
+    void (async () => {
+      try {
+        const cacheUrl = '/api/history-cache?symbol=' + encodeURIComponent(symbol) +
+          '&interval=' + encodeURIComponent(chartInterval);
+        const response = await fetch(cacheUrl, { cache: 'no-store' });
+        if (!response.ok) return;
+        const cached = await readJsonResponse(response, 'FYERS CACHED CHART HISTORY');
+        if (freshHistoryLoaded || selectedSymbol !== symbol ||
+            selectionGeneration !== symbolSelectionGeneration ||
+            !Array.isArray(cached.candles) || !cached.candles.length) return;
+        chartCandles = cached.candles.slice();
+        chartLiveCandle = null;
+        chartZoom = Math.max(1, chartCandles.length / 75);
+        chartPan = 0;
+        chartPriceZoom = 1;
+        chartFollowLive = true;
+        resetChartViewport();
+        chartRestoredFromCache = true;
+        renderChartViewport();
+        title.textContent = symbol + ' · CACHED CHART · VERIFYING FRESH FYERS HISTORY';
+        document.querySelector('#chart-candle-status').textContent =
+          'CACHED FYERS HISTORY · DISPLAY ONLY · VERIFYING FRESH DATA · NOT ACTIONABLE';
+      } catch {}
+    })();
+  }
   // Start live-feed pinning and historical chart retrieval together. A delayed
   // F&O master/socket pin must not hold up independently verifiable chart data.
   const socketPinPromise = (async () => {
@@ -1244,6 +1274,7 @@ async function selectSymbol(symbol, livePrice = null) {
       throw new Error(data.reason || 'Verified FYERS history is unavailable');
     }
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+    freshHistoryLoaded = true;
 
     drawHistoryChart(data.candles);
     chartRestoredFromCache = false;
@@ -1256,6 +1287,12 @@ async function selectSymbol(symbol, livePrice = null) {
     if (socketPinError) title.textContent += ' · LIVE FEED UNAVAILABLE · NO TRADE';
   } catch (error) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+    if (chartRestoredFromCache && chartCandles.length) {
+      title.textContent = symbol + ' · CACHED CHART · FRESH FYERS HISTORY UNAVAILABLE';
+      document.querySelector('#chart-candle-status').textContent =
+        'CACHED FYERS HISTORY · DISPLAY ONLY · FRESH VERIFICATION FAILED · NO TRADE';
+      return;
+    }
     area.replaceChildren();
     const note = document.createElement('div');
     note.className = 'chart-empty';

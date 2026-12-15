@@ -14,7 +14,7 @@ import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremar
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -1585,6 +1585,15 @@ const server = http.createServer(async (req,res) => {
   if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
     try {
       if (url.pathname === '/api/backtest/historical-fno') return send(res,410,{status:'BACKTEST_ISOLATED',reason:'Historical backtests are not available inside the live trading process'});
+      if (url.pathname === '/api/history-cache') {
+        const symbol=String(url.searchParams.get('symbol')||'');
+        const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();
+        if(!['3m','5m'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Cached chart interval must be 3m or 5m'});
+        if(!validateNseSymbol(symbol)) return send(res,400,{status:'INVALID_SYMBOL',reason:'Cached chart history is restricted to the current official NSE F&O equity universe'});
+        const cached=getCachedChartHistory(symbol,interval,Date.now());
+        if(!cached) return send(res,404,{status:'CHART_CACHE_MISS',symbol,interval,candles:[],actionable:false});
+        return send(res,200,{...cached,symbol,chartInterval:interval,actionable:false,displayOnly:true});
+      }
       if (url.pathname === '/api/history') {
         const symbol=String(url.searchParams.get('symbol')||'');
         const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();

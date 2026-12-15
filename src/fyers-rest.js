@@ -573,12 +573,31 @@ export async function getThreeMinuteSessionHistory(symbol, now = Date.now(), pri
       lastCompletedCandleTime:last.time,ageSeconds:Math.max(0,Math.floor(age)),
       source:'FYERS_VERIFIED_3M_HISTORY',range:'LAST_10_NSE_TRADING_SESSIONS',
       requestRange:{from:range.from,to:range.to,dateFormat:'0'},actionable:false};
-    threeMinuteChartCache.set(symbol,{sessionDate:date,validUntil:last.time*1000+180_000+2_000,value});
+    threeMinuteChartCache.set(symbol,{savedAt:now,sessionDate:date,validUntil:last.time*1000+180_000+2_000,value});
     return value;
   });
 }
 
 const fiveMinuteCache = new Map();
+
+// Return an already-fetched chart snapshot without waiting for FYERS REST.
+// This accessor is display-only: cached bars never satisfy live/Entry freshness.
+export function getCachedChartHistory(symbol, interval = '5m', now = Date.now()) {
+  if (!validateHistorySymbol(symbol)) return null;
+  const cache = interval === '3m' ? threeMinuteChartCache : interval === '5m' ? fiveMinuteCache : null;
+  const entry = cache?.get(symbol);
+  if (!entry?.value || !Array.isArray(entry.value.candles) || !entry.value.candles.length) return null;
+  const cachedAt = Number(entry.savedAt) || Number(entry.value.lastCompletedCandleTime) * 1000 || 0;
+  return {
+    ...entry.value,
+    source: 'FYERS_CACHED_HISTORY_DISPLAY_ONLY',
+    actionable: false,
+    displayOnly: true,
+    cacheStatus: 'VERIFYING_FRESH_HISTORY',
+    cachedAt,
+    cacheAgeSeconds: cachedAt > 0 ? Math.max(0, Math.floor((Number(now) - cachedAt) / 1000)) : null
+  };
+}
 
 // Scanner and chart share one verified 5-minute cache and one FYERS history read.
 // The shared payload retains the chart's last-ten-NSE-session candle set, which

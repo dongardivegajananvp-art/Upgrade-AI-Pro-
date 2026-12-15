@@ -1905,9 +1905,9 @@ const server = http.createServer(async (req,res) => {
       const body = await readJson(req);
       const result = setSelectedUnderlyingSymbol(body.symbol || null);
       if (body.symbol && result.status !== 'UNDERLYING_PINNED_TO_SOCKET_SLICE' && result.status !== 'UNCHANGED') return send(res,400,{status:'UNDERLYING_NOT_VERIFIED',reason:'Underlying is not in the official active NSE F&O universe'});
-      // The newest selected stock owns the next display-only chart history
-      // request. Remove older, not-yet-dispatched chart reads without touching
-      // Entry, option-chain, scanner, research or retained-option work.
+      // The newest selected stock owns the next display-only chart and automatic
+      // 15m context requests. Remove stale queued selection work without touching
+      // Entry, option-chain, scanner, manual research or retained-option work.
       cancelSupersededChartHistory(body.symbol || null);
       return send(res,200,result);
     } catch (error) {

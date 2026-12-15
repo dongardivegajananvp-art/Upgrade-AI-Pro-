@@ -3,7 +3,9 @@ const CM_MASTER = 'https://public.fyers.in/sym_details/NSE_CM_sym_master.json';
 let cachedDate = null;
 let cachedUniverse = null;
 let cachedFoRows = null;
+let cachedCmRows = null;
 let cachedDiagnostics = null;
+let cachedDurableSaved = false;
 
 function rowsOf(master) {
   if (Array.isArray(master)) return master;
@@ -109,7 +111,14 @@ export function buildFnoEquityUniverse(foMaster, cmMaster, now = Date.now()) {
 }
 export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fetchImpl = globalThis.fetch } = {}) {
   const today=dateKey(now);
-  if(cachedDate===today&&cachedUniverse)return{date:today,universe:cachedUniverse,diagnostics:cachedDiagnostics,cached:true,source:'PROCESS_CACHE'};
+  if(cachedDate===today&&cachedUniverse){
+    let durableCacheSaveError=null;
+    if(store&&typeof store.save==='function'&&!cachedDurableSaved&&cachedFoRows?.length&&cachedCmRows?.length){
+      try{const saved=await store.save({sessionDate:today,foRows:cachedFoRows,cmRows:cachedCmRows});cachedDurableSaved=saved?.saved===true;}
+      catch(error){durableCacheSaveError=String(error?.message||error).slice(0,160);}
+    }
+    return{date:today,universe:cachedUniverse,diagnostics:cachedDiagnostics,cached:true,source:'PROCESS_CACHE',durableCacheSaved:cachedDurableSaved,durableCacheSaveError};
+  }
   let durableCacheError=null;
   if(store&&typeof store.load==='function'){
     try{
@@ -117,7 +126,7 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
       if(restored?.restored){
         const result=buildFnoEquityUniverse(restored.foRows,restored.cmRows,now);
         if(result.date!==today)throw new Error('Durable official master session date mismatch');
-        cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(restored.foRows);cachedDiagnostics=result.diagnostics;
+        cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(restored.foRows);cachedCmRows=compactCashMasterRows(restored.cmRows);cachedDiagnostics=result.diagnostics;cachedDurableSaved=true;
         return{...result,cached:true,source:'UPSTASH_DURABLE',durableCacheBytes:restored.compressedBytes||null};
       }
       durableCacheError=restored?.reason||'SAME_SESSION_MASTER_CACHE_MISS';
@@ -130,9 +139,9 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
   if(!foResponse.ok||!cmResponse.ok){const failed=!foResponse.ok?foResponse:cmResponse;const error=new Error('Official FYERS NSE symbol-master download failed with HTTP '+Number(failed.status||0));error.status=Number(failed.status||0);throw error;}
   const [foMaster,cmMaster]=await Promise.all([foResponse.json(),cmResponse.json()]);
   const result=buildFnoEquityUniverse(foMaster,cmMaster,now);
-  cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(foMaster);cachedDiagnostics=result.diagnostics;
+  cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(foMaster);cachedCmRows=compactCashMasterRows(cmMaster);cachedDiagnostics=result.diagnostics;
   let durableCacheSaved=false,durableCacheSaveError=null;
-  if(store&&typeof store.save==='function'){try{const saved=await store.save({sessionDate:today,foRows:compactOptionMasterRows(foMaster),cmRows:compactCashMasterRows(cmMaster)});durableCacheSaved=saved?.saved===true;}catch(error){durableCacheSaveError=String(error?.message||error).slice(0,160);}}
+  if(store&&typeof store.save==='function'){try{const saved=await store.save({sessionDate:today,foRows:compactOptionMasterRows(foMaster),cmRows:compactCashMasterRows(cmMaster)});durableCacheSaved=saved?.saved===true;cachedDurableSaved=durableCacheSaved;}catch(error){durableCacheSaveError=String(error?.message||error).slice(0,160);}}
   return{...result,cached:false,source:'OFFICIAL_DOWNLOAD',durableCacheSaved,durableCacheError,durableCacheSaveError};
 }
 export function verifyOptionContractRow(row, symbol, now = Date.now()) {

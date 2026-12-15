@@ -35,12 +35,12 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /evaluateNineStrategies\(/);
   assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.doesNotMatch(evaluator, /getFifteenMinuteHistory\(/,
-    'live autonomous Entry must not spend a FYERS REST slot on unused 15-minute research context');
-  assert.match(evaluator, /const fifteenMinuteCandles = \[\]/,
-    'live Entry uses researchEnabled:false, so its 15-minute research context must remain explicitly unused');
+  assert.match(evaluator, /needsFifteenMinuteTrendPullbackHistory\(underlyingHistory\.candles,underlyingTick\.exchangeTime\)/,
+    '15m history is fetched only when the 5m pullback prefilter is present');
+  assert.match(evaluator, /if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
+    'the strategy-specific 15m history fetch remains conditional and Entry-priority aware');
   assert.match(evaluator, /fifteenMinuteCandles,/,
-    'the evaluator must pass its explicit no-15m-research context');
+    'the evaluator receives the verified 15m trend context when required');
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
   assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,

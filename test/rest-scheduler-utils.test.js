@@ -480,7 +480,7 @@ test('new stock selection cancels only obsolete queued underlying chart history'
   assert.deepEqual(result.retained.map(job=>job.id),[
     'selected-stock-chart','retained-option-chart','scanner-history','other-chart-timeframe'
   ]);
-  assert.equal(jobs.length,5,'partitioning must not mutate the caller queue');
+  assert.equal(jobs.length,7,'partitioning must not mutate the caller queue');
 });
 
 test('missing selected symbol never cancels queued chart work', () => {

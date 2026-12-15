@@ -826,7 +826,7 @@ export function getFifteenMinuteCacheValidUntil(candles, now = Date.now()) {
 export async function getFifteenMinuteHistory(symbol, now = Date.now(), priority = REST_PRIORITY.WARMUP, source = 'fifteen-minute-research', minimumCandles = 50) {
   if (!validateHistorySymbol(symbol)) throw new Error('A valid NSE equity/F&O underlying or supported NSE index is required for 15-minute history');
   const requiredCount=Math.max(1,Math.floor(Number(minimumCandles)||50));
-  return runHistoryRequestOnce('15m:' + symbol, async () => {
+  return runHistoryRequestOnce('15m:' + symbol + ':min:' + requiredCount, async () => {
     const cached=fifteenMinuteCache.get(symbol);
     const cachedLast=Number(cached?.value?.candles?.at(-1)?.time);
     const cachedAge=now/1000-(cachedLast+900);

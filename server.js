@@ -14,7 +14,7 @@ import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremar
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -1588,12 +1588,14 @@ const server = http.createServer(async (req,res) => {
       if (url.pathname === '/api/history') {
         const symbol=String(url.searchParams.get('symbol')||'');
         const interval=String(url.searchParams.get('interval')||'5m').toLowerCase();
-        if(!['5m','15m','1d'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Chart interval must be 5m, 15m or 1D'});
+        if(!['3m','5m','15m','1d'].includes(interval)) return send(res,400,{status:'UNSUPPORTED_CHART_INTERVAL',reason:'Chart interval must be 3m, 5m, 15m or 1D'});
         if(!validateNseSymbol(symbol)) return send(res,400,{status:'INVALID_SYMBOL',reason:'Public chart history is restricted to the current official NSE F&O equity universe'});
         const now=Date.now();
-        const history=interval==='5m'
-          ? await getFiveMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history')
-          : interval==='15m'
+        const history=interval==='3m'
+          ? await getThreeMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-3m')
+          : interval==='5m'
+            ? await getFiveMinuteSessionHistory(symbol,now,REST_PRIORITY.CHART,'chart-history')
+            : interval==='15m'
             ? await getFifteenMinuteHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-15m')
             : await getDailyHistory(symbol,now,REST_PRIORITY.CHART,'chart-history-daily');
         return send(res,200,{...history,chartInterval:interval==='1d'?'1D':interval});

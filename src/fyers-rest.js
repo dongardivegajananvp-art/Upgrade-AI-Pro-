@@ -102,6 +102,22 @@ export function validateNseSymbol(symbol) {
 export function validateHistorySymbol(symbol) {
   return validateNseSymbol(symbol);
 }
+export function normalizeThreeMinuteCandles(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return [];
+  const currentBucket = Math.floor((now / 1000) / 180) * 180;
+  const seen = new Set();
+  return rows.map(row => {
+    if (!Array.isArray(row) || row.length < 6) return null;
+    const [time,open,high,low,close,volume]=row.map(Number);
+    if (![time,open,high,low,close,volume].every(Number.isFinite) || time<=0 || open<=0 ||
+        high<Math.max(open,close,low) || low>Math.min(open,close) || close<=0 || volume<0 ||
+        time>=currentBucket || seen.has(time)) return null;
+    const ist=new Date((time+19800)*1000),minute=ist.getUTCHours()*60+ist.getUTCMinutes();
+    if(minute<555||minute>=930||((minute-555)%3)!==0)return null;
+    seen.add(time);
+    return {time,open,high,low,close,volume,completed:true,source:'FYERS_HISTORY_3M'};
+  }).filter(Boolean).sort((a,b)=>a.time-b.time);
+}
 export function normalizeFiveMinuteCandles(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];
   const currentBucket = Math.floor(now / 300000) * 300;
@@ -527,11 +543,39 @@ export function getIntradayHistoryRange(now = Date.now(), intervalSeconds = 300,
   const currentBucket = Math.floor(timestamp / (interval * 1000)) * interval;
   return { from, to: currentBucket - 1, dateFormat: '0', intervalSeconds: interval };
 }
+export function getThreeMinuteHistoryRange(now = Date.now(), lookbackDays = 20) {
+  return getIntradayHistoryRange(now, 180, lookbackDays);
+}
 export function getFiveMinuteHistoryRange(now = Date.now(), lookbackDays = 10) {
   return getIntradayHistoryRange(now, 300, lookbackDays);
 }
 export function getFifteenMinuteHistoryRange(now = Date.now(), lookbackDays = 45) {
   return getIntradayHistoryRange(now, 900, lookbackDays);
+}
+
+const threeMinuteChartCache = new Map();
+export async function getThreeMinuteSessionHistory(symbol, now = Date.now(), priority = REST_PRIORITY.CHART, source = 'chart-history-3m') {
+  if (!validateHistorySymbol(symbol)) throw new Error('A supported NSE F&O equity symbol is required');
+  return runHistoryRequestOnce('3m-chart:' + symbol, async () => {
+    const date=istDayKey(now),cached=threeMinuteChartCache.get(symbol);
+    if(cached&&cached.sessionDate===date&&now<cached.validUntil)return cached.value;
+    const range=getThreeMinuteHistoryRange(now,20);
+    const body=await fyersGet(DATA_BASE,'/history',{
+      symbol,resolution:'3',date_format:'0',range_from:String(range.from),range_to:String(range.to)
+    },priority,source);
+    if(body.s!=='ok'||!Array.isArray(body.candles))throw new Error('FYERS did not return verified 3-minute history');
+    const candles=filterLastNseTradingSessions(normalizeThreeMinuteCandles(body.candles,now),10);
+    if(!candles.length)throw new Error('No completed FYERS 3-minute candles are available for the last ten NSE sessions');
+    const last=candles.at(-1),age=now/1000-(last.time+180);
+    const value={symbol,resolution:'3',sessionDate:date,candles,count:candles.length,
+      sessions:[...new Set(candles.map(c=>new Date((c.time+19800)*1000).toISOString().slice(0,10)))],
+      sessionCount:new Set(candles.map(c=>new Date((c.time+19800)*1000).toISOString().slice(0,10))).size,
+      lastCompletedCandleTime:last.time,ageSeconds:Math.max(0,Math.floor(age)),
+      source:'FYERS_VERIFIED_3M_HISTORY',range:'LAST_10_NSE_TRADING_SESSIONS',
+      requestRange:{from:range.from,to:range.to,dateFormat:'0'},actionable:false};
+    threeMinuteChartCache.set(symbol,{sessionDate:date,validUntil:last.time*1000+180_000+2_000,value});
+    return value;
+  });
 }
 
 const fiveMinuteCache = new Map();

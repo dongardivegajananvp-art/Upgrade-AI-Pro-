@@ -796,8 +796,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   let underlyingHistory, optionHistory;
   try {
-    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-underlying-5m',2);
-    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-option-5m',1);
+    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {

@@ -309,6 +309,7 @@ test('restored chart remains visible while fresh verified FYERS history is reque
   assert.match(flow, /CACHED FYERS HISTORY · DISPLAY ONLY · VERIFYING FRESH DATA · NOT ACTIONABLE/);
   assert.match(flow, /freshHistoryLoaded = true/);
   assert.match(flow, /if \(freshHistoryLoaded \|\| selectedSymbol !== symbol/);
+  assert.match(flow, /CACHED FYERS HISTORY · DISPLAY ONLY · FRESH VERIFICATION FAILED · NO TRADE/);
   assert.match(flow, /renderChartViewport\(\)/);
   assert.ok(flow.indexOf('CACHED CHART · VERIFYING FRESH FYERS HISTORY') < flow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
   assert.match(app, /function readSymbolChartSnapshot\(symbol, interval=chartInterval\)/);

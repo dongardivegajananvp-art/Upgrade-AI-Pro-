@@ -62,7 +62,7 @@ const INTERVAL_SECONDS = 300;
 const STRATEGIES = Object.freeze([
   'EMA20_EMA50_TREND',
   'TOP_GAINER_MOMENTUM_BREAKOUT',
-  'DAILY_TREND_5M_PULLBACK',
+  'FIFTEEN_MIN_TREND_5M_PULLBACK',
   'DAY_HIGH_LOW_BREAK_RETEST',
   'DOUBLE_TOP_BOTTOM_NECKLINE_RETEST',
   'BULLISH_CONTINUATION',
@@ -74,13 +74,13 @@ const STRATEGIES = Object.freeze([
 
 // Only the daily EMA20/EMA50 pullback strategy needs verified daily candles.
 export function requiresDailyHistoryForStrategy(strategy) {
-  // DAILY_TREND_5M_PULLBACK is a 5-minute trend-continuation setup; it must not depend on daily-history availability.
+  // FIFTEEN_MIN_TREND_5M_PULLBACK is a 5-minute trend-continuation setup; it must not depend on daily-history availability.
   return false;
 }
 
 // When multiple setups confirm on the same completed candle, prefer the more specific pattern over the broad EMA trend fallback.
 const STRATEGY_TIE_PRIORITY = Object.freeze([
-  'TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK','DAY_HIGH_LOW_BREAK_RETEST',
+  'TOP_GAINER_MOMENTUM_BREAKOUT','FIFTEEN_MIN_TREND_5M_PULLBACK','DAY_HIGH_LOW_BREAK_RETEST',
   'DAY_LOW_REVERSAL_BREAKOUT','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST','BULLISH_CONTINUATION','BEARISH_CONTINUATION',
   'FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT','EMA20_EMA50_TREND'
 ]);
@@ -462,7 +462,7 @@ export function detectTopGainerMomentum(rows, isTopGainer=false) {
     ? candidate(STRATEGIES[1],'LONG',number(prior.high),last)
     : null;
 }
-export function detectDailyTrendPullback(rows, dailyCandles=[], now=Date.now()) {
+export function detectFifteenMinuteTrendPullback(rows, dailyCandles=[], now=Date.now()) {
   // Trend -> EMA20 pullback -> next completed 5m candle resumes through the pullback extreme.
   // 23 contiguous 5m candles provide 20-bar EMA20 slope comparisons; no daily candles or 50-bar gate.
   if(!Array.isArray(rows)||rows.length<23||!contiguousWindow(rows,23))return null;
@@ -480,7 +480,7 @@ export function detectDailyTrendPullback(rows, dailyCandles=[], now=Date.now()) 
     return candidate(STRATEGIES[2],'SHORT',number(pullback.low),last,{trendSource:'5M_EMA20_FALLING_PULLBACK_CONTINUATION'});
   return null;
 }
-export function needsDailyTrendPullbackHistory(candles=[],exchangeTime) {
+export function needsFifteenMinuteTrendPullbackHistory(candles=[],exchangeTime) {
   // Daily-history warm-up is intentionally disabled for this 5-minute-only strategy.
   return false;
 }
@@ -541,7 +541,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   // Evaluate all ten independent strategies before selecting the candidate
   // that proceeds to option/Entry verification.
   consider('TOP_GAINER_MOMENTUM_BREAKOUT',w2,()=>detectTopGainerMomentum(rows,isTopGainer),'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)',!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set; momentum detector ran and rejected it':'Latest completed 5-minute close did not break the previous completed candle high',topGainerEvaluationAvailable?null:'Timestamp-matched historical Top Gainer membership snapshot is missing');
-  consider('DAILY_TREND_5M_PULLBACK',w23,()=>detectDailyTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
+  consider('FIFTEEN_MIN_TREND_5M_PULLBACK',w23,()=>detectFifteenMinuteTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
   const sessionRows=currentSessionRows(rows);
   const sessionContiguous=sessionRows.length>0&&contiguousWindow(sessionRows,sessionRows.length,sessionStartMinute,sessionCloseMinute);
   consider('DAY_HIGH_LOW_BREAK_RETEST',sessionRows.length>=4&&sessionContiguous,()=>detectDayHighLowRetest(rows),sessionRows.length<4?'Requires at least four current-session completed 5-minute candles':'Current-session candles are not contiguous','No direct completed-candle close beyond the established current-session high/low or optional retest reclaim/rejection was confirmed');

@@ -2,7 +2,8 @@ const FO_MASTER = 'https://public.fyers.in/sym_details/NSE_FO_sym_master.json';
 const CM_MASTER = 'https://public.fyers.in/sym_details/NSE_CM_sym_master.json';
 let cachedDate = null;
 let cachedUniverse = null;
-let cachedFoRows = null;\nlet cachedDiagnostics = null;
+let cachedFoRows = null;
+let cachedDiagnostics = null;
 
 function rowsOf(master) {
   if (Array.isArray(master)) return master;

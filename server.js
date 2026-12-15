@@ -34,6 +34,7 @@ import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
+import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
 import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
@@ -53,6 +54,7 @@ import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fnoTopGainersStoreConfiguration = createFnoTopGainersStoreFromEnv(process.env);
+const fnoMasterStoreConfiguration = createFnoMasterStoreFromEnv(process.env);
 let lastSessionFnoTopGainersSnapshot = null;
 let fnoTopGainersSnapshotLastPersistAt = 0;
 let fnoTopGainersSnapshotPersistBusy = false;
@@ -1369,7 +1371,7 @@ function ensureFyersMarketStarted() {
       Date.now() >= fnoUniverseLoadRetryAt) {
     const requestedDate = sessionDate;
     console.info('[FYERS_SCANNER] current-session official F&O master refresh pending; F&O ranking and selection gates remain closed');
-    fnoUniverseLoadPromise = loadFnoEquityUniverse().then(async ({ date, universe, diagnostics }) => {
+    fnoUniverseLoadPromise = loadFnoEquityUniverse(Date.now(),{store:fnoMasterStoreConfiguration.store}).then(async ({ date, universe, diagnostics, source, cached, durableCacheSaved, durableCacheError, durableCacheSaveError }) => {
       if (date !== getNseSessionDate()) throw new Error('Official symbol master completed for a different IST session; current-session ranking remains blocked');
       const rotationStoreConfig=createFnoRotationStoreFromEnv(process.env,{sessionDate:date});
       let rotationCheckpoint={rotationIndex:0,lastRotationAt:Date.now(),restored:false};
@@ -1413,7 +1415,7 @@ function ensureFyersMarketStarted() {
       fnoUniverseLoadRetryAt = 0;
       fnoUniverseLoadAttempt = 0;
       startFnoStrategyScanner();
-      console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify(diagnostics), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
+      console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify({ ...diagnostics, source, cached, durableCacheSaved, durableCacheError, durableCacheSaveError, durableStoreConfigured:fnoMasterStoreConfiguration.configured }), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
       return true;
     }).catch(error => {
       fnoUniverseLoadAttempt += 1;

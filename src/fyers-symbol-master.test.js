@@ -1,7 +1,7 @@
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './fno-master-retry.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFnoEquityUniverse, verifyOptionContractRow } from './fyers-symbol-master.js';
+import { buildFnoEquityUniverse, verifyOptionContractRow, loadFnoEquityUniverse, getVerifiedOptionContract } from './fyers-symbol-master.js';
 
 test('maps active F&O underlyings using official NSE cash ticker', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
@@ -96,3 +96,18 @@ test('only F&O underlyings with official NSE cash-equity mappings enter the stoc
 });
 
 
+
+
+test('restores only the same-session official F&O and cash masters without a network refresh', async () => {
+  const now=Date.parse('2026-11-19T09:00:00+05:30');
+  const expiry=String(Math.floor((now+7*86400000)/1000));
+  const foRows=[{symTicker:'NSE:SBIN26NOV1000CE',optType:'CE',expiryDate:expiry,underSym:'SBIN',tradeStatus:1,minLotSize:750,tickSize:0.05,strikePrice:1000,fyToken:'12345'}];
+  const cmRows=[{symTicker:'NSE:SBIN-EQ',fyToken:'101',symDetails:'STATE BANK OF INDIA',tradeStatus:1}];
+  const store={load:async({sessionDate})=>({restored:sessionDate==='2026-11-19',sessionDate,foRows,cmRows,compressedBytes:1234})};
+  const result=await loadFnoEquityUniverse(now,{store,fetchImpl:async()=>{throw new Error('network refresh must not run when same-session official cache is valid');}});
+  assert.equal(result.source,'UPSTASH_DURABLE');
+  assert.equal(result.date,'2026-11-19');
+  assert.equal(result.universe.length,1);
+  assert.equal(result.diagnostics.mappedUnderlyingCount,1);
+  assert.equal(getVerifiedOptionContract('NSE:SBIN26NOV1000CE',now).lotSize,750);
+});

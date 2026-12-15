@@ -33,7 +33,8 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
-import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';\nimport { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
+import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
+import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
 import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
@@ -52,7 +53,8 @@ import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } 
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
-const fnoTopGainersStoreConfiguration = createFnoTopGainersStoreFromEnv(process.env);\nconst fnoMasterStoreConfiguration = createFnoMasterStoreFromEnv(process.env);
+const fnoTopGainersStoreConfiguration = createFnoTopGainersStoreFromEnv(process.env);
+const fnoMasterStoreConfiguration = createFnoMasterStoreFromEnv(process.env);
 let lastSessionFnoTopGainersSnapshot = null;
 let fnoTopGainersSnapshotLastPersistAt = 0;
 let fnoTopGainersSnapshotPersistBusy = false;

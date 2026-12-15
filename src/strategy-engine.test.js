@@ -714,7 +714,7 @@ test('5m pullback detector accepts the required trend-continuation pattern witho
   const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
   rows[22]={time:start+22*300,open:105.42,high:105.55,low:102.5,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:105.05,high:105.9,low:104.98,close:105.8,volume:150};
-  const result=detectFifteenMinuteTrendPullback(rows,[],now);
+  const result=detectFifteenMinuteTrendPullback(rows,fifteenMinuteHistory(now,'LONG'),now);
   assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result?.side,'LONG');
 });

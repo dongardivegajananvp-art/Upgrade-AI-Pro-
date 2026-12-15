@@ -242,8 +242,8 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function tickStatusText(md) {
-  if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
+function tickStatusText(md, sessionOpen = isNseRegularSession(Date.now())) {
+  if (!sessionOpen) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;
   if (md.socketStatus === 'CONNECTED' && fresh > 0) return 'FYERS CONNECTED · ' + fresh + ' F&O TICKS FRESH · NSE ONLY';
   if (md.socketStatus === 'CONNECTED') return 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS';
@@ -765,6 +765,10 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    // Use the server's NSE session clock for all live/closed UI decisions.
+    // Browser/device clock skew must not falsely pause the workstation banner.
+    const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
+      ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
@@ -900,17 +904,17 @@ async function refresh() {
     }
     renderEntryEvaluationGate(md);
 
-    const nseSessionOpen = isNseRegularSession(Date.now());
+    const nseSessionOpen = serverSessionOpen;
     const feed = document.querySelector('#feed');
     const freshFnoCount = Number(md.fno?.freshCount) || 0;
     if (!nseSessionOpen) {
       feed.textContent = 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
       feed.dataset.state = 'stale';
     } else if (md.socketStatus === 'CONNECTED' && freshFnoCount > 0) {
-      feed.textContent = tickStatusText(md);
+      feed.textContent = tickStatusText(md,serverSessionOpen);
       feed.dataset.state = 'connected';
     } else if (md.socketStatus === 'CONNECTED' || md.socketStatus === 'CONNECTING') {
-      feed.textContent = tickStatusText(md);
+      feed.textContent = tickStatusText(md,serverSessionOpen);
       feed.dataset.state = 'stale';
     } else {
       feed.textContent = 'FYERS DISCONNECTED · NO VERIFIED LIVE STOCK TICK';

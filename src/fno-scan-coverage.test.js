@@ -63,6 +63,8 @@ test('blocked ledger entries do not count as evaluated strategies or ten-strateg
  assert.equal(audit.strategyEvaluations[0].blocked,1);
  assert.equal(audit.strategyEvaluations[1].evaluatedSymbols,0);
  assert.equal(audit.strategyEvaluations[1].blocked,2);
+ assert.equal(audit.strategyEvaluations[1].notEvaluated,0);
+ assert.equal(audit.strategyEvaluations[1].missingLedger,0);
 });
 test('duplicate strategy ledger rows count a symbol only once',()=>{
  const universe=[{symbol:'NSE:AAA-EQ'}];
@@ -81,4 +83,23 @@ test('unknown strategy ledger statuses are not counted as evaluated',()=>{
  assert.equal(audit.tenStrategyEvaluatedCount,0);
  assert.equal(audit.strategyEvaluations[0].evaluatedSymbols,0);
  assert.equal(audit.strategyEvaluations[0].blocked,1);
+ assert.equal(audit.strategyEvaluations[0].notEvaluated,0);
+ assert.equal(audit.strategyEvaluations[0].missingLedger,0);
 });
+test('NOT_EVALUATED and absent strategy rows are reported separately from BLOCKED',()=>{
+ const universe=[{symbol:'NSE:AAA-EQ'}];
+ const ledgerRows=LIVE_FNO_STRATEGIES.map((strategy,index)=>({
+  strategy,status:index===0?'NOT_EVALUATED':index===1?'BLOCKED':'REJECTED'
+ }));
+ ledgerRows.pop();
+ const audit=buildFnoCoverageAudit({universe,ledger:new Map([['NSE:AAA-EQ',{...record(),strategyLedger:ledgerRows}]]),now});
+ assert.equal(audit.rows[0].strategyStatusCounts.NOT_EVALUATED,1);
+ assert.equal(audit.rows[0].strategyStatusCounts.BLOCKED,1);
+ assert.equal(audit.rows[0].strategyStatusCounts.MISSING,1);
+ assert.equal(audit.strategyEvaluations[0].notEvaluated,1);
+ assert.equal(audit.strategyEvaluations[0].blocked,0);
+ assert.equal(audit.strategyEvaluations[0].missingLedger,0);
+ assert.equal(audit.strategyEvaluations[2].missingLedger,1);
+ assert.equal(audit.rows[0].evaluatedStrategyCount,7);
+});
+

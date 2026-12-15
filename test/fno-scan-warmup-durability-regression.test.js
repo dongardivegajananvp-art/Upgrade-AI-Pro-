@@ -48,3 +48,15 @@ test('warmup without fresh 5m/tick context records Strategy 3 as BLOCKED, never 
   assert.match(flow, /status:'BLOCKED'/);
   assert.match(flow, /fresh 5m\/underlying context was unavailable for re-evaluation/);
 });
+
+test('failed durable writes back off and pause new history dispatch until retry is due', () => {
+  assert.match(server, /fnoCoverageWriteRetryAttempts = new Map\(\)/);
+  assert.match(server, /fnoCoverageWriteRetryAt = new Map\(\)/);
+  assert.match(server, /getFnoCoverageRetryDelayMs\(retryAttempt\)/);
+  assert.match(server, /WAITING_FOR_COVERAGE_DURABILITY_RETRY/);
+  const wait = server.indexOf("fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY'");
+  const dispatch = server.indexOf('const normalSymbol=getNextFreshFnoScanSymbol', wait);
+  assert.ok(wait >= 0 && dispatch > wait, 'scanner must pause history dispatch while a durable write retry is backing off');
+  assert.match(server, /fnoCoverageWriteRetryAttempts\.delete\(symbol\)/);
+  assert.match(server, /fnoCoverageWriteRetryAt\.delete\(symbol\)/);
+});

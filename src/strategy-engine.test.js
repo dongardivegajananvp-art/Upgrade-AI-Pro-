@@ -1104,26 +1104,26 @@ test('end-to-end flag price-breakout is independently selectable when continuati
   assertStaleOptionQuoteBlocks(rows,'LONG','FLAG_BREAKOUT_PRICE_STRUCTURE');
 });
 
-test('end-to-end daily trend pullback requires fresh daily context and completes the SHORT/PE risk plan',()=>{
-  const now=Date.parse('2026-11-23T08:00:00Z'),start=Math.floor(now/1000)-60*300;
+test('end-to-end 15m trend plus 5m pullback requires fresh 15m context and completes the SHORT/PE risk plan',()=>{
+  const now=Date.parse('2026-11-23T10:05:00Z'),start=Math.floor(now/1000)-61*300;
   const rows=Array.from({length:60},(_,i)=>{const close=200-i*.2;return{time:start+i*300,open:close+.05,high:close+.1,low:close-.1,close,volume:100};});
   rows[58]={time:start+58*300,open:190,high:190.2,low:189.9,close:190.05,volume:120};
   rows[59]={time:start+59*300,open:189.8,high:189.85,low:189.2,close:189.3,volume:220};
-  const lastTime=rows.at(-1).time,evaluationNow=(lastTime+360)*1000;
-  const daily=makeDailyCandles(evaluationNow,'SHORT');
+  const lastTime=rows.at(-1).time,evaluationNow=now;
+  const fifteenMinute=fifteenMinuteHistory(evaluationNow,'SHORT');
   const option=makeOptionPipelineFields(lastTime-600,'PE');
   option.optionTick={...option.optionTick,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow};
-  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:daily,fifteenMinuteCandles:[],now:evaluationNow,researchEnabled:false,requiredStrategy:'FIFTEEN_MIN_TREND_5M_PULLBACK'};
+  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:[],fifteenMinuteCandles:fifteenMinute,now:evaluationNow,researchEnabled:false,requiredStrategy:'FIFTEEN_MIN_TREND_5M_PULLBACK'};
   const result=evaluateNineStrategies(base);
-  assert.equal(result.status,'SETUP_CONFIRMED');
+  assert.equal(result.status,'SETUP_CONFIRMED',JSON.stringify(result));
   assert.equal(result.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result.underlyingSide,'SHORT');
   assert.equal(result.optionSide,'PE');
   assert.ok(result.rr>=2);
-  const missingDaily=evaluateNineStrategies({...base,dailyCandles:[],fifteenMinuteCandles:[]});
-  assert.equal(missingDaily.status,'SETUP_CONFIRMED',JSON.stringify(missingDaily));
-  assert.equal(missingDaily.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK','the 5m-only setup must not depend on daily-history availability');
-  assertStaleOptionQuoteBlocks(rows,'SHORT','FIFTEEN_MIN_TREND_5M_PULLBACK',{dailyCandles:[]});
+  const missing15m=evaluateNineStrategies({...base,fifteenMinuteCandles:[]});
+  assert.notEqual(missing15m.status,'SETUP_CONFIRMED','missing 15m trend data must block this strategy');
+  assert.ok(missing15m.strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&row.status==='BLOCKED'));
+  assertStaleOptionQuoteBlocks(rows,'SHORT','FIFTEEN_MIN_TREND_5M_PULLBACK',{dailyCandles:[],fifteenMinuteCandles:fifteenMinute});
 });
 
 

@@ -8,6 +8,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { CHART_LIVE_POLL_INTERVAL_MS, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
@@ -941,6 +942,8 @@ async function refresh() {
 }
 restorePersistedChart();
 let refreshTimer = null;
+let chartLivePollingTimer = null;
+let chartLivePollingRunning = false;
 let backgroundHeartbeatTimer = null;
 let backgroundHeartbeatRunning = false;
 async function backgroundHeartbeat() {
@@ -973,16 +976,59 @@ function stopBackgroundHeartbeat() {
   clearInterval(backgroundHeartbeatTimer);
   backgroundHeartbeatTimer = null;
 }
+async function pollLiveChartSnapshot() {
+  if(chartLivePollingRunning||document.hidden||chartViewMode!=='UNDERLYING'||chartInterval!=='5m'||!selectedSymbol)return;
+  chartLivePollingRunning=true;
+  try {
+    // Read the server's in-process FYERS WebSocket snapshot; this endpoint does
+    // not dispatch any FYERS REST request and is independent of the 5s UI refresh.
+    const response=await fetch('/api/market-data?view=chart',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if(!response.ok)return;
+    const snapshot=await response.json();
+    if(document.hidden||chartViewMode!=='UNDERLYING'||!selectedSymbol)return;
+    const tick=snapshot.selectedUnderlying;
+    if(isFreshSelectedChartTick(tick,selectedSymbol)) {
+      const next=tick.liveCandle||null;
+      const changed=hasLiveChartCandleChanged(chartLiveCandle,next);
+      chartLiveCandle=next;
+      if(changed&&!chartGestureActive)renderChartViewport();
+      renderLiveCandleSummary(tick);
+    } else {
+      const changed=hasLiveChartCandleChanged(chartLiveCandle,null);
+      chartLiveCandle=null;
+      if(changed&&!chartGestureActive)renderChartViewport();
+      renderLiveCandleSummary(tick?.symbol===selectedSymbol?tick:null);
+    }
+  } catch {
+    // The regular status poll remains the fallback; a failed fast poll never
+    // fabricates a fresh candle or changes the trading-data gates.
+  } finally {
+    chartLivePollingRunning=false;
+  }
+}
+function startChartLivePolling() {
+  if(chartLivePollingTimer||document.hidden)return;
+  void pollLiveChartSnapshot();
+  chartLivePollingTimer=setInterval(pollLiveChartSnapshot,CHART_LIVE_POLL_INTERVAL_MS);
+}
+function stopChartLivePolling() {
+  if(!chartLivePollingTimer)return;
+  clearInterval(chartLivePollingTimer);
+  chartLivePollingTimer=null;
+}
 function startStatusPolling() {
   if (refreshTimer || document.hidden) return;
   stopBackgroundHeartbeat();
   void refresh();
   refreshTimer = setInterval(refresh, 5000);
+  startChartLivePolling();
 }
 function stopStatusPolling() {
-  if (!refreshTimer) return;
-  clearInterval(refreshTimer);
-  refreshTimer = null;
+  if(refreshTimer) {
+    clearInterval(refreshTimer);
+    refreshTimer=null;
+  }
+  stopChartLivePolling();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {

@@ -518,7 +518,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
       return;
     }
     // The stricter body/close-location/relative-volume filter belongs only to
-    // the morning Opening Range Breakout strategy; never impose it on the other eight.
+    // the morning Opening Range Breakout strategy; never impose it on the other nine.
     if(result.strategy==='OPENING_RANGE_BREAKOUT'){
       const confirmation=confirmStrategyTriggerCandle(rows,result.side,result.breakoutLevel,result.confirmedAt,Boolean(result.requiresLevelCross));
       if(!confirmation.ok){
@@ -540,7 +540,7 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   const w2=contiguousWindow(rows,2,sessionStartMinute,sessionCloseMinute);
   // Evaluate all ten independent strategies before selecting the candidate
   // that proceeds to option/Entry verification.
-  consider('TOP_GAINER_MOMENTUM_BREAKOUT',isTopGainer&&w2,()=>detectTopGainerMomentum(rows,isTopGainer),!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set':'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)','Latest completed 5-minute close did not break the previous completed candle high',topGainerEvaluationAvailable?null:'Timestamp-matched historical Top Gainer membership snapshot is missing');
+  consider('TOP_GAINER_MOMENTUM_BREAKOUT',w2,()=>detectTopGainerMomentum(rows,isTopGainer),'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)',!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set; momentum detector ran and rejected it':'Latest completed 5-minute close did not break the previous completed candle high',topGainerEvaluationAvailable?null:'Timestamp-matched historical Top Gainer membership snapshot is missing');
   consider('DAILY_TREND_5M_PULLBACK',w23,()=>detectDailyTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
   const sessionRows=currentSessionRows(rows);
   const sessionContiguous=sessionRows.length>0&&contiguousWindow(sessionRows,sessionRows.length,sessionStartMinute,sessionCloseMinute);

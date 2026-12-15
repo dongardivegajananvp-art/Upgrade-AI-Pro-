@@ -17,7 +17,7 @@ export function partitionSupersededChartHistoryJobs(jobs = [], selectedSymbol = 
   const superseded = [];
   for (const job of Array.isArray(jobs) ? jobs : []) {
     const isUnderlyingChart = Number(job?.priority || 0) >= REST_PRIORITY.CHART &&
-      String(job?.source || '') === 'chart-history';
+      String(job?.source || '').startsWith('chart-history');
     const symbol = String(job?.url?.searchParams?.get('symbol') || '').trim().toUpperCase();
     if (selected && isUnderlyingChart && symbol && symbol !== selected) superseded.push(job);
     else retained.push(job);

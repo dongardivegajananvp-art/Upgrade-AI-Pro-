@@ -1017,12 +1017,10 @@ function stopChartLivePolling() {
   chartLivePollingTimer=null;
 }
 function startStatusPolling() {
-  if(document.hidden)return;
+  if (refreshTimer || document.hidden) return;
   stopBackgroundHeartbeat();
-  if(!refreshTimer) {
-    void refresh();
-    refreshTimer=setInterval(refresh,5000);
-  }
+  void refresh();
+  refreshTimer = setInterval(refresh, 5000);
   startChartLivePolling();
 }
 function stopStatusPolling() {

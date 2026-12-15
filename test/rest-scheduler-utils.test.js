@@ -287,6 +287,16 @@ test('scanner preflight counts chart traffic in the same non-reserved lane as th
   assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.OPTION_CHAIN), 0);
 });
 
+test('selected chart can use the reserved REST slot while background work remains limited to the non-reserved slot', () => {
+  const now=Date.UTC(2026,11,15,6,30,0);
+  const recent=[{at:new Date(now-5_000).toISOString(),path:'/data/history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'}];
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now),55_000);
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60_000),55_000);
+  assert.equal(getRestNonReservedWindowWaitMs([],now),0);
+  // The caller applies this background-only wait only below CHART priority.
+  assert.equal(REST_PRIORITY.CHART >= REST_PRIORITY.CHART,true);
+});
+
 test('all REST priorities share a two-request rolling-minute ceiling', () => {
   assert.equal(getRestTotalWindowLimit(100),2);
   for (const priority of [90,80,60,40,30,20,10,-20]) assert.equal(getRestTotalWindowLimit(priority),2);

@@ -189,6 +189,9 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // exchange tick (or pin request before the first tick), not candidate creation, so a
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
+// Protect at most one rolling REST minute for the follow-up history request;
+// if the option feed is still pending, background scanning must resume on expiry.
+const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 60_000;
 // Candidates waiting for one of the two setup pins are not yet subscribed.
 // Give them a bounded queue window separate from the four-minute live-pin idle timeout.
 const AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000;
@@ -1127,13 +1130,13 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     pending.pinActive=true;
     pending.pinRequestedAtMs=now;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
-    const reservation = reserveAutonomousEntryFollowupSlot(key,now,AUTONOMOUS_OPTION_PIN_MAX_AGE_MS);
+    const reservation = reserveAutonomousEntryFollowupSlot(key,now,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));
     if (reservation.reserved) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot reserved:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol,
-      maxHoldMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS,expiresAt:new Date(reservation.expiresAtMs).toISOString(),
+      maxHoldMs:AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS,expiresAt:new Date(reservation.expiresAtMs).toISOString(),
       reason:reservation.reason
     }));
     else console.warn('[AUTONOMOUS_ENTRY] REST follow-up slot not reserved:',JSON.stringify({

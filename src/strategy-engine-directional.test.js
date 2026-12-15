@@ -9,7 +9,7 @@ import {
   detectDayLowReversal,
   detectFlagPriceStructure,
   detectOpeningRange,
-  detectDailyTrendPullback
+  detectFifteenMinuteTrendPullback
 } from './strategy-engine.js';
 
 test('EMA20/EMA50 bearish trend confirms SHORT and rejects a flat control', () => {
@@ -84,10 +84,10 @@ test('5m bearish trend pullback confirms continuation without daily history',()=
   const dates=[];let day=new Date('2026-11-20T00:00:00Z');
   while(dates.length<60){if(day.getUTCDay()!==0&&day.getUTCDay()!==6)dates.push(new Date(day));day.setUTCDate(day.getUTCDate()-1);}dates.reverse();
   const daily=dates.map((d,i)=>{const close=300-i;return{time:d.getTime()/1000,open:close+.2,high:close+.5,low:close-.5,close,volume:1000};});
-  const result=detectDailyTrendPullback(rows,daily,now);
+  const result=detectFifteenMinuteTrendPullback(rows,daily,now);
   assert.equal(result?.side,'SHORT');
-  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
-  assert.equal(detectDailyTrendPullback(rows,[],now)?.side,'SHORT');
+  assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
+  assert.equal(detectFifteenMinuteTrendPullback(rows,[],now)?.side,'SHORT');
 });
 
 

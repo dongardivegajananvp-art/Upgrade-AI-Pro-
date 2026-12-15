@@ -206,17 +206,22 @@ let durableWorkerStartedAtMs = 0;
 const fnoSymbolScanLedger = new Map();
 let fnoScanCoverageStore = null;
 let fnoScanCoverageDurabilityStatus = 'NOT_INITIALIZED';
+// Failed final writes remain dirty and are retried before another symbol scan.
+// A restored SCANNING row is intentionally never promoted to completed coverage.
+const fnoCoverageWriteRetryQueue = new Set();
 async function persistFnoSymbolScanLedger(symbol) {
   const record=fnoSymbolScanLedger.get(symbol);
   if(!record||!fnoScanCoverageStore)return false;
   try {
     await fnoScanCoverageStore.save({record});
-    fnoScanCoverageDurabilityStatus='DURABLE_ACTIVE';
+    fnoCoverageWriteRetryQueue.delete(symbol);
+    fnoScanCoverageDurabilityStatus=fnoCoverageWriteRetryQueue.size?'WRITE_RETRY_PENDING':'DURABLE_ACTIVE';
     return true;
   } catch(error) {
-    fnoScanCoverageDurabilityStatus='WRITE_FAILED';
-    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed:',JSON.stringify({
-      symbol,reason:String(error?.message||error).slice(0,160)
+    fnoCoverageWriteRetryQueue.add(symbol);
+    fnoScanCoverageDurabilityStatus='WRITE_FAILED_RETRY_PENDING';
+    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed; retained for retry:',JSON.stringify({
+      symbol,pendingRetryCount:fnoCoverageWriteRetryQueue.size,reason:String(error?.message||error).slice(0,160)
     }));
     return false;
   }
@@ -239,6 +244,16 @@ function startFnoStrategyScanner() {
   fnoStrategyScanTimer=setInterval(async () => {
     fnoStrategyScanStats.lastPollAt=new Date().toISOString();
     if (fnoStrategyScanBusy) return;
+    // Drain one failed durable write before dispatching more market-history work.
+    // A failed write never counts as completed coverage; the original SCANNING
+    // attempt remains visible after restart if Upstash is still unavailable.
+    if(fnoCoverageWriteRetryQueue.size && fnoScanCoverageStore) {
+      const retrySymbol=fnoCoverageWriteRetryQueue.values().next().value;
+      fnoStrategyScanBusy=true;
+      try { await persistFnoSymbolScanLedger(retrySymbol); }
+      finally { fnoStrategyScanBusy=false; }
+      return;
+    }
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (isNseSignalWindow(Date.now())) {
       const socketState=getMarketData().socketStatus;
@@ -309,6 +324,45 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
       try {
         await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m');
+        // Re-evaluate Strategy 3 against the exact cached 5m scan and newly
+        // verified 15m context. Persist the revised per-strategy outcome so
+        // coverage does not remain falsely BLOCKED/MISSING after warmup.
+        const cached=getCachedResearchHistories();
+        const fiveMinute=cached.fiveMinute.get(warmupSymbol);
+        const fifteenMinute=cached.fifteenMinute.get(warmupSymbol);
+        const latest=getFnoUniverseSnapshot();
+        const warmupTick=latest.ticks.get(warmupSymbol)||null;
+        const existing=fnoSymbolScanLedger.get(warmupSymbol);
+        if(existing && fiveMinute?.candles?.length && fifteenMinute?.candles?.length &&
+          isFreshFnoTick(warmupTick,Date.now())) {
+          const market=getMarketData();
+          const refreshed=detectNineStrategySetup({
+            underlyingCandles:fiveMinute.candles,underlyingTick:warmupTick,
+            dailyCandles:cached.daily.get(warmupSymbol)?.candles||[],
+            fifteenMinuteCandles:fifteenMinute.candles,
+            isTopGainer:(market.fno?.topGainers||[]).some(item=>item.symbol===warmupSymbol),
+            researchEnabled:false,now:Date.now()
+          });
+          const previousRows=Array.isArray(existing.strategyLedger)?existing.strategyLedger:[];
+          const strategy3=refreshed.strategyLedger?.find(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          const mergedRows=previousRows.filter(row=>row.strategy!=='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          if(strategy3) mergedRows.push(strategy3);
+          fnoSymbolScanLedger.set(warmupSymbol,{
+            ...existing,strategyLedger:mergedRows,
+            strategy3WarmupStatus:strategy3?.status||'NOT_EVALUATED',
+            strategy3WarmupAt:new Date().toISOString(),
+            strategy3WarmupReason:strategy3?.reason||null
+          });
+          await persistFnoSymbolScanLedger(warmupSymbol);
+        } else if(existing) {
+          const previousRows=Array.isArray(existing.strategyLedger)?existing.strategyLedger:[];
+          const mergedRows=previousRows.filter(row=>row.strategy!=='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          mergedRows.push({strategy:'FIFTEEN_MIN_TREND_5M_PULLBACK',status:'BLOCKED',
+            reason:'Verified 15m warmup completed but fresh 5m/underlying context was unavailable for re-evaluation'});
+          fnoSymbolScanLedger.set(warmupSymbol,{...existing,strategyLedger:mergedRows,
+            strategy3WarmupStatus:'BLOCKED',strategy3WarmupAt:new Date().toISOString()});
+          await persistFnoSymbolScanLedger(warmupSymbol);
+        }
         if (!fnoResearchWarmupQueue.complete(warmupSymbol)) {
           throw new Error('Research warmup queue completion state was not registered');
         }

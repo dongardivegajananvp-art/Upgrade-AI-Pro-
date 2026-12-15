@@ -29,3 +29,14 @@ test('per-symbol completion logs count only DETECTED and REJECTED as evaluated',
   assert.match(block,/notEvaluatedStrategyCount:/);
   assert.match(block,/missingStrategyCount:/);
 });
+
+test('a dispatched retry consumes its F&O slice cursor slot just like a normal scan', () => {
+  const dispatch=server.indexOf('const retryCandidate=retryPendingActive;');
+  const cursor=server.indexOf('fnoStrategyScanCursor++;',dispatch);
+  const running=server.indexOf("fnoStrategyScanStats.status='RUNNING';",dispatch);
+  assert.ok(dispatch>=0&&cursor>dispatch&&running>cursor);
+  const block=server.slice(dispatch,running);
+  assert.match(block,/const retryCandidate=retryPendingActive/);
+  assert.doesNotMatch(block,/if\s*\(\s*!retryCandidate\s*\)\s*fnoStrategyScanCursor\+\+/);
+  assert.match(block,/fnoStrategyScanCursor\+\+;/);
+});

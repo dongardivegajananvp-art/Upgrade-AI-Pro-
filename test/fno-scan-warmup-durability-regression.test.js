@@ -23,6 +23,7 @@ test('Strategy 3 requests its documented 21-bar 15m minimum without weakening th
   assert.match(rest, /minimumCandles = 50/);
   assert.match(rest, /const requiredCount=Math\.max\(1,Math\.floor\(Number\(minimumCandles\)\|\|50\)\)/);
   assert.match(rest, /cachedCount>=requiredCount/);
+  assert.match(rest, /runHistoryRequestOnce\('15m:' \+ symbol \+ ':min:' \+ requiredCount/);
   assert.match(rest, /candles\.length<requiredCount/);
 });
 

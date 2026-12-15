@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
-import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
+import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
 test('FYERS REST accepts only a single NSE symbol', () => {
@@ -32,6 +32,30 @@ test('history normalization returns only valid completed NSE-session candles', (
   const candles = normalizeFiveMinuteCandles(rows, now);
   assert.deepEqual(candles.map(c => c.time), [first, first + 300]);
   assert.ok(candles.every(c => c.completed && c.source === 'FYERS_HISTORY'));
+});
+
+test('3-minute FYERS chart normalization keeps only aligned completed NSE candles',()=>{
+  const first=Date.UTC(2027,0,4,3,45)/1000; // 09:15 IST
+  const now=(first+540)*1000+1000; // 09:24 IST; 09:24 bar is incomplete
+  const rows=[
+    [first,100,102,99,101,1000],
+    [first+180,101,103,100,102,1100],
+    [first+360,102,104,101,103,1200],
+    [first+60,100,102,99,101,1000], // misaligned 09:16
+    [first+540,103,105,102,104,1300], // current incomplete bar
+    [first+180,101,103,100,102,1100]
+  ];
+  const candles=normalizeThreeMinuteCandles(rows,now);
+  assert.deepEqual(candles.map(c=>c.time),[first,first+180,first+360]);
+  assert.ok(candles.every(c=>c.completed&&c.source==='FYERS_HISTORY_3M'));
+});
+test('3-minute FYERS history range ends before the current incomplete candle',()=>{
+  const now=Date.UTC(2026,10,27,4,18,20);
+  const range=getThreeMinuteHistoryRange(now,20);
+  assert.equal(range.intervalSeconds,180);
+  assert.equal(range.to,Math.floor(now/180000)*180-1);
+  assert.ok(range.to<Math.floor(now/180000)*180);
+  assert.equal(range.from,Math.floor((now+19800000)/86400000)*86400-19800-20*86400);
 });
 
 test('Entry history is rejected when REST queue delay makes it one completed 5-minute bar stale',()=>{

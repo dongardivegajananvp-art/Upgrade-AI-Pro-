@@ -462,27 +462,47 @@ export function detectTopGainerMomentum(rows, isTopGainer=false) {
     ? candidate(STRATEGIES[1],'LONG',number(prior.high),last)
     : null;
 }
-export function detectFifteenMinuteTrendPullback(rows, dailyCandles=[], now=Date.now()) {
-  // Trend -> EMA20 pullback -> next completed 5m candle resumes through the pullback extreme.
-  // 23 contiguous 5m candles provide 20-bar EMA20 slope comparisons; no daily candles or 50-bar gate.
+function detectFiveMinutePullbackSignal(rows) {
   if(!Array.isArray(rows)||rows.length<23||!contiguousWindow(rows,23))return null;
   const window=rows.slice(-23),closes=window.map(c=>number(c.close));
   if(window.some(c=>!validOhlcv(c)))return null;
-  const priorTrendEma=ema(closes.slice(0,-3),20),trendEma=ema(closes.slice(0,-2),20);
-  if(!Number.isFinite(priorTrendEma)||!Number.isFinite(trendEma))return null;
-  const priorTrend=closes.slice(-7,-2),bullishStructure=priorTrend.filter(value=>value>trendEma).length>=3;
-  const bearishStructure=priorTrend.filter(value=>value<trendEma).length>=3;
+  const priorEma=ema(closes.slice(0,-3),20),currentEma=ema(closes.slice(0,-2),20);
+  if(!Number.isFinite(priorEma)||!Number.isFinite(currentEma))return null;
+  const priorTrend=closes.slice(-7,-2);
+  const bullishStructure=priorTrend.filter(value=>value>currentEma).length>=3;
+  const bearishStructure=priorTrend.filter(value=>value<currentEma).length>=3;
   const pullback=window.at(-2),last=window.at(-1);
-  const touch=number(pullback.low)<=trendEma*1.003&&number(pullback.high)>=trendEma*0.997;
-  if(trendEma>priorTrendEma&&bullishStructure&&touch&&number(last.close)>number(last.open)&&number(last.close)>number(pullback.high)&&number(last.close)>trendEma)
-    return candidate(STRATEGIES[2],'LONG',number(pullback.high),last,{trendSource:'5M_EMA20_RISING_PULLBACK_CONTINUATION'});
-  if(trendEma<priorTrendEma&&bearishStructure&&touch&&number(last.close)<number(last.open)&&number(last.close)<number(pullback.low)&&number(last.close)<trendEma)
-    return candidate(STRATEGIES[2],'SHORT',number(pullback.low),last,{trendSource:'5M_EMA20_FALLING_PULLBACK_CONTINUATION'});
+  const touch=number(pullback.low)<=currentEma*1.003&&number(pullback.high)>=currentEma*0.997;
+  if(currentEma>priorEma&&bullishStructure&&touch&&number(last.close)>number(last.open)&&number(last.close)>number(pullback.high)&&number(last.close)>currentEma)
+    return {side:'LONG',level:number(pullback.high),candle:last,ema20:currentEma,priorEma20:priorEma};
+  if(currentEma<priorEma&&bearishStructure&&touch&&number(last.close)<number(last.open)&&number(last.close)<number(pullback.low)&&number(last.close)<currentEma)
+    return {side:'SHORT',level:number(pullback.low),candle:last,ema20:currentEma,priorEma20:priorEma};
   return null;
 }
+
+export function detectFifteenMinuteTrendPullback(rows, fifteenMinuteCandles=[], now=Date.now()) {
+  const fiveMinuteSignal=detectFiveMinutePullbackSignal(rows);
+  if(!fiveMinuteSignal)return null;
+  if(!hasFreshCompletedFifteenMinuteHistory(fifteenMinuteCandles,now,21,1800))return null;
+  const trendRows=fifteenMinuteCandles.slice(-21);
+  if(!contiguousFifteenMinuteWindow(trendRows,21)||trendRows.some(c=>!validOhlcv(c)))return null;
+  const closes=trendRows.map(c=>number(c.close));
+  const priorEma20=ema(closes.slice(0,-1),20),currentEma20=ema(closes,20),lastClose=closes.at(-1);
+  if(!Number.isFinite(priorEma20)||!Number.isFinite(currentEma20))return null;
+  const aligned=fiveMinuteSignal.side==='LONG'
+    ? currentEma20>priorEma20&&lastClose>currentEma20
+    : currentEma20<priorEma20&&lastClose<currentEma20;
+  if(!aligned)return null;
+  return candidate(STRATEGIES[2],fiveMinuteSignal.side,fiveMinuteSignal.level,fiveMinuteSignal.candle,{
+    trendSource:'15M_EMA20_TREND_ALIGNED_5M_EMA20_PULLBACK_CONTINUATION',
+    fifteenMinuteEma20:currentEma20,fifteenMinutePriorEma20:priorEma20,
+    fiveMinuteEma20:fiveMinuteSignal.ema20
+  });
+}
+
 export function needsFifteenMinuteTrendPullbackHistory(candles=[],exchangeTime) {
-  // Daily-history warm-up is intentionally disabled for this 5-minute-only strategy.
-  return false;
+  // Warm 15m FYERS context only when the independent 5m EMA20 pullback/resume pattern is present.
+  return Boolean(detectFiveMinutePullbackSignal(candles));
 }
 
 export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dailyCandles=[], fifteenMinuteCandles=[], isTopGainer=false, topGainerEvaluationAvailable=true, now=Date.now(), sessionStartMinute=555, sessionCloseMinute=930, researchEnabled=false, marketRegime=null, maxCandleAgeSeconds=600, historicalAsOf=null, requiredStrategy=null }) {
@@ -541,7 +561,11 @@ export function detectNineStrategySetup({ underlyingCandles, underlyingTick, dai
   // Evaluate all ten independent strategies before selecting the candidate
   // that proceeds to option/Entry verification.
   consider('TOP_GAINER_MOMENTUM_BREAKOUT',w2,()=>detectTopGainerMomentum(rows,isTopGainer),'Requires two contiguous completed 5-minute candles (prior candle plus trigger candle)',!isTopGainer?'Symbol is not in the verified current rolling Top Gainers set; momentum detector ran and rejected it':'Latest completed 5-minute close did not break the previous completed candle high',topGainerEvaluationAvailable?null:'Timestamp-matched historical Top Gainer membership snapshot is missing');
-  consider('FIFTEEN_MIN_TREND_5M_PULLBACK',w23,()=>detectFifteenMinuteTrendPullback(rows,dailyCandles,now), 'Requires 23 contiguous completed 5-minute candles for EMA20 trend and pullback structure','No established 5-minute EMA20 trend, pullback touch and next-candle continuation close were all confirmed');
+  const strategy3Prefilter=needsFifteenMinuteTrendPullbackHistory(rows,underlyingTick?.exchangeTime);
+  const strategy3ContextReady=hasFreshCompletedFifteenMinuteHistory(fifteenMinuteCandles,now,21,1800);
+  consider('FIFTEEN_MIN_TREND_5M_PULLBACK',w23&&(!strategy3Prefilter||strategy3ContextReady),()=>detectFifteenMinuteTrendPullback(rows,fifteenMinuteCandles,now),
+    strategy3Prefilter?'A valid 5m pullback/resume pattern exists, but 21 fresh contiguous completed FYERS 15m candles are required':'Requires 23 contiguous completed 5m candles',
+    'No 5m EMA20 pullback/resume trigger aligned with a rising/falling 15m EMA20 trend and close');
   const sessionRows=currentSessionRows(rows);
   const sessionContiguous=sessionRows.length>0&&contiguousWindow(sessionRows,sessionRows.length,sessionStartMinute,sessionCloseMinute);
   consider('DAY_HIGH_LOW_BREAK_RETEST',sessionRows.length>=4&&sessionContiguous,()=>detectDayHighLowRetest(rows),sessionRows.length<4?'Requires at least four current-session completed 5-minute candles':'Current-session candles are not contiguous','No direct completed-candle close beyond the established current-session high/low or optional retest reclaim/rejection was confirmed');

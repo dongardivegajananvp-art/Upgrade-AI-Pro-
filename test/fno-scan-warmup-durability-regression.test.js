@@ -28,7 +28,7 @@ test('Strategy 3 requests its documented 21-bar 15m minimum without weakening th
 });
 
 test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy ledger', () => {
-  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m')");
+  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21)");
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   assert.ok(warmup >= 0 && complete > warmup);
   const flow = server.slice(warmup, complete);
@@ -42,7 +42,7 @@ test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy
 });
 
 test('warmup without fresh 5m/tick context records Strategy 3 as BLOCKED, never DETECTED', () => {
-  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m')");
+  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21)");
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   const flow = server.slice(warmup, complete);
   assert.match(flow, /status:'BLOCKED'/);

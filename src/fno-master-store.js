@@ -8,7 +8,7 @@ const MAX_COMPRESSED_BYTES = 5 * 1024 * 1024;
 function validSessionDate(value) {
   const date = String(value || '').trim();
   const parsed = new Date(date + 'T00:00:00Z');
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(parsed.getTime()) ||
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.getTime()) ||
       parsed.toISOString().slice(0, 10) !== date) throw new TypeError('A valid NSE sessionDate is required');
   return date;
 }

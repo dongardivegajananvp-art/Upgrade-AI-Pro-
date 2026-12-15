@@ -801,15 +801,22 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
-  // Release in this event-loop turn immediately before Entry history is enqueued.
-  const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'FRESH_OPTION_TICK_ENTRY_HISTORY_ENQUEUE');
-  if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; REST Entry slot released:',JSON.stringify({
-    key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
-  }));
   let underlyingHistory, optionHistory;
   try {
-    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
-    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+    // Enqueue both Entry-priority histories in the same event-loop turn. Awaiting
+    // the underlying response first allowed a background request to take the next
+    // shared slot before the exact-option history had even entered the queue.
+    let underlyingHistoryPromise, optionHistoryPromise;
+    try {
+      underlyingHistoryPromise = getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+      optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+    } finally {
+      const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');
+      if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; both REST Entry histories enqueued:',JSON.stringify({
+        key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
+      }));
+    }
+    [underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise]);
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {

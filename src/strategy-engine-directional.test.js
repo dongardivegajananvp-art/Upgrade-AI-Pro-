@@ -11,6 +11,15 @@ import {
   detectOpeningRange,
   detectFifteenMinuteTrendPullback
 } from './strategy-engine.js';
+function fifteenMinuteHistory(now,side='LONG') {
+  const end=Math.floor(Number(now)/900000)*900-900;
+  const start=end-20*900;
+  return Array.from({length:21},(_,i)=>{
+    const close=side==='LONG'?100+i*.5:120-i*.5;
+    return {time:start+i*900,open:side==='LONG'?close-.1:close+.1,high:close+.2,low:close-.2,close,volume:1000};
+  });
+}
+
 
 test('EMA20/EMA50 bearish trend confirms SHORT and rejects a flat control', () => {
   const rows = Array.from({length: 60}, (_, i) => {
@@ -75,7 +84,7 @@ test('bearish flag price continuation confirms SHORT only after compact consolid
 });
 
 test('5m bearish trend pullback confirms continuation without daily history',()=>{
-  const now=Date.parse('2026-11-23T10:05:00Z');
+  const now=Date.parse('2026-11-23T10:00:00Z');
   const start=Math.floor(now/1000)-60*300;
   const rows=Array.from({length:60},(_,i)=>{const close=200-i*.2;return{time:start+i*300,open:close+.05,high:close+.1,low:close-.1,close,volume:100};});
   rows[58]={time:start+58*300,open:190,high:190.2,low:189.9,close:190.05,volume:120};
@@ -84,10 +93,10 @@ test('5m bearish trend pullback confirms continuation without daily history',()=
   const dates=[];let day=new Date('2026-11-20T00:00:00Z');
   while(dates.length<60){if(day.getUTCDay()!==0&&day.getUTCDay()!==6)dates.push(new Date(day));day.setUTCDate(day.getUTCDate()-1);}dates.reverse();
   const daily=dates.map((d,i)=>{const close=300-i;return{time:d.getTime()/1000,open:close+.2,high:close+.5,low:close-.5,close,volume:1000};});
-  const result=detectFifteenMinuteTrendPullback(rows,daily,now);
+  const result=detectFifteenMinuteTrendPullback(rows,fifteenMinuteHistory(now,'SHORT'),now);
   assert.equal(result?.side,'SHORT');
   assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
-  assert.equal(detectFifteenMinuteTrendPullback(rows,[],now)?.side,'SHORT');
+  assert.equal(detectFifteenMinuteTrendPullback(rows,[],now),null);
 });
 
 

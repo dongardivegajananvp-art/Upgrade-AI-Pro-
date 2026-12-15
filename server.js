@@ -1071,7 +1071,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
     const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
-      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.SETUP_MONITOR));
+      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.OPTION_CHAIN));
     if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
     const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;

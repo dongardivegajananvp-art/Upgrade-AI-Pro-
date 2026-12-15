@@ -224,3 +224,20 @@ test('socket logs send-to-first-tick proof without treating generic ACK as symbo
   assert.match(socket,/subscriptionFirstTickTracker\.clear\(\)/);
   assert.match(socket,/subscriptionFirstTickDiagnostics: subscriptionFirstTickTracker\.snapshot\(\)/);
 });
+
+
+test('scanner polling cannot restart FYERS socket while rate-limit recovery owns the transport', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const serverSource = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  const start = socketSource.indexOf('export function startMarketSocket()');
+  const end = socketSource.indexOf('\nexport function getMarketTick', start);
+  assert.ok(start >= 0 && end > start);
+  const startFunction = socketSource.slice(start,end);
+  assert.match(startFunction, /socketTransportConnected\s*\|\|/);
+  assert.match(startFunction, /'RATE_LIMITED','RATE_LIMITED_WAIT'/,
+    'a socket in provider cooldown must not be connected again by a poll or UI call');
+  assert.match(startFunction, /'SUBSCRIPTION_LIMIT_BLOCKED'/,
+    'a connected transport blocked only by capacity must not be replaced');
+  assert.match(serverSource, /!\['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'\]\.includes\(socketState\)/,
+    'the one-second scanner poll must leave reconnect and capacity states to their owner');
+});

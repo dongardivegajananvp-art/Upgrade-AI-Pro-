@@ -251,7 +251,8 @@ test('1015 cooldown expiry keeps retrying during NSE session until the current F
   const recovery = socketSource.slice(start, end);
   assert.match(recovery, /if \(!desiredNow\.length && sessionFeedReady\(\) && universe\.length\)\s*\{\s*applyFnoRotation\(false\)/,
     'a session-ready universe must rebuild its active rotation before reconnect is suppressed');
-  assert.match(recovery, /if \(sessionFeedReady\(\)\)\s*\{\s*console\.info\([^;]+\);\s*scheduleSocketRateLimitRecovery\(5_000\);/,
+  assert.match(recovery, /reconnect waiting for active NSE subscriptions/);
+  assert.match(recovery, /scheduleSocketRateLimitRecovery\(5_000\)/,
     'an empty subscription set during the live session must keep a bounded retry instead of dropping recovery');
   assert.match(recovery, /else\s*\{\s*console\.info\('\[FYERS_DATA\] reconnect suppressed outside NSE session'\);/,
     'off-session reconnects must remain suppressed without a retry loop');

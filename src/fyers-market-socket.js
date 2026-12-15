@@ -1097,6 +1097,18 @@ export function startMarketSocket() {
     });
     socketEventHandlerInstances.add(socket);
     }
+    // A restored provider cooldown must also gate the very first connect after
+    // process startup. Register listeners now, but let the single recovery timer
+    // own the first transport connect when the persisted hold expires.
+    const startupCooldownWaitMs = Math.max(0,socketRateLimitUntil-Date.now());
+    if (startupCooldownWaitMs > 0) {
+      socketStatus = 'RATE_LIMITED_WAIT';
+      scheduleSocketRateLimitRecovery(startupCooldownWaitMs);
+      console.warn('[FYERS_DATA] initial socket connect deferred by restored provider cooldown:',JSON.stringify({
+        waitMs:startupCooldownWaitMs,retryAt:new Date(socketRateLimitUntil).toISOString()
+      }));
+      return {status:socketStatus,retryAt:new Date(socketRateLimitUntil).toISOString()};
+    }
     // Leave SDK auto-reconnect disabled. One application-level scheduler owns
     // reconnect attempts and honors provider cooldowns without hidden retry loops.
     connectWithoutSdkAutoReconnect(socket);

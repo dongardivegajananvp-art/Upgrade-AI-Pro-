@@ -241,3 +241,18 @@ test('scanner polling cannot restart FYERS socket while rate-limit recovery owns
   assert.match(serverSource, /!\['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'\]\.includes\(socketState\)/,
     'the one-second scanner poll must leave reconnect and capacity states to their owner');
 });
+
+
+test('initial FYERS socket connect is deferred when an encrypted provider cooldown was restored', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const start = socketSource.indexOf('export function startMarketSocket()');
+  const end = socketSource.indexOf('\nexport function getMarketTick', start);
+  const startFunction = socketSource.slice(start,end);
+  const cooldownGate = startFunction.indexOf('const startupCooldownWaitMs = Math.max(0,socketRateLimitUntil-Date.now())');
+  const connectCall = startFunction.indexOf('connectWithoutSdkAutoReconnect(socket)');
+  assert.ok(cooldownGate >= 0 && connectCall > cooldownGate,
+    'restored cooldown must be checked before the first socket.connect()');
+  assert.match(startFunction, /scheduleSocketRateLimitRecovery\(startupCooldownWaitMs\)/,
+    'the existing bounded recovery timer must own the deferred initial connect');
+  assert.match(startFunction, /initial socket connect deferred by restored provider cooldown/);
+});

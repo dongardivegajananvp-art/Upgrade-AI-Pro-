@@ -398,7 +398,10 @@ function startFnoStrategyScanner() {
       }
       return;
     }
-    if(!retryCandidate) fnoStrategyScanCursor++;
+    // A cursor slot is consumed when the history request is actually dispatched,
+    // including a previously deferred fresh-tick/REST retry. Otherwise a successful
+    // retry scans its symbol but leaves the slice cursor one slot behind forever.
+    fnoStrategyScanCursor++;
     fnoStrategyScanStats.status='RUNNING';
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;

@@ -291,10 +291,13 @@ test('selected chart can use the reserved REST slot while background work remain
   const now=Date.UTC(2026,11,15,6,30,0);
   const recent=[{at:new Date(now-5_000).toISOString(),path:'/data/history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'}];
   assert.equal(getRestNonReservedWindowWaitMs(recent,now),55_000);
-  assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60_000),55_000);
-  assert.equal(getRestNonReservedWindowWaitMs([],now),0);
-  // The caller applies this background-only wait only below CHART priority.
-  assert.equal(REST_PRIORITY.CHART >= REST_PRIORITY.CHART,true);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.SCANNER),55_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.SETUP_MONITOR),55_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.CHART),0);
+  assert.equal(isRestBackgroundPriority(REST_PRIORITY.SETUP_MONITOR),true);
+  assert.equal(isRestBackgroundPriority(REST_PRIORITY.CHART),false);
+  const recentChart=[{at:new Date(now-5_000).toISOString(),path:'/data/history',priority:REST_PRIORITY.CHART,source:'chart-history'}];
+  assert.equal(getRestNonReservedWindowWaitMs(recentChart,now),0);
 });
 
 test('all REST priorities share a two-request rolling-minute ceiling', () => {

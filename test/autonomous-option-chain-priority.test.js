@@ -33,3 +33,20 @@ test('autonomous underlying and option completed-candle verification use reserve
     'option Entry verification must not compete in the background setup-monitor lane'
   );
 });
+
+
+test('autonomous Entry enqueues underlying and exact-option histories before awaiting either response', async () => {
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(
+    server.includes("underlyingHistoryPromise = getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)"),
+    'underlying Entry history must be queued first at reserved Entry priority'
+  );
+  assert.ok(
+    server.includes("optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
+    'exact-option Entry history must be queued in the same turn'
+  );
+  assert.ok(
+    server.includes('[underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise])'),
+    'both queued Entry histories must be awaited together so background work cannot take the inter-request gap'
+  );
+});

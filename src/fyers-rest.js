@@ -1,6 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
-import { getAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
+import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
@@ -30,6 +30,8 @@ let lastRequestPriority = null;
 let lastRequestSource = null;
 const requestSourceStats = new Map();
 const recentUpstreamRequests = [];
+// Two reservations match the two critical setup-feed pin slots.
+const activeAutonomousEntryFollowupReservations = new Map();
 let rateLimitDayKey = null;
 let rateLimitCountToday = 0;
 let cloudflareRateLimitCountToday = 0;
@@ -136,6 +138,32 @@ export function normalizeFiveMinuteCandles(rows, now = Date.now()) {
   }).filter(Boolean).sort((a, b) => a.time - b.time);
 }
 const restQueueWakeSignal = createRestQueueWakeSignal();
+
+export function reserveAutonomousEntryFollowupSlot(key, now = Date.now(), maxAgeMs = 240_000) {
+  const reservationKey = String(key || '').trim();
+  if (!reservationKey) return {reserved:false, reason:'INVALID_KEY'};
+  for (const [existingKey, reservation] of activeAutonomousEntryFollowupReservations) {
+    if (Number(reservation.expiresAtMs) <= Number(now)) activeAutonomousEntryFollowupReservations.delete(existingKey);
+  }
+  const existing = activeAutonomousEntryFollowupReservations.get(reservationKey);
+  if (existing) return {reserved:true, reason:'ALREADY_RESERVED', ...existing};
+  if (activeAutonomousEntryFollowupReservations.size >= 2) return {reserved:false, reason:'RESERVATION_CAPACITY_FULL'};
+  const reservation = {key:reservationKey,startedAtMs:Number(now),expiresAtMs:Number(now)+Math.max(1,Number(maxAgeMs)||240_000)};
+  activeAutonomousEntryFollowupReservations.set(reservationKey,reservation);
+  restQueueWakeSignal.wake();
+  return {reserved:true,reason:'RESERVED',...reservation};
+}
+
+export function releaseAutonomousEntryFollowupSlot(key, now = Date.now(), reason = 'ENTRY_HISTORY_READY') {
+  const reservationKey = String(key || '').trim();
+  const reservation = activeAutonomousEntryFollowupReservations.get(reservationKey);
+  if (!reservation) return {released:false,reason:'NOT_RESERVED'};
+  activeAutonomousEntryFollowupReservations.delete(reservationKey);
+  restQueueWakeSignal.wake();
+  return {released:true,reason:String(reason||'ENTRY_HISTORY_READY'),heldMs:Math.max(0,Number(now)-Number(reservation.startedAtMs)),key:reservationKey};
+}
+
+
 function settleRestJob(job, succeeded, value) {
   if (job?.coalesceKey && inFlightRestJobs.get(job.coalesceKey) === job) inFlightRestJobs.delete(job.coalesceKey);
   const waiters = Array.isArray(job?.waiters) ? job.waiters.splice(0) : [];
@@ -277,9 +305,7 @@ async function drainRestQueue() {
         const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.CHART
           ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
-        const entryFollowupReservationWait = getAutonomousEntryFollowupReservationWaitMs(
-          recentUpstreamRequests, Date.now(), job.priority
-        );
+        const entryFollowupReservationWait = getActiveAutonomousEntryFollowupReservationWaitMs([...activeAutonomousEntryFollowupReservations.values()], Date.now(), job.priority);
         if (totalWindowWait > 0 || nonReservedWindowWait > 0 || entryFollowupReservationWait > 0) return false;
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
@@ -304,9 +330,7 @@ async function drainRestQueue() {
           const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
             : 0;
-          const entryFollowupReservationWait = getAutonomousEntryFollowupReservationWaitMs(
-            recentUpstreamRequests, Date.now(), job.priority
-          );
+          const entryFollowupReservationWait = getActiveAutonomousEntryFollowupReservationWaitMs([...activeAutonomousEntryFollowupReservations.values()], Date.now(), job.priority);
           return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait, entryFollowupReservationWait);
         }).filter(value => value > 0);
         const budgetWait = waits.length ? Math.min(...waits) : 1;

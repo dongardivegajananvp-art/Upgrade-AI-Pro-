@@ -243,6 +243,20 @@ test('scanner polling cannot restart FYERS socket while rate-limit recovery owns
 });
 
 
+test('1015 cooldown expiry keeps retrying during NSE session until the current F&O master supplies subscriptions', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const start = socketSource.indexOf('function scheduleSocketRateLimitRecovery');
+  const end = socketSource.indexOf('\nfunction safeError', start);
+  assert.ok(start >= 0 && end > start);
+  const recovery = socketSource.slice(start, end);
+  assert.match(recovery, /if \(!desiredNow\.length && sessionFeedReady\(\) && universe\.length\)\s*\{\s*applyFnoRotation\(false\)/,
+    'a session-ready universe must rebuild its active rotation before reconnect is suppressed');
+  assert.match(recovery, /if \(sessionFeedReady\(\)\)\s*\{\s*console\.info\([^;]+\);\s*scheduleSocketRateLimitRecovery\(5_000\);/,
+    'an empty subscription set during the live session must keep a bounded retry instead of dropping recovery');
+  assert.match(recovery, /else\s*\{\s*console\.info\('\[FYERS_DATA\] reconnect suppressed outside NSE session'\);/,
+    'off-session reconnects must remain suppressed without a retry loop');
+});
+
 test('initial FYERS socket connect is deferred when an encrypted provider cooldown was restored', async () => {
   const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
   const start = socketSource.indexOf('export function startMarketSocket()');

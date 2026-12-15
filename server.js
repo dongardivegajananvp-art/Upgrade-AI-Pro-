@@ -296,7 +296,7 @@ function startFnoStrategyScanner() {
     const scanCandidates=buildFnoScanCandidates(active,freshTopGainers);
     const scanLimit=active.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
-    // daily context refreshes so research preparation cannot starve F&O coverage.
+    // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(fnoStrategyScanRetrySymbol && scanCandidates.includes(fnoStrategyScanRetrySymbol) &&
       isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
     const shouldWarmup=!retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
@@ -455,7 +455,7 @@ function startFnoStrategyScanner() {
         source:history.source||'FYERS_HISTORY',strategyLedger:research.strategyLedger||[],
         websocketObservation:{status:websocketObservation?.status||'NO_OBSERVATIONS',completedCount:websocketObservation?.completedCandles?.length||0,contiguousCompletedCount:websocketObservation?.contiguousCompletedCount||0,volumeVerified:Boolean(websocketObservation?.volumeVerified),actionable:Boolean(websocketObservation?.actionable)}
       });
-      // Fetch daily context only when verified 5m structure shows an EMA20
+      // Fetch 15m context only when verified 5m structure shows an EMA20
       // pullback touch followed by a resume candle; do not warm every symbol.
       if(needsFifteenMinuteTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
         const queued=fnoResearchWarmupQueue.enqueue(symbol);
@@ -1840,7 +1840,7 @@ const server = http.createServer(async (req,res) => {
         // 15-minute history is already fetched above; no daily candles are needed
         // for the 15m trend + 5m pullback detector.
         const dailyHistory={candles:[]};
-        const dailyContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
+        const fifteenMinuteContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
         const dailyHistoryError=null;
         const latestMarket = getMarketData();
         const latestUnderlying = latestMarket.selectedUnderlying;
@@ -1863,8 +1863,8 @@ const server = http.createServer(async (req,res) => {
           source:'FYERS_VERIFIED_15M_5M_OHLCV',
           dailyContextRequired,
           fifteenMinuteCandleCount:Array.isArray(fifteenMinute.candles)?fifteenMinute.candles.length:0,
-          dailyContextStatus:dailyContextRequired?'15M_CONTEXT_REQUIRED':'NOT_REQUIRED_5M_PREFILTER',
-          dailyContextReason:null,
+          fifteenMinuteContextStatus:dailyContextRequired?'15M_CONTEXT_REQUIRED':'NOT_REQUIRED_5M_PREFILTER',
+          fifteenMinuteContextReason:null,
           asOfExchangeTime:latestUnderlying.exchangeTime
         });
       }

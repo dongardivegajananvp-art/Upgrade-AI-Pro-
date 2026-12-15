@@ -15,6 +15,17 @@ test('failed durable coverage writes remain queued and retry before another symb
   assert.match(server, /restored SCANNING row is intentionally never promoted to completed coverage/);
 });
 
+test('Strategy 3 requests its documented 21-bar 15m minimum without weakening the default research minimum', async () => {
+  const rest = await readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8');
+  assert.match(server, /getFifteenMinuteHistory\(warmupSymbol,Date\.now\(\),REST_PRIORITY\.WARMUP,'scanner-warmup-15m',21\)/);
+  assert.match(server, /getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m',21\)/);
+  assert.match(server, /getFifteenMinuteHistory\(body\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'setup-underlying-entry-15m',21\)/);
+  assert.match(rest, /minimumCandles = 50/);
+  assert.match(rest, /const requiredCount=Math\.max\(1,Math\.floor\(Number\(minimumCandles\)\|\|50\)\)/);
+  assert.match(rest, /cachedCount>=requiredCount/);
+  assert.match(rest, /candles\.length<requiredCount/);
+});
+
 test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy ledger', () => {
   const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m')");
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);

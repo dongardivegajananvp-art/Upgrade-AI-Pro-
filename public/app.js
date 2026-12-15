@@ -1899,7 +1899,7 @@ function renderChartViewportNow() {
       saveWorkstationState();
       return;
     }
-    if(dragState&&pointers.size>=1){
+    if(dragState&&pointers.size>=1&&dragState.moved){
       const point=event&&pointers.get(event.pointerId)||[...pointers.values()][0];
       const dx=point.x-dragState.startX,dy=point.y-dragState.startY;
       if(dragState.axis){
@@ -1931,7 +1931,7 @@ function renderChartViewportNow() {
     chartGestureActive=true;
     if(pointers.size===1){
       dragState={startX:event.clientX,startY:event.clientY,startPan:chartPan,startPriceZoom:chartPriceZoom,
-        axis:px>=left+plotW,bounds:rect,xStep};
+        axis:px>=left+plotW,bounds:rect,xStep,moved:false};
     }else if(pointers.size===2){
       const points=[...pointers.values()];
       pinchState={distance:Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y),startZoom:chartZoom};
@@ -1940,9 +1940,15 @@ function renderChartViewportNow() {
   });
   area.addEventListener('pointermove',event=>{
     if(!pointers.has(event.pointerId))return;
-    event.preventDefault();
+    // A missed mouse pointerup must never leave a captured drag following hover.
+    // Mouse movement without the primary button is inspection only, not a gesture.
+    if(event.pointerType==='mouse'&&(event.buttons&1)!==1){
+      finishGesture({type:'pointercancel',pointerId:event.pointerId});
+      return;
+    }
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
     if(pointers.size>=2&&pinchState){
+      event.preventDefault();
       const points=[...pointers.values()];
       const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);
       const factor=clamp(distance/Math.max(1,pinchState.distance),.65,1.6);
@@ -1952,7 +1958,11 @@ function renderChartViewportNow() {
       applyGestureTransform('scaleX('+factor+')',centerX);
     }else if(dragState){
       const dx=event.clientX-dragState.startX,dy=event.clientY-dragState.startY;
-      if(Math.abs(dx)>6 && !dragState.axis) chartFollowLive=false;
+      const deliberateMovement=dragState.axis?Math.abs(dy)>6:Math.abs(dx)>6;
+      if(!deliberateMovement)return;
+      event.preventDefault();
+      dragState.moved=true;
+      if(!dragState.axis) chartFollowLive=false;
       applyGestureTransform(dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':'translateX('+dx+'px)');
     }
   });

@@ -86,3 +86,8 @@ test('chart snapshot retains its timeframe and defaults legacy snapshots to five
   assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',interval:'15m',candles}).interval,'15m');
   assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',candles}).interval,'5m');
 });
+
+test('3-minute chart snapshots retain their native timeframe',()=>{
+  const candles=[{time:1760000000,open:100,high:105,low:95,close:102,volume:1000}];
+  assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',interval:'3m',candles}).interval,'3m');
+});

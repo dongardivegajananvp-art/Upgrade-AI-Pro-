@@ -159,7 +159,7 @@ let universeScanRunning = false;
 const chartIntervalSelect=document.querySelector('#chart-interval');
 if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartIntervalSelect.addEventListener('change',async()=>{
   const next=String(chartIntervalSelect.value||'5m').toLowerCase();
-  if(!['5m','15m','1d'].includes(next)) { chartIntervalSelect.value=chartInterval; return; }
+  if(!['3m','5m','15m','1d'].includes(next)) { chartIntervalSelect.value=chartInterval; return; }
   if(chartViewMode!=='UNDERLYING'||!selectedSymbol) { chartIntervalSelect.value='5m'; return; }
   const previous=chartInterval; chartInterval=next; saveWorkstationState();
   const generation=++symbolSelectionGeneration, symbol=selectedSymbol;
@@ -1059,7 +1059,7 @@ async function refreshCompletedChartHistory(tokenStored) {
   const now = Date.now();
   if (!tokenStored || document.hidden || chartViewMode !== 'UNDERLYING' || !selectedSymbol ||
       !chartCandles.length || !isNseRegularSession(now)) return;
-  const intervalSeconds = chartInterval === '5m' ? 300 : chartInterval === '15m' ? 900 : 0;
+  const intervalSeconds = chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : chartInterval === '15m' ? 900 : 0;
   if (!intervalSeconds) return;
   if (!chartHistoryRefreshAt) chartHistoryRefreshAt = getNextChartHistoryRefreshAt(now, intervalSeconds);
   if (now < chartHistoryRefreshAt || chartHistoryRefreshRunning) return;
@@ -1310,8 +1310,8 @@ window.addEventListener('upgrade-ai-pro:select-symbol',event=>{
 
 function drawHistoryChart(candles) {
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
-  chartHistoryRefreshAt = chartViewMode === 'UNDERLYING' && ['5m','15m'].includes(chartInterval)
-    ? getNextChartHistoryRefreshAt(Date.now(), chartInterval === '5m' ? 300 : 900)
+  chartHistoryRefreshAt = chartViewMode === 'UNDERLYING' && ['3m','5m','15m'].includes(chartInterval)
+    ? getNextChartHistoryRefreshAt(Date.now(), chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : 900)
     : 0;
   if (chartInterval !== '5m') chartLiveCandle = null;
   // Keep the default viewport focused on current-session price action; users can zoom out for history.

@@ -16,10 +16,13 @@ export function partitionSupersededChartHistoryJobs(jobs = [], selectedSymbol = 
   const retained = [];
   const superseded = [];
   for (const job of Array.isArray(jobs) ? jobs : []) {
+    const source = String(job?.source || '');
     const isUnderlyingChart = Number(job?.priority || 0) >= REST_PRIORITY.CHART &&
-      String(job?.source || '').startsWith('chart-history');
+      source.startsWith('chart-history');
+    const isAutomaticResearchWarmup = Number(job?.priority || 0) === REST_PRIORITY.CONTEXT &&
+      source === 'research-context-15m';
     const symbol = String(job?.url?.searchParams?.get('symbol') || '').trim().toUpperCase();
-    if (selected && isUnderlyingChart && symbol && symbol !== selected) superseded.push(job);
+    if (selected && (isUnderlyingChart || isAutomaticResearchWarmup) && symbol && symbol !== selected) superseded.push(job);
     else retained.push(job);
   }
   return { retained, superseded };

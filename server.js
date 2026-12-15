@@ -1909,6 +1909,7 @@ const server = http.createServer(async (req,res) => {
       // ledger, scanner diagnostics, or broker-session state anonymously.
       await fnoTopGainersSnapshotRestorePromise;
       const publicMarket=getSessionMarketData();
+      const serverNow=Date.now();
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
@@ -1921,7 +1922,8 @@ const server = http.createServer(async (req,res) => {
           selectedOption:null,selectedOptionSymbol:null,
           optionSubscription:{status:'SESSION_REQUIRED'}
         },
-        marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+        marketSession:'NSE 09:15-15:30 Asia/Kolkata',
+        marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
       });
     }
     await fnoTopGainersSnapshotRestorePromise;
@@ -1936,6 +1938,7 @@ const server = http.createServer(async (req,res) => {
       : {...selectedUnderlyingFeed,scope:'SELECTED_UNDERLYING'};
     const authSnapshot=getAuthStatus();
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
+    const serverNow=Date.now();
     return send(res,200,{
     app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:getRestDiagnostics(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
@@ -1947,7 +1950,8 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata'
+    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false}, autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
+    marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

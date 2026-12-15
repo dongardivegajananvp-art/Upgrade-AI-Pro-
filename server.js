@@ -1834,12 +1834,12 @@ const server = http.createServer(async (req,res) => {
         ]);
         const preContextMarket = getMarketData();
         const preContextUnderlying = preContextMarket.selectedUnderlying;
-        if (!preContextUnderlying?.fresh || preDailyUnderlying.symbol !== symbol) {
+        if (!preContextUnderlying?.fresh || preContextUnderlying.symbol !== symbol) {
           return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Underlying tick became stale while verified research history was loading'});
         }
         // 15-minute history is already fetched above; no daily candles are needed
         // for the 15m trend + 5m pullback detector.
-        const fifteenMinuteContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
+        const fifteenMinuteContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preContextUnderlying.exchangeTime);
         const latestMarket = getMarketData();
         const latestUnderlying = latestMarket.selectedUnderlying;
         if (!latestUnderlying?.fresh || latestUnderlying.symbol !== symbol) {

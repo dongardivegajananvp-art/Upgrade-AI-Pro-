@@ -305,6 +305,10 @@ test('restored chart remains visible while fresh verified FYERS history is reque
   assert.match(flow, /const keepCachedChart = Boolean\(cachedSelectionChart\?\.candles\?\.length\)/);
   assert.match(flow, /chartCandles = cachedSelectionChart\.candles\.slice\(\)/);
   assert.match(flow, /CACHED CHART · VERIFYING FRESH FYERS HISTORY/);
+  assert.match(flow, /\/api\/history-cache\?symbol=/);
+  assert.match(flow, /CACHED FYERS HISTORY · DISPLAY ONLY · VERIFYING FRESH DATA · NOT ACTIONABLE/);
+  assert.match(flow, /freshHistoryLoaded = true/);
+  assert.match(flow, /if \(freshHistoryLoaded \|\| selectedSymbol !== symbol/);
   assert.match(flow, /renderChartViewport\(\)/);
   assert.ok(flow.indexOf('CACHED CHART · VERIFYING FRESH FYERS HISTORY') < flow.indexOf("fetchVerifiedHistoryWithQueueRetry('/api/history?symbol='"));
   assert.match(app, /function readSymbolChartSnapshot\(symbol, interval=chartInterval\)/);
@@ -722,7 +726,11 @@ test('anonymous workstation exposes only safe Top Gainers and verified NSE chart
   assert.match(anonymous, /fno:publicMarket\.fno/);
   assert.match(anonymous, /fnoTickCoverage:publicMarket\.fnoTickCoverage/);
   assert.doesNotMatch(anonymous, /selectedUnderlying:publicMarket|selectedOption:publicMarket|activeSetups:/);
+  const cachedHistoryStart = server.indexOf("if (url.pathname === '/api/history-cache')");
   const historyStart = server.indexOf("if (url.pathname === '/api/history')");
+  assert.ok(cachedHistoryStart >= 0 && historyStart > cachedHistoryStart);
+  assert.match(server.slice(cachedHistoryStart, historyStart), /getCachedChartHistory\(symbol,interval,Date\.now\(\)\)/);
+  assert.match(server.slice(cachedHistoryStart, historyStart), /actionable:false,displayOnly:true/);
   const historyEnd = server.indexOf("if (url.pathname === '/api/option-history')", historyStart);
   assert.ok(historyStart >= 0 && historyEnd > historyStart);
   assert.match(server.slice(historyStart, historyEnd), /validateNseSymbol\(symbol\)/);

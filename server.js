@@ -863,7 +863,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
   // pullback/resume prefilter is present; other nine strategies use no extra history.
-  const needs15mContext=needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
   let fifteenMinuteCandles=[];
   if(needs15mContext) {
     const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m');

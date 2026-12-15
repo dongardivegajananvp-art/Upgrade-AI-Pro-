@@ -37,7 +37,16 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
       String(prior?.source||'').toUpperCase().includes('FYERS')
     );
     const strategyLedger=Array.isArray(prior?.strategyLedger)?prior.strategyLedger:[];
-    const evaluatedStrategyCount=LIVE_FNO_STRATEGIES.filter(name=>strategyLedger.some(row=>row?.strategy===name&&['DETECTED','REJECTED'].includes(row?.status))).length;
+    const strategyStatusCounts={DETECTED:0,REJECTED:0,BLOCKED:0,NOT_EVALUATED:0,MISSING:0};
+    for(const strategy of LIVE_FNO_STRATEGIES){
+      const matches=strategyLedger.filter(row=>row?.strategy===strategy);
+      const status=matches.some(row=>row.status==='DETECTED')?'DETECTED':
+        matches.some(row=>row.status==='REJECTED')?'REJECTED':
+        matches.some(row=>row.status==='BLOCKED')?'BLOCKED':
+        matches.some(row=>row.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING';
+      strategyStatusCounts[status]++;
+    }
+    const evaluatedStrategyCount=strategyStatusCounts.DETECTED+strategyStatusCounts.REJECTED;
     return {
       symbol,attempts,scannedAt:prior?.scannedAt||null,
       historyVerified,historyAgeAtScanSeconds:candleAgeSeconds===null?null:Math.max(0,Math.floor(candleAgeSeconds)),
@@ -46,21 +55,30 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
     };
   });
   const strategyEvaluations=LIVE_FNO_STRATEGIES.map(strategy=>{
-    const perSymbol=rows.filter(row=>row.historyVerified).flatMap(row=>{
-      const matches=row.strategyLedger.filter(item=>item?.strategy===strategy);
-      // A missing strategy row on an otherwise history-verified symbol is a
-      // coverage miss, not an invisible omission. Keep it in the denominator.
-      const status=matches.some(item=>item.status==='DETECTED')?'DETECTED':
-        matches.some(item=>item.status==='REJECTED')?'REJECTED':'BLOCKED';
-      return [{symbol:row.symbol,status}];
-    });
+    const perSymbol=rows.filter(row=>row.historyVerified).map(row=>({
+      symbol:row.symbol,
+      status:row.strategyStatusCounts[
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='DETECTED')?'DETECTED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='REJECTED')?'REJECTED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='BLOCKED')?'BLOCKED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING'
+      ]>=0?(
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='DETECTED')?'DETECTED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='REJECTED')?'REJECTED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='BLOCKED')?'BLOCKED':
+        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING'
+      ):'MISSING'
+    }));
     const unique=new Map(perSymbol.map(item=>[item.symbol,item.status]));
     const entries=[...unique.values()];
     return {
-      strategy,evaluatedSymbols:entries.filter(status=>status!=='BLOCKED').length,
+      strategy,evaluatedSymbols:entries.filter(status=>['DETECTED','REJECTED'].includes(status)).length,
       detected:entries.filter(status=>status==='DETECTED').length,
       rejected:entries.filter(status=>status==='REJECTED').length,
-      blocked:entries.filter(status=>status==='BLOCKED').length
+      blocked:entries.filter(status=>status==='BLOCKED').length,
+      notEvaluated:entries.filter(status=>status==='NOT_EVALUATED').length,
+      missingLedger:entries.filter(status=>status==='MISSING').length,
+      historyVerifiedSymbols:entries.length
     };
   });
   const attemptedCount=rows.filter(row=>row.attempts>0).length;

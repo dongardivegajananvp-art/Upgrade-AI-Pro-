@@ -123,12 +123,19 @@ test('full evaluator does not block 5m trend pullback when daily history is abse
   assert.match(row.reason, /5-minute EMA20 trend|pullback touch|continuation close/i);
 });
 
-test('full evaluator blocks Top Gainer strategy when current verified membership is absent', () => {
+test('full evaluator runs Top Gainer detector and records a rejection when current membership is absent', () => {
   const input = neutralPipeline({ isTopGainer: false });
   const result = evaluateNineStrategies(input);
   assertNoActionablePlan(result, 'TOP_GAINER_MOMENTUM_BREAKOUT');
   assert.equal(result.status, 'NO_TRADE');
   const row = result.strategyLedger.find(item => item.strategy === 'TOP_GAINER_MOMENTUM_BREAKOUT');
-  assert.equal(row.status, 'BLOCKED');
-  assert.match(row.reason, /not in the verified current rolling Top Gainers set/);
+  assert.equal(row.status, 'REJECTED');
+  assert.match(row.reason, /not in the verified current rolling Top Gainers set; momentum detector ran and rejected it/);
+});
+
+test('all ten live strategy detectors independently return a named outcome when their verified 5m windows are available',()=>{
+  const result=evaluateNineStrategies(neutralPipeline({isTopGainer:false}));
+  assert.equal(result.strategyLedger.length,STRATEGIES.length);
+  assert.deepEqual(result.strategyLedger.map(row=>row.strategy).sort(),[...STRATEGIES].sort());
+  assert.ok(result.strategyLedger.every(row=>row.status==='DETECTED'||row.status==='REJECTED'),JSON.stringify(result.strategyLedger));
 });

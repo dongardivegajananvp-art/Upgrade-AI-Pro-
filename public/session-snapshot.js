@@ -87,6 +87,6 @@ export function normalizeChartSnapshot(value) {
     time: Number(candle.time), open: Number(candle.open), high: Number(candle.high),
     low: Number(candle.low), close: Number(candle.close), volume: Number(candle.volume) || 0
   }));
-  const interval = ['5m','15m','1d'].includes(String(value.interval)) ? String(value.interval) : '5m';
+  const interval = ['3m','5m','15m','1d'].includes(String(value.interval)) ? String(value.interval) : '5m';
   return candles.length ? { symbol, interval, savedAt: Number(value.savedAt) || null, candles } : null;
 }

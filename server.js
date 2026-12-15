@@ -476,10 +476,21 @@ function startFnoStrategyScanner() {
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
+    let attemptPersisted=false;
     try {
       // Persist the attempt before network work so a Render restart cannot erase
       // evidence that this symbol was already selected for a scan.
-      await persistFnoSymbolScanLedger(symbol);
+      attemptPersisted=await persistFnoSymbolScanLedger(symbol);
+      if(!attemptPersisted) {
+        // Do not dispatch history when the attempt itself is not durable. Keep the
+        // symbol retryable and let the bounded coverage-write queue persist SCANNING.
+        fnoStrategyScanRetrySymbol=symbol;
+        fnoStrategyScanRetryAt=0;
+        fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY';
+        fnoStrategyScanStats.lastStatus='DURABILITY_BLOCKED';
+        fnoStrategyScanStats.lastReason='History dispatch held because the SCANNING attempt could not be persisted durably';
+        return;
+      }
       // Re-read immediately before requesting history; the tick must still be fresh.
       let latest=getFnoUniverseSnapshot();
       scanTick=latest.ticks.get(symbol)||null;
@@ -563,8 +574,9 @@ function startFnoStrategyScanner() {
       });
     } finally {
       // Store the completed result (including explicit failures/blocks) before
-      // releasing the scanner lock. Coverage survives a process restart.
-      await persistFnoSymbolScanLedger(symbol);
+      // releasing the scanner lock. If the initial SCANNING write failed, leave
+      // the bounded retry queue in charge instead of immediately retrying here.
+      if(attemptPersisted) await persistFnoSymbolScanLedger(symbol);
       fnoStrategyScanBusy=false;
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};

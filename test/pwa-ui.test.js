@@ -351,8 +351,10 @@ test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', ()
   const view = resolveTopGainersView(freshGainers, null, closed);
   assert.notEqual(view.mode, 'LIVE');
   assert.equal(view.mode, 'MARKET_CLOSED_NO_SNAPSHOT');
-  assert.match(app, /if \(!isNseRegularSession\(Date\.now\(\)\)\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
-  assert.match(app, /const nseSessionOpen = isNseRegularSession\(Date\.now\(\)\)/);
+  assert.match(app, /function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
+  assert.match(app, /if \(!sessionOpen\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
+  assert.match(app, /const nseSessionOpen = serverSessionOpen/);
+  assert.match(app, /s\.marketClock\?\.sessionOpen/);
   assert.match(app, /md\.socketStatus === 'CONNECTED' && freshFnoCount > 0/);
   assert.match(app, /if \(!nseSessionOpen\) \{/);
 });
@@ -671,8 +673,8 @@ test('overall F&O feed health is independent from selected-underlying readiness 
 
 
 test('F&O live tick coverage is distinct from rolling top-gainer observation coverage',()=>{
-  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
-  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
+  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
+  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
   assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
 });
@@ -686,7 +688,7 @@ test('Top Gainers snapshot rejects blank or missing change-percent values', () =
 });
 
 test('Top Gainers surfaces missing change-percent blocker even when fresh rotation ticks exist', () => {
-  const start=app.indexOf('function renderMovers(fno, feedCoverage = {})');
+  const start=app.indexOf('function renderMovers(');
   const end=app.indexOf('function ',start+20);
   const flow=app.slice(start,end>start?end:start+5000);
   assert.match(flow,/fno\.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'[\s\S]*?labels\[fno\.status\][\s\S]*?rotationFreshCount > 0/);
@@ -854,4 +856,17 @@ test('retained active setup levels are mirrored into the top Entry/SL/Target/RR 
   assert.match(app,/rr\.textContent=fixed\?'1:'\+showNumber\(fixed\.rr,2\):'—'/);
   assert.match(app,/syncRetainedSetupLevelsToHeader\(\);\s*renderOptionSetupLevels\(\)/);
   assert.match(app,/ACTIVE SETUP RETAINED · '\+fixed\.strategy\+' · '\+fixed\.contract\+' · FIXED LEVELS/);
+});
+
+
+test('live market banner uses the server-authoritative NSE session clock, not device clock',()=>{
+  assert.match(server,/marketClock:\{serverNow,sessionDate:getNseSessionDate\(serverNow\),sessionOpen:isNseRegularSession\(serverNow\),signalWindowOpen:isNseSignalWindow\(serverNow\),timezone:'Asia\/Kolkata'\}/);
+  assert.match(server,/serverClock:\{epochMs:serverNow,iso:new Date\(serverNow\)\.toISOString\(\),ist:new Date\(serverNow\)\.toLocaleString\('en-IN',\{timeZone:'Asia\/Kolkata',hour12:false\}\),timezone:'Asia\/Kolkata'\}/);
+  assert.match(server,/marketSessionOpen:isNseRegularSession\(serverNow\), sessionDate:getNseSessionDate\(serverNow\)/);
+  assert.match(server,/signalWindowOpen:isNseSignalWindow\(serverNow\)/);
+  assert.match(app,/const serverSessionOpen=typeof s\.marketClock\?\.sessionOpen==='boolean'[\s\S]*?s\.marketClock\.sessionOpen : isNseRegularSession\(Date\.now\(\)/);
+  assert.match(app,/function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
+  assert.match(app,/const nseSessionOpen = serverSessionOpen/);
+  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
+  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
 });

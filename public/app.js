@@ -242,8 +242,8 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function tickStatusText(md) {
-  if (!isNseRegularSession(Date.now())) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
+function tickStatusText(md, sessionOpen = isNseRegularSession(Date.now())) {
+  if (!sessionOpen) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;
   if (md.socketStatus === 'CONNECTED' && fresh > 0) return 'FYERS CONNECTED · ' + fresh + ' F&O TICKS FRESH · NSE ONLY';
   if (md.socketStatus === 'CONNECTED') return 'FYERS WS CONNECTED · WAITING FOR FRESH STOCK TICKS';
@@ -765,6 +765,10 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    // Use the server's NSE session clock for all live/closed UI decisions.
+    // Browser/device clock skew must not falsely pause the workstation banner.
+    const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
+      ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
@@ -776,7 +780,7 @@ async function refresh() {
       void refreshPaperJournal();
     }
     if(s.auth?.tokenStored && Date.now()-lastUniverseScanRefresh>=30000) refreshUniverseScan();
-    renderMovers(md.fno || {}, md.fnoTickCoverage || {});
+    renderMovers(md.fno || {}, md.fnoTickCoverage || {}, Number(s.marketClock?.serverNow)||Date.now(), serverSessionOpen);
     // Warm selected-stock 15m research context independently of option-feed readiness.
     // Entry waits for live option ticks; research warmup must not wait for Entry completion.
     if (selectedSymbol && researchContextReadySymbol !== selectedSymbol && !researchContextLoadingSymbol && Date.now() >= researchContextRetryAt) {
@@ -900,17 +904,17 @@ async function refresh() {
     }
     renderEntryEvaluationGate(md);
 
-    const nseSessionOpen = isNseRegularSession(Date.now());
+    const nseSessionOpen = serverSessionOpen;
     const feed = document.querySelector('#feed');
     const freshFnoCount = Number(md.fno?.freshCount) || 0;
     if (!nseSessionOpen) {
       feed.textContent = 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
       feed.dataset.state = 'stale';
     } else if (md.socketStatus === 'CONNECTED' && freshFnoCount > 0) {
-      feed.textContent = tickStatusText(md);
+      feed.textContent = tickStatusText(md,serverSessionOpen);
       feed.dataset.state = 'connected';
     } else if (md.socketStatus === 'CONNECTED' || md.socketStatus === 'CONNECTING') {
-      feed.textContent = tickStatusText(md);
+      feed.textContent = tickStatusText(md,serverSessionOpen);
       feed.dataset.state = 'stale';
     } else {
       feed.textContent = 'FYERS DISCONNECTED · NO VERIFIED LIVE STOCK TICK';
@@ -1047,22 +1051,22 @@ function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }
   catch { return null; }
 }
-function renderMovers(fno, feedCoverage = {}) {
+function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = isNseRegularSession(now)) {
   const container = document.querySelector('#movers');
   container.replaceChildren();
   const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5) : [];
   const maxAge = Number(fno.maxObservationAgeSeconds);
-  const sessionDate = new Date(Date.now() + 19_800_000).toISOString().slice(0, 10);
-  if (isNseRegularSession(Date.now()) && observed.length === 5 && Number.isFinite(maxAge) && maxAge > 0 &&
+  const sessionDate = new Date(now + 19_800_000).toISOString().slice(0, 10);
+  if (sessionOpen && observed.length === 5 && Number.isFinite(maxAge) && maxAge > 0 &&
       observed.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
         Number(item.price) > 0 && Number.isFinite(Number(item.price)) &&
         item.changePercent !== null && item.changePercent !== undefined && String(item.changePercent).trim() !== '' &&
         Number.isFinite(Number(item.changePercent)) && Number(item.exchangeTime) > 0 &&
         Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 && Number(item.ageSeconds) <= maxAge)) {
-    try { localStorage.setItem(TOP_GAINERS_SNAPSHOT_KEY, JSON.stringify({ sessionDate, savedAt: Date.now(), source: 'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS', items: observed })); } catch {}
+    try { localStorage.setItem(TOP_GAINERS_SNAPSHOT_KEY, JSON.stringify({ sessionDate, savedAt: now, source: 'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS', items: observed })); } catch {}
   }
   const snapshot = readTopGainersSnapshot();
-  const view = resolveTopGainersView(fno, snapshot, Date.now());
+  const view = resolveTopGainersView(fno, snapshot, now);
   const top = view.items;
   const status = document.querySelector('#movers-status');
   if (view.mode === 'ROLLING') {

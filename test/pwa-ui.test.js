@@ -53,7 +53,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v53/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -280,6 +280,7 @@ test('same-day Paper Journal rows show risk and reward in rupees, not points', (
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v53/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
+  assert.match(serviceWorker, /'\/entry-alerts\.js'/);
 });
 
 

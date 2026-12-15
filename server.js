@@ -222,7 +222,7 @@ function startFnoStrategyScanner() {
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (isNseSignalWindow(Date.now())) {
       const socketState=getMarketData().socketStatus;
-      if (!['CONNECTING','CONNECTED'].includes(socketState)) {
+      if (!['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketState)) {
         const restarted=startMarketSocket();
         console.info('[FYERS_SCANNER] NSE session active; market socket start checked:', JSON.stringify({priorStatus:socketState,status:restarted.status}));
       }

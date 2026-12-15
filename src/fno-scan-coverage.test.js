@@ -103,3 +103,9 @@ test('NOT_EVALUATED and absent strategy rows are reported separately from BLOCKE
  assert.equal(audit.rows[0].evaluatedStrategyCount,7);
 });
 
+test('coverage audit strategy contract stays aligned with the live detector engine',async()=>{
+ const {STRATEGIES}=await import('./strategy-engine.js');
+ assert.equal(LIVE_FNO_STRATEGIES.length,10);
+ assert.equal(new Set(LIVE_FNO_STRATEGIES).size,10);
+ assert.deepEqual([...LIVE_FNO_STRATEGIES].sort(),[...STRATEGIES].sort());
+});

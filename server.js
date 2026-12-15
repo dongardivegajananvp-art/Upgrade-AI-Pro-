@@ -1889,16 +1889,18 @@ const server = http.createServer(async (req,res) => {
   }
   if (req.method === 'GET' && url.pathname === '/health') {
     const market = getSessionMarketData();
+    const serverNow=Date.now();
     return send(res,200,{
+      serverClock:{epochMs:serverNow,iso:new Date(serverNow).toISOString(),ist:new Date(serverNow).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false}),timezone:'Asia/Kolkata'},
       ...buildHealthStatus({
-        market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(Date.now()), sessionDate:getNseSessionDate(),
+        market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(serverNow), sessionDate:getNseSessionDate(serverNow),
         loadedDate:fnoUniverseLoadedDate, brokerOrderIntegration:false, authStatus:getAuthStatus(),
         scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
-        signalWindowOpen:isNseSignalWindow(Date.now()),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
+        signalWindowOpen:isNseSignalWindow(serverNow),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
       monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
     });
   }

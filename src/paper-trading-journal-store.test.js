@@ -87,7 +87,9 @@ test('two independent device clients share one journal revision and cannot overw
  assert.deepEqual(staleWrite,{ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT',revision:1});
  const refreshed=await deviceB.load();
  assert.equal(refreshed.revision,1);
- assert.equal(refreshed.trades.length,1);\n assert.equal(refreshed.trades[0].id,trade.id);\n assert.equal(refreshed.trades[0].rr,2);
+ assert.equal(refreshed.trades.length,1);
+ assert.equal(refreshed.trades[0].id,trade.id);
+ assert.equal(refreshed.trades[0].rr,2);
  const second=await deviceB.replace({expectedRevision:refreshed.revision,trades:[{...trade,status:'MANUAL_EXIT',exitPrice:105,exitAt:'2026-12-09T10:00:00.000Z',exitReason:'MANUAL_PAPER_EXIT',pnlPoints:5}]});
  assert.equal(second.ok,true);assert.equal(second.revision,2);
  const latest=await deviceA.load();

@@ -128,20 +128,20 @@ function settleRestJob(job, succeeded, value) {
 }
 
 /**
- * Drop queued underlying-chart reads that belong to a stock the user has
- * already moved away from. In-flight requests are not cancelled; their
- * generation-guarded browser responses are safely ignored as before.
+ * Drop queued chart and automatic research-context reads for stocks the user
+ * has moved away from. In-flight requests remain untouched.
  */
 export function cancelSupersededChartHistory(selectedSymbol) {
   const { retained, superseded } = partitionSupersededChartHistoryJobs(restQueue, selectedSymbol);
   if (!superseded.length) return 0;
   restQueue.splice(0, restQueue.length, ...retained);
-  const error = new Error('Chart history request superseded by a newer stock selection; stale queued work was not sent upstream');
+  const error = new Error('Stock-selection history request superseded by a newer selection; stale queued work was not sent upstream');
   for (const job of superseded) settleRestJob(job, false, error);
   restQueueWakeSignal.wake();
-  console.info('[FYERS_REST] superseded queued stock chart history:', JSON.stringify({
+  console.info('[FYERS_REST] superseded queued stock-selection history:', JSON.stringify({
     selectedSymbol:String(selectedSymbol || '').trim().toUpperCase(),
     cancelled:superseded.length,
+    cancelledSources:[...new Set(superseded.map(job=>String(job.source || 'unknown')))],
     preservedQueueDepth:restQueue.length
   }));
   return superseded.length;

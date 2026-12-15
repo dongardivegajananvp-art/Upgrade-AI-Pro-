@@ -34,6 +34,7 @@ import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
+import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
 import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
@@ -203,6 +204,23 @@ let durableWorkerStartedAtMs = 0;
 // Per-underlying audit ledger: records actual scan attempts and explicit skips/failures.
 // It is diagnostic only and never upgrades stale/missing data to an actionable setup.
 const fnoSymbolScanLedger = new Map();
+let fnoScanCoverageStore = null;
+let fnoScanCoverageDurabilityStatus = 'NOT_INITIALIZED';
+async function persistFnoSymbolScanLedger(symbol) {
+  const record=fnoSymbolScanLedger.get(symbol);
+  if(!record||!fnoScanCoverageStore)return false;
+  try {
+    await fnoScanCoverageStore.save({record});
+    fnoScanCoverageDurabilityStatus='DURABLE_ACTIVE';
+    return true;
+  } catch(error) {
+    fnoScanCoverageDurabilityStatus='WRITE_FAILED';
+    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed:',JSON.stringify({
+      symbol,reason:String(error?.message||error).slice(0,160)
+    }));
+    return false;
+  }
+}
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoStrategyScanStats = {
@@ -385,8 +403,11 @@ function startFnoStrategyScanner() {
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
     fnoStrategyScanBusy=true;
-    fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
+    fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
     try {
+      // Persist the attempt before network work so a Render restart cannot erase
+      // evidence that this symbol was already selected for a scan.
+      await persistFnoSymbolScanLedger(symbol);
       // Re-read immediately before requesting history; the tick must still be fresh.
       let latest=getFnoUniverseSnapshot();
       scanTick=latest.ticks.get(symbol)||null;
@@ -469,6 +490,9 @@ function startFnoStrategyScanner() {
         source:retryable?'FYERS_REST_RETRY_PENDING':isFreshFnoTick(scanTick,Date.now())?'FYERS_HISTORY_BLOCKED':'FYERS_SCAN_BLOCKED'
       });
     } finally {
+      // Store the completed result (including explicit failures/blocks) before
+      // releasing the scanner lock. Coverage survives a process restart.
+      await persistFnoSymbolScanLedger(symbol);
       fnoStrategyScanBusy=false;
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};
@@ -1399,8 +1423,32 @@ function ensureFyersMarketStarted() {
           : null
       });
       // A new official NSE session starts a new audit ledger; yesterday's scan
-      // results must never appear as today's coverage.
+      // results must never appear as today's coverage. Restore only this exact
+      // session and exact official universe before starting the scanner.
       fnoSymbolScanLedger.clear();
+      const scanCoverageConfig=createFnoScanCoverageStoreFromEnv(process.env,{sessionDate:date});
+      fnoScanCoverageStore=scanCoverageConfig.store;
+      fnoScanCoverageDurabilityStatus=scanCoverageConfig.configured?'RESTORE_PENDING':scanCoverageConfig.reason;
+      if(fnoScanCoverageStore) {
+        try {
+          const restoredCoverage=await fnoScanCoverageStore.load({universe});
+          for(const record of restoredCoverage.records) fnoSymbolScanLedger.set(record.symbol,record);
+          const restoredAudit=buildFnoCoverageAudit({universe,ledger:fnoSymbolScanLedger,now:Date.now()});
+          fnoStrategyScanStats.scannedCount=restoredAudit.completedHistoryCount;
+          fnoStrategyScanStats.strategyCheckCount=restoredAudit.strategyEvaluations.reduce((sum,row)=>sum+row.evaluatedSymbols,0);
+          fnoScanCoverageDurabilityStatus='DURABLE_RESTORED';
+          console.info('[FYERS_SCANNER] durable per-symbol coverage restored:',JSON.stringify({
+            sessionDate:date,universeCount:universe.length,restoredRecordCount:restoredCoverage.restoredCount,
+            completedHistoryCount:restoredAudit.completedHistoryCount,
+            tenStrategyEvaluatedCount:restoredAudit.tenStrategyEvaluatedCount
+          }));
+        } catch(error) {
+          fnoScanCoverageDurabilityStatus='RESTORE_FAILED';
+          console.error('[FYERS_SCANNER] durable per-symbol coverage restore failed:',String(error?.message||error).slice(0,180));
+        }
+      } else {
+        console.warn('[FYERS_SCANNER] durable per-symbol coverage unavailable:',fnoScanCoverageDurabilityStatus);
+      }
       const selectedUnderlying = getMarketData().selectedUnderlying?.symbol;
       if (selectedUnderlying && !universe.some(item => item.symbol === selectedUnderlying)) {
         setSelectedUnderlyingSymbol(null);
@@ -1526,6 +1574,12 @@ const server = http.createServer(async (req,res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/market-data') {
+    // A chart-only poll reads the in-process FYERS WebSocket snapshot. It does
+    // not call FYERS REST, persist Top Gainers, or run setup/order side effects.
+    if(url.searchParams.get('view')==='chart') {
+      const market=getMarketData();
+      return send(res,200,{socketStatus:market.socketStatus,selectedUnderlying:market.selectedUnderlying});
+    }
     await fnoTopGainersSnapshotRestorePromise;
     return send(res,200,getSessionMarketData());
   }
@@ -1741,6 +1795,8 @@ const server = http.createServer(async (req,res) => {
           tenStrategyEvaluatedCount:coverageAudit.tenStrategyEvaluatedCount,
           tenStrategyTarget:coverageAudit.tenStrategyTarget,
           strategyEvaluations:coverageAudit.strategyEvaluations,
+          durabilityStatus:fnoScanCoverageDurabilityStatus,
+          durableRecordCount:fnoSymbolScanLedger.size,
           freshTickCount:symbolCoverage.filter(x=>x.tickStatus==='FRESH').length,
           staleTickCount:symbolCoverage.filter(x=>x.tickStatus==='STALE').length,
           noTickCount:symbolCoverage.filter(x=>x.tickStatus==='NO_TICK').length,

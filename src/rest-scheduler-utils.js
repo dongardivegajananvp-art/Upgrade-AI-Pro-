@@ -353,6 +353,31 @@ export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), m
   return getRestRequestWindowWaitMs(requests,now,maxRequests,5*60_000);
 }
 
+// After a successful autonomous option-chain discovery, briefly protect the
+// follow-up Entry candle request from lower-priority scanner/research dispatch.
+// This is queue admission only: the shared rolling REST budgets remain unchanged.
+export function getAutonomousEntryFollowupReservationWaitMs(requests = [], now = Date.now(), priority = REST_PRIORITY.SCANNER, reservationMs = 20_000) {
+  if (Number(priority) >= REST_PRIORITY.CHART) return 0;
+  const window = Math.max(1, Number(reservationMs) || 20_000);
+  const matching = (Array.isArray(requests) ? requests : [])
+    .filter(item => String(item?.source || '') === 'autonomous-entry-option-chain')
+    .sort((a, b) => Date.parse(a?.at) - Date.parse(b?.at));
+  const latest = matching[matching.length - 1];
+  if (!latest) return 0;
+  const status = Number(latest.status);
+  const apiStatus = String(latest.apiStatus || '').toLowerCase();
+  const responseCode = latest.responseCode === null || latest.responseCode === undefined
+    ? null : Number(latest.responseCode);
+  if (!(status >= 200 && status < 300) || apiStatus === 'error' ||
+      (responseCode !== null && Number.isFinite(responseCode) && responseCode < 0)) return 0;
+  const startedAt = Date.parse(latest.at);
+  if (!Number.isFinite(startedAt)) return 0;
+  const completedAt = startedAt + Math.max(0, Number(latest.durationMs) || 0);
+  const ageMs = Number(now) - completedAt;
+  if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs >= window) return 0;
+  return Math.ceil(window - ageMs);
+}
+
 export function getRestTotalWindowLimit(priority = 0) {
   // Cloudflare 1015 occurred below the previous application ceiling. Use a strict
   // two-request shared rolling-minute budget for every REST priority; priority

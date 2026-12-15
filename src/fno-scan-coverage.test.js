@@ -99,7 +99,7 @@ test('NOT_EVALUATED and absent strategy rows are reported separately from BLOCKE
  assert.equal(audit.strategyEvaluations[0].notEvaluated,1);
  assert.equal(audit.strategyEvaluations[0].blocked,0);
  assert.equal(audit.strategyEvaluations[0].missingLedger,0);
- assert.equal(audit.strategyEvaluations[2].missingLedger,1);
+ assert.equal(audit.strategyEvaluations[9].missingLedger,1);
  assert.equal(audit.rows[0].evaluatedStrategyCount,7);
 });
 

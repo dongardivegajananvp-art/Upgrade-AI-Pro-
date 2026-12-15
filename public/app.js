@@ -1,4 +1,5 @@
 import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
+import { createEntryAlertTracker } from './entry-alerts.js';
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
@@ -87,6 +88,65 @@ const ACTIVE_SETUP_KEY = 'upgrade-ai-pro:active-setups:v1';
 function nseSetupSessionDate(value=Date.now()) { const stamp=Number.isFinite(Number(value))?Number(value):Date.parse(value); return Number.isFinite(stamp)?new Date(stamp+19800000).toISOString().slice(0,10):''; }
 let ACTIVE_SETUP_SESSION_DATE = nseSetupSessionDate();
 let activeSetups = (() => { try { const rows=JSON.parse(localStorage.getItem(ACTIVE_SETUP_KEY)||'[]'); return Array.isArray(rows)?rows.filter(row=>row&&row.id&&row.contract&&row.status==='ACTIVE'&&nseSetupSessionDate(row.entryAt)===ACTIVE_SETUP_SESSION_DATE):[]; } catch { return []; } })();
+
+const entryAlertTracker=createEntryAlertTracker(activeSetups);
+let entryAlertAudioContext=null;
+let entryAlertsEnabled=false;
+function playEntryAlertSound() {
+  const context=entryAlertAudioContext;
+  if(!context||context.state!=='running')return false;
+  const now=context.currentTime+0.04;
+  const tones=[{frequency:880,offset:0,duration:.16},{frequency:1175,offset:.22,duration:.16},{frequency:880,offset:.44,duration:.28},{frequency:1175,offset:.92,duration:.16},{frequency:880,offset:1.14,duration:.3}];
+  for(const tone of tones) {
+    const start=now+tone.offset,osc=context.createOscillator(),gain=context.createGain();
+    osc.type='sine';osc.frequency.setValueAtTime(tone.frequency,start);
+    gain.gain.setValueAtTime(.0001,start);
+    gain.gain.exponentialRampToValueAtTime(.42,start+.018);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+tone.duration);
+    osc.connect(gain);gain.connect(context.destination);
+    osc.start(start);osc.stop(start+tone.duration+.025);
+  }
+  return true;
+}
+function showEntryAlertNotification(row) {
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const underlying=String(row.underlying||'NSE STOCK').replace(/^NSE:/,'').replace(/-EQ$/,'');
+  const body=underlying+' · '+String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
+  const options={body,tag:'upgrade-ai-entry-'+String(row.id),renotify:false,icon:'/icon-192.svg',badge:'/icon-192.svg',vibrate:[250,120,250,120,450],data:{url:'/'}};
+  if('serviceWorker' in navigator) {
+    void navigator.serviceWorker.ready.then(registration=>registration.showNotification('UPGRADE AI PRO · ENTRY CONFIRMED',options)).catch(()=>{});
+  } else {
+    try { new Notification('UPGRADE AI PRO · ENTRY CONFIRMED',options); } catch {}
+  }
+}
+function notifyConfirmedEntry(row) {
+  if(!entryAlertsEnabled)return;
+  playEntryAlertSound();
+  showEntryAlertNotification(row);
+}
+const entryAlertButton=document.querySelector('#entry-alert-enable');
+if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
+  let soundReady=false,notificationReady=false;
+  const AudioContextType=window.AudioContext||window.webkitAudioContext;
+  if(AudioContextType) {
+    try { if(!entryAlertAudioContext)entryAlertAudioContext=new AudioContextType();await entryAlertAudioContext.resume();soundReady=entryAlertAudioContext.state==='running'; } catch {}
+  }
+  if('Notification' in window) {
+    try { notificationReady=Notification.permission==='granted'||await Notification.requestPermission()==='granted'; } catch {}
+  }
+  entryAlertsEnabled=soundReady||notificationReady;
+  if(entryAlertsEnabled) {
+    entryAlertButton.textContent='ENTRY ALERTS ON';
+    entryAlertButton.dataset.state='enabled';
+    if(soundReady)playEntryAlertSound();
+    entryAlertButton.title=notificationReady?'Sound and Android/browser notifications enabled':'In-app sound enabled; browser notifications not granted';
+  } else {
+    entryAlertButton.textContent='ENABLE ENTRY ALERTS';
+    entryAlertButton.dataset.state='blocked';
+    entryAlertButton.title='Allow notifications and audio in your browser to enable Entry alerts';
+  }
+});
+
 let closedSetupResults = [];
 function ensureActiveSetupSessionDate() {
   const current=nseSetupSessionDate();
@@ -230,6 +290,7 @@ function mergeActiveSetups(rows=[]) {
   saveActiveSetups();renderActiveSetups();
 }
 function applyServerActiveSetups(rows=[], durabilityStatus='') {
+  for(const row of entryAlertTracker.observe(rows))notifyConfirmedEntry(row);
   if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
@@ -261,6 +322,7 @@ function registerTriggeredSetup(setup,underlying,contract) {
   if(!(entry>0&&stopLoss>0&&stopLoss<entry&&target>entry&&risk>0&&reward/risk>=2))return {ok:false,reason:'Fixed Entry/SL/Target failed minimum 1:2 risk validation'};
   const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,lotSize:Number(setup.contractDetails?.lotSize)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};
   activeSetups.push(row);
+  if(entryAlertTracker.mark(row))notifyConfirmedEntry(row);
   // After an entry is retained, let the independent scanner hand off the next
   // eligible underlying instead of remaining pinned to the just-triggered one.
   userSelectedSymbol=false;lastAutoTop3CandidateKey=null;

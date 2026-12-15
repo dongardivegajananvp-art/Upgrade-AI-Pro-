@@ -1862,9 +1862,9 @@ const server = http.createServer(async (req,res) => {
           underlying:symbol,
           source:'FYERS_VERIFIED_15M_5M_OHLCV',
           dailyContextRequired,
-          dailyCandleCount:Array.isArray(dailyHistory.candles)?dailyHistory.candles.length:0,
-          dailyContextStatus:dailyContextRequired?(dailyHistory.candles.length>=50?'FYERS_DAILY_CONTEXT_AVAILABLE':'BLOCKED'):'NOT_REQUIRED_5M_PREFILTER',
-          dailyContextReason:dailyHistoryError,
+          fifteenMinuteCandleCount:Array.isArray(fifteenMinute.candles)?fifteenMinute.candles.length:0,
+          dailyContextStatus:dailyContextRequired?'15M_CONTEXT_REQUIRED':'NOT_REQUIRED_5M_PREFILTER',
+          dailyContextReason:null,
           asOfExchangeTime:latestUnderlying.exchangeTime
         });
       }

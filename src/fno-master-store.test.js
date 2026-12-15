@@ -70,7 +70,7 @@ test('official master 429 retry deadline is persisted across process restarts an
  assert.equal(held.retryAt,retryAt);
  assert.equal(held.attempt,2);
  const expired=await store.load({sessionDate:'2026-12-16'});
- assert.equal(expired.reason,'INVALID_MASTER_ENVELOPE');
+ assert.equal(expired.reason,'NO_SAME_SESSION_MASTER');
 });
 
 test('a successful official master write replaces a prior retry hold',async()=>{

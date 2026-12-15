@@ -893,14 +893,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const result = evaluateNineStrategies({
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
-    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles,
+    dailyCandles:[],fifteenMinuteCandles,
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
     underlying:pending.underlying,contract:pending.contract.symbol,
     candidateStrategy:pending.candidate.strategy,status:result.status,
     reason:result.reason||null,underlying5mCount:underlyingHistory.candles?.length||0,
-    option5mCount:optionHistory.candles?.length||0,dailyCandleCount:dailyHistory.candles?.length||0,
+    option5mCount:optionHistory.candles?.length||0,
     fifteenMinuteCandleCount:fifteenMinuteCandles.length,
     evaluatedStrategies:result.evaluatedStrategies||[],blockedStrategies:result.blockedStrategies||[],
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,

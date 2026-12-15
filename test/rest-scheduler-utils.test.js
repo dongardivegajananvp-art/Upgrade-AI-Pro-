@@ -469,12 +469,14 @@ test('new stock selection cancels only obsolete queued underlying chart history'
   const jobs = [
     {id:'old-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')},
     {id:'selected-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3ANEW-EQ')},
+    {id:'old-stock-15m-chart',priority:REST_PRIORITY.CHART,source:'chart-history-15m',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ&interval=15m')},
+    {id:'old-stock-daily-chart',priority:REST_PRIORITY.CHART,source:'chart-history-daily',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ&interval=1d')},
     {id:'retained-option-chart',priority:REST_PRIORITY.CHART,source:'retained-option-chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3ANEW26DEC100CE')},
     {id:'scanner-history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')},
     {id:'other-chart-timeframe',priority:REST_PRIORITY.CHART,source:'other-chart-source',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')}
   ];
   const result = partitionSupersededChartHistoryJobs(jobs,'NSE:NEW-EQ');
-  assert.deepEqual(result.superseded.map(job=>job.id),['old-stock-chart']);
+  assert.deepEqual(result.superseded.map(job=>job.id),['old-stock-chart','old-stock-15m-chart','old-stock-daily-chart']);
   assert.deepEqual(result.retained.map(job=>job.id),[
     'selected-stock-chart','retained-option-chart','scanner-history','other-chart-timeframe'
   ]);

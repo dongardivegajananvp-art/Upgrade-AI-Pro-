@@ -48,5 +48,6 @@ test('218-symbol simulated pass reconciles attempted, history-verified and ten-s
   assert.equal(audit.strategyEvaluations.length, 10);
   assert.equal(audit.strategyEvaluations[0].evaluatedSymbols, 217);
   assert.equal(audit.strategyEvaluations[9].evaluatedSymbols, 216);
-  assert.equal(audit.strategyEvaluations[9].blocked, 1);
+  assert.equal(audit.strategyEvaluations[9].blocked, 0);
+  assert.equal(audit.strategyEvaluations[9].missingLedger, 1);
 });

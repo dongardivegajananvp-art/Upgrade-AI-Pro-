@@ -322,10 +322,23 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
   const waitMs = Math.max(0, Number(delayMs) || 0);
   socketRateLimitRecoveryTimer = setTimeout(() => {
     socketRateLimitRecoveryTimer = null;
-    const desiredNow = desiredSocketSubscriptions();
+    let desiredNow = desiredSocketSubscriptions();
+    // A restored 1015 hold can expire before the current-session F&O master has
+    // finished loading. Rebuild the session slice before deciding that there is
+    // nothing to reconnect; otherwise the one recovery timer can be discarded
+    // and the live feed may remain disconnected for the rest of the session.
+    if (!desiredNow.length && sessionFeedReady() && universe.length) {
+      applyFnoRotation(false);
+      desiredNow = desiredSocketSubscriptions();
+    }
     if (!shouldReconnectSocketForDesiredSubscriptions(desiredNow)) {
       socketStatus = 'DISCONNECTED';
-      console.info('[FYERS_DATA] reconnect suppressed: no active NSE market subscriptions are desired');
+      if (sessionFeedReady()) {
+        console.info('[FYERS_DATA] reconnect waiting for active NSE subscriptions; recovery will recheck after master/rotation readiness');
+        scheduleSocketRateLimitRecovery(5_000);
+      } else {
+        console.info('[FYERS_DATA] reconnect suppressed outside NSE session');
+      }
       return;
     }
     const now = Date.now();

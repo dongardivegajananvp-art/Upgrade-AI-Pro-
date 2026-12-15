@@ -14,7 +14,7 @@ import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremar
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -782,6 +782,10 @@ function getAutonomousEntryCandidates(now = Date.now()) {
 function releaseAutonomousCandidate(key) {
   const pending = autonomousEntryPending.get(key);
   if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);
+  const reservation = releaseAutonomousEntryFollowupSlot(key,Date.now(),'CANDIDATE_RELEASED');
+  if (reservation.released) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot released:',JSON.stringify({
+    key,reason:reservation.reason,heldMs:reservation.heldMs
+  }));
   autonomousEntryPending.delete(key);
 }
 
@@ -794,6 +798,11 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
+  // Release in this event-loop turn immediately before Entry history is enqueued.
+  const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'FRESH_OPTION_TICK_ENTRY_HISTORY_ENQUEUE');
+  if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; REST Entry slot released:',JSON.stringify({
+    key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
+  }));
   let underlyingHistory, optionHistory;
   try {
     underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
@@ -1118,8 +1127,17 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     pending.pinActive=true;
     pending.pinRequestedAtMs=now;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
+    const reservation = reserveAutonomousEntryFollowupSlot(key,now,AUTONOMOUS_OPTION_PIN_MAX_AGE_MS);
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
+    }));
+    if (reservation.reserved) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot reserved:',JSON.stringify({
+      key,underlying:pending.underlying,contract:pending.contract.symbol,
+      maxHoldMs:AUTONOMOUS_OPTION_PIN_MAX_AGE_MS,expiresAt:new Date(reservation.expiresAtMs).toISOString(),
+      reason:reservation.reason
+    }));
+    else console.warn('[AUTONOMOUS_ENTRY] REST follow-up slot not reserved:',JSON.stringify({
+      key,reason:reservation.reason,orders:'DISABLED'
     }));
     // FYERS socket subscriptions are paced in bounded batches. Polling the durable queue every two seconds while waiting for that provider-paced subscription creates needless Redis claim/retry churn; ten seconds keeps the feed responsive without hammering the queue.
     return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };

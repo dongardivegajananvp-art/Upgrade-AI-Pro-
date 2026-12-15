@@ -864,4 +864,6 @@ test('live market banner uses the server-authoritative NSE session clock, not de
   assert.match(app,/const serverSessionOpen=typeof s\.marketClock\?\.sessionOpen==='boolean'[\s\S]*?s\.marketClock\.sessionOpen : isNseRegularSession\(Date\.now\(\)/);
   assert.match(app,/function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
   assert.match(app,/const nseSessionOpen = serverSessionOpen/);
+  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
+  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
 });

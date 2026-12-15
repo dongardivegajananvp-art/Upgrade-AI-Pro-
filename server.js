@@ -796,8 +796,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   let underlyingHistory, optionHistory;
   try {
-    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
-    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-underlying-5m',2);
+    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-option-5m',1);
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {
@@ -815,7 +815,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   // not a daily/15-minute strategy. No current live strategy requires daily history;
   // keep the explicit hook for a future separately specified daily strategy only.
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
-    ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-daily')
+    ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-daily')
     : {candles:[]};
   // Live autonomous Entry runs researchEnabled:false. The current ten strategy
   // triggers consume their own verified completed 5-minute candle rules; 15-minute
@@ -1071,7 +1071,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
     const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
-      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain'));
+      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.SETUP_MONITOR));
     if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
     const chainPayload = chainSnapshot.payload;
     const chainData = chainPayload.data || chainPayload;

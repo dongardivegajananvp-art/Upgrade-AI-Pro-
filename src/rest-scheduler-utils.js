@@ -1,6 +1,6 @@
 export const REST_RECOVERY_REQUIRED_ON_START = true;
 
-export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
+export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
 /**
  * Keep only the newest user-selected underlying chart request in the pending
@@ -231,6 +231,7 @@ export function getHistoryRequestWindowWaitMs(requests = [], now = Date.now(), m
 export function getRestRequestClass(job = {}) {
   const priority = Number(job.priority) || 0;
   if (priority >= REST_PRIORITY.CHART) return 'INTERACTIVE';
+  if (priority === REST_PRIORITY.SETUP_MONITOR) return 'SETUP_MONITOR';
   if (priority === REST_PRIORITY.SCANNER) {
     const source = String(job.source || '').toLowerCase();
     if (source.includes('fno-scanner')) return 'STOCK_SCANNER';
@@ -376,19 +377,13 @@ export function getRestDispatchBackgroundWindowWaitMs(requests = [], now = Date.
 
 export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   const value = Number(priority) || 0;
-  // Autonomous Entry option-chain discovery shares the same two-request/minute
-  // governor as every FYERS endpoint. Give this internal verification request
-  // enough time to pass a bounded queue of Entry history jobs (up to three rolling
-  // windows); the returned contract is still
-  // revalidated against a fresh exchange tick before any Entry can be created.
-  if (value >= REST_PRIORITY.OPTION_CHAIN && String(source).toLowerCase() === 'autonomous-entry-option-chain') return 180_000;
-  // Autonomous and manual setup Entry history can sit behind several bounded
-  // shared-budget windows. Keep these internal admission jobs alive for the same
-  // 180s horizon as option-chain discovery; every caller rechecks fresh ticks and
-  // the exact latest completed candle after the response, so waiting never makes
-  // stale evidence actionable. This changes queue age only, not REST pacing/budget.
+  // Autonomous strategy monitoring is background work, not a user-initiated
+  // Entry action. Keep its bounded retry window long enough for the conservative
+  // shared REST budget, but let selected charts and manual user work run first.
   const sourceKey = String(source).toLowerCase();
-  if (value >= REST_PRIORITY.ENTRY && (sourceKey.startsWith('autonomous-entry-') || sourceKey.startsWith('setup-'))) return 180_000;
+  if (sourceKey.startsWith('autonomous-entry-')) return 180_000;
+  // Manual setup Entry history retains its existing bounded admission window.
+  if (value >= REST_PRIORITY.ENTRY && sourceKey.startsWith('setup-')) return 180_000;
   // Generic ENTRY work keeps its shorter default deadline.
   if (value >= REST_PRIORITY.ENTRY) return 90_000;
   // The shared two-request/minute governor can legitimately hold a panel refresh

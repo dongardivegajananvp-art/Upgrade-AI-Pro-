@@ -120,6 +120,7 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
     return{date:today,universe:cachedUniverse,diagnostics:cachedDiagnostics,cached:true,source:'PROCESS_CACHE',durableCacheSaved:cachedDurableSaved,durableCacheSaveError};
   }
   let durableCacheError=null;
+  let durableRetryAttempt=0;
   if(store&&typeof store.load==='function'){
     try{
       const restored=await store.load({sessionDate:today});
@@ -130,13 +131,15 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
         return{...result,cached:true,source:'UPSTASH_DURABLE',durableCacheBytes:restored.compressedBytes||null};
       }
       durableCacheError=restored?.reason||'SAME_SESSION_MASTER_CACHE_MISS';
-    }catch(error){durableCacheError=String(error?.message||error).slice(0,160);}
+      durableRetryAttempt=Math.max(0,Math.floor(Number(restored?.attempt)||0));
+      if(Number(restored?.retryAt)>Number(now)){const error=new Error('Official NSE F&O master retry is held until '+new Date(Number(restored.retryAt)).toISOString());error.status=429;error.retryAt=Number(restored.retryAt);error.attempt=durableRetryAttempt;throw error;}
+    }catch(error){if(Number(error?.retryAt)>Number(now))throw error;durableCacheError=String(error?.message||error).slice(0,160);}
   }
   const [foResponse,cmResponse]=await Promise.all([
     fetchImpl(FO_MASTER,{signal:AbortSignal.timeout(15000)}),
     fetchImpl(CM_MASTER,{signal:AbortSignal.timeout(15000)})
   ]);
-  if(!foResponse.ok||!cmResponse.ok){const failed=!foResponse.ok?foResponse:cmResponse;const error=new Error('Official FYERS NSE symbol-master download failed with HTTP '+Number(failed.status||0));error.status=Number(failed.status||0);throw error;}
+  if(!foResponse.ok||!cmResponse.ok){const failed=!foResponse.ok?foResponse:cmResponse;const error=new Error('Official FYERS NSE symbol-master download failed with HTTP '+Number(failed.status||0));error.status=Number(failed.status||0);error.previousAttempt=durableRetryAttempt;throw error;}
   const [foMaster,cmMaster]=await Promise.all([foResponse.json(),cmResponse.json()]);
   const result=buildFnoEquityUniverse(foMaster,cmMaster,now);
   cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(foMaster);cachedCmRows=compactCashMasterRows(cmMaster);cachedDiagnostics=result.diagnostics;

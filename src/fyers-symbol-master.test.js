@@ -111,3 +111,14 @@ test('restores only the same-session official F&O and cash masters without a net
   assert.equal(result.diagnostics.mappedUnderlyingCount,1);
   assert.equal(getVerifiedOptionContract('NSE:SBIN26NOV1000CE',now).lotSize,750);
 });
+
+
+test('same-session persisted master 429 hold prevents a repeated public master download', async () => {
+  const now=Date.parse('2026-12-15T09:00:00Z');
+  const retryAt=now+60_000;
+  const store={load:async()=>({restored:false,reason:'DURABLE_MASTER_RETRY_HOLD',retryAt,attempt:2})};
+  await assert.rejects(
+    loadFnoEquityUniverse(now,{store,fetchImpl:async()=>{throw new Error('network fetch must remain blocked during durable 429 hold');}}),
+    error=>error.status===429&&error.retryAt===retryAt&&error.attempt===2
+  );
+});

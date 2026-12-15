@@ -56,3 +56,28 @@ test('master cache requires complete secure Upstash configuration',()=>{
  assert.equal(createFnoMasterStoreFromEnv({UPSTASH_REDIS_REST_URL:'https://example.upstash.io'}).reason,'DURABLE_FNO_MASTER_CONFIGURATION_INCOMPLETE');
  assert.throws(()=>createUpstashFnoMasterStore({url:'http://example.test',token:'secret'}),/HTTPS/);
 });
+
+
+test('official master 429 retry deadline is persisted across process restarts and expires by session date',async()=>{
+ const values=new Map();
+ const fetchImpl=async(_url,init)=>{const p=JSON.parse(init.body);if(p[0]==='SET'){values.set(p[1],p[2]);return{ok:true,json:async()=>({result:'OK'})};}return{ok:true,json:async()=>({result:values.get(p[1])??null})};};
+ const store=createUpstashFnoMasterStore({url:'https://example.upstash.io',token:'secret',fetchImpl});
+ const retryAt=Date.now()+60_000;
+ await store.saveRetryState({sessionDate, retryAt, attempt:2});
+ const held=await store.load({sessionDate});
+ assert.equal(held.restored,false);
+ assert.equal(held.reason,'DURABLE_MASTER_RETRY_HOLD');
+ assert.equal(held.retryAt,retryAt);
+ assert.equal(held.attempt,2);
+ const expired=await store.load({sessionDate:'2026-12-16'});
+ assert.equal(expired.reason,'NO_SAME_SESSION_MASTER');
+});
+
+test('a successful official master write replaces a prior retry hold',async()=>{
+ let stored=null;
+ const fetchImpl=async(_url,init)=>{const p=JSON.parse(init.body);if(p[0]==='SET'){stored=p[2];return{ok:true,json:async()=>({result:'OK'})};}return{ok:true,json:async()=>({result:stored})};};
+ const store=createUpstashFnoMasterStore({url:'https://example.upstash.io',token:'secret',fetchImpl});
+ await store.saveRetryState({sessionDate,retryAt:Date.now()+60_000,attempt:1});
+ await store.save(sample);
+ assert.equal((await store.load({sessionDate})).restored,true);
+});

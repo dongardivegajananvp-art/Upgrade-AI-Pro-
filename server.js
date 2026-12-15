@@ -1418,10 +1418,23 @@ function ensureFyersMarketStarted() {
       console.info('[FYERS_SCANNER] official NSE F&O master diagnostics:', JSON.stringify({ ...diagnostics, source, cached, durableCacheSaved, durableCacheError, durableCacheSaveError, durableStoreConfigured:fnoMasterStoreConfiguration.configured }), 'active socket slots:', coverage.activeCount, 'independent strategy scan slots:', coverage.scanPerSlice || 1, 'master date:', requestedDate);
       return true;
     }).catch(error => {
-      fnoUniverseLoadAttempt += 1;
+      const now=Date.now();
+      const persistedRetryAt=Number(error?.retryAt);
       const rateLimited = isFnoMasterRateLimitError(error);
-      const retryDelayMs = getFnoMasterRetryDelayMs(fnoUniverseLoadAttempt, rateLimited);
-      fnoUniverseLoadRetryAt = Date.now() + retryDelayMs;
+      if(Number.isFinite(persistedRetryAt)&&persistedRetryAt>now){
+        fnoUniverseLoadAttempt=Math.max(1,Math.floor(Number(error?.attempt)||1));
+        fnoUniverseLoadRetryAt=persistedRetryAt;
+      }else{
+        fnoUniverseLoadAttempt=Math.max(fnoUniverseLoadAttempt,Math.floor(Number(error?.previousAttempt)||0))+1;
+        const retryDelayMs = getFnoMasterRetryDelayMs(fnoUniverseLoadAttempt, rateLimited);
+        fnoUniverseLoadRetryAt = now + retryDelayMs;
+        if(rateLimited&&fnoMasterStoreConfiguration.store?.saveRetryState){
+          void fnoMasterStoreConfiguration.store.saveRetryState({sessionDate:requestedDate,retryAt:fnoUniverseLoadRetryAt,attempt:fnoUniverseLoadAttempt})
+            .then(saved=>console.warn('[FYERS_SCANNER] official master rate-limit hold persisted:',JSON.stringify(saved)))
+            .catch(storeError=>console.error('[FYERS_SCANNER] official master retry hold persistence failed:',String(storeError?.message||storeError).slice(0,160)));
+        }
+      }
+      const retryDelayMs=Math.max(0,fnoUniverseLoadRetryAt-now);
       console.error('[FYERS_SCANNER] official symbol-master load failed; retry backoff armed:', JSON.stringify({
         attempt:fnoUniverseLoadAttempt,rateLimited,status:Number(error?.status||error?.statusCode||0)||null,
         retryDelayMs,retryAt:new Date(fnoUniverseLoadRetryAt).toISOString(),reason:String(error?.message||error).slice(0,180)

@@ -16,7 +16,7 @@ These apply outside the individual pattern detector and must remain intact:
 7. Structural stop, tick-aligned target and canonical risk validation; minimum RR is 2. Chase guard remains active.
 8. Exact duplicate option contracts are rejected; independent contracts may coexist. There is no fixed daily or simultaneous-entry cap.
 
-The engine's `requiresDailyHistoryForStrategy` currently returns false for all registered strategies. The 15-minute research function is optional enrichment and is not a universal detector prerequisite when `researchEnabled=false`.
+The engine's `requiresDailyHistoryForStrategy` currently returns false for all registered strategies. `FIFTEEN_MIN_TREND_5M_PULLBACK` separately requires 21 fresh contiguous completed 15m candles when its 5m pullback/resume prefilter is present. The 15-minute research function is optional enrichment and is not a universal detector prerequisite when `researchEnabled=false`.
 
 ## Strategy matrix
 
@@ -24,7 +24,7 @@ The engine's `requiresDailyHistoryForStrategy` currently returns false for all r
 |---|---|---|---|---|
 | `EMA20_EMA50_TREND` | 5m; 50 contiguous completed candles | LONG: close above EMA20 and EMA20 > EMA50. SHORT: close below EMA20 and EMA20 < EMA50. | Missing/discontinuous 50-candle window, stale data, or EMA/close alignment absent. | 15m + 5m regime/quality scoring only when research is explicitly enabled. |
 | `TOP_GAINER_MOMENTUM_BREAKOUT` | 5m; 2 contiguous completed candles; symbol must be in verified rolling Top Gainers set | Latest close exceeds previous candle high (LONG). | Not a verified Top Gainer, fewer than 2 contiguous candles, or no close above previous high. | Optional 15m/5m research; not a detector requirement. |
-| `DAILY_TREND_5M_PULLBACK` | 5m only; 23 contiguous completed candles; no daily candles required | Rising/falling 5m EMA20 trend, recent structure on trend side, prior candle touches EMA20 within 0.3%, next completed candle resumes through pullback high/low. | Insufficient/discontinuous 5m window, no EMA20 slope/structure, no touch, or no next-candle continuation close. | Optional research only. |
+| `FIFTEEN_MIN_TREND_5M_PULLBACK` | 21 contiguous completed 15m candles for EMA20 trend plus 23 contiguous completed 5m candles for pullback/resume | 15m EMA20 must slope and close in the same direction; 5m EMA20 trend structure, prior candle touches 5m EMA20 within 0.3%, next completed 5m candle resumes through pullback high/low. | Insufficient/discontinuous 15m or 5m window, stale/missing 15m trend, no timeframe alignment, no 5m pullback touch, or no next-candle continuation close. | 15m trend is mandatory strategy context; no daily candles required. |
 | `DAY_HIGH_LOW_BREAK_RETEST` | Current-session 5m; at least 4 contiguous completed candles | Either direct latest completed close above the prior established session high / below the prior established session low (LONG/SHORT), OR earlier break followed by latest-candle retest within 0.2% and close back across the level. Retest is optional. | Fewer than 4 or discontinuous current-session candles; neither a direct close-through nor a valid break → retest → reclaim/rejection sequence. | Optional research only. |
 | `DOUBLE_TOP_BOTTOM_NECKLINE_RETEST` | 5m; 48 contiguous completed candles | Two pivot highs/lows at least 4 bars apart and within 0.3%; neckline break followed by retest and close back through neckline (SHORT double top / LONG double bottom). | Insufficient/discontinuous window, unmatched pivots, no neckline break, or no retest confirmation. | Optional research only. |
 | `BULLISH_CONTINUATION` | 5m; 30 contiguous completed candles | Bullish impulse over prior 17-bar impulse window at least 1.5× the following 12-bar consolidation range; latest bullish close breaks consolidation ceiling. | Insufficient/discontinuous window, weak impulse, invalid consolidation drift or no bullish breakout close. | Optional research only. |
@@ -37,7 +37,7 @@ The engine's `requiresDailyHistoryForStrategy` currently returns false for all r
 
 - Every registered strategy is evaluated independently and recorded as DETECTED, REJECTED or BLOCKED before candidate selection; no `SKIPPED_AFTER_FIRST_PASS` behavior is intended.
 - The Opening Range trigger-quality filter is strategy-specific. It must not be promoted into a common volume/pressure gate for the other nine strategies.
-- `DAILY_TREND_5M_PULLBACK` is explicitly 5m-only; `requiresDailyHistoryForStrategy` and `needsDailyTrendPullbackHistory` both return false.
+- `FIFTEEN_MIN_TREND_5M_PULLBACK` is explicitly 5m-only; `requiresDailyHistoryForStrategy` and `needsDailyTrendPullbackHistory` both return false.
 - `analyzeSetupResearch` requires 50 fresh contiguous completed 5m and 15m candles, but this is optional enrichment. It is not the base strategy detector's global requirement.
 - The engine defaults to 5m session bounds 09:15–15:30 (555–930 IST minutes). The Opening Range detector has no separate early-close cutoff; eligibility is bounded by the completed session candle window supplied by the caller.
 - Candidate tie priority is a selection preference after all detectors run; it is not a daily trade limit and must not suppress independent candidate evaluation.

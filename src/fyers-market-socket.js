@@ -934,7 +934,13 @@ export function restoreSocketRateLimitState(state = {}, now = Date.now()) {
 export function startMarketSocket() {
   const token = getAccessTokenForServer();
   if (!token) return { status: 'NOT_AUTHENTICATED' };
-  if (socket && ['CONNECTING', 'CONNECTED'].includes(socketStatus)) return { status: socketStatus };
+  // Recovery owns the transport while rate-limited. The one-second scanner poll
+  // must never call connect() again during the provider hold; only the bounded
+  // recovery timer may transition RATE_LIMITED_WAIT back to CONNECTING.
+  if (socket && (socketTransportConnected ||
+    ['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketStatus))) {
+    return { status: socketStatus };
+  }
   try {
     socketStatus = 'CONNECTING';
     lastError = null;

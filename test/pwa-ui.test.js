@@ -351,8 +351,10 @@ test('fresh FYERS ticks are never labelled LIVE outside NSE regular session', ()
   const view = resolveTopGainersView(freshGainers, null, closed);
   assert.notEqual(view.mode, 'LIVE');
   assert.equal(view.mode, 'MARKET_CLOSED_NO_SNAPSHOT');
-  assert.match(app, /if \(!isNseRegularSession\(Date\.now\(\)\)\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
-  assert.match(app, /const nseSessionOpen = isNseRegularSession\(Date\.now\(\)\)/);
+  assert.match(app, /function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
+  assert.match(app, /if \(!sessionOpen\) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE'/);
+  assert.match(app, /const nseSessionOpen = serverSessionOpen/);
+  assert.match(app, /s\.marketClock\?\.sessionOpen/);
   assert.match(app, /md\.socketStatus === 'CONNECTED' && freshFnoCount > 0/);
   assert.match(app, /if \(!nseSessionOpen\) \{/);
 });

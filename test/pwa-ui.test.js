@@ -855,3 +855,11 @@ test('retained active setup levels are mirrored into the top Entry/SL/Target/RR 
   assert.match(app,/syncRetainedSetupLevelsToHeader\(\);\s*renderOptionSetupLevels\(\)/);
   assert.match(app,/ACTIVE SETUP RETAINED · '\+fixed\.strategy\+' · '\+fixed\.contract\+' · FIXED LEVELS/);
 });
+
+
+test('live market banner uses the server-authoritative NSE session clock, not device clock',()=>{
+  assert.match(server,/marketClock:\{serverNow,sessionDate:getNseSessionDate\(serverNow\),sessionOpen:isNseRegularSession\(serverNow\),signalWindowOpen:isNseSignalWindow\(serverNow\),timezone:'Asia\/Kolkata'\}/);
+  assert.match(app,/const serverSessionOpen=typeof s\.marketClock\?\.sessionOpen==='boolean'[\s\S]*?s\.marketClock\.sessionOpen : isNseRegularSession\(Date\.now\(\)/);
+  assert.match(app,/function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
+  assert.match(app,/const nseSessionOpen = serverSessionOpen/);
+});

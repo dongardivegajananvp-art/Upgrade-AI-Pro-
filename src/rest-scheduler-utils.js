@@ -358,17 +358,17 @@ export function getRestTotalWindowLimit(priority = 0) {
 }
 
 // Keep one of the two conservative shared per-minute dispatch slots available
-// for Entry/official option-chain verification. Chart, research and
-// scanner traffic share the other slot; this reserves capacity without raising
-// the global FYERS request budget or bypassing the five-minute governor.
+// for Entry/official option-chain verification. Background work below CHART
+// shares the non-reserved slot; a user-selected chart is interactive and may
+// use either available slot when higher-priority Entry/option-chain work is absent.
+// This does not raise the global FYERS request budget or bypass the five-minute governor.
 export function getRestNonReservedWindowWaitMs(requests = [], now = Date.now(), maxRequests = 1, windowMs = 60_000) {
   return getRestRequestWindowWaitMs(requests, now, maxRequests, windowMs,
-    Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1);
+    Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1);
 }
 
 // Match the drain's non-reserved lane in the preflight readiness estimate.
-// Chart priority is below OPTION_CHAIN for slot accounting, even though it is
-// an interactive class for queue ordering.
+// Selected charts are interactive and are not charged to the background lane.
 export function getRestDispatchBackgroundWindowWaitMs(requests = [], now = Date.now(), priority = REST_PRIORITY.SCANNER) {
   return Number(priority) < REST_PRIORITY.CHART
     ? getRestNonReservedWindowWaitMs(requests, now)

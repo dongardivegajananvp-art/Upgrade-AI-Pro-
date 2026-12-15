@@ -257,14 +257,13 @@ test('selected chart outranks background autonomous setup monitoring while manua
 
 test('Entry and official option-chain verification retain one shared REST slot from non-reserved traffic', () => {
   const now=Date.UTC(2026,11,7,5,0,0);
-  // Model one consumed non-reserved slot; the second slot remains reserved.
+  // A selected chart is interactive and must not consume the background-only lane.
   const recent=[
     {at:new Date(now-2000).toISOString(),priority:REST_PRIORITY.CHART,path:'/data/history'}
   ];
-  // One chart/research/scanner request consumes the non-reserved lane.
-  assert.ok(getRestNonReservedWindowWaitMs(recent,now)>0);
-  // The reserved lane remains available to either actionable verification class.
-  assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60000),60000-2000);
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now),0);
+  // Entry and official option-chain still retain their higher queue priorities.
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now,1,60000),0);
   assert.equal(getRestRequestWindowWaitMs(recent,now,2),0);
   const jobs=[
     {id:'chart',priority:REST_PRIORITY.CHART,sequence:1},
@@ -278,13 +277,26 @@ test('Entry and official option-chain verification retain one shared REST slot f
   assert.equal(optionOnly[findFairRestQueueIndex(optionOnly,[],now,eligible)].id,'option-chain');
 });
 
-test('scanner preflight counts chart traffic in the same non-reserved lane as the REST drain', () => {
+test('scanner preflight excludes selected chart traffic from the background-only REST lane', () => {
   const now = Date.UTC(2026, 11, 11, 5, 0, 0);
   const recent = [{ at:new Date(now - 2_000).toISOString(), path:'/data/history', priority:REST_PRIORITY.CHART }];
-  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.SCANNER), 58_000);
-  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.RESEARCH), 58_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.SCANNER), 0);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.RESEARCH), 0);
   assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.CHART), 0);
   assert.equal(getRestDispatchBackgroundWindowWaitMs(recent, now, REST_PRIORITY.OPTION_CHAIN), 0);
+});
+
+test('selected chart can use the reserved REST slot while background work remains limited to the non-reserved slot', () => {
+  const now=Date.UTC(2026,11,15,6,30,0);
+  const recent=[{at:new Date(now-5_000).toISOString(),path:'/data/history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'}];
+  assert.equal(getRestNonReservedWindowWaitMs(recent,now),55_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.SCANNER),55_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.SETUP_MONITOR),55_000);
+  assert.equal(getRestDispatchBackgroundWindowWaitMs(recent,now,REST_PRIORITY.CHART),0);
+  assert.equal(isRestBackgroundPriority(REST_PRIORITY.SETUP_MONITOR),true);
+  assert.equal(isRestBackgroundPriority(REST_PRIORITY.CHART),false);
+  const recentChart=[{at:new Date(now-5_000).toISOString(),path:'/data/history',priority:REST_PRIORITY.CHART,source:'chart-history'}];
+  assert.equal(getRestNonReservedWindowWaitMs(recentChart,now),0);
 });
 
 test('all REST priorities share a two-request rolling-minute ceiling', () => {

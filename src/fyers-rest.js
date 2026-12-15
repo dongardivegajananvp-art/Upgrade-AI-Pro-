@@ -257,7 +257,7 @@ async function drainRestQueue() {
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
         // Keep one shared rolling-minute slot available for Entry/official
         // option-chain verification. Background market-data work uses the other slot.
-        const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+        const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.CHART
           ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
         if (totalWindowWait > 0 || nonReservedWindowWait > 0) return false;
@@ -275,7 +275,7 @@ async function drainRestQueue() {
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
           const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
-          const nonReservedWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+          const nonReservedWait = Number(job.priority) < REST_PRIORITY.CHART
             ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
             : 0;
           const historyWait = isFyersHistoryPath(job.url.pathname)

@@ -2,6 +2,29 @@ export const REST_RECOVERY_REQUIRED_ON_START = true;
 
 export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
+/**
+ * Keep only the newest user-selected underlying chart request in the pending
+ * REST queue. A stale selection response is ignored by the browser already;
+ * removing its not-yet-dispatched history request prevents it from consuming
+ * one of the deliberately conservative FYERS history slots.
+ *
+ * This deliberately excludes in-flight work, Entry, scanner, research, and
+ * retained-option chart history. It never changes the upstream REST budget.
+ */
+export function partitionSupersededChartHistoryJobs(jobs = [], selectedSymbol = '') {
+  const selected = String(selectedSymbol || '').trim().toUpperCase();
+  const retained = [];
+  const superseded = [];
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    const isUnderlyingChart = Number(job?.priority || 0) >= REST_PRIORITY.CHART &&
+      String(job?.source || '').startsWith('chart-history');
+    const symbol = String(job?.url?.searchParams?.get('symbol') || '').trim().toUpperCase();
+    if (selected && isUnderlyingChart && symbol && symbol !== selected) superseded.push(job);
+    else retained.push(job);
+  }
+  return { retained, superseded };
+}
+
 // All priorities below Chart are background work and share the same guarded budget.
 export function isRestBackgroundPriority(priority = 0) {
   const value = Number(priority) || 0;

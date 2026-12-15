@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getRestWaitMs, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY,
+  getRestWaitMs, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
   getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
@@ -462,4 +462,30 @@ test('promoting a coalesced queued REST request extends its deadline to the high
   assert.equal(promoted.waiters,original.waiters,'coalesced waiters must remain attached');
   const unchanged=promoteRestQueueJob(promoted,REST_PRIORITY.SCANNER,'fno-scanner-5m');
   assert.equal(unchanged,promoted,'lower-priority duplicate must not downgrade a promoted job');
+});
+
+
+test('new stock selection cancels only obsolete queued underlying chart history', () => {
+  const jobs = [
+    {id:'old-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')},
+    {id:'selected-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3ANEW-EQ')},
+    {id:'old-stock-15m-chart',priority:REST_PRIORITY.CHART,source:'chart-history-15m',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ&interval=15m')},
+    {id:'old-stock-daily-chart',priority:REST_PRIORITY.CHART,source:'chart-history-daily',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ&interval=1d')},
+    {id:'retained-option-chart',priority:REST_PRIORITY.CHART,source:'retained-option-chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3ANEW26DEC100CE')},
+    {id:'scanner-history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')},
+    {id:'other-chart-timeframe',priority:REST_PRIORITY.CHART,source:'other-chart-source',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AOLD-EQ')}
+  ];
+  const result = partitionSupersededChartHistoryJobs(jobs,'NSE:NEW-EQ');
+  assert.deepEqual(result.superseded.map(job=>job.id),['old-stock-chart','old-stock-15m-chart','old-stock-daily-chart']);
+  assert.deepEqual(result.retained.map(job=>job.id),[
+    'selected-stock-chart','retained-option-chart','scanner-history','other-chart-timeframe'
+  ]);
+  assert.equal(jobs.length,7,'partitioning must not mutate the caller queue');
+});
+
+test('missing selected symbol never cancels queued chart work', () => {
+  const jobs=[{id:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',url:new URL('https://api-t1.fyers.in/data/history?symbol=NSE%3AABC-EQ')}];
+  const result=partitionSupersededChartHistoryJobs(jobs,'');
+  assert.deepEqual(result.superseded,[]);
+  assert.deepEqual(result.retained,jobs);
 });

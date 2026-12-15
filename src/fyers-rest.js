@@ -1,5 +1,5 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
-import { promoteRestQueueJob } from './rest-scheduler-utils.js';
+import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
@@ -125,6 +125,26 @@ function settleRestJob(job, succeeded, value) {
   const settle = succeeded ? 'resolve' : 'reject';
   job?.[settle]?.(value);
   for (const waiter of waiters) waiter?.[settle]?.(value);
+}
+
+/**
+ * Drop queued underlying-chart reads that belong to a stock the user has
+ * already moved away from. In-flight requests are not cancelled; their
+ * generation-guarded browser responses are safely ignored as before.
+ */
+export function cancelSupersededChartHistory(selectedSymbol) {
+  const { retained, superseded } = partitionSupersededChartHistoryJobs(restQueue, selectedSymbol);
+  if (!superseded.length) return 0;
+  restQueue.splice(0, restQueue.length, ...retained);
+  const error = new Error('Chart history request superseded by a newer stock selection; stale queued work was not sent upstream');
+  for (const job of superseded) settleRestJob(job, false, error);
+  restQueueWakeSignal.wake();
+  console.info('[FYERS_REST] superseded queued stock chart history:', JSON.stringify({
+    selectedSymbol:String(selectedSymbol || '').trim().toUpperCase(),
+    cancelled:superseded.length,
+    preservedQueueDepth:restQueue.length
+  }));
+  return superseded.length;
 }
 async function refreshSharedRestSafetyState(now = Date.now()) {
   if (sharedRestSafetyStoreConfigurationError) {

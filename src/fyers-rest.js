@@ -1,5 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
+import { getAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
@@ -276,7 +277,10 @@ async function drainRestQueue() {
         const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.CHART
           ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
           : 0;
-        if (totalWindowWait > 0 || nonReservedWindowWait > 0) return false;
+        const entryFollowupReservationWait = getAutonomousEntryFollowupReservationWaitMs(
+          recentUpstreamRequests, Date.now(), job.priority
+        );
+        if (totalWindowWait > 0 || nonReservedWindowWait > 0 || entryFollowupReservationWait > 0) return false;
         // Keep the stricter existing /history-specific background protection as
         // a second guard; global request pacing applies to every REST path.
         if (isFyersHistoryPath(job.url.pathname)) {
@@ -300,7 +304,10 @@ async function drainRestQueue() {
           const historyBackgroundWait = isFyersHistoryPath(job.url.pathname) && isRestBackgroundPriority(job.priority)
             ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, Date.now(), 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
             : 0;
-          return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait);
+          const entryFollowupReservationWait = getAutonomousEntryFollowupReservationWaitMs(
+            recentUpstreamRequests, Date.now(), job.priority
+          );
+          return Math.max(totalWait, nonReservedWait, historyWait, historyBackgroundWait, entryFollowupReservationWait);
         }).filter(value => value > 0);
         const budgetWait = waits.length ? Math.min(...waits) : 1;
         const expiryWait = getRestQueueExpiryWaitMs(restQueue, Date.now());

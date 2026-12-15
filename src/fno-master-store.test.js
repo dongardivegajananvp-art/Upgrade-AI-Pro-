@@ -59,8 +59,8 @@ test('master cache requires complete secure Upstash configuration',()=>{
 
 
 test('official master 429 retry deadline is persisted across process restarts and expires by session date',async()=>{
- let stored=null;
- const fetchImpl=async(_url,init)=>{const p=JSON.parse(init.body);if(p[0]==='SET'){stored=p[2];return{ok:true,json:async()=>({result:'OK'})};}return{ok:true,json:async()=>({result:stored})};};
+ const values=new Map();
+ const fetchImpl=async(_url,init)=>{const p=JSON.parse(init.body);if(p[0]==='SET'){values.set(p[1],p[2]);return{ok:true,json:async()=>({result:'OK'})};}return{ok:true,json:async()=>({result:values.get(p[1])??null})};};
  const store=createUpstashFnoMasterStore({url:'https://example.upstash.io',token:'secret',fetchImpl});
  const retryAt=Date.now()+60_000;
  await store.saveRetryState({sessionDate, retryAt, attempt:2});

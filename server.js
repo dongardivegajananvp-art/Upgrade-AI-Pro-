@@ -323,7 +323,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
       fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
       try {
-        await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m');
+        await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21);
         // Re-evaluate Strategy 3 against the exact cached 5m scan and newly
         // verified 15m context. Persist the revised per-strategy outcome so
         // coverage does not remain falsely BLOCKED/MISSING after warmup.
@@ -920,7 +920,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
   let fifteenMinuteCandles=[];
   if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m');
+    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
     fifteenMinuteCandles=history15m.candles||[];
   }
   const evaluationAt = Date.now();
@@ -2118,7 +2118,7 @@ const server = http.createServer(async (req,res) => {
         let fifteenMinuteHistoryError=null;
         if(needs15mContext) {
           try {
-            fifteenMinuteHistory=await getFifteenMinuteHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-15m');
+            fifteenMinuteHistory=await getFifteenMinuteHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-15m',21);
           } catch(error) {
             fifteenMinuteHistoryError=String(error?.message||'15-minute trend context unavailable').slice(0,180);
           }

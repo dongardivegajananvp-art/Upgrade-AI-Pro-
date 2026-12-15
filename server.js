@@ -12,7 +12,7 @@ import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } f
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
-import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
+import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
@@ -1832,16 +1832,14 @@ const server = http.createServer(async (req,res) => {
           getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-5m'),
           getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-15m')
         ]);
-        const preDailyMarket = getMarketData();
-        const preDailyUnderlying = preDailyMarket.selectedUnderlying;
-        if (!preDailyUnderlying?.fresh || preDailyUnderlying.symbol !== symbol) {
+        const preContextMarket = getMarketData();
+        const preContextUnderlying = preContextMarket.selectedUnderlying;
+        if (!preContextUnderlying?.fresh || preDailyUnderlying.symbol !== symbol) {
           return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Underlying tick became stale while verified research history was loading'});
         }
         // 15-minute history is already fetched above; no daily candles are needed
         // for the 15m trend + 5m pullback detector.
-        const dailyHistory={candles:[]};
         const fifteenMinuteContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
-        const dailyHistoryError=null;
         const latestMarket = getMarketData();
         const latestUnderlying = latestMarket.selectedUnderlying;
         if (!latestUnderlying?.fresh || latestUnderlying.symbol !== symbol) {
@@ -1850,7 +1848,7 @@ const server = http.createServer(async (req,res) => {
         const isTopGainer = (latestMarket.fno?.topGainers || []).some(item => item.symbol === symbol);
         const research = detectNineStrategySetup({
           underlyingCandles:fiveMinute.candles, underlyingTick:latestUnderlying,
-          dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:fifteenMinute.candles,
+          dailyCandles:[],fifteenMinuteCandles:fifteenMinute.candles,
           isTopGainer, researchEnabled:true, now:Date.now()
         });
         return send(res,200,{

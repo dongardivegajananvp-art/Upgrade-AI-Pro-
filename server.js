@@ -14,7 +14,7 @@ import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremar
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -189,6 +189,9 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // exchange tick (or pin request before the first tick), not candidate creation, so a
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
+// Protect at most one rolling REST minute for the follow-up history request;
+// if the option feed is still pending, background scanning must resume on expiry.
+const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 60_000;
 // Candidates waiting for one of the two setup pins are not yet subscribed.
 // Give them a bounded queue window separate from the four-minute live-pin idle timeout.
 const AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000;
@@ -782,6 +785,10 @@ function getAutonomousEntryCandidates(now = Date.now()) {
 function releaseAutonomousCandidate(key) {
   const pending = autonomousEntryPending.get(key);
   if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);
+  const reservation = releaseAutonomousEntryFollowupSlot(key,Date.now(),'CANDIDATE_RELEASED');
+  if (reservation.released) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot released:',JSON.stringify({
+    key,reason:reservation.reason,heldMs:reservation.heldMs
+  }));
   autonomousEntryPending.delete(key);
 }
 
@@ -796,8 +803,20 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   }
   let underlyingHistory, optionHistory;
   try {
-    underlyingHistory = await getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
-    optionHistory = await getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+    // Enqueue both Entry-priority histories in the same event-loop turn. Awaiting
+    // the underlying response first allowed a background request to take the next
+    // shared slot before the exact-option history had even entered the queue.
+    let underlyingHistoryPromise, optionHistoryPromise;
+    try {
+      underlyingHistoryPromise = getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+      optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+    } finally {
+      const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');
+      if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; both REST Entry histories enqueued:',JSON.stringify({
+        key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
+      }));
+    }
+    [underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise]);
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {
@@ -1118,8 +1137,17 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     pending.pinActive=true;
     pending.pinRequestedAtMs=now;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
+    const reservation = reserveAutonomousEntryFollowupSlot(key,now,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
+    }));
+    if (reservation.reserved) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot reserved:',JSON.stringify({
+      key,underlying:pending.underlying,contract:pending.contract.symbol,
+      maxHoldMs:AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS,expiresAt:new Date(reservation.expiresAtMs).toISOString(),
+      reason:reservation.reason
+    }));
+    else console.warn('[AUTONOMOUS_ENTRY] REST follow-up slot not reserved:',JSON.stringify({
+      key,reason:reservation.reason,orders:'DISABLED'
     }));
     // FYERS socket subscriptions are paced in bounded batches. Polling the durable queue every two seconds while waiting for that provider-paced subscription creates needless Redis claim/retry churn; ten seconds keeps the feed responsive without hammering the queue.
     return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };

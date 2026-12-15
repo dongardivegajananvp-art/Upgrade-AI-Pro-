@@ -20,6 +20,14 @@ function timestampMs(value) {
   const parsed=Date.parse(value);
   return Number.isFinite(parsed)?parsed:null;
 }
+function strategyStatus(rows,strategy) {
+  const matches=rows.filter(row=>row?.strategy===strategy);
+  if(matches.some(row=>row.status==='DETECTED'))return 'DETECTED';
+  if(matches.some(row=>row.status==='REJECTED'))return 'REJECTED';
+  if(matches.some(row=>row.status==='BLOCKED'))return 'BLOCKED';
+  if(matches.some(row=>row.status==='NOT_EVALUATED'))return 'NOT_EVALUATED';
+  return 'MISSING';
+}
 export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now()}={}) {
   const today=istDateKey(now);
   const rows=(Array.isArray(universe)?universe:[]).map(item=>{
@@ -39,35 +47,19 @@ export function buildFnoCoverageAudit({universe=[],ledger=new Map(),now=Date.now
     const strategyLedger=Array.isArray(prior?.strategyLedger)?prior.strategyLedger:[];
     const strategyStatusCounts={DETECTED:0,REJECTED:0,BLOCKED:0,NOT_EVALUATED:0,MISSING:0};
     for(const strategy of LIVE_FNO_STRATEGIES){
-      const matches=strategyLedger.filter(row=>row?.strategy===strategy);
-      const status=matches.some(row=>row.status==='DETECTED')?'DETECTED':
-        matches.some(row=>row.status==='REJECTED')?'REJECTED':
-        matches.some(row=>row.status==='BLOCKED')?'BLOCKED':
-        matches.some(row=>row.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING';
-      strategyStatusCounts[status]++;
+      strategyStatusCounts[strategyStatus(strategyLedger,strategy)]++;
     }
     const evaluatedStrategyCount=strategyStatusCounts.DETECTED+strategyStatusCounts.REJECTED;
     return {
       symbol,attempts,scannedAt:prior?.scannedAt||null,
       historyVerified,historyAgeAtScanSeconds:candleAgeSeconds===null?null:Math.max(0,Math.floor(candleAgeSeconds)),
       candleCount:Number(prior?.candleCount)||0,tickFreshAtScan:prior?.tickFresh===true,
-      evaluatedStrategyCount,strategyLedger
+      evaluatedStrategyCount,strategyStatusCounts,strategyLedger
     };
   });
   const strategyEvaluations=LIVE_FNO_STRATEGIES.map(strategy=>{
     const perSymbol=rows.filter(row=>row.historyVerified).map(row=>({
-      symbol:row.symbol,
-      status:row.strategyStatusCounts[
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='DETECTED')?'DETECTED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='REJECTED')?'REJECTED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='BLOCKED')?'BLOCKED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING'
-      ]>=0?(
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='DETECTED')?'DETECTED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='REJECTED')?'REJECTED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='BLOCKED')?'BLOCKED':
-        row.strategyLedger.some(item=>item?.strategy===strategy&&item.status==='NOT_EVALUATED')?'NOT_EVALUATED':'MISSING'
-      ):'MISSING'
+      symbol:row.symbol,status:strategyStatus(row.strategyLedger,strategy)
     }));
     const unique=new Map(perSymbol.map(item=>[item.symbol,item.status]));
     const entries=[...unique.values()];

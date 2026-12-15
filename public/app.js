@@ -1067,6 +1067,7 @@ async function refreshCompletedChartHistory(tokenStored) {
   const symbol = selectedSymbol;
   const interval = chartInterval;
   const generation = symbolSelectionGeneration;
+  let historyCaughtUp = false;
   chartHistoryRefreshRunning = true;
   try {
     const data = await fetchVerifiedHistoryWithQueueRetry(
@@ -1098,6 +1099,7 @@ async function refreshCompletedChartHistory(tokenStored) {
 
     const latestCompletedTime = Math.floor(Date.now() / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
     const caughtUp = Number(chartCandles.at(-1)?.time) >= latestCompletedTime;
+    historyCaughtUp = caughtUp;
     const status = document.querySelector('#chart-candle-status');
     if (status) status.textContent = caughtUp
       ? 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · AUTO-REFRESHED'
@@ -1111,7 +1113,11 @@ async function refreshCompletedChartHistory(tokenStored) {
   } finally {
     chartHistoryRefreshRunning = false;
     if (selectedSymbol === symbol && symbolSelectionGeneration === generation) {
-      chartHistoryRefreshAt = getNextChartHistoryRefreshAt(Date.now(), intervalSeconds);
+      // Retry catch-up promptly after missing candles or request failure. The server
+      // shared cache/governor still controls actual upstream FYERS request frequency.
+      chartHistoryRefreshAt = historyCaughtUp
+        ? getNextChartHistoryRefreshAt(Date.now(), intervalSeconds)
+        : Date.now() + 15_000;
     }
   }
 }

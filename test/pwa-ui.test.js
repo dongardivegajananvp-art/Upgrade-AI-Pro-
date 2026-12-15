@@ -598,6 +598,8 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /mergeCompletedChartCandles\(chartCandles, data\.candles/);
   assert.match(app, /chartHistoryRefreshRunning/);
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
+  assert.match(app, /historyCaughtUp/);
+  assert.match(app, /Date.now\(\) \+ 15_000/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v52/);

@@ -38,3 +38,8 @@ test('unknown or corrupt workstation state is ignored safely', () => {
   assert.equal(normalizeWorkstationState({ version: 2, symbol: 'NSE:ABC-EQ' }), null);
   assert.equal(normalizeWorkstationState([]), null);
 });
+
+test('native 3-minute chart timeframe survives workstation preference restore',()=>{
+  const state=normalizeWorkstationState({version:1,symbol:'NSE:RELIANCE-EQ',chartInterval:'3m'});
+  assert.equal(state.chartInterval,'3m');
+});

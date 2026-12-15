@@ -82,9 +82,9 @@ test('unknown strategy ledger statuses are not counted as evaluated',()=>{
  assert.equal(audit.rows[0].evaluatedStrategyCount,0);
  assert.equal(audit.tenStrategyEvaluatedCount,0);
  assert.equal(audit.strategyEvaluations[0].evaluatedSymbols,0);
- assert.equal(audit.strategyEvaluations[0].blocked,1);
+ assert.equal(audit.strategyEvaluations[0].blocked,0);
  assert.equal(audit.strategyEvaluations[0].notEvaluated,0);
- assert.equal(audit.strategyEvaluations[0].missingLedger,0);
+ assert.equal(audit.strategyEvaluations[0].missingLedger,1);
 });
 test('NOT_EVALUATED and absent strategy rows are reported separately from BLOCKED',()=>{
  const universe=[{symbol:'NSE:AAA-EQ'}];

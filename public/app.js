@@ -1287,6 +1287,12 @@ async function selectSymbol(symbol, livePrice = null) {
     if (socketPinError) title.textContent += ' · LIVE FEED UNAVAILABLE · NO TRADE';
   } catch (error) {
     if (selectedSymbol !== symbol || selectionGeneration !== symbolSelectionGeneration) return;
+    if (chartRestoredFromCache && chartCandles.length) {
+      title.textContent = symbol + ' · CACHED CHART · FRESH FYERS HISTORY UNAVAILABLE';
+      document.querySelector('#chart-candle-status').textContent =
+        'CACHED FYERS HISTORY · DISPLAY ONLY · FRESH VERIFICATION FAILED · NO TRADE';
+      return;
+    }
     area.replaceChildren();
     const note = document.createElement('div');
     note.className = 'chart-empty';

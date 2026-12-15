@@ -38,7 +38,7 @@ test('full evaluator negative E2E matrix blocks strategy-specific invalidation c
       reason: /did not break/
     },
     {
-      strategy: 'DAILY_TREND_5M_PULLBACK',
+      strategy: 'FIFTEEN_MIN_TREND_5M_PULLBACK',
       input: neutralPipeline(),
       status: 'REJECTED',
       reason: /5-minute EMA20 trend|pullback touch|continuation close/i
@@ -116,9 +116,9 @@ test('strategy ledger explains direct opening-range break and optional later ret
 test('full evaluator does not block 5m trend pullback when daily history is absent', () => {
   const input = neutralPipeline({ daily: false });
   const result = evaluateNineStrategies(input);
-  assertNoActionablePlan(result, 'DAILY_TREND_5M_PULLBACK');
+  assertNoActionablePlan(result, 'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result.status, 'NO_TRADE');
-  const row = result.strategyLedger.find(item => item.strategy === 'DAILY_TREND_5M_PULLBACK');
+  const row = result.strategyLedger.find(item => item.strategy === 'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.notEqual(row.status, 'BLOCKED');
   assert.match(row.reason, /5-minute EMA20 trend|pullback touch|continuation close/i);
 });

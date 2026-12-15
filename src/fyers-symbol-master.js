@@ -119,7 +119,8 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
     }
     return{date:today,universe:cachedUniverse,diagnostics:cachedDiagnostics,cached:true,source:'PROCESS_CACHE',durableCacheSaved:cachedDurableSaved,durableCacheSaveError};
   }
-  let durableCacheError=null;\n  let durableRetryAttempt=0;
+  let durableCacheError=null;
+  let durableRetryAttempt=0;
   if(store&&typeof store.load==='function'){
     try{
       const restored=await store.load({sessionDate:today});
@@ -129,7 +130,9 @@ export async function loadFnoEquityUniverse(now = Date.now(), { store = null, fe
         cachedDate=today;cachedUniverse=result.universe;cachedFoRows=compactOptionMasterRows(restored.foRows);cachedCmRows=compactCashMasterRows(restored.cmRows);cachedDiagnostics=result.diagnostics;cachedDurableSaved=true;
         return{...result,cached:true,source:'UPSTASH_DURABLE',durableCacheBytes:restored.compressedBytes||null};
       }
-      durableCacheError=restored?.reason||'SAME_SESSION_MASTER_CACHE_MISS';\n      durableRetryAttempt=Math.max(0,Math.floor(Number(restored?.attempt)||0));\n      if(Number(restored?.retryAt)>Number(now)){const error=new Error('Official NSE F&O master retry is held until '+new Date(Number(restored.retryAt)).toISOString());error.status=429;error.retryAt=Number(restored.retryAt);error.attempt=durableRetryAttempt;throw error;}
+      durableCacheError=restored?.reason||'SAME_SESSION_MASTER_CACHE_MISS';
+      durableRetryAttempt=Math.max(0,Math.floor(Number(restored?.attempt)||0));
+      if(Number(restored?.retryAt)>Number(now)){const error=new Error('Official NSE F&O master retry is held until '+new Date(Number(restored.retryAt)).toISOString());error.status=429;error.retryAt=Number(restored.retryAt);error.attempt=durableRetryAttempt;throw error;}
     }catch(error){durableCacheError=String(error?.message||error).slice(0,160);}
   }
   const [foResponse,cmResponse]=await Promise.all([

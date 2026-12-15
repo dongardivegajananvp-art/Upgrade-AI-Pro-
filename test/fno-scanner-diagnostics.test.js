@@ -19,3 +19,13 @@ test('autonomous option selection diagnostics retain liquidity evidence without 
   assert.match(block,/liquidity:selection\.liquidity\|\|null/);
   assert.match(block,/contract:contract\.symbol/);
 });
+
+test('per-symbol completion logs count only DETECTED and REJECTED as evaluated', () => {
+  const start=server.indexOf("console.info('[FYERS_SCANNER] symbol scan completed:'");
+  const end=server.indexOf("publishDurableEntryCandidates();",start);
+  assert.ok(start>=0&&end>start);
+  const block=server.slice(start,end);
+  assert.match(block,/evaluatedStrategyCount:Array\.isArray\(scanRecord\.strategyLedger\)\?scanRecord\.strategyLedger\.filter\(row=>row\.status==='DETECTED'\|\|row\.status==='REJECTED'\)\.length:0/);
+  assert.match(block,/notEvaluatedStrategyCount:/);
+  assert.match(block,/missingStrategyCount:/);
+});

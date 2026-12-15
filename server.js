@@ -33,7 +33,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
-import { getFnoCoverageRetryDelayMs } from './src/fno-coverage-retry.js';
+import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
@@ -258,15 +258,14 @@ function startFnoStrategyScanner() {
     // A failed write never counts as completed coverage; the original SCANNING
     // attempt remains visible after restart if Upstash is still unavailable.
     if(fnoCoverageWriteRetryQueue.size && fnoScanCoverageStore) {
-      const retrySymbol=fnoCoverageWriteRetryQueue.values().next().value;
-      const retryAt=fnoCoverageWriteRetryAt.get(retrySymbol)||0;
-      if(Date.now()<retryAt) {
+      const retry=getNextFnoCoverageRetry(fnoCoverageWriteRetryQueue,fnoCoverageWriteRetryAt,Date.now());
+      if(!retry?.ready) {
         fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY';
-        fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; new history dispatch is paused until its bounded retry is due';
+        fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; next retry due at '+(retry?.retryAt?new Date(retry.retryAt).toISOString():'unknown');
         return;
       }
       fnoStrategyScanBusy=true;
-      try { await persistFnoSymbolScanLedger(retrySymbol); }
+      try { await persistFnoSymbolScanLedger(retry.symbol); }
       finally { fnoStrategyScanBusy=false; }
       return;
     }

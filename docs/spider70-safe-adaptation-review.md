@@ -68,7 +68,7 @@ The archived `varnames.txt` is dated material and lists tick/trade fields and da
 
 The current main-branch strategy engine has ten named strategies and keeps strategy-specific detectors separate. It also has separate multi-timeframe research helpers. The rolling scanner currently passes 5-minute, daily and 15-minute maps into the detector but sets `researchEnabled: false`; research helpers therefore must not be described as active live-entry validation.
 
-The current `FIFTEEN_MIN_TREND_5M_PULLBACK` implementation is a 5-minute EMA20 pullback/continuation detector, not a daily-plus-15-minute detector. Its name is misleading; do not change its entry semantics simply to imitate Spider's multi-timeframe design. Any rename or definition change should be a separately reviewed strategy-spec decision with regression fixtures.
+The current `FIFTEEN_MIN_TREND_5M_PULLBACK` detector now requires a verified 15-minute EMA20 directional trend aligned with the 5-minute EMA20 pullback/resume. The 15m fetch is conditional on the 5m prefilter; missing/stale 15m data blocks this strategy only. This is an explicit strategy-spec correction with regression fixtures, not a global multi-timeframe gate.
 
 ## Safe implementation backlog (not enabled by this review)
 

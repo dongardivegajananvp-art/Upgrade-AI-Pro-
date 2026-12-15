@@ -673,8 +673,8 @@ test('overall F&O feed health is independent from selected-underlying readiness 
 
 
 test('F&O live tick coverage is distinct from rolling top-gainer observation coverage',()=>{
-  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}\)/);
-  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}\)/);
+  assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
+  assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
   assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
 });
@@ -688,7 +688,7 @@ test('Top Gainers snapshot rejects blank or missing change-percent values', () =
 });
 
 test('Top Gainers surfaces missing change-percent blocker even when fresh rotation ticks exist', () => {
-  const start=app.indexOf('function renderMovers(fno, feedCoverage = {})');
+  const start=app.indexOf('function renderMovers(');
   const end=app.indexOf('function ',start+20);
   const flow=app.slice(start,end>start?end:start+5000);
   assert.match(flow,/fno\.status === 'FRESH_TICKS_MISSING_CHANGE_PERCENT'[\s\S]*?labels\[fno\.status\][\s\S]*?rotationFreshCount > 0/);

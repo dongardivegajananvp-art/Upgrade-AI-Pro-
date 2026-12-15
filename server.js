@@ -861,17 +861,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // FIFTEEN_MIN_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
-  // not a daily/15-minute strategy. No current live strategy requires daily history;
-  // keep the explicit hook for a future separately specified daily strategy only.
-  const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
-    ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-daily')
-    : {candles:[]};
-  // Live autonomous Entry runs researchEnabled:false. The current ten strategy
-  // triggers consume their own verified completed 5-minute candle rules; 15-minute
-  // candles are optional research enrichment, not a live Entry prerequisite. Do not
-  // spend a scarce FYERS history slot fetching unused 15-minute context per candidate.
-  const fifteenMinuteCandles = [];
+  // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
+  // pullback/resume prefilter is present; other nine strategies use no extra history.
+  const needs15mContext=needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  let fifteenMinuteCandles=[];
+  if(needs15mContext) {
+    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m');
+    fifteenMinuteCandles=history15m.candles||[];
+  }
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
   // Revalidate completed-candle windows after queued REST work. A request can
@@ -1725,7 +1722,7 @@ const server = http.createServer(async (req,res) => {
         // Keep context warmup inside the shared REST pacing instead of
         // enqueueing two lower-priority history requests as a burst.
         const fifteenMinute = await getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'research-context-15m');
-        return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'});
+        return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'});
       }
       if (url.pathname === '/api/research/historical-universe') {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'SYMBOL_MASTER_NOT_LOADED',mode:'HISTORICAL_ONLY',universeCount:0,evaluatedCount:0,blockedCount:0,candidateCount:0,candidates:[],reason:'Current-session official FYERS NSE F&O master is not verified'});
@@ -1840,18 +1837,11 @@ const server = http.createServer(async (req,res) => {
         if (!preDailyUnderlying?.fresh || preDailyUnderlying.symbol !== symbol) {
           return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Underlying tick became stale while verified research history was loading'});
         }
-        // Daily EMA20/EMA50 is Strategy 3's required context. Avoid a daily
-        // REST call unless completed 5m structure reaches its pullback/resume prefilter.
-        let dailyHistory={candles:[]};
-        let dailyHistoryError=null;
+        // 15-minute history is already fetched above; no daily candles are needed
+        // for the 15m trend + 5m pullback detector.
+        const dailyHistory={candles:[]};
         const dailyContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
-        if(dailyContextRequired) {
-          try {
-            dailyHistory=await getDailyHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-daily');
-          } catch(error) {
-            dailyHistoryError=String(error?.message||'Daily research context unavailable').slice(0,160);
-          }
-        }
+        const dailyHistoryError=null;
         const latestMarket = getMarketData();
         const latestUnderlying = latestMarket.selectedUnderlying;
         if (!latestUnderlying?.fresh || latestUnderlying.symbol !== symbol) {
@@ -1870,7 +1860,7 @@ const server = http.createServer(async (req,res) => {
           research:research.research || null,
           strategyLedger:research.strategyLedger || [],
           underlying:symbol,
-          source:'FYERS_VERIFIED_DAILY_15M_5M_OHLCV',
+          source:'FYERS_VERIFIED_15M_5M_OHLCV',
           dailyContextRequired,
           dailyCandleCount:Array.isArray(dailyHistory.candles)?dailyHistory.candles.length:0,
           dailyContextStatus:dailyContextRequired?(dailyHistory.candles.length>=50?'FYERS_DAILY_CONTEXT_AVAILABLE':'BLOCKED'):'NOT_REQUIRED_5M_PREFILTER',
@@ -2087,14 +2077,13 @@ const server = http.createServer(async (req,res) => {
           underlying5mCount:underlyingHistory.candles.length,
           underlyingLastCompletedCandleTime:underlyingHistory.lastCompletedCandleTime,
           underlying5mAgeSeconds:underlyingHistory.ageSeconds,
-          dailyContextRequired,
-          dailyHistoryError,
-          underlyingDailyCount:dailyHistory.candles.length,
-          dailyLastCompletedCandleTime:dailyHistory.candles.at(-1)?.time||null,
+          needs15mContext,fifteenMinuteHistoryError,
+          underlying15mCount:fifteenMinuteHistory.candles.length,
+          fifteenMinuteLastCompletedCandleTime:fifteenMinuteHistory.candles.at(-1)?.time||null,
           option5mCount:optionHistory.candles.length,
           optionLastCompletedCandleTime:optionHistory.candles.at(-1)?.time||null,
-          strategyContext:'DAILY_TREND_PLUS_5M_PULLBACK_RESUME',
-          sources:[underlyingHistory.source,dailyHistory.source,optionHistory.source]
+          strategyContext:'15M_TREND_PLUS_5M_PULLBACK_RESUME',
+          sources:[underlyingHistory.source,fifteenMinuteHistory.source,optionHistory.source]
         }));
         // Re-read after REST work: never let history latency silently weaken the
         // strict 10-second underlying/option WebSocket freshness gates.

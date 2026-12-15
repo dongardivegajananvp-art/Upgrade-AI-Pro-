@@ -12,7 +12,7 @@ import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } f
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
-import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
+import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
@@ -306,13 +306,13 @@ function startFnoStrategyScanner() {
       if (!warmupSymbol) return;
       fnoStrategyScanBusy=true;
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
-      fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_DAILY_CONTEXT';
+      fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
       try {
-        await getDailyHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-daily');
+        await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m');
         if (!fnoResearchWarmupQueue.complete(warmupSymbol)) {
           throw new Error('Research warmup queue completion state was not registered');
         }
-        fnoStrategyScanStats.warmupStatus='VERIFIED_DAILY_CONTEXT_CACHED';
+        fnoStrategyScanStats.warmupStatus='VERIFIED_15M_CONTEXT_CACHED';
         fnoStrategyScanStats.warmupLastCompletedSymbol=warmupSymbol;
         fnoStrategyScanStats.warmupLastFailure=null;
         fnoStrategyScanStats.warmupLastRetryAt=null;
@@ -457,7 +457,7 @@ function startFnoStrategyScanner() {
       });
       // Fetch daily context only when verified 5m structure shows an EMA20
       // pullback touch followed by a resume candle; do not warm every symbol.
-      if(needsDailyTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
+      if(needsFifteenMinuteTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
         const queued=fnoResearchWarmupQueue.enqueue(symbol);
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         if(queued) {
@@ -861,7 +861,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // DAILY_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
+  // FIFTEEN_MIN_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
   // not a daily/15-minute strategy. No current live strategy requires daily history;
   // keep the explicit hook for a future separately specified daily strategy only.
   const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
@@ -1844,7 +1844,7 @@ const server = http.createServer(async (req,res) => {
         // REST call unless completed 5m structure reaches its pullback/resume prefilter.
         let dailyHistory={candles:[]};
         let dailyHistoryError=null;
-        const dailyContextRequired=needsDailyTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
+        const dailyContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
         if(dailyContextRequired) {
           try {
             dailyHistory=await getDailyHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-daily');
@@ -2071,23 +2071,17 @@ const server = http.createServer(async (req,res) => {
         // job could expire before dispatch even when the upstream was healthy.
         // Each history accessor reuses its verified in-memory cache / single-flight.
         const underlyingHistory = await getFiveMinuteEntryHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-5m',2);
-        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
-        // Strategy 3 is Daily EMA20/EMA50 trend + 5m pullback/resume.
-        // Only request daily candles when its verified 5m pullback/resume prefilter passes;
-        // the other nine independent strategies must not spend an unused FYERS REST slot.
-        const dailyContextTick = getMarketTick(body.underlying);
-        const dailyContextRequired = needsDailyTrendPullbackHistory(underlyingHistory.candles,dailyContextTick?.exchangeTime);
-        let dailyHistory = {candles:[]};
-        let dailyHistoryError = null;
-        if (dailyContextRequired) {
+        const needs15mContext=needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,getMarketTick(body.underlying)?.exchangeTime);
+        let fifteenMinuteHistory={candles:[]};
+        let fifteenMinuteHistoryError=null;
+        if(needs15mContext) {
           try {
-            dailyHistory = await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily');
-          } catch (error) {
-            // A daily-context failure blocks Strategy 3 only. The other nine
-            // independent strategies can still use their verified 5m/option inputs.
-            dailyHistoryError = String(error?.message || 'Daily strategy context unavailable').slice(0,180);
+            fifteenMinuteHistory=await getFifteenMinuteHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-15m');
+          } catch(error) {
+            fifteenMinuteHistoryError=String(error?.message||'15-minute trend context unavailable').slice(0,180);
           }
         }
+        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
         console.info('[SETUP_EVAL] histories_verified:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,
           underlying5mCount:underlyingHistory.candles.length,
@@ -2124,7 +2118,7 @@ const server = http.createServer(async (req,res) => {
         const result = evaluateNineStrategies({
           underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
           optionCandles:optionHistory.candles,optionTick:latestOption,contract,
-          dailyCandles:dailyHistory.candles,fifteenMinuteCandles:[],
+          dailyCandles:[],fifteenMinuteCandles:fifteenMinuteHistory.candles,
           isTopGainer,researchEnabled:false,now:evaluationAt
         });
         console.info('[SETUP_EVAL] completed:',JSON.stringify({

@@ -32,6 +32,7 @@ import { createSingleFlight } from './src/setup-evaluation-flight.js';
 import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
+import { getFnoScanCursorFromLedger } from './src/rolling-fno-scanner.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
@@ -180,6 +181,7 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
+let fnoStrategyScanRetrySlotConsumedSymbol = null;
 let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
@@ -306,7 +308,8 @@ function startFnoStrategyScanner() {
       const resetReason=fnoStrategyScanRotation!==snapshot.rotationIndex?'ROTATION_CHANGED':'ACTIVE_SYMBOL_MEMBERSHIP_CHANGED';
       fnoStrategyScanRotation=snapshot.rotationIndex;
       fnoStrategyScanActiveKey=activeSliceKey;
-      fnoStrategyScanCursor=0;
+      fnoStrategyScanCursor=getFnoScanCursorFromLedger(active,fnoSymbolScanLedger);
+      fnoStrategyScanRetrySlotConsumedSymbol=null;
       fnoStrategyScanStats.sliceScannedCount=0;
       fnoStrategyScanStats.candleReceivedCount=0;
       fnoStrategyScanStats.sliceStrategyCheckCount=0;
@@ -470,7 +473,6 @@ function startFnoStrategyScanner() {
     // A cursor slot is consumed when the history request is actually dispatched,
     // including a previously deferred fresh-tick/REST retry. Otherwise a successful
     // retry scans its symbol but leaves the slice cursor one slot behind forever.
-    fnoStrategyScanCursor++;
     fnoStrategyScanStats.status='RUNNING';
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
@@ -497,6 +499,11 @@ function startFnoStrategyScanner() {
       if(!isFreshFnoTick(scanTick,Date.now())) {
         throw new Error('Fresh FYERS underlying/futures tick is required; history request skipped');
       }
+      // Count this slot only when the durable attempt and fresh-tick checks have
+      // passed and the history request is actually dispatched. A retry after an
+      // already-dispatched request reuses its original slot.
+      if(fnoStrategyScanRetrySlotConsumedSymbol!==symbol) fnoStrategyScanCursor++;
+      fnoStrategyScanRetrySlotConsumedSymbol=symbol;
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
       fnoStrategyScanStats.sliceScannedCount++;
       if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
@@ -520,6 +527,7 @@ function startFnoStrategyScanner() {
       const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
       if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
+      if(fnoStrategyScanRetrySlotConsumedSymbol===symbol) fnoStrategyScanRetrySlotConsumedSymbol=null;
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;
       fnoStrategyScanStats.lastReason=research.reason||null;
@@ -559,6 +567,7 @@ function startFnoStrategyScanner() {
       } else if(retryCandidate) {
         fnoStrategyScanRetrySymbol=null;
         fnoStrategyScanRetryAt=0;
+        if(fnoStrategyScanRetrySlotConsumedSymbol===symbol) fnoStrategyScanRetrySlotConsumedSymbol=null;
       }
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=retryable?'RETRY_QUEUED':'DATA_UNAVAILABLE_NO_TRADE';

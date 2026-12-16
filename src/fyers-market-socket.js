@@ -49,8 +49,9 @@ let optionSubscriptionError = null;
 let optionSubscriptionRequestedAt = null;
 let optionLastTickAt = null;
 let selectedUnderlyingSymbol = null;
-let selectedLiveCandle = null;
-let lastCumulativeVolume = null;
+let selectedLiveCandle = null; // Backward-compatible 5m alias.
+const selectedLiveCandles = { '3m': null, '5m': null };
+const lastCumulativeVolumeByInterval = { '3m': null, '5m': null };
 const ticks = new Map();
 const fnoWebsocketCandles = createFnoWebsocketCandleBuilder({maxSymbols:300,maxCandlesPerSymbol:120});
 // Bounded, rate-limited observability: first tick per symbol, then at most once/minute.
@@ -589,20 +590,28 @@ function accept(item) {
     optionLastTickAt = tick.receivedAt;
   }
   if (symbol === selectedUnderlyingSymbol) {
-    const bucket = Math.floor(exchangeTime / 300) * 300;
-    const local = new Date((bucket + 19800) * 1000);
+    const local = new Date((exchangeTime + 19800) * 1000);
     const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if (minute >= 555 && minute < 930) {
-      if (!selectedLiveCandle || selectedLiveCandle.time !== bucket) {
-        selectedLiveCandle = { time: bucket, open: price, high: price, low: price, close: price, volume: 0, completed: false, source: 'FYERS_LIVE_TICKS' };
-        lastCumulativeVolume = tick.cumulativeVolume;
-      } else {
-        selectedLiveCandle.high = Math.max(selectedLiveCandle.high, price);
-        selectedLiveCandle.low = Math.min(selectedLiveCandle.low, price);
-        selectedLiveCandle.close = price;
-        if (tick.cumulativeVolume !== null && lastCumulativeVolume !== null && tick.cumulativeVolume >= lastCumulativeVolume) selectedLiveCandle.volume += tick.cumulativeVolume - lastCumulativeVolume;
-        lastCumulativeVolume = tick.cumulativeVolume;
+      for (const [interval, seconds] of [['3m',180],['5m',300]]) {
+        const bucket = Math.floor(exchangeTime / seconds) * seconds;
+        let candle = selectedLiveCandles[interval];
+        if (!candle || candle.time !== bucket) {
+          candle = { time:bucket, open:price, high:price, low:price, close:price, volume:0, completed:false, source:'FYERS_LIVE_TICKS', interval };
+          selectedLiveCandles[interval] = candle;
+          lastCumulativeVolumeByInterval[interval] = tick.cumulativeVolume;
+        } else {
+          candle.high = Math.max(candle.high,price);
+          candle.low = Math.min(candle.low,price);
+          candle.close = price;
+          const previousVolume = lastCumulativeVolumeByInterval[interval];
+          if (tick.cumulativeVolume !== null && previousVolume !== null && tick.cumulativeVolume >= previousVolume) {
+            candle.volume += tick.cumulativeVolume - previousVolume;
+          }
+          lastCumulativeVolumeByInterval[interval] = tick.cumulativeVolume;
+        }
       }
+      selectedLiveCandle = selectedLiveCandles['5m'];
     }
   }
 }
@@ -758,7 +767,10 @@ export function setSelectedUnderlyingSymbol(symbol) {
   }
   selectedUnderlyingSymbol = next;
   selectedLiveCandle = null;
-  lastCumulativeVolume = null;
+  selectedLiveCandles['3m'] = null;
+  selectedLiveCandles['5m'] = null;
+  lastCumulativeVolumeByInterval['3m'] = null;
+  lastCumulativeVolumeByInterval['5m'] = null;
   applyFnoRotation();
   return { status: next ? 'UNDERLYING_PINNED_TO_SOCKET_SLICE' : 'UNDERLYING_CLEARED', symbol: next };
 }
@@ -1200,7 +1212,7 @@ export function getMarketData(now = Date.now()) {
       lastTickAt: optionLastTickAt,
       tickAgeSeconds: optionLastTickAt ? Math.max(0, Math.floor((now - optionLastTickAt) / 1000)) : null
     },
-    selectedUnderlying: selectedUnderlyingSymbol && ticks.get(selectedUnderlyingSymbol) ? { ...ticks.get(selectedUnderlyingSymbol), fresh: isFresh(ticks.get(selectedUnderlyingSymbol), now), liveCandle: selectedLiveCandle ? { ...selectedLiveCandle } : null } : null,
+    selectedUnderlying: selectedUnderlyingSymbol && ticks.get(selectedUnderlyingSymbol) ? { ...ticks.get(selectedUnderlyingSymbol), fresh: isFresh(ticks.get(selectedUnderlyingSymbol), now), liveCandle: selectedLiveCandle ? { ...selectedLiveCandle } : null, liveCandles: { '3m': selectedLiveCandles['3m'] ? { ...selectedLiveCandles['3m'] } : null, '5m': selectedLiveCandles['5m'] ? { ...selectedLiveCandles['5m'] } : null } } : null,
     selectedOptionSymbol,
     subscriptionCount: desiredSocketSubscriptions(now).length,
     symbolLimit: 100,

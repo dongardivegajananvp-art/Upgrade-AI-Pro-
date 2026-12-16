@@ -454,7 +454,7 @@ function renderActiveSetups(){
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
   const paperAction=document.createElement('button');paperAction.type='button';
   const action=paperTrade?.status==='OPEN'?'exit':'enter';
-  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'MANUAL PAPER BUY';
+  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'PAPER BUY';
   paperAction.disabled=!paperJournalCache?.journal?.ready||row.status!=='ACTIVE'||Boolean(paperTrade&&paperTrade.status!=='OPEN');
   paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
   if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));

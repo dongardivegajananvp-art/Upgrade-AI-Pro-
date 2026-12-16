@@ -10,16 +10,17 @@ import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription
 export const FNO_SCAN_PER_SLICE = 1;
 // Advance the live socket window by 20 F&O symbols at each rotation.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
+export const FNO_TOP_GAINER_PIN_COUNT = 5;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// Background F&O changes use four unsubscribe batches before the first new
-// subscribe batch. At 90s per operation, new-slice ticks begin after six minutes;
-// the remaining subscribe batches arrive while the 20 history scans are running.
+// A rotation can replace twenty slice symbols plus five pinned Top Gainers.
+// At five symbols per batch, five unsubscribe batches precede the first new
+// subscribe batch; at 90s per operation, new-slice ticks begin after 7.5 minutes.
 export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
-export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
+export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PIN_COUNT) / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
 export const FNO_ROTATION_TRANSITION_OPERATIONS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * 2;
 export const FNO_ROTATION_ACTIVATION_DELAY_MS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS;
-// Six-minute subscription activation plus twenty one-per-minute history scans.
+// 7.5-minute worst-case subscription activation plus twenty one-per-minute scans.
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS + (FNO_SOCKET_ROTATION_ADVANCE / FNO_SCAN_PER_SLICE) * 60_000;
 
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {

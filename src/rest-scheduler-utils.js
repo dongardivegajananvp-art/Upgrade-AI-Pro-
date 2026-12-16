@@ -484,7 +484,8 @@ export function findRestQueueDuplicate(jobs = [], coalesceKey) {
 export function buildRestDispatchGate({
   cooldownActive = false, recoveryProbeRequired = false, priority = 0,
   recoveryProbeAllowed = true, queueDepth = 0, queueAdmissionAllowed = false, minGapWaitMs = 0,
-  totalWindowWaitMs = 0, backgroundWindowWaitMs = 0, historyWindowWaitMs = 0
+  totalWindowWaitMs = 0, fiveMinuteWindowWaitMs = 0, backgroundWindowWaitMs = 0,
+  historyWindowWaitMs = 0, entryFollowupReservationWaitMs = 0
 } = {}) {
   const blockers = [];
   if (cooldownActive) blockers.push('COOLDOWN_ACTIVE');
@@ -494,13 +495,17 @@ export function buildRestDispatchGate({
   if (Number(queueDepth) > 0 && !Boolean(queueAdmissionAllowed)) blockers.push('QUEUE_NOT_EMPTY');
   if (Number(minGapWaitMs) > 0) blockers.push('MIN_GAP_WAIT');
   if (Number(totalWindowWaitMs) > 0) blockers.push('TOTAL_WINDOW_BUDGET_WAIT');
+  if (Number(fiveMinuteWindowWaitMs) > 0) blockers.push('FIVE_MINUTE_WINDOW_BUDGET_WAIT');
   if (Number(backgroundWindowWaitMs) > 0) blockers.push('BACKGROUND_WINDOW_BUDGET_WAIT');
   if (Number(historyWindowWaitMs) > 0) blockers.push('HISTORY_WINDOW_BUDGET_WAIT');
+  if (Number(entryFollowupReservationWaitMs) > 0) blockers.push('ENTRY_FOLLOWUP_RESERVATION_WAIT');
   const waitBreakdown = {
     minGapWaitMs: Math.max(0, Number(minGapWaitMs) || 0),
     totalWindowWaitMs: Math.max(0, Number(totalWindowWaitMs) || 0),
+    fiveMinuteWindowWaitMs: Math.max(0, Number(fiveMinuteWindowWaitMs) || 0),
     backgroundWindowWaitMs: Math.max(0, Number(backgroundWindowWaitMs) || 0),
-    historyWindowWaitMs: Math.max(0, Number(historyWindowWaitMs) || 0)
+    historyWindowWaitMs: Math.max(0, Number(historyWindowWaitMs) || 0),
+    entryFollowupReservationWaitMs: Math.max(0, Number(entryFollowupReservationWaitMs) || 0)
   };
   return {
     ready: blockers.length === 0,

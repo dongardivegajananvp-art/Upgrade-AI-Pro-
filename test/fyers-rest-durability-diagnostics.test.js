@@ -18,8 +18,9 @@ test('REST diagnostics preserve shared cooldown durability metadata without over
   assert.equal(report.cooldownPersistence.configured, true);
   assert.equal(report.cooldownPersistence.healthy, true);
   assert.equal(report.restartSafe, true);
-  assert.match(report.restartSafeScope, /SHARED_UPSTASH_COOLDOWN_AND_DAILY_RATE_LIMIT_COUNTERS/);
-  assert.match(report.restartSafeScope, /ROLLING_REQUEST_HISTORY_PROCESS_LOCAL/);
-  assert.equal(report.rollingWindowScope, 'ALL_FYERS_REST_ENDPOINTS_PROCESS_LOCAL');
+  assert.match(report.restartSafeScope, /SHARED_UPSTASH_COOLDOWN_DAILY_COUNTERS_AND_ROLLING_REQUEST_HISTORY/);
+  assert.match(report.restartSafeScope, /QUEUE_STATE_PROCESS_LOCAL/);
+  assert.equal(report.rollingWindowLimitPerFiveMinutes, 4);
+  assert.equal(report.rollingWindowScope, 'ALL_FYERS_REST_ENDPOINTS_SHARED_UPSTASH_DURABLE');
   assert.equal(report.requestCountersScope, 'PROCESS_LOCAL');
 });

@@ -346,6 +346,23 @@ async function drainRestQueue() {
       if (job.coalesceKey) inFlightRestJobs.set(job.coalesceKey, job);
       if (recoveryProbeRequired) recoveryProbeAttempted = true;
       const requestRecord = recordUpstreamRequest(requestStartedAt, job.source, job.url.pathname, job.priority);
+      // Persist the request timestamp BEFORE sending it upstream. If Render restarts
+      // between requests, the next process must still observe this rolling budget.
+      if (sharedRestSafetyStore) {
+        try {
+          const persistedSafety = await sharedRestSafetyStore.persist(getRestSafetyState(requestStartedAt), {now:requestStartedAt});
+          if (persistedSafety) restoreRestSafetyState(persistedSafety, requestStartedAt);
+          sharedRestSafetyStoreLastError = null;
+        } catch (error) {
+          sharedRestSafetyStoreLastError = String(error?.message || error).slice(0, 180);
+          lastRestStatus = 'COOLDOWN_STORE_UNAVAILABLE';
+          lastRestError = 'Shared FYERS rolling request history could not be persisted; request blocked before upstream submission';
+          console.error('[FYERS_REST] rolling request history persistence failed; failing closed:', sharedRestSafetyStoreLastError);
+          settleRestJob(job, false, new Error(lastRestError));
+          for (const pending of restQueue.splice(0)) settleRestJob(pending, false, new Error(lastRestError));
+          break;
+        }
+      }
       try {
         const response = await fetch(job.url, { ...job.options, signal: AbortSignal.timeout(12000) });
         requestRecord.status = response.status;
@@ -935,7 +952,8 @@ export function getRestSafetyState(now = Date.now()) {
     cloudflareRateLimitCountToday,
     unknownRateLimitCountToday,
     lastRateLimitAt,
-    lastRateLimitKind
+    lastRateLimitKind,
+    recentRequests: recentUpstreamRequests.slice(-30).map(({at,path,source,priority})=>({at,path,source,priority}))
   };
 }
 
@@ -955,6 +973,26 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
   if (typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
+  if (Array.isArray(state.recentRequests)) {
+    const merged = new Map();
+    for (const request of recentUpstreamRequests) {
+      const key = [request.at,request.path,request.source,request.priority].join('|');
+      merged.set(key,request);
+    }
+    for (const request of state.recentRequests) {
+      const at = Date.parse(request?.at || '');
+      if (!Number.isFinite(at) || at < now - 5 * 60_000 || at > now + 5_000 ||
+          typeof request.path !== 'string' || !request.path.startsWith('/') ||
+          typeof request.source !== 'string' || !request.source ||
+          !Number.isFinite(Number(request.priority))) continue;
+      const normalized = {at:new Date(at).toISOString(),path:request.path,source:request.source,priority:Number(request.priority)};
+      const key = [normalized.at,normalized.path,normalized.source,normalized.priority].join('|');
+      const existing = merged.get(key);
+      merged.set(key,existing ? {...normalized,...existing} : {...normalized,status:'RESTORED'});
+    }
+    const ordered = [...merged.values()].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-30);
+    recentUpstreamRequests.splice(0,recentUpstreamRequests.length,...ordered);
+  }
   const restoredUntil = Number(state.cooldownUntil);
   if (!Number.isFinite(restoredUntil) || restoredUntil <= now || restoredUntil > now + 30 * 24 * 60 * 60 * 1000) return false;
   cooldownUntil = Math.max(cooldownUntil, restoredUntil);
@@ -1015,11 +1053,11 @@ export function getRestDiagnostics(now = Date.now()) {
     recoveryProbeFailureCount,
     recoveryProbePolicy: 'ONE_PROBE_PER_START_OR_429_COOLDOWN; FAILED_PROBE_RETRIES_WITH_BOUNDED_60S_TO_5M_BACKOFF',
     cooldownUntil: cooldownUntil > now ? cooldownUntil : null,
-    // Shared Upstash state persists cooldown deadlines and daily 429 counters.
-    // Rolling request timestamps/queue state intentionally remain process-local.
+    // Shared Upstash state persists cooldown deadlines, daily 429 counters and
+    // rolling request timestamps. In-flight queue state remains process-local.
     restartSafe: Boolean(sharedRestSafetyStore),
     restartSafeScope: sharedRestSafetyStore
-      ? 'SHARED_UPSTASH_COOLDOWN_AND_DAILY_RATE_LIMIT_COUNTERS; ROLLING_REQUEST_HISTORY_PROCESS_LOCAL'
+      ? 'SHARED_UPSTASH_COOLDOWN_DAILY_COUNTERS_AND_ROLLING_REQUEST_HISTORY; QUEUE_STATE_PROCESS_LOCAL'
       : 'NO_SHARED_STORE; AUTHENTICATED_BROWSER_COOKIE_FALLBACK_ONLY'
   };
 }

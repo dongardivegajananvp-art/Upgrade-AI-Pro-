@@ -24,4 +24,5 @@ test('socket persists only a successfully applied rotation and exposes its check
   assert.match(socket, /rotationCheckpointRetry\.flush\(\)/);
   assert.match(socket, /rotation checkpoint save pending retry/);
   assert.match(socket, /createRetryingFnoRotationCheckpointWriter/);
+  assert.match(socket, /rotationCheckpointRetry\.reset\(\)/);
 });

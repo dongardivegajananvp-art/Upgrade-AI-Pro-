@@ -23,7 +23,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -32,7 +32,6 @@ import { createSingleFlight } from './src/setup-evaluation-flight.js';
 import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
-import { getFnoScanCursorFromLedger } from './src/rolling-fno-scanner.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
@@ -564,9 +563,11 @@ function startFnoStrategyScanner() {
         const retryDiagnostics=getRestDiagnostics();
         fnoStrategyScanRetryAt=retryDiagnostics.cooldownUntil ? Date.parse(retryDiagnostics.cooldownUntil) : Date.now()+10_000;
         fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
-      } else if(retryCandidate) {
-        fnoStrategyScanRetrySymbol=null;
-        fnoStrategyScanRetryAt=0;
+      } else {
+        if(retryCandidate) {
+          fnoStrategyScanRetrySymbol=null;
+          fnoStrategyScanRetryAt=0;
+        }
         if(fnoStrategyScanRetrySlotConsumedSymbol===symbol) fnoStrategyScanRetrySlotConsumedSymbol=null;
       }
       fnoStrategyScanStats.lastSymbol=symbol;

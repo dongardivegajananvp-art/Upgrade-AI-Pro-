@@ -49,3 +49,15 @@ test('two stale FYERS timestamps remain stale and never fall back to server rece
   assert.ok(now/1000-selected.exchangeTime>10);
   assert.equal(isFreshFnoTick({receivedAt:now-500,exchangeTime:selected.exchangeTime},now),false);
 });
+
+test('future-dated provider timestamp cannot override a current provider timestamp', () => {
+  const now=1_800_000_000_000;
+  const selected=selectFyersExchangeTime({
+    exchangeFeedTime:now/1000+1,
+    lastTradedTime:now/1000-1,
+    now
+  });
+  assert.equal(selected.exchangeTime,now/1000-1);
+  assert.equal(selected.source,'LAST_TRADED_TIME');
+  assert.equal(selected.fresh,true);
+});

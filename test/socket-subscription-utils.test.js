@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, getSocketSubscriptionPacingWaitMs, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -126,6 +126,14 @@ test('FYERS subscription pacing sends one symbol per 60-second batch', () => {
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, 60_000);
   const symbols=Array.from({length:11},(_,i)=>String.fromCharCode(65+i));
   assert.deepEqual(splitSubscriptionBatches(symbols, SOCKET_SUBSCRIPTION_BATCH_SIZE), symbols.map(symbol=>[symbol]));
+});
+
+test('global WebSocket operation pacing enforces a full interval across independent queue triggers', () => {
+  assert.equal(getSocketSubscriptionPacingWaitMs(0,100_000,60_000),0);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,100_000,60_000),60_000);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,129_999,60_000),30_001);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,160_000,60_000),0);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,160_000,0),0);
 });
 
 test('F&O rotation waits until paced subscriptions drain and rate-limit cooldown ends', () => {

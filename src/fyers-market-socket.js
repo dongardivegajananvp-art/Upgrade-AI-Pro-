@@ -3,7 +3,7 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker } from './socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
@@ -67,6 +67,8 @@ const socketSdkRequestedSymbols = new Set();
 let subscriptionOperationSequence = 0;
 const SUBSCRIPTION_BATCH_INTERVAL_MS = SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS;
 let lastSentSubscriptionOperation = null;
+// Kept separately from lastSentSubscriptionOperation because async 1015 errors clear that record.
+let lastSubscriptionOperationAt = 0;
 let pendingSubscriptionSymbols = [];
 const pendingSubscriptionSet = new Set();
 let pendingUnsubscriptionSymbols = [];
@@ -131,6 +133,9 @@ function pruneSocketSymbolState() {
 
 function scheduleSubscriptionFlush(delay = 0) {
   if (subscriptionFlushTimer || (!pendingSubscriptionSymbols.length && !pendingUnsubscriptionSymbols.length)) return;
+  const requestedDelayMs = Math.max(0,Number(delay)||0);
+  const pacingWaitMs = getSocketSubscriptionPacingWaitMs(lastSubscriptionOperationAt,Date.now(),SUBSCRIPTION_BATCH_INTERVAL_MS);
+  const scheduledDelayMs = Math.max(requestedDelayMs,pacingWaitMs);
   subscriptionFlushTimer = setTimeout(() => {
     subscriptionFlushTimer = null;
     if (!socket || socketStatus !== 'CONNECTED' || !socketTransportConnected) return;
@@ -202,7 +207,8 @@ function scheduleSubscriptionFlush(delay = 0) {
         batchSize: batch.length,
         intervalMs: SUBSCRIPTION_BATCH_INTERVAL_MS
       }));
-      lastSentSubscriptionOperation = { type: operation, symbols: [...batch], at: Date.now() };
+      lastSubscriptionOperationAt = Date.now();
+      lastSentSubscriptionOperation = { type: operation, symbols: [...batch], at: lastSubscriptionOperationAt };
       if (operation === 'unsubscribe') {
         if (typeof socket.unsubscribe !== 'function') throw new Error('FYERS SDK unsubscribe is unavailable; subscription update stopped to protect the 100-symbol cap');
         socket.unsubscribe(batch);
@@ -239,7 +245,7 @@ function scheduleSubscriptionFlush(delay = 0) {
       void persistSharedSocketRateLimitState().catch(error => { sharedSocketRateLimitPersistenceError = safeError(error); console.error('[FYERS_DATA] shared WebSocket cooldown clear persistence failed:', sharedSocketRateLimitPersistenceError); });
       console.info('[FYERS_DATA] rate-limit backoff cleared after all paced subscription operations were accepted');
     }
-  }, delay);
+  }, scheduledDelayMs);
   subscriptionFlushTimer.unref?.();
 }
 

@@ -2,6 +2,17 @@ export const SOCKET_SUBSCRIPTION_BATCH_SIZE = 1;
 // Critical/default single-symbol operations remain conservative; background F&O uses a bounded 20-symbol batch.
 export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 60_000;
 
+// Enforce a true global minimum gap between SDK control operations. Callers may
+// enqueue work from several independent paths; pacing only the queue tail is not enough.
+export function getSocketSubscriptionPacingWaitMs(lastOperationAt = 0, now = Date.now(), intervalMs = SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS) {
+  const last = Number(lastOperationAt);
+  const current = Number(now);
+  const interval = Number(intervalMs);
+  if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(current) ||
+      !Number.isFinite(interval) || interval <= 0) return 0;
+  return Math.max(0, last + interval - current);
+}
+
 export function shouldAdvanceFnoRotation({ pendingCount = 0, cooldownActive = false } = {}) {
   return Number(pendingCount) === 0 && cooldownActive !== true;
 }

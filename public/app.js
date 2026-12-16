@@ -118,7 +118,7 @@ function showEntryAlertNotification(row) {
   if('serviceWorker' in navigator) {
     void navigator.serviceWorker.ready.then(registration=>registration.showNotification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options)).catch(()=>{});
   } else {
-    try { new Notification('UPGRADE AI PRO · ENTRY CONFIRMED',options); } catch {}
+    try { new Notification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options); } catch {}
   }
 }
 function notifyConfirmedEntry(row) {
@@ -441,7 +441,7 @@ function renderActiveSetups(){
  syncRetainedSetupLevelsToHeader();
  renderOptionSetupLevels();
  const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · MANUAL BUY ONLY';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const mode=document.createElement('div');mode.textContent='SETUP DETECTION AUTOMATIC · PAPER BUY ONLY ON YOUR CLICK  |  REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
+ const mode=document.createElement('div');mode.textContent='PAPER ORDERS ONLY · REAL ORDER ROUTING OFF  |  SETUP DETECTION AUTOMATIC · PAPER BUY ONLY ON YOUR CLICK';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
  if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';

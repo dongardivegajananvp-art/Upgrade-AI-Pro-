@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
@@ -396,6 +396,19 @@ test('only the exact stale completed-candle condition uses boundary-aligned retr
   assert.equal(isStaleCompletedEntryCandleError('Latest completed FYERS Entry 5-minute candle is stale or out of sequence; ageSeconds=318'),true);
   assert.equal(isStaleCompletedEntryCandleError('FYERS REST rate limit'),false);
   assert.equal(isStaleCompletedEntryCandleError('Entry history requires at least 50 completed candles'),false);
+});
+
+test('Entry follow-up reservations defer only background REST and release at the earliest expiry', () => {
+  const now = Date.UTC(2026, 11, 16, 5, 0, 0);
+  const reservations = [
+    { expiresAtMs: now + 45_000 },
+    { expiresAtMs: now + 90_000 },
+    { expiresAtMs: now - 1 }
+  ];
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.SCANNER), 45_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.RESEARCH), 45_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.CHART), 0);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([], now, REST_PRIORITY.SCANNER), 0);
 });
 
 test('REST dispatch diagnostics expose each independent wait without changing the strictest wait', () => {

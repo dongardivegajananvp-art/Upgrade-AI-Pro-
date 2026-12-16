@@ -4,9 +4,9 @@ const COOLDOWN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Redis performs a monotonic merge so a stale process cannot shorten a newer
-// cooldown written by another process. Counters merge by max because the current
-// FYERS governor is single-writer per Render instance; the stored cooldown itself
-// remains authoritative across restarts.
+// cooldown written by another process. Daily counters merge by max, while rolling
+// request history is unioned, sorted and bounded so restart recovery retains the
+// five-minute governor state. Current Render service is configured as one instance.
 export const MERGE_FYERS_REST_SAFETY_SCRIPT = `
 local key = KEYS[1]
 local incoming = cjson.decode(ARGV[1])

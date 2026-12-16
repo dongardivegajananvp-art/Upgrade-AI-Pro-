@@ -180,7 +180,7 @@ This section supersedes any earlier status statements above that conflict with t
 
 ### Scanner coverage calculation correction
 The corrected `getFnoFullCycleMinutes(218, 1)` estimate is **306 ideal minutes**:
-- 11 socket slices (10 full 20-symbol slices plus an 18-symbol final slice).
+- 11 socket slices (10 full 20-symbol slices plus an 18-symbol final slice; the final slice does not wrap and rescan the first two symbols).
 - 28-minute full-slice dwell: a rotation may replace 20 slice symbols plus five pinned Top Gainers. Five 90-second unsubscribe batches delay the first new subscribe batch by 7.5 minutes; the 20 one-per-minute history scans then complete while the remaining subscribe batches arrive.
 - The final 18-symbol slice needs 7.5 minutes of subscription activation plus 18 scans (25.5 minutes, rounded to 26).
 The previous 20-minute dwell did not leave enough scan time after paced rotation activation. This is an ideal source-level model; selected-option/setup pins, provider cooldowns, retries, stale ticks and missed windows can extend it. Full 218-symbol live coverage remains unproven until the production ledger records all 218 symbols with all ten strategies evaluated.

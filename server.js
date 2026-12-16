@@ -1579,7 +1579,8 @@ function ensureFyersMarketStarted() {
       }
       const coverage = setFnoUniverse(universe,{
         rotationIndex:rotationCheckpoint.rotationIndex,
-        lastRotationAt:rotationCheckpoint.lastRotationAt,
+        // The socket starts a fresh live-observation dwell after connect; a
+        // persisted wall-clock timestamp must not consume time while Render sleeps.
         onRotationChange:rotationStoreConfig.store
           ? checkpoint=>rotationStoreConfig.store.save(checkpoint)
           : null

@@ -252,6 +252,9 @@ let runtimeMonitor = null;
 
 function startFnoStrategyScanner() {
   if (fnoStrategyScanTimer) return;
+  // Establish a startup heartbeat immediately; the first interval poll refreshes it.
+  // This lets the supervisor distinguish a new timer from a timer that never fires.
+  fnoStrategyScanStats.lastPollAt=new Date().toISOString();
   fnoStrategyScanStats.status='RUNNING';
   fnoStrategyScanTimer=setInterval(async () => {
     fnoStrategyScanStats.lastPollAt=new Date().toISOString();

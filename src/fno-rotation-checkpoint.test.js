@@ -59,3 +59,25 @@ test('a writer without explicit durable-save acknowledgement remains retryable',
   assert.equal((await writer.flush()).saved, false);
   assert.equal(writer.getState().dirty, true);
 });
+
+test('a new NSE session reset discards an old dirty checkpoint and fences its late completion', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const written = [];
+  const writer = createRetryingFnoRotationCheckpointWriter(async value => {
+    written.push(value.rotationIndex);
+    if (written.length === 1) await gate;
+    return { saved: true };
+  });
+  writer.mark(checkpoint(20));
+  const oldWrite = writer.flush();
+  writer.reset();
+  writer.mark(checkpoint(0));
+  release();
+  await oldWrite;
+  assert.equal(writer.getState().dirty, true);
+  assert.equal(writer.getState().savedVersion, 0);
+  assert.equal((await writer.flush()).saved, true);
+  assert.deepEqual(written, [20, 0]);
+  assert.equal(writer.getState().dirty, false);
+});

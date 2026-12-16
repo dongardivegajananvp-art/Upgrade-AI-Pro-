@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_ROTATION_TRANSITION_OPERATIONS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -28,8 +28,10 @@ test('full-pass estimate includes fixed slice dwell and paced control transition
   assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 20 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
   assert.equal(getFnoFullCycleMinutes(20, 2), 10);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 238);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 229);
+  assert.equal(FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, 90_000);
+  assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 8);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 338);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 329);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
@@ -214,7 +216,7 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
  const successful=new Set(),ledger=new Map();
  let rotation=0,minute=0,minutesInSlice=0,lastRequestAt=null,requestCount=0,rotationTransitionMinutes=0;
  const base=Date.parse('2026-11-30T03:45:00Z');
- while(successful.size<total&&minute<240){
+ while(successful.size<total&&minute<360){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
   const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
@@ -238,14 +240,14 @@ test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 6
   if(minutesInSlice>=20&&successful.size<total){
    rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
    minutesInSlice=0;
-   minute+=2;
-   rotationTransitionMinutes+=2;
+   minute+=12;
+   rotationTransitionMinutes+=12;
   }
  }
  assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
  assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
- assert.equal(rotationTransitionMinutes,20,'ten inter-slice rotations require twenty paced control-operation minutes');
- assert.equal(minute,238,'218 history scans plus twenty rotation-control minutes require 238 ideal minutes');
+ assert.equal(rotationTransitionMinutes,120,'ten inter-slice rotations require eight 90-second control operations each');
+ assert.equal(minute,338,'218 history scans plus 120 rotation-control minutes require 338 ideal minutes');
 });
 
 test('scanner and rolling leaderboard reject exchange-age above ten seconds even when receipt age and transport delay pass',()=>{

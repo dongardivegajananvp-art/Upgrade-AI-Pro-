@@ -33,10 +33,10 @@ test('per-symbol completion logs count only DETECTED and REJECTED as evaluated',
 test('retry dispatch reuses an already-consumed cursor slot and does not advance it twice', () => {
   const retryState=server.indexOf('const retryCandidate=retryPendingActive;');
   const attempt=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);',retryState);
-  const cursor=server.indexOf('if(fnoStrategyScanRetrySlotConsumedSymbol!==symbol) fnoStrategyScanCursor++;',attempt);
+  const cursor=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',attempt);
   const history=server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')",cursor);
   assert.ok(retryState>=0&&attempt>retryState&&cursor>attempt&&history>cursor);
-  assert.match(server,/fnoStrategyScanRetrySlotConsumedSymbol=symbol/);
-  assert.match(server,/if\(fnoStrategyScanRetrySlotConsumedSymbol===symbol\) fnoStrategyScanRetrySlotConsumedSymbol=null/);
+  assert.match(server,/fnoStrategyScanConsumedSlotKeys\.add\(cursorSlotKey\)/);
+  assert.match(server,/fnoStrategyScanConsumedSlotKeys\.delete\(cursorSlotKey\)/);
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
 });

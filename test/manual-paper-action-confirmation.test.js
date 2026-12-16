@@ -14,7 +14,8 @@ test('paper actions require an explicit user-click confirmation from the worksta
 test('automatic setup notifications clearly state that no BUY was placed', () => {
   assert.match(app, /SETUP READY · MANUAL BUY REQUIRED/);
   assert.match(app, /SETUP DETECTION AUTOMATIC · PAPER BUY ONLY ON YOUR CLICK/);
-  assert.doesNotMatch(app, /UPGRADE AI PRO · ENTRY CONFIRMED/);
+  const alert = app.slice(app.indexOf('function showEntryAlertNotification('), app.indexOf('function notifyConfirmedEntry('));
+  assert.doesNotMatch(alert, /ENTRY CONFIRMED/);
 });
 
 test('only the paper journal enter route creates a paper trade and it remains broker-free', () => {

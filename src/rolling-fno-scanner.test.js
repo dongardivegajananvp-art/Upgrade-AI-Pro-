@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -26,15 +26,16 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
 });
 
 test('full-pass estimate includes fixed slice dwell and paced control transitions', () => {
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 26 * 60 * 1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 27.5 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
   assert.equal(getFnoFullCycleMinutes(20, 2), 10);
   assert.equal(FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, 90_000);
-  assert.equal(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, 4);
-  assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 8);
-  assert.equal(FNO_ROTATION_ACTIVATION_DELAY_MS, 6 * 60 * 1000);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 284);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 275);
+  assert.equal(FNO_TOP_GAINER_PIN_COUNT, 5);
+  assert.equal(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, 5);
+  assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 10);
+  assert.equal(FNO_ROTATION_ACTIVATION_DELAY_MS, 450_000);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 306);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 297);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
@@ -94,10 +95,10 @@ test('history-backed scanner uses one guarded REST background slot per minute',(
 });
 
 
-test('WebSocket holds each 20-symbol slice for 26 minutes to allow paced subscription activation plus one scan per symbol',()=>{
+test('WebSocket holds each 20-symbol slice for 27.5 minutes to allow slice and Top Gainer subscription activation plus one scan per symbol',()=>{
   assert.equal(FNO_SCAN_PER_SLICE,1);
   assert.equal(FNO_SOCKET_ROTATION_ADVANCE,20);
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,26*60*1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
   const visited=new Set();
   let start=0,rotations=0;
   do{
@@ -214,7 +215,7 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol scanner simulation models paced 5-symbol subscription batches and finishes all scans before each rotation',()=>{
+test('218-symbol scanner simulation models five paced unsubscribe batches and completes all 20 scans before rotation',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
  let rotation=0,minute=0,lastRequestAt=null,requestCount=0,rotationActivationMinutes=0;
@@ -252,8 +253,8 @@ test('218-symbol scanner simulation models paced 5-symbol subscription batches a
  }
  assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
  assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
- assert.equal(rotationActivationMinutes,60,'ten rotations each wait six minutes for the first new subscription batch');
- assert.equal(minute,284,'ten 26-minute full slices plus the final 24-minute slice require 284 ideal minutes');
+ assert.equal(rotationActivationMinutes,80,'ten rotations each wait eight whole minutes for the first new subscription batch after five unsubscribe batches');
+ assert.equal(minute,306,'ten 28-minute full slices plus the final 26-minute slice require 306 ideal minutes');
 });
 
 test('scanner and rolling leaderboard reject exchange-age above ten seconds even when receipt age and transport delay pass',()=>{

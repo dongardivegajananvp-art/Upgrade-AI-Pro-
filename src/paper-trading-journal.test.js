@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPaperTradeFromSetup,closePaperTrade,calculatePaperAnalytics,createPaperJournal} from './paper-trading-journal.js';
 
-const setup={id:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',optionSide:'CE',strategy:'EMA20_EMA50_TREND',entry:100,stopLoss:90,target:120,rr:2,lastObservedPrice:101,feedStatus:'FRESH'};
+const setup={id:'s1',sessionDate:'2026-12-08',underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',optionSide:'CE',strategy:'EMA20_EMA50_TREND',entry:100,stopLoss:90,target:120,rr:2,lotSize:75,lastObservedPrice:101,feedStatus:'FRESH'};
 test('paper trade is isolated from broker orders and captures a valid plan',()=>{
  const trade=createPaperTradeFromSetup(setup);
  assert.equal(trade.id,'PAPER:s1');assert.equal(trade.status,'OPEN');assert.equal(trade.broker,'NONE');assert.equal(trade.brokerOrderId,null);assert.equal(trade.entryPrice,100);
 });
+
+test('paper trade refuses to invent a one-unit quantity when official lot size is missing',()=>{
+ assert.throws(()=>createPaperTradeFromSetup({...setup,lotSize:null}),/official verified option lot size/);
+ assert.throws(()=>createPaperTradeFromSetup({...setup,lotSize:0}),/official verified option lot size/);
+});
+
 test('paper journal accepts decimal premium plans at the same 1e-9 boundary as active setup validation',()=>{
  const decimalSetup={...setup,id:'decimal-rr',entry:9.21,stopLoss:8.79,target:10.05};
  const trade=createPaperTradeFromSetup(decimalSetup);
@@ -44,7 +50,7 @@ test('manual paper entry uses only a fresh option tick, recalculates RR and is i
  const manualSetup={...setup,target:123};
  const first=await journal.openFromFreshQuote(manualSetup,quote,{now});
  assert.equal(first.created,true);assert.equal(first.trade.entryPrice,101);assert.equal(first.trade.fillModel,'SIMULATED_AT_FRESH_FYERS_OPTION_TICK');
- assert.equal(first.trade.broker,'NONE');assert.equal(first.trade.quantity,1);
+ assert.equal(first.trade.broker,'NONE');assert.equal(first.trade.quantity,75);
  const duplicate=await journal.openFromFreshQuote(manualSetup,quote,{now});
  assert.equal(duplicate.created,false);assert.equal(journal.state().trades.length,1);
  await assert.rejects(()=>journal.openFromFreshQuote({...setup,id:'stale'}, {...quote,fresh:false},{now}),/fresh FYERS/);

@@ -18,6 +18,12 @@ test('paper trade risk, reward and realized P&L are rupee amounts multiplied by 
  const amounts=calculatePaperTradeAmounts({entryPrice:100,stopLoss:90,target:120,quantity:75,status:'TARGET_HIT',pnlPoints:20});
  assert.deepEqual(amounts,{quantity:75,riskAmount:750,rewardAmount:1500,rr:2,pnlAmount:1500});
 });
+
+test('missing or invalid contract quantity never produces invented rupee amounts',()=>{
+ const amounts=calculatePaperTradeAmounts({entryPrice:100,stopLoss:90,target:120,quantity:null,status:'TARGET_HIT',pnlPoints:20});
+ assert.deepEqual(amounts,{quantity:null,riskAmount:null,rewardAmount:null,rr:null,pnlAmount:null});
+});
+
 test('today-only journal filter hides older saved rows without deleting them from the source history',()=>{
  const saved=[
   {id:'old',entryAt:'2026-12-09T05:00:00.000Z'},

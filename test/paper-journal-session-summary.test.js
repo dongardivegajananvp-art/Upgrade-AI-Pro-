@@ -36,6 +36,18 @@ test('stale or missing option marks remain unpriced and never become synthetic P
   assert.equal(summary.complete,false);
 });
 
+
+test('open paper trade without verified lot size remains unpriced even with a fresh mark',()=>{
+ const running={...openTrade('missing-lot'),quantity:null};
+ const summary=calculatePaperJournalSessionSummary([running],[
+  {id:'missing-lot',feedStatus:'FRESH',lastObservedPrice:103,lastObservedAt:new Date().toISOString()}
+ ],sessionDate);
+ assert.equal(summary.unrealizedPnl,0);
+ assert.equal(summary.markedOpenCount,0);
+ assert.equal(summary.unpricedOpenCount,1);
+ assert.equal(summary.complete,false);
+});
+
 test('only trades entered in the requested NSE session contribute to summary',()=>{
   const today=openTrade('today');
   const yesterday=openTrade('yesterday','2026-12-13T04:00:00.000Z');

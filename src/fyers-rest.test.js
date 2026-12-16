@@ -402,21 +402,27 @@ test('REST dispatch diagnostics expose each independent wait without changing th
   const result = buildRestDispatchGate({
     minGapWaitMs: 1200,
     totalWindowWaitMs: 45000,
+    fiveMinuteWindowWaitMs: 75000,
     backgroundWindowWaitMs: 30000,
-    historyWindowWaitMs: 60000
+    historyWindowWaitMs: 60000,
+    entryFollowupReservationWaitMs: 90000
   });
   assert.equal(result.ready, false);
   assert.deepEqual(result.blockers, [
     'MIN_GAP_WAIT',
     'TOTAL_WINDOW_BUDGET_WAIT',
+    'FIVE_MINUTE_WINDOW_BUDGET_WAIT',
     'BACKGROUND_WINDOW_BUDGET_WAIT',
-    'HISTORY_WINDOW_BUDGET_WAIT'
+    'HISTORY_WINDOW_BUDGET_WAIT',
+    'ENTRY_FOLLOWUP_RESERVATION_WAIT'
   ]);
   assert.deepEqual(result.waitBreakdown, {
     minGapWaitMs: 1200,
     totalWindowWaitMs: 45000,
+    fiveMinuteWindowWaitMs: 75000,
     backgroundWindowWaitMs: 30000,
-    historyWindowWaitMs: 60000
+    historyWindowWaitMs: 60000,
+    entryFollowupReservationWaitMs: 90000
   });
   assert.equal(result.waitMs, 60000);
 });

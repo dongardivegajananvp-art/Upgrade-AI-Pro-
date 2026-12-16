@@ -112,7 +112,8 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
     cloudflareRateLimitCountToday:2,
     unknownRateLimitCountToday:0,
     lastRateLimitAt:'2026-12-04T05:00:00.000Z',
-    lastRateLimitKind:'CLOUDFLARE_1015'
+    lastRateLimitKind:'CLOUDFLARE_1015',
+    recentRequests:[{at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10}]
   };
   try {
     const firstRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(first),'2592000']);

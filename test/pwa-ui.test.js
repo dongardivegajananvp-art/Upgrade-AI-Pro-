@@ -878,3 +878,15 @@ test('live market banner uses the server-authoritative NSE session clock, not de
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
 });
+
+
+test('F&O coverage UI counts only DETECTED/REJECTED and exposes all five strategy outcomes', () => {
+  assert.match(app, /all ten named strategies to be DETECTED or REJECTED/);
+  assert.match(app, /BLOCKED, NOT_EVALUATED and MISSING do not count as evaluated/);
+  assert.match(app, /item\.evaluatedSymbols/);
+  assert.match(app, /item\.detected/);
+  assert.match(app, /item\.rejected/);
+  assert.match(app, /item\.blocked/);
+  assert.match(app, /item\.notEvaluated/);
+  assert.match(app, /item\.missingLedger/);
+});

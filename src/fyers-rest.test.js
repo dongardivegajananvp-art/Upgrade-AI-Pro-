@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
@@ -387,6 +388,16 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
   assert.equal(restoreRestSafetyState({cooldownUntil:now-1},now),false);
 });
 
+
+test('REST dispatch durably records rolling budget before sending and fails closed on persistence errors',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const persistAt=source.indexOf('sharedRestSafetyStore.persist(getRestSafetyState(requestStartedAt)');
+  const fetchAt=source.indexOf('fetch(job.url',persistAt);
+  const failClosedAt=source.indexOf('request blocked before upstream submission',persistAt);
+  assert.ok(persistAt>=0);
+  assert.ok(fetchAt>persistAt,'upstream fetch must happen only after rolling request history persistence');
+  assert.ok(failClosedAt>persistAt,'persistence failure must block the upstream request');
+});
 
 test('rolling REST request timestamps restore across process state and discard expired entries',()=>{
   const now=Date.UTC(2026,11,16,6,30,0);

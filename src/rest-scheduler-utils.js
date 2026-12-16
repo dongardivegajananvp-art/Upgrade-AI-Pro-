@@ -67,6 +67,20 @@ export function getRestWaitMs(now, nextRequestAt) {
   return Math.max(0, Number(nextRequestAt) - Number(now));
 }
 
+// Queue wake-ups may reprioritize pending work, but must never cancel the
+// provider-wide minimum dispatch gap. Re-check the deadline after every wake.
+export async function waitForRestPacingWindow({
+  nextRequestAt, now = Date.now, wait, hasPending = () => true, onWake = () => {}
+} = {}) {
+  if (typeof wait !== 'function') throw new TypeError('A REST pacing wait function is required');
+  while (hasPending()) {
+    const remainingMs = getRestWaitMs(now(), nextRequestAt);
+    if (remainingMs <= 0) return;
+    await wait(remainingMs);
+    onWake();
+  }
+}
+
 export function parseRetryAfterMs(value, now = Date.now()) {
   if (value === null || value === undefined || String(value).trim() === '') return null;
   const raw = String(value).trim();

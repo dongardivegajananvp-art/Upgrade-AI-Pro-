@@ -52,7 +52,7 @@ export function createRuntimeSupervisor({
     const scannerPollAgeMs = Number.isFinite(scannerPollAt) ? Math.max(0, timestamp - scannerPollAt) : Infinity;
     const scannerHeartbeatStaleAfterMs = Math.max(15_000, Number(snapshot.scannerHeartbeatStaleAfterMs) || 30_000);
     if (snapshot.masterCurrent && snapshot.scannerTimerActive === false) actions.push('START_FNO_SCANNER');
-    else if (snapshot.masterCurrent && snapshot.scannerTimerActive === true && scannerPollAgeMs > scannerHeartbeatStaleAfterMs) {
+    else if (snapshot.masterCurrent && snapshot.scannerTimerActive === true && Number.isFinite(scannerPollAt) && scannerPollAgeMs > scannerHeartbeatStaleAfterMs) {
       actions.push('RESTART_FNO_SCANNER');
     }
     if (snapshot.workerRestartAllowed === true && snapshot.workerStatus === 'STOPPED') actions.push('RESTART_ENTRY_WORKER');

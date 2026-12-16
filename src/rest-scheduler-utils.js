@@ -1,4 +1,7 @@
 export const REST_RECOVERY_REQUIRED_ON_START = true;
+// Production logged Cloudflare 1015 on the sixth app request inside a rolling
+// five-minute window. Keep two internal slots of headroom below that observed edge.
+export const REST_FIVE_MINUTE_REQUEST_LIMIT = 4;
 
 export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
@@ -349,7 +352,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
 // six-request rolling five-minute cap to leave two slots of headroom below the
 // observed ten-request Cloudflare 1015 boundary. This is an app safety limit,
 // not a published FYERS quota.
-export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), maxRequests = 6) {
+export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), maxRequests = REST_FIVE_MINUTE_REQUEST_LIMIT) {
   return getRestRequestWindowWaitMs(requests,now,maxRequests,5*60_000);
 }
 

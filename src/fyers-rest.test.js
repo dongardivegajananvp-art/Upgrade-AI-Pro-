@@ -213,6 +213,13 @@ test('backend restart recovery is automatic for one guarded stock-history probe 
   assert.equal(canRunRestRecoveryProbe({...probe,sharedSafetyStoreConfigured:false}),false);
   assert.equal(canRunRestRecoveryProbe({...probe,cooldownActive:true}),false);
   assert.equal(canRunRestRecoveryProbe({...probe,recoveryProbeAttempted:true}),false);
+  const retrying={...probe,recoveryProbeAttempted:true,recoveryProbeRetryAt:10_000};
+  assert.equal(canRunRestRecoveryProbe({...retrying,now:9_999}),false,
+    'scanner remains held until the bounded recovery retry deadline');
+  assert.equal(canRunRestRecoveryProbe({...retrying,now:10_000}),true,
+    'scanner dispatch gate must reopen when bounded recovery backoff expires');
+  assert.equal(canRunRestRecoveryProbe({...retrying,now:10_000,cooldownActive:true}),false,
+    'retry deadline never bypasses a provider cooldown');
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:REST_RECOVERY_REQUIRED_ON_START,priority:REST_PRIORITY.CHART}),true);
 });
 

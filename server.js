@@ -273,10 +273,9 @@ function startFnoStrategyScanner() {
         return;
       }
       fnoStrategyScanStats.workStartedAt=new Date().toISOString();
-      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
     fnoStrategyScanBusy=true;
       try { await persistFnoSymbolScanLedger(retry.symbol); }
-      finally { fnoStrategyScanBusy=false; }
+      finally { fnoStrategyScanBusy=false; fnoStrategyScanStats.workStartedAt=null; }
       return;
     }
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
@@ -345,6 +344,7 @@ function startFnoStrategyScanner() {
       const warmupSymbol=fnoResearchWarmupQueue.take();
       fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
       if (!warmupSymbol) return;
+      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
       fnoStrategyScanBusy=true;
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
       fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
@@ -487,6 +487,7 @@ function startFnoStrategyScanner() {
     fnoStrategyScanStats.status='RUNNING';
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
+    fnoStrategyScanStats.workStartedAt=new Date(scanStartedAt).toISOString();
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
     const cursorSlotKey=activeSliceKey+'|'+symbol;
@@ -601,6 +602,7 @@ function startFnoStrategyScanner() {
       // the bounded retry queue in charge instead of immediately retrying here.
       if(attemptPersisted) await persistFnoSymbolScanLedger(symbol);
       fnoStrategyScanBusy=false;
+      fnoStrategyScanStats.workStartedAt=null;
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};
       console.info('[FYERS_SCANNER] symbol scan completed:',JSON.stringify({

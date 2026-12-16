@@ -121,18 +121,18 @@ test('socket close diagnostics preserve provider detail while bounding log size'
 });
 
 
-test('FYERS subscription pacing sends one symbol per 60-second batch', () => {
+test('FYERS subscription pacing sends one symbol per 90-second batch', () => {
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_SIZE, 1);
-  assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, 60_000);
+  assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, 90_000);
   const symbols=Array.from({length:11},(_,i)=>String.fromCharCode(65+i));
   assert.deepEqual(splitSubscriptionBatches(symbols, SOCKET_SUBSCRIPTION_BATCH_SIZE), symbols.map(symbol=>[symbol]));
 });
 
 test('global WebSocket operation pacing enforces a full interval across independent queue triggers', () => {
-  assert.equal(getSocketSubscriptionPacingWaitMs(0,100_000,60_000),0);
-  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,100_000,60_000),60_000);
-  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,129_999,60_000),30_001);
-  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,160_000,60_000),0);
+  assert.equal(getSocketSubscriptionPacingWaitMs(0,100_000,90_000),0);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,100_000,90_000),90_000);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,189_999,90_000),1);
+  assert.equal(getSocketSubscriptionPacingWaitMs(100_000,190_000,90_000),0);
   assert.equal(getSocketSubscriptionPacingWaitMs(100_000,160_000,0),0);
 });
 

@@ -15,10 +15,11 @@ export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
 // Each non-final socket slice remains active for its fixed 20-minute rotation
-// window. Moving between slices then requires separate paced unsubscribe and
-// subscribe operations (60 seconds each); real coverage can take longer.
-export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 60_000;
-export const FNO_ROTATION_TRANSITION_OPERATIONS = 2;
+// window. Moving between slices requires four 5-symbol unsubscribe batches and four
+// 5-symbol subscribe batches. Each SDK control operation uses the same 90s
+// global pacing interval; the full-cycle estimate includes all eight operations.
+export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
+export const FNO_ROTATION_TRANSITION_OPERATIONS = 8;
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
@@ -31,7 +32,7 @@ export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_
     Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60000)
   );
   const scanMinutes = completedSlicesBeforeFinal * fullSliceMinutes + Math.ceil(finalSliceSize / rate);
-  const rotationTransitionMinutes = completedSlicesBeforeFinal * FNO_ROTATION_TRANSITION_OPERATIONS;
+  const rotationTransitionMinutes = Math.ceil(completedSlicesBeforeFinal * FNO_ROTATION_TRANSITION_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS / 60000);
   return scanMinutes + rotationTransitionMinutes;
 }
 function istDayKey(epochSeconds) {

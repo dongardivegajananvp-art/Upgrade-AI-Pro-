@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFnoScanCoverageStoreFromEnv, createUpstashFnoScanCoverageStore } from './fno-scan-coverage-store.js';
+import { buildFnoCoverageAudit, LIVE_FNO_STRATEGIES } from './fno-scan-coverage.js';
 
 const base = { url:'https://example.upstash.io', token:'test-token', sessionDate:'2026-12-15' };
 const universe = Array.from({length:218},(_,index)=>({symbol:'NSE:STOCK'+String(index).padStart(3,'0')+'-EQ'}));
@@ -35,6 +36,44 @@ test('218 per-symbol scan records persist and restore for the same session',asyn
   assert.equal(restored.restoredCount,218);
   assert.equal(restored.records[0].symbol,universe[0].symbol);
   assert.equal(restored.records[217].sessionDate,'2026-12-15');
+});
+
+test('218 restored durable FYERS records prove 2180 distinct strategy evaluations in the coverage audit',async()=>{
+  const stored=new Map();
+  const scannedAt='2026-12-15T04:00:00.000Z';
+  const scannedAtMs=Date.parse(scannedAt);
+  const candleTime=Math.floor(scannedAtMs/1000)-120;
+  const strategyLedger=LIVE_FNO_STRATEGIES.map(strategy=>({strategy,status:'REJECTED'}));
+  const fetchImpl=async(_url,options)=>{
+    const parts=JSON.parse(options.body);
+    if(parts[0]==='SET'){
+      const [,key,value]=parts;stored.set(key,value);
+      return {ok:true,json:async()=>({result:'OK'})};
+    }
+    if(parts[0]==='MGET'){
+      return {ok:true,json:async()=>({result:parts.slice(1).map(key=>stored.get(key)??null)})};
+    }
+    throw new Error('unexpected command '+parts[0]);
+  };
+  const store=createUpstashFnoScanCoverageStore({...base,fetchImpl});
+  for(const item of universe){
+    await store.save({record:{
+      symbol:item.symbol,status:'NO_TRADE',attemptCount:1,scannedAt,
+      tickFresh:true,candleCount:700,lastCompletedCandleTime:candleTime,
+      source:'FYERS_VERIFIED_5M_HISTORY',strategyLedger
+    }});
+  }
+  const restored=await store.load({universe});
+  const audit=buildFnoCoverageAudit({
+    universe,ledger:new Map(restored.records.map(row=>[row.symbol,row])),
+    now:scannedAtMs+60_000
+  });
+  assert.equal(restored.restoredCount,218);
+  assert.equal(audit.completedHistoryCount,218);
+  assert.equal(audit.tenStrategyEvaluatedCount,218);
+  assert.equal(audit.strategyEvaluations.length,10);
+  assert.deepEqual(audit.strategyEvaluations.map(row=>row.evaluatedSymbols),Array(10).fill(218));
+  assert.equal(audit.strategyEvaluations.reduce((sum,row)=>sum+row.evaluatedSymbols,0),2180);
 });
 
 test('malformed and mismatched records are ignored without hiding valid symbols',async()=>{

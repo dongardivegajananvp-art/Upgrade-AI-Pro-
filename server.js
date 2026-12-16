@@ -240,7 +240,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoStrategyScanStats = {
-  status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0,
+  status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
   lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null,
   warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0,
@@ -272,7 +272,9 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; next retry due at '+(retry?.retryAt?new Date(retry.retryAt).toISOString():'unknown');
         return;
       }
-      fnoStrategyScanBusy=true;
+      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
+      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
+    fnoStrategyScanBusy=true;
       try { await persistFnoSymbolScanLedger(retry.symbol); }
       finally { fnoStrategyScanBusy=false; }
       return;
@@ -407,6 +409,8 @@ function startFnoStrategyScanner() {
       } finally {
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         fnoStrategyScanBusy=false;
+      fnoStrategyScanStats.workStartedAt=null;
+      fnoStrategyScanStats.workStartedAt=null;
       }
       publishDurableEntryCandidates();
       return;
@@ -671,6 +675,9 @@ function startFnoStrategyScanner() {
           console.info('[FYERS_SCANNER] runtime heartbeat:',JSON.stringify({
             status:heartbeatStatus,
             lastPollAt:fnoStrategyScanStats.lastPollAt,
+            workInFlight:Boolean(fnoStrategyScanBusy),
+            workStartedAt:fnoStrategyScanStats.workStartedAt,
+            workAgeMs:fnoStrategyScanBusy&&fnoStrategyScanStats.workStartedAt?Math.max(0,heartbeatAt-Date.parse(fnoStrategyScanStats.workStartedAt)):0,
             lastScanAt:fnoStrategyScanStats.lastScanAt,
             lastSymbol:fnoStrategyScanStats.lastSymbol,
             lastStatus:fnoStrategyScanStats.lastStatus,

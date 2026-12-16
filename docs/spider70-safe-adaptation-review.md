@@ -179,11 +179,11 @@ This section supersedes any earlier status statements above that conflict with t
 - Opening-range levels are formed from the opening session candles; the strategy can continue to detect later completed-candle breakouts/retests through the 15:30 session close. The 09:15–09:30 period defines the range, not the only time allowed for an entry.
 
 ### Scanner coverage calculation correction
-The current `getFnoFullCycleMinutes(218, 1)` calculation is **238 minutes**, not 228:
-- 11 socket slices (20 symbols each, with an 18-symbol final slice).
-- 218 ideal one-per-minute history scans.
-- 10 transitions between slices, each requiring one paced unsubscribe and one paced subscribe (2 additional minutes).
-This is an ideal source-level estimate; provider cooldowns, retries, stale data and missed windows can extend it. A 20-symbol socket slice is held for 20 minutes; it does not mean 20 REST history scans per minute. Full 218-symbol live coverage remains unproven.
+The corrected `getFnoFullCycleMinutes(218, 1)` estimate is **284 ideal minutes**:
+- 11 socket slices (10 full 20-symbol slices plus an 18-symbol final slice).
+- 26-minute dwell for each full slice: four 90-second unsubscribe batches delay the first new subscribe batch by six minutes, then 20 one-per-minute history scans complete while the remaining subscribe batches arrive.
+- The final 18-symbol slice needs six minutes of subscription activation plus 18 scans (24 minutes).
+The previous 20-minute dwell did not leave enough scan time after paced rotation activation. This is an ideal source-level model; provider cooldowns, retries, stale ticks and missed windows extend it. Full 218-symbol live coverage remains unproven until the production ledger records all 218 symbols with all ten strategies evaluated.
 
 ### Current archive access boundary
 - The seven-part 659,996,819-byte archive in `NEW UPGRADE AI/New folder (3)` was reconstructed and integrity-tested; the nested `1129_Spider_Setup.zip` extraction is verified.

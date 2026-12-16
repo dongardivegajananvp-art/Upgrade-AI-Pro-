@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
-import { isFreshFnoTick } from './fno-scan-gate.js';
+import { isFreshFnoTick, selectFyersExchangeTime } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker } from './socket-subscription-utils.js';
@@ -491,11 +491,6 @@ function decode(message) {
   }
   return message && typeof message === 'object' ? message : null;
 }
-function asEpochSeconds(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return n > 1e12 ? n / 1000 : n;
-}
 function isFresh(tick, now = Date.now()) {
   return isFreshFnoTick(tick, now);
 }
@@ -568,7 +563,13 @@ function accept(item) {
   const symbol = String(item.symbol || item.n || '');
   if (!acceptedSymbols().has(symbol)) return;
   const price = Number(item.ltp ?? item.lp);
-  const exchangeTime = asEpochSeconds(item.exch_feed_time ?? item.last_traded_time ?? item.timestamp ?? item.tt);
+  const receivedAt = Date.now();
+  const selectedExchangeTime=selectFyersExchangeTime({
+    exchangeFeedTime:item.exch_feed_time,
+    lastTradedTime:item.last_traded_time ?? item.timestamp ?? item.tt,
+    now:receivedAt
+  });
+  const exchangeTime=selectedExchangeTime.exchangeTime;
   if (!Number.isFinite(price) || price <= 0 || !exchangeTime) return;
   const previousClose = Number(item.prev_close_price ?? item.prev_close ?? item.pc);
   const fallbackChange = Number.isFinite(previousClose) && previousClose > 0 ? price - previousClose : null;
@@ -580,9 +581,15 @@ function accept(item) {
   const changePercent = hasReportedPercent ? Number(reportedPercent) : fallbackPercent;
   const changePercentSource = hasReportedPercent ? 'FYERS_REPORTED' : fallbackPercent !== null ? 'PREVIOUS_CLOSE_FALLBACK' : 'MISSING';
   const cumulativeVolume = Number(item.v ?? item.volume ?? item.vol_traded_today);
-  const receivedAt = Date.now();
   const exchangeReceiptDelayMs = receivedAt - exchangeTime * 1000;
-  const tick = { symbol, price, exchangeTime, receivedAt, exchangeReceiptDelayMs, change, changePercent, changePercentSource, type: item.type || null, cumulativeVolume: Number.isFinite(cumulativeVolume) && cumulativeVolume >= 0 ? cumulativeVolume : null };
+  const tick = {
+    symbol,price,exchangeTime,receivedAt,exchangeReceiptDelayMs,
+    exchangeFeedTime:selectedExchangeTime.exchangeFeedTime,
+    lastTradedTime:selectedExchangeTime.lastTradedTime,
+    exchangeTimeSource:selectedExchangeTime.source,
+    change,changePercent,changePercentSource,type:item.type||null,
+    cumulativeVolume:Number.isFinite(cumulativeVolume)&&cumulativeVolume>=0?cumulativeVolume:null
+  };
   ticks.set(symbol, tick);
   const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt);
   if (firstTickAfterSubscribe) {
@@ -592,6 +599,9 @@ function accept(item) {
       firstTickReceivedAt: new Date(receivedAt).toISOString(),
       sendToTickMs: firstTickAfterSubscribe.latencyMs,
       exchangeReceiptDelayMs: tick.exchangeReceiptDelayMs,
+      exchangeFeedTime:tick.exchangeFeedTime,
+      lastTradedTime:tick.lastTradedTime,
+      exchangeTimeSource:tick.exchangeTimeSource,
       fresh: isFresh(tick, receivedAt),
       confirmation: 'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'
     }));

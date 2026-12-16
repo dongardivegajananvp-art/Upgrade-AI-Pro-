@@ -154,6 +154,15 @@ export function connectWithoutSdkAutoReconnect(socket) {
   socket.connect();
   return true;
 }
+export function shouldRetrySocketConnectAttempt({ transportConnected = false, socketStatus = '', startedAt = 0, now = Date.now(), timeoutMs = 20_000 } = {}) {
+  const started = Number(startedAt);
+  const current = Number(now);
+  const timeout = Math.max(1, Number(timeoutMs) || 20_000);
+  return transportConnected !== true && socketStatus === 'CONNECTING' &&
+    Number.isFinite(started) && started > 0 &&
+    Number.isFinite(current) && current >= started + timeout;
+}
+
 export function canAttemptSocketRateLimitReconnect({ socketExists, transportConnected, socketStatus, now, cooldownUntil } = {}) {
   return Boolean(socketExists) && !Boolean(transportConnected) &&
     ['DISCONNECTED', 'RATE_LIMITED_WAIT'].includes(socketStatus) && Number(now) >= Number(cooldownUntil);

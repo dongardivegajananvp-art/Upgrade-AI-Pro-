@@ -109,6 +109,18 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
 });
 
+test('chart drag disables live follow and history refresh preserves the inspected candle anchor', () => {
+  assert.match(app, /if\(!dragState\.axis\) chartFollowLive=false/);
+  assert.match(app, /const previousAnchorTime = chartCandles\[previousStartIndex\]\?\.time/);
+  assert.match(app, /getChartPanForAnchor\(chartCandles, previousAnchorTime, visibleCount\)/);
+  assert.match(app, /chartZoom = Math\.max\(1, chartCandles\.length \/ visibleCount\)/);
+});
+
+test('opening NSE candle extremes are protected from robust autoscale trimming', () => {
+  assert.match(app, /getRobustChartPriceRange\(visible,optionPriceLevels\)/);
+  assert.match(chartUtils, /09:15 NSE opening candle wick/);
+});
+
 test('live-candle fast path cannot suppress viewport gestures or structural chart redraws', () => {
   const start = app.indexOf('function renderChartViewport(force=false)');
   const end = app.indexOf('\nfunction renderOptionStrikes', start);
@@ -720,6 +732,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(html, /id="paper-journal-panel"/);
   assert.match(app, /firstFresh=.*fnoTickCoverage/);

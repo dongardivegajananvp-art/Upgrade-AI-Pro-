@@ -245,15 +245,21 @@ const fnoStrategyScanStats = {
   lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null,
   warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0,
   warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0,
-  warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null
+  warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null,
+  lastPollError:null, lastPollErrorAt:null, lastPollErrorLoggedAt:0
 };
 let runtimeMonitor = null;
 
 function startFnoStrategyScanner() {
   if (fnoStrategyScanTimer) return;
+  // Establish a startup heartbeat immediately; the first interval poll refreshes it.
+  // This lets the supervisor distinguish a new timer from a timer that never fires.
+  fnoStrategyScanStats.lastPollAt=new Date().toISOString();
   fnoStrategyScanStats.status='RUNNING';
   fnoStrategyScanTimer=setInterval(async () => {
     fnoStrategyScanStats.lastPollAt=new Date().toISOString();
+    fnoStrategyScanStats.lastPollError=null;
+    try {
     if (fnoStrategyScanBusy) return;
     // Drain one failed durable write before dispatching more market-history work.
     // A failed write never counts as completed coverage; the original SCANNING
@@ -628,6 +634,20 @@ function startFnoStrategyScanner() {
         rssBytes:memory.rss,
         heapUsedBytes:memory.heapUsed
       }));
+    }
+    } catch(error) {
+      const errorAt=Date.now();
+      const message=String(error?.message||error||'Unexpected F&O scanner poll failure').slice(0,180);
+      fnoStrategyScanStats.status='POLL_ERROR_RETRYING';
+      fnoStrategyScanStats.lastReason=message;
+      fnoStrategyScanStats.lastPollError=message;
+      fnoStrategyScanStats.lastPollErrorAt=new Date(errorAt).toISOString();
+      if(errorAt-Number(fnoStrategyScanStats.lastPollErrorLoggedAt||0)>=30_000) {
+        fnoStrategyScanStats.lastPollErrorLoggedAt=errorAt;
+        console.error('[FYERS_SCANNER] unexpected poll error caught; scheduler will retry:',JSON.stringify({
+          error:message,at:fnoStrategyScanStats.lastPollErrorAt
+        }));
+      }
     }
   },SCANNER_POLL_INTERVAL_MS);
   fnoStrategyScanTimer.unref?.();
@@ -2342,6 +2362,8 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
       scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      scannerLastPollAt:fnoStrategyScanStats.lastPollAt,
+      scannerHeartbeatStaleAfterMs:30_000,
       workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
       workerRestartAllowed:activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' || (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && Boolean(autonomousEntryWorker)),
       ledgerRestoreRetryable:activeSetupLedgerRestoreRetryable,
@@ -2357,6 +2379,17 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('START_FNO_SCANNER') && isFnoMasterCurrent()) {
       startFnoStrategyScanner();
       console.warn('[RUNTIME_SUPERVISOR] missing F&O scanner timer restored');
+    }
+    if(actions.includes('RESTART_FNO_SCANNER') && isFnoMasterCurrent()) {
+      if (fnoStrategyScanTimer) clearInterval(fnoStrategyScanTimer);
+      fnoStrategyScanTimer=null;
+      fnoStrategyScanStats.status='RECOVERING_STALE_HEARTBEAT';
+      startFnoStrategyScanner();
+      console.warn('[RUNTIME_SUPERVISOR] stale F&O scanner heartbeat recovered:',JSON.stringify({
+        previousLastPollAt:fnoStrategyScanStats.lastPollAt,
+        recovery:'SCANNER_INTERVAL_RESTARTED',
+        scanInFlight:fnoStrategyScanBusy
+      }));
     }
     if(actions.includes('RESTORE_DURABLE_LEDGER')) {
       initializeDurableActiveSetupLedger();

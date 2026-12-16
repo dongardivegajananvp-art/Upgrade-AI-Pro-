@@ -52,6 +52,30 @@ test('supervisor requests missing market bootstrap and scanner timer without tou
   assert.equal(result.status, 'RECOVERY_REQUESTED');
 });
 
+test('supervisor restarts a live scanner timer when its scheduler heartbeat is stale', async () => {
+  let received;
+  const h = harness({
+    marketSessionOpen: true, authenticated: true, safetyStoreReady: true,
+    masterCurrent: true, socketStatus: 'CONNECTED', scannerTimerActive: true,
+    scannerLastPollAt: new Date(960_000).toISOString(), scannerHeartbeatStaleAfterMs: 30_000
+  }, async actions => { received = actions; });
+  const result = await h.supervisor.poll();
+  assert.deepEqual(received, ['RESTART_FNO_SCANNER']);
+  assert.equal(result.status, 'RECOVERY_REQUESTED');
+});
+
+test('supervisor does not restart a scanner with a fresh scheduler heartbeat', async () => {
+  let calls = 0;
+  const h = harness({
+    marketSessionOpen: true, authenticated: true, safetyStoreReady: true,
+    masterCurrent: true, socketStatus: 'CONNECTED', scannerTimerActive: true,
+    scannerLastPollAt: new Date(990_000).toISOString(), scannerHeartbeatStaleAfterMs: 30_000
+  }, async () => { calls += 1; });
+  const result = await h.supervisor.poll();
+  assert.equal(calls, 0);
+  assert.equal(result.status, 'HEALTHY_OR_INTENTIONALLY_WAITING');
+});
+
 test('supervisor requests market bootstrap when master or socket is missing', async () => {
   let received;
   const h = harness({

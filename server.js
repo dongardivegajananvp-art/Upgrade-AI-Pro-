@@ -1885,9 +1885,18 @@ const server = http.createServer(async (req,res) => {
       if (url.pathname === '/api/research-context') {
         const symbol = url.searchParams.get('symbol');
         if (!validateNseSymbol(symbol)) return send(res,400,{status:'INVALID_SYMBOL',reason:'A verified NSE F&O underlying is required'});
-        // Keep context warmup inside the shared REST pacing instead of
-        // enqueueing two lower-priority history requests as a burst.
-        const fifteenMinute = await getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'research-context-15m');
+        // Research-only context must not consume scarce FYERS REST capacity while
+        // the selected underlying has no fresh official exchange tick. Strategy
+        // Entry verification has its own higher-priority history path and remains
+        // independent; this guard only defers the optional research panel warmup.
+        const researchNow = Date.now();
+        const researchTick = getMarketTick(symbol,researchNow);
+        if (!researchTick?.fresh || researchTick.symbol !== symbol) {
+          return send(res,503,{status:'RESEARCH_CONTEXT_WAITING_FOR_FRESH_TICK',symbol,
+            reason:'Optional 15-minute research warmup deferred until a fresh official FYERS underlying tick is available',
+            tradeEligible:false});
+        }
+        const fifteenMinute = await getFifteenMinuteHistory(symbol,researchNow,REST_PRIORITY.CONTEXT,'research-context-15m');
         return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'});
       }
       if (url.pathname === '/api/research/historical-universe') {

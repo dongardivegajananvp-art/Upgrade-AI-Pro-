@@ -465,6 +465,9 @@ test('research context warms fresh 15m history without requesting daily candles'
   const start = server.indexOf("if (url.pathname === '/api/research-context')");
   const end = server.indexOf("if (url.pathname === '/api/research/historical-universe')", start);
   const flow = server.slice(start, end);
+  assert.match(flow, /getMarketTick\(symbol,researchNow\)/);
+  assert.match(flow, /!researchTick\?\.fresh \|\| researchTick\.symbol !== symbol/);
+  assert.ok(flow.indexOf('getMarketTick(symbol,researchNow)') < flow.indexOf('getFifteenMinuteHistory'));
   assert.match(flow, /getFifteenMinuteHistory/);
   assert.doesNotMatch(flow, /getDailyHistory/);
   assert.match(flow, /researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'/);

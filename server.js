@@ -181,6 +181,8 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
+let fnoTopGainerPriorityRunCount = 0;
+const FNO_TOP_GAINER_PRIORITY_MAX_CONSECUTIVE_SCANS = 5;
 const fnoStrategyScanConsumedSlotKeys = new Set();
 let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
@@ -335,11 +337,16 @@ function startFnoStrategyScanner() {
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
       .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol))
       .map(item=>item.symbol);
-    const scanCandidates=buildFnoScanCandidates(active,freshTopGainers);
+    // A retry remains ahead of both queues even if its symbol has since left Top 5.
+    const retrySymbols=fnoStrategyScanRetrySymbol &&
+      (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol)
+      ? [fnoStrategyScanRetrySymbol] : [];
+    const scanCandidates=buildFnoScanCandidates(active,freshTopGainers,retrySymbols);
+    const priorityCandidates=buildFnoScanCandidates([],freshTopGainers,retrySymbols);
     const scanLimit=active.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
     // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
-    const retryPendingActive=Boolean(fnoStrategyScanRetrySymbol && scanCandidates.includes(fnoStrategyScanRetrySymbol) &&
+    const retryPendingActive=Boolean(retrySymbols.length &&
       isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
     const shouldWarmup=!scannerCooldownFallback && !retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
     if (shouldWarmup) {
@@ -426,9 +433,13 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Global scanner cadence: one new underlying history scan every '+Math.round(FNO_SCAN_MIN_INTERVAL_MS/1000)+' seconds';
       return;
     }
-    const normalSymbol=getNextFreshFnoScanSymbol(scanCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
+    const normalSymbol=getNextFreshFnoScanSymbol(active,snapshot.ticks,fnoSymbolScanLedger,Date.now());
+    const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const retryCandidate=retryPendingActive;
-    const symbol=retryCandidate ? fnoStrategyScanRetrySymbol : normalSymbol;
+    const canUseTopGainerPriority=prioritySymbol &&
+      (fnoTopGainerPriorityRunCount<FNO_TOP_GAINER_PRIORITY_MAX_CONSECUTIVE_SCANS || !normalSymbol);
+    const symbol=retryCandidate ? fnoStrategyScanRetrySymbol :
+      canUseTopGainerPriority ? prioritySymbol : normalSymbol;
     if(!symbol) {
       const waitDiagnostics=getFnoScanWaitDiagnostics(
         scanCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now()
@@ -493,6 +504,8 @@ function startFnoStrategyScanner() {
     fnoStrategyScanStats.workStartedAt=new Date(scanStartedAt).toISOString();
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
+    const isRotatingSliceSymbol=active.includes(symbol);
+    const scanQueue=retryCandidate?'RETRY':freshTopGainers.includes(symbol)?'TOP5_PRIORITY':'ROTATING_218';
     const cursorSlotKey=activeSliceKey+'|'+symbol;
     let attemptPersisted=false;
     try {
@@ -518,8 +531,12 @@ function startFnoStrategyScanner() {
       // Count this slot only when the durable attempt and fresh-tick checks have
       // passed and the history request is actually dispatched. A retry after an
       // already-dispatched request reuses its original slot.
-      if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
-      fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
+      if(isRotatingSliceSymbol) {
+        if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
+        fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
+      }
+      if(freshTopGainers.includes(symbol)) fnoTopGainerPriorityRunCount++;
+      else if(!retryCandidate) fnoTopGainerPriorityRunCount=0;
       const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol);
       if (scannerCooldownFallback) {
         const cacheGate=getCooldownCachedScanReadiness({history:cachedBeforeScan,tick:scanTick,now:Date.now()});
@@ -528,8 +545,10 @@ function startFnoStrategyScanner() {
       const history=scannerCooldownFallback
         ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
         : await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
-      fnoStrategyScanStats.sliceScannedCount++;
-      if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
+      if(isRotatingSliceSymbol) {
+        fnoStrategyScanStats.sliceScannedCount++;
+        if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
+      }
       // REST queue waits can span multiple ticks. Re-read both the feed tick and
       // WebSocket candle snapshot after history returns; never log pre-wait state.
       latest=getFnoUniverseSnapshot();
@@ -555,7 +574,10 @@ function startFnoStrategyScanner() {
       });
       fnoStrategyScanStats.scannedCount++;
       const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
-      if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
+      if(successfulStrategyChecks>0){
+        fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;
+        if(isRotatingSliceSymbol) fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;
+      }
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
       fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       fnoStrategyScanStats.lastSymbol=symbol;
@@ -564,7 +586,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastScanAt=new Date().toISOString();
       const tickAgeMs=tick?Date.now()-Number(tick.receivedAt):null;
       fnoSymbolScanLedger.set(symbol,{
-        symbol,status:research.status,reason:research.reason||null,
+        symbol,status:research.status,reason:research.reason||null,scanQueue,
         attemptedAt:new Date(scanStartedAt).toISOString(),scannedAt:fnoStrategyScanStats.lastScanAt,
         attemptCount:fnoSymbolScanLedger.get(symbol)?.attemptCount||1,
         tickFresh:Boolean(tick&&tickAgeMs>=0&&tickAgeMs<=10000&&Date.now()/1000-Number(tick.exchangeTime)>=-3&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000>=0&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000<=5000),
@@ -624,7 +646,7 @@ function startFnoStrategyScanner() {
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};
       console.info('[FYERS_SCANNER] symbol scan completed:',JSON.stringify({
-        symbol,
+        symbol,scanQueue,
         status:fnoStrategyScanStats.lastStatus,
         reason:scanRecord.reason||fnoStrategyScanStats.lastReason||null,
         tickFresh:scanRecord.tickFresh??false,

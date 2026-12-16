@@ -205,13 +205,14 @@ export function shouldResetFnoScanCursor(previousRotation, nextRotation, previou
 }
 
 
-export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
+export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[],retrySymbols=[]) {
  const active=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
- const gainers=new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean));
- // Only members of the current rotating slice may consume its history-scan slots.
- // Fresh Top Gainers receive priority within that slice; off-slice pinned gainers
- // remain observation-only until their own rotation, preserving 218-stock coverage.
- return [...active.filter(symbol=>gainers.has(symbol)),...active.filter(symbol=>!gainers.has(symbol))];
+ const gainers=[...new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean))];
+ const retries=[...new Set((Array.isArray(retrySymbols)?retrySymbols:[]).filter(Boolean))];
+ // A pending retry remains first. Fresh Top-5 gainers are then prioritized even
+ // when outside the active socket slice; all active rotation symbols remain behind
+ // them so the complete 218-stock coverage queue is never removed.
+ return [...new Set([...retries,...gainers,...active])];
 }
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');

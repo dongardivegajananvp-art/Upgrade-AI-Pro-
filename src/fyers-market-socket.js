@@ -10,6 +10,7 @@ import { isNseRegularSession } from './nse-session.js';
 import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
 import { shouldQueueOptionSubscriptionAfterRotation } from './option-subscription-state.js';
 import { recordFreshOptionTickForPins } from './option-feed-pin-timeout.js';
+import { createRetryingFnoRotationCheckpointWriter } from './fno-rotation-checkpoint.js';
 export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 
 const require = createRequire(import.meta.url);
@@ -36,6 +37,10 @@ let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
 let rotationCheckpointWriter = null;
+const rotationCheckpointRetry = createRetryingFnoRotationCheckpointWriter(checkpoint => {
+  if (!rotationCheckpointWriter) throw new Error('F&O rotation checkpoint writer unavailable');
+  return rotationCheckpointWriter(checkpoint);
+});
 let selectedOptionSymbol = null;
 let activeTradeOptionSymbols = [];
 const setupEvaluationPins = new Map();
@@ -682,6 +687,10 @@ export function setFnoUniverse(items, options = {}) {
   if (rotationTimer) clearInterval(rotationTimer);
   if (universe.length) {
     rotationTimer = setInterval(() => {
+      // Retry a dirty checkpoint even while feed readiness is temporarily lost.
+      void rotationCheckpointRetry.flush().then(result => {
+        if (!result.saved) console.warn('[FYERS_DATA] F&O rotation checkpoint remains pending:', JSON.stringify({reason:result.reason,...rotationCheckpointRetry.getState()}));
+      });
       if (!sessionFeedReady()) {
         applyFnoRotation(false);
         return;
@@ -701,20 +710,19 @@ export function setFnoUniverse(items, options = {}) {
       if(rotationAdvanced) {
         lastRotationAt=Date.now();
         const checkpoint={rotationIndex,lastRotationAt,universe:universe.map(item=>item.symbol)};
-        if(rotationCheckpointWriter) {
-          Promise.resolve().then(()=>rotationCheckpointWriter(checkpoint)).then(result=>{
-            console.info('[FYERS_DATA] F&O rotation checkpoint persisted:',JSON.stringify({
+        rotationCheckpointRetry.mark(checkpoint);
+        void rotationCheckpointRetry.flush().then(result=>{
+          if(result.saved) {
+            console.info('[FYERS_DATA] F&O rotation checkpoint durably saved:',JSON.stringify({
               rotationIndex,lastRotationAt,universeCount:universe.length,
-              result:result?.saved===true?'SAVED':'ACKNOWLEDGED'
+              savedVersion:rotationCheckpointRetry.getState().savedVersion
             }));
-          }).catch(error=>{
-            console.error('[FYERS_DATA] F&O rotation checkpoint persistence failed:',JSON.stringify({
-              rotationIndex,lastRotationAt,reason:safeError(error)
+          } else {
+            console.warn('[FYERS_DATA] F&O rotation checkpoint save pending retry:',JSON.stringify({
+              rotationIndex,lastRotationAt,reason:result.reason,...rotationCheckpointRetry.getState()
             }));
-          });
-        } else {
-          console.warn('[FYERS_DATA] F&O rotation checkpoint writer unavailable; restart resume is not durable');
-        }
+          }
+        });
       }
     }, 60_000);
     rotationTimer.unref?.();

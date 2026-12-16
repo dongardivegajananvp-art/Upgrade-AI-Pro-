@@ -64,3 +64,15 @@ test('scanner cursor advances only after durable attempt and fresh-tick checks, 
   const history = server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')", cursor);
   assert.ok(attempt >= 0 && durableGuard > attempt && tickGuard > durableGuard && cursor > tickGuard && history > cursor);
 });
+
+
+test('new NSE session clears prior-session durable coverage retry state before restoring its ledger', () => {
+  const sessionStart=server.indexOf('// A new official NSE session starts a new audit ledger');
+  const clearQueue=server.indexOf('fnoCoverageWriteRetryQueue.clear()',sessionStart);
+  const clearAttempts=server.indexOf('fnoCoverageWriteRetryAttempts.clear()',clearQueue);
+  const clearDeadlines=server.indexOf('fnoCoverageWriteRetryAt.clear()',clearAttempts);
+  const clearLedger=server.indexOf('fnoSymbolScanLedger.clear()',clearDeadlines);
+  const restore=server.indexOf('fnoScanCoverageStore.load({universe})',clearLedger);
+  assert.ok(sessionStart>=0 && clearQueue>sessionStart && clearAttempts>clearQueue && clearDeadlines>clearAttempts && clearLedger>clearDeadlines && restore>clearLedger,
+    'prior-session failed writes must not hold the new session scanner or be replayed into its store');
+});

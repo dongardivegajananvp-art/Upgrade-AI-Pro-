@@ -1,6 +1,9 @@
 export const SOCKET_SUBSCRIPTION_BATCH_SIZE = 1;
 // Critical/default single-symbol operations remain conservative; background F&O uses a bounded 20-symbol batch.
-export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 60_000;
+// FYERS returned 1015 when a second 5-symbol batch was sent 60s after the first.
+// Keep 30s of additional headroom while still filling the 20-symbol slice well
+// inside its 20-minute dwell window.
+export const SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS = 90_000;
 
 // Enforce a true global minimum gap between SDK control operations. Callers may
 // enqueue work from several independent paths; pacing only the queue tail is not enough.

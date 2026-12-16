@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
   getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
@@ -230,8 +231,8 @@ test('218-symbol scanner simulation models paced 5-symbol subscription batches a
   for(let minuteInSlice=0;minuteInSlice<dwellMinutes;minuteInSlice++){
    const now=base+minute*60000;
    const availableBatchCount=minuteInSlice<activationDelayMinutes?0:
-    Math.min(4,Math.floor((minuteInSlice-activationDelayMinutes)*60000/FNO_SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS)+1);
-   const subscribed=new Set(active.slice(0,availableBatchCount*5));
+    Math.min(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS,Math.floor((minuteInSlice-activationDelayMinutes)*60000/FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS)+1);
+   const subscribed=new Set(active.slice(0,availableBatchCount*SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE));
    const ticks=new Map([...subscribed].map(symbol=>[symbol,{
     symbol,price:100,receivedAt:now-1000,exchangeTime:(now-1000)/1000
    }]));

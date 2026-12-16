@@ -304,7 +304,7 @@ function startFnoStrategyScanner() {
     // No REST request is sent, and the Entry pipeline remains independently blocked by the cooldown.
     const restGate=getRestDiagnostics();
     const scannerCooldownFallback=Boolean(restGate.cooldownActive);
-    if (scannerCooldownFallback) {
+    if (restGate.cooldownActive) {
       fnoStrategyScanStats.status='FYERS_REST_COOLDOWN_CACHE_MODE';
       fnoStrategyScanStats.lastReason='REST cooldown active; scanning only stocks with a fresh WS tick and the immediately prior completed FYERS 5m candle';
     }

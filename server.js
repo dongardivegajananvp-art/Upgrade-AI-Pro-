@@ -464,6 +464,7 @@ function startFnoStrategyScanner() {
         console.info('[FYERS_SCANNER] REST dispatch wait:',JSON.stringify({
           symbol,source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER,
           blockers:dispatchGate.blockers,waitMs:dispatchGate.waitMs,
+          waitBreakdown:dispatchGate.waitBreakdown||null,
           at:new Date(dispatchWaitAt).toISOString()
         }));
       }

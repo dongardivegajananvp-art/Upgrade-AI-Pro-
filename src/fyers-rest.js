@@ -914,14 +914,16 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     queueAdmissionAllowed: Number(priority) === REST_PRIORITY.SCANNER && isFyersHistoryPath(path),
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
-    totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6)),
+    totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
+    fiveMinuteWindowWaitMs: getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, 6),
     backgroundWindowWaitMs: getRestDispatchBackgroundWindowWaitMs(recentUpstreamRequests, now, priority),
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
           getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 2),
           background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
         )
-      : 0
+      : 0,
+    entryFollowupReservationWaitMs: getActiveAutonomousEntryFollowupReservationWaitMs([...activeAutonomousEntryFollowupReservations.values()], now, priority)
   });
 }
 

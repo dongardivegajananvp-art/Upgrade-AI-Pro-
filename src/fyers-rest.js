@@ -2,7 +2,7 @@ import { runHistoryRequestOnce } from './history-request-flight.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
 import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const MIN_REST_GAP_MS = 12_000;
@@ -299,7 +299,7 @@ async function drainRestQueue() {
           sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
           cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
         })) return false;
-        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
+        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
         // Keep one shared rolling-minute slot available for Entry/official
         // option-chain verification. Background market-data work uses the other slot.
         const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.CHART
@@ -320,7 +320,7 @@ async function drainRestQueue() {
       });
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
-          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
+          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
           const nonReservedWait = Number(job.priority) < REST_PRIORITY.CHART
             ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
             : 0;
@@ -915,7 +915,7 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
     totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
-    fiveMinuteWindowWaitMs: getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, 6),
+    fiveMinuteWindowWaitMs: getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
     backgroundWindowWaitMs: getRestDispatchBackgroundWindowWaitMs(recentUpstreamRequests, now, priority),
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
@@ -988,7 +988,7 @@ export function getRestDiagnostics(now = Date.now()) {
     minGapMs: MIN_REST_GAP_MS,
     rollingWindowLimitPerMinute: 2,
     rollingWindowLimitPerFiveMinutes: 6,
-    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6),
+    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
     nonEntryRollingWindowLimitPerMinute: 1,
     entryReservedSlotsPerMinute: 1,
     backgroundRollingWindowLimitPerMinute: 1,

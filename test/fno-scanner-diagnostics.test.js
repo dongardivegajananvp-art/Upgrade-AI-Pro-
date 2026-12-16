@@ -39,4 +39,4 @@ test('retry dispatch reuses an already-consumed cursor slot and does not advance
   assert.match(server,/fnoStrategyScanRetrySlotConsumedSymbol=symbol/);
   assert.match(server,/if\(fnoStrategyScanRetrySlotConsumedSymbol===symbol\) fnoStrategyScanRetrySlotConsumedSymbol=null/);
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
-});;
+});

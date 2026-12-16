@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_ROTATION_TRANSITION_OPERATIONS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -20,18 +21,22 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
     assert.ok(iterations<=Math.ceil(universe.length/FNO_SOCKET_ROTATION_ADVANCE));
   }while(start!==0);
   assert.equal(visited.size,218);
+  assert.equal(buildFnoRotationSlice(universe,200,20).length,18,'final slice must not wrap and rescan the first two underlyings');
   assert.equal(iterations,11);
   assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),1);
 });
 
 test('full-pass estimate includes fixed slice dwell and paced control transitions', () => {
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 20 * 60 * 1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 27.5 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
   assert.equal(getFnoFullCycleMinutes(20, 2), 10);
   assert.equal(FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, 90_000);
-  assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 8);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 338);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 329);
+  assert.equal(FNO_TOP_GAINER_PIN_COUNT, 5);
+  assert.equal(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, 5);
+  assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 10);
+  assert.equal(FNO_ROTATION_ACTIVATION_DELAY_MS, 450_000);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 306);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 297);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
@@ -91,10 +96,10 @@ test('history-backed scanner uses one guarded REST background slot per minute',(
 });
 
 
-test('WebSocket holds each 20-symbol slice for twenty minutes at the one-REST-scan-per-minute cadence',()=>{
+test('WebSocket holds each 20-symbol slice for 27.5 minutes to allow slice and Top Gainer subscription activation plus one scan per symbol',()=>{
   assert.equal(FNO_SCAN_PER_SLICE,1);
   assert.equal(FNO_SOCKET_ROTATION_ADVANCE,20);
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,20*60*1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
   const visited=new Set();
   let start=0,rotations=0;
   do{
@@ -129,7 +134,7 @@ test('scanner picks the oldest fresh symbol and skips stale active ticks without
   assert.equal(getNextFreshFnoScanSymbol([symbols[1]],ticks,ledger,now),null);
 });
 
-test('twenty-symbol socket rotation covers the 218-symbol universe in eleven twenty-minute slices',()=>{
+test('socket rotation covers 218 underlyings in ten 28-minute full slices plus one 18-symbol final slice',()=>{
   const total=218, advance=FNO_SOCKET_ROTATION_ADVANCE, visited=new Set();
   let start=0, rotations=0;
   do {
@@ -140,6 +145,8 @@ test('twenty-symbol socket rotation covers the 218-symbol universe in eleven twe
     rotations++;
   } while(start!==0);
   assert.equal(visited.size,218);
+  assert.equal(buildFnoRotationSlice(universe,200,20).length,18);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
   assert.equal(rotations,11);
 });
 
@@ -211,43 +218,48 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol scanner simulation uses only subscribed fresh ticks, respects 60-second pacing and completes without triggering REST cooldown',()=>{
+test('218-symbol scanner simulation models five paced unsubscribe batches and completes all 20 scans before rotation',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
- let rotation=0,minute=0,minutesInSlice=0,lastRequestAt=null,requestCount=0,rotationTransitionMinutes=0;
+ let rotation=0,minute=0,lastRequestAt=null,requestCount=0,rotationActivationMinutes=0;
  const base=Date.parse('2026-11-30T03:45:00Z');
- while(successful.size<total&&minute<360){
+ const sliceCount=Math.ceil(total/FNO_SOCKET_ROTATION_ADVANCE);
+ for(let sliceIndex=0;sliceIndex<sliceCount;sliceIndex++){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
+  const scannedThisSlice=new Set();
   const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
   const expectedCandidates=[...inSliceGainers,...active.filter(symbol=>!stableTop5.includes(symbol))];
   assert.deepEqual(candidates,expectedCandidates,'only active rotating symbols receive history slots; in-slice Top Gainers lead');
-  for(let slot=0;slot<FNO_SCAN_PER_SLICE;slot++){
-   const now=base+minute*60000+slot*60000;
-   // Only symbols in the currently subscribed slice and pinned Top-5 have ticks.
-   const subscribed=new Set([...active,...stableTop5]);
+  const activationDelayMinutes=sliceIndex===0?0:Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS/60000);
+  const dwellMinutes=sliceIndex===sliceCount-1?activationDelayMinutes+active.length:Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS/60000);
+  for(let minuteInSlice=0;minuteInSlice<dwellMinutes;minuteInSlice++){
+   const now=base+minute*60000;
+   const availableBatchCount=minuteInSlice<activationDelayMinutes?0:
+    Math.min(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS,Math.floor((minuteInSlice-activationDelayMinutes)*60000/FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS)+1);
+   const subscribed=new Set(active.slice(0,availableBatchCount*SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE));
    const ticks=new Map([...subscribed].map(symbol=>[symbol,{
     symbol,price:100,receivedAt:now-1000,exchangeTime:(now-1000)/1000
    }]));
-   const symbol=getNextFreshFnoScanSymbol(candidates,ticks,ledger,now);
-   if(!symbol)break;
-   if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 60 seconds apart');
-   lastRequestAt=now;requestCount++;
-   successful.add(symbol);
-   ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
+   const remainingCandidates=candidates.filter(candidate=>!scannedThisSlice.has(candidate));
+   const symbol=getNextFreshFnoScanSymbol(remainingCandidates,ticks,ledger,now);
+   if(symbol){
+    if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 60 seconds apart');
+    lastRequestAt=now;requestCount++;
+    successful.add(symbol);scannedThisSlice.add(symbol);
+    ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
+   }
+   minute++;
   }
-  minute++;minutesInSlice++;
-  if(minutesInSlice>=20&&successful.size<total){
+  if(sliceIndex<sliceCount-1){
    rotation=getNextFnoRotationIndex(total,rotation,FNO_SOCKET_ROTATION_ADVANCE);
-   minutesInSlice=0;
-   minute+=12;
-   rotationTransitionMinutes+=12;
+   rotationActivationMinutes+=activationDelayMinutes||Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS/60000);
   }
  }
  assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
  assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
- assert.equal(rotationTransitionMinutes,120,'ten inter-slice rotations require eight 90-second control operations each');
- assert.equal(minute,338,'218 history scans plus 120 rotation-control minutes require 338 ideal minutes');
+ assert.equal(rotationActivationMinutes,80,'ten rotations each wait eight whole minutes for the first new subscription batch after five unsubscribe batches');
+ assert.equal(minute,306,'ten 28-minute full slices plus the final 26-minute slice require 306 ideal minutes');
 });
 
 test('scanner and rolling leaderboard reject exchange-age above ten seconds even when receipt age and transport delay pass',()=>{

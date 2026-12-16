@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
 import { isFreshFnoTick, selectFyersExchangeTime } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
+import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_TOP_GAINER_PIN_COUNT, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
 import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
@@ -19,9 +19,10 @@ const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
 // across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
 // paper-position option feeds. NSE-only: no index subscriptions are allocated.
 const MAX_UNDERLYING_SLOTS = 20;
-// History-backed strategy checks use one guarded REST slot per minute. Hold the
-// 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
-// a fresh tick and one history scan before the next slice replaces it.
+// History-backed strategy checks use one guarded REST slot per minute. A rotation
+// may replace 20 slice symbols plus 5 pinned gainers: five paced unsubscribe batches
+// delay the first new subscribe batch by 7.5 minutes; a 28-minute dwell leaves
+// twenty minutes for all history scans while the remaining subscribe batches arrive.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
 const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;
 const SOCKET_CONNECT_ATTEMPT_TIMEOUT_MS = 20_000;
@@ -711,7 +712,7 @@ function applyFnoRotation(advance = false) {
   if (canSyncSocketSubscriptions()) {
     try {
       const leaderboard=buildRollingFnoLeaderboard({universe,ticks,now:Date.now(),slotCount:MAX_UNDERLYING_SLOTS,rotationIntervalMs:ROTATION_INTERVAL_MS,limit:5});
-      const nextPinned=getFreshTopGainerSymbols(leaderboard,5);
+      const nextPinned=getFreshTopGainerSymbols(leaderboard,FNO_TOP_GAINER_PIN_COUNT);
       // Pin only currently fresh leaders. Older observations remain visible in
       // coverage diagnostics but must not hold scarce socket slots or delay
       // replacement by newly moving symbols.

@@ -1,4 +1,5 @@
 import { isFreshFnoTick } from './fno-scan-gate.js';
+import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 
 // Rolling market-wide F&O observation ranking for FYERS Standard's shared 100-symbol cap.
 // This is deliberately NOT a simultaneous live scan and never creates actionable signals.
@@ -9,31 +10,30 @@ import { isFreshFnoTick } from './fno-scan-gate.js';
 export const FNO_SCAN_PER_SLICE = 1;
 // Advance the live socket window by 20 F&O symbols at each rotation.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
-// Hold each 20-symbol live slice for 20 minutes: one history-backed scan per
-// minute covers the slice without racing the scanner cursor.
-export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
+export const FNO_TOP_GAINER_PIN_COUNT = 5;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// Each non-final socket slice remains active for its fixed 20-minute rotation
-// window. Moving between slices requires four 5-symbol unsubscribe batches and four
-// 5-symbol subscribe batches. Each SDK control operation uses the same 90s
-// global pacing interval; the full-cycle estimate includes all eight operations.
+// A rotation can replace twenty slice symbols plus five pinned Top Gainers.
+// At five symbols per batch, five unsubscribe batches precede the first new
+// subscribe batch; at 90s per operation, new-slice ticks begin after 7.5 minutes.
 export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
-export const FNO_ROTATION_TRANSITION_OPERATIONS = 8;
+export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PIN_COUNT) / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
+export const FNO_ROTATION_TRANSITION_OPERATIONS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * 2;
+export const FNO_ROTATION_ACTIVATION_DELAY_MS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS;
+// 7.5-minute worst-case subscription activation plus twenty one-per-minute scans.
+export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS + (FNO_SOCKET_ROTATION_ADVANCE / FNO_SCAN_PER_SLICE) * 60_000;
+
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
   if (!total) return null;
   const slices = Math.ceil(total / FNO_SOCKET_ROTATION_ADVANCE);
-  const completedSlicesBeforeFinal = Math.max(0, slices - 1);
-  const finalSliceSize = total - completedSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
-  const fullSliceMinutes = Math.max(
-    Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / rate),
-    Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60000)
-  );
-  const scanMinutes = completedSlicesBeforeFinal * fullSliceMinutes + Math.ceil(finalSliceSize / rate);
-  const rotationTransitionMinutes = Math.ceil(completedSlicesBeforeFinal * FNO_ROTATION_TRANSITION_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS / 60000);
-  return scanMinutes + rotationTransitionMinutes;
+  if (slices === 1) return Math.ceil(total / rate);
+  const fullSlicesBeforeFinal = slices - 1;
+  const finalSliceSize = total - fullSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
+  const fullSliceMinutes = Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60_000);
+  const finalSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) + Math.ceil(finalSliceSize / rate);
+  return fullSlicesBeforeFinal * fullSliceMinutes + finalSliceMinutes;
 }
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0, 10);
@@ -89,12 +89,11 @@ export function buildFnoRotationSlice(universe = [], startIndex = 0, slotCount =
   if(!symbols.length)return [];
   const count=Math.min(Math.max(1,Math.floor(Number(slotCount)||20)),symbols.length);
   const start=((Math.floor(Number(startIndex)||0)%symbols.length)+symbols.length)%symbols.length;
-  const slice=[];
-  for(let i=0;i<count;i++)slice.push(symbols[(start+i)%symbols.length]);
-  // Keep the market-wide rotation deterministic. The selected underlying is
-  // subscribed separately by the socket manager and must not replace a rotating
-  // symbol, otherwise each UI selection churns up to 20 subscriptions.
-  return slice;
+  // The final slice may be smaller than the slot cap (e.g. 18 of 218).
+  // Do not wrap it to the start of the universe: that duplicates history scans
+  // for the first two symbols and wastes two guarded REST slots per full pass.
+  // Keep the selected underlying separate; it must not replace a rotating symbol.
+  return symbols.slice(start,start+count);
 }
 
 export function getFreshTopGainerSymbols(leaderboard = {}, limit = 5) {

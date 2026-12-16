@@ -1519,6 +1519,11 @@ function ensureFyersMarketStarted() {
       // A new official NSE session starts a new audit ledger; yesterday's scan
       // results must never appear as today's coverage. Restore only this exact
       // session and exact official universe before starting the scanner.
+      // Failed writes belong to the prior session-scoped store and must not
+      // block the new session's scanner after its ledger/store are replaced.
+      fnoCoverageWriteRetryQueue.clear();
+      fnoCoverageWriteRetryAttempts.clear();
+      fnoCoverageWriteRetryAt.clear();
       fnoSymbolScanLedger.clear();
       const scanCoverageConfig=createFnoScanCoverageStoreFromEnv(process.env,{sessionDate:date});
       fnoScanCoverageStore=scanCoverageConfig.store;

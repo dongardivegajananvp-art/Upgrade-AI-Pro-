@@ -11,6 +11,13 @@ test('server restores the current-session F&O rotation checkpoint before publish
   assert.ok(publish > load, 'checkpoint must load before socket universe is published');
   assert.ok(scannerStart > publish, 'scanner must start only after restored slice is installed');
   assert.match(server, /sessionDate:date/);
+  assert.match(server, /rotationIndex:rotationCheckpoint\\.rotationIndex/);
+  assert.doesNotMatch(server, /lastRotationAt:rotationCheckpoint\\.lastRotationAt/);
+  assert.match(server, /onRotationChange:rotationStoreConfig\\.store/);
+  const socket = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const socketConnect = socket.slice(socket.indexOf("socket.on('connect'"), socket.indexOf("socket.on('message'"));
+  assert.match(socketConnect, /lastRotationAt = socketConnectedAt/);
+  assert.match(socket, /lastRotationAt = Date\\.now\\(\\)/);
   assert.match(server, /onRotationChange:rotationStoreConfig\.store/);
 });
 

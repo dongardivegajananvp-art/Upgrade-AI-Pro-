@@ -2,7 +2,7 @@ import { runHistoryRequestOnce } from './history-request-flight.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
 import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 // Production received Cloudflare 1015 after two sequential calls 12 seconds apart.
@@ -238,8 +238,13 @@ async function drainRestQueue() {
         break;
       }
       restQueue.splice(0, restQueue.length, ...sortRestQueue(restQueue));
-      const delay = getRestWaitMs(Date.now(), nextRequestAt);
-      if (delay) await restQueueWakeSignal.wait(delay);
+      await waitForRestPacingWindow({
+        nextRequestAt,
+        now:Date.now,
+        wait:ms=>restQueueWakeSignal.wait(ms),
+        hasPending:()=>restQueue.length>0,
+        onWake:()=>expireQueuedRestJobs()
+      });
       expireQueuedRestJobs();
       if (!restQueue.length) break;
       if (isRestCooldownActive(Date.now(), cooldownUntil)) {

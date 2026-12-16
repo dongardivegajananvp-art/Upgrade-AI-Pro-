@@ -40,3 +40,13 @@ test('retry dispatch reuses an already-consumed cursor slot and does not advance
   assert.match(server,/fnoStrategyScanConsumedSlotKeys\.delete\(cursorSlotKey\)/);
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
 });
+
+test('scanner passes cached verified 15-minute history into the ten-strategy detector', () => {
+  const start=server.indexOf('const cachedResearchHistories=getCachedResearchHistories();');
+  const end=server.indexOf('fnoStrategyScanStats.scannedCount++;',start);
+  assert.ok(start>=0&&end>start);
+  const block=server.slice(start,end);
+  assert.match(block,/const cachedFifteenMinute=cachedResearchHistories\.fifteenMinute\.get\(symbol\)/);
+  assert.match(block,/fifteenMinuteCandles:cachedFifteenMinute\?\.candles\|\|\[\]/);
+  assert.match(block,/detectNineStrategySetup\(/);
+});

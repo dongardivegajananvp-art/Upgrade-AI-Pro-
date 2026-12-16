@@ -3,33 +3,20 @@ import assert from 'node:assert/strict';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, buildFnoScanCandidates, getNextFreshFnoScanSymbol, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex, getFnoSliceScanSymbols, isRetryableFnoScanError } from '../src/rolling-fno-scanner.js';
 const now = Date.parse('2026-11-19T06:00:00Z');
 const sec = Date.parse('2026-11-19T05:59:55Z') / 1000;
-
 test('fresh Top-5 gainers outside the active slice are prioritized without removing rotation coverage', () => {
   const active=['NSE:ACTIVE-A-EQ','NSE:ACTIVE-B-EQ','NSE:ACTIVE-C-EQ'];
   const gainers=['NSE:OFFSLICE-A-EQ','NSE:ACTIVE-B-EQ','NSE:OFFSLICE-B-EQ'];
   const candidates=buildFnoScanCandidates(active,gainers);
-  assert.deepEqual(candidates,[
-    'NSE:OFFSLICE-A-EQ','NSE:ACTIVE-B-EQ','NSE:OFFSLICE-B-EQ',
-    'NSE:ACTIVE-A-EQ','NSE:ACTIVE-C-EQ'
-  ]);
+  assert.deepEqual(candidates,['NSE:OFFSLICE-A-EQ','NSE:ACTIVE-B-EQ','NSE:OFFSLICE-B-EQ','NSE:ACTIVE-A-EQ','NSE:ACTIVE-C-EQ']);
   assert.deepEqual(active.filter(symbol=>candidates.includes(symbol)),active);
 });
-
 test('pending retry remains first, followed by Top-5 priority and all rotating symbols', () => {
-  assert.deepEqual(
-    buildFnoScanCandidates(['NSE:ROTATING-EQ'],['NSE:GAINER-EQ'],['NSE:RETRY-EQ']),
-    ['NSE:RETRY-EQ','NSE:GAINER-EQ','NSE:ROTATING-EQ']
-  );
+  assert.deepEqual(buildFnoScanCandidates(['NSE:ROTATING-EQ'],['NSE:GAINER-EQ'],['NSE:RETRY-EQ']),['NSE:RETRY-EQ','NSE:GAINER-EQ','NSE:ROTATING-EQ']);
 });
-
 test('off-slice Top-5 symbol is selected before the rotating-slice candidate', () => {
-  const active=['NSE:ACTIVE-EQ'];
-  const gainers=['NSE:OFFSLICE-EQ'];
-  const candidates=buildFnoScanCandidates(active,gainers);
-  const ticks=new Map(candidates.map(symbol=>[symbol,{
-    symbol,price:100,exchangeTime:sec,receivedAt:now-5000
-  }]));
-  assert.equal(getNextFreshFnoScanSymbol(candidates,ticks,new Map(),now),gainers[0]);
+  const candidates=buildFnoScanCandidates(['NSE:ACTIVE-EQ'],['NSE:OFFSLICE-EQ']);
+  const ticks=new Map(candidates.map(symbol=>[symbol,{symbol,price:100,exchangeTime:sec,receivedAt:now-5000}]));
+  assert.equal(getNextFreshFnoScanSymbol(candidates,ticks,new Map(),now),'NSE:OFFSLICE-EQ');
 });
 
 test('ranks rolling observations across all symbols and exposes partial coverage', () => {

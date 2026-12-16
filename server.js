@@ -24,7 +24,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -181,8 +181,8 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
-let fnoTopGainerPriorityRunCount = 0;
-const FNO_TOP_GAINER_PRIORITY_MAX_CONSECUTIVE_SCANS = 5;
+// Start with one priority token; thereafter reserve one Top-5 scan per five dispatched scans.
+let fnoScansSinceTopGainerPriority = FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1;
 const fnoStrategyScanConsumedSlotKeys = new Set();
 let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
@@ -437,7 +437,8 @@ function startFnoStrategyScanner() {
     const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const retryCandidate=retryPendingActive;
     const canUseTopGainerPriority=prioritySymbol &&
-      (fnoTopGainerPriorityRunCount<FNO_TOP_GAINER_PRIORITY_MAX_CONSECUTIVE_SCANS || !normalSymbol);
+      (fnoScansSinceTopGainerPriority>=FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1 ||
+        !normalSymbol || prioritySymbol===normalSymbol);
     const symbol=retryCandidate ? fnoStrategyScanRetrySymbol :
       canUseTopGainerPriority ? prioritySymbol : normalSymbol;
     if(!symbol) {
@@ -535,8 +536,10 @@ function startFnoStrategyScanner() {
         if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
         fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
       }
-      if(freshTopGainers.includes(symbol)) fnoTopGainerPriorityRunCount++;
-      else if(!retryCandidate) fnoTopGainerPriorityRunCount=0;
+      if(freshTopGainers.includes(symbol)) fnoScansSinceTopGainerPriority=0;
+      else fnoScansSinceTopGainerPriority=Math.min(
+        FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1,fnoScansSinceTopGainerPriority+1
+      );
       const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol);
       if (scannerCooldownFallback) {
         const cacheGate=getCooldownCachedScanReadiness({history:cachedBeforeScan,tick:scanTick,now:Date.now()});

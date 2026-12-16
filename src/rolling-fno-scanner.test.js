@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -27,7 +27,8 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
 });
 
 test('full-pass estimate includes fixed slice dwell and paced control transitions', () => {
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 27.5 * 60 * 1000);
+  assert.equal(FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS,5);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS, 32.5 * 60 * 1000);
   assert.equal(getFnoFullCycleMinutes(20, 1), 20);
   assert.equal(getFnoFullCycleMinutes(20, 2), 10);
   assert.equal(FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, 90_000);
@@ -35,8 +36,8 @@ test('full-pass estimate includes fixed slice dwell and paced control transition
   assert.equal(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, 5);
   assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 10);
   assert.equal(FNO_ROTATION_ACTIVATION_DELAY_MS, 450_000);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 306);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 297);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 361);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 230);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 
@@ -99,7 +100,7 @@ test('history-backed scanner uses one guarded REST background slot per minute',(
 test('WebSocket holds each 20-symbol slice for 27.5 minutes to allow slice and Top Gainer subscription activation plus one scan per symbol',()=>{
   assert.equal(FNO_SCAN_PER_SLICE,1);
   assert.equal(FNO_SOCKET_ROTATION_ADVANCE,20);
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,32.5*60*1000);
   const visited=new Set();
   let start=0,rotations=0;
   do{
@@ -146,7 +147,7 @@ test('socket rotation covers 218 underlyings in ten 28-minute full slices plus o
   } while(start!==0);
   assert.equal(visited.size,218);
   assert.equal(buildFnoRotationSlice(universe,200,20).length,18);
-  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,32.5*60*1000);
   assert.equal(rotations,11);
 });
 
@@ -194,23 +195,22 @@ test('scanner cursor resets when active slice membership changes without a rotat
 });
 
 
-test('off-slice pinned Top-5 observations cannot consume rotating history-scan slots',()=>{
+test('off-slice Top-5 gainers are prioritized while every rotating symbol remains queued',()=>{
  const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
  const rows=buildFnoScanCandidates(active,['NSE:G1-EQ','NSE:G2-EQ','NSE:A-EQ']);
- assert.deepEqual(rows,['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ']);
- assert.ok(!rows.includes('NSE:G1-EQ'));
- assert.ok(!rows.includes('NSE:G2-EQ'));
+ assert.deepEqual(rows,['NSE:G1-EQ','NSE:G2-EQ','NSE:A-EQ','NSE:B-EQ','NSE:C-EQ']);
+ assert.deepEqual(active.filter(symbol=>rows.includes(symbol)),active);
 });
-test('fresh Top-5 gainers are prioritized only when they belong to the active rotation slice',()=>{
+test('fresh Top-5 gainers are prioritized ahead of the active slice, with duplicates removed',()=>{
  const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
- assert.deepEqual(buildFnoScanCandidates(active,['NSE:C-EQ','NSE:G1-EQ']),['NSE:C-EQ','NSE:A-EQ','NSE:B-EQ']);
+ assert.deepEqual(buildFnoScanCandidates(active,['NSE:C-EQ','NSE:G1-EQ']),['NSE:C-EQ','NSE:G1-EQ','NSE:A-EQ','NSE:B-EQ']);
 });
-test('stale rotating symbols cannot be replaced by fresh off-slice Top Gainers',()=>{
+test('fresh off-slice Top-5 tick can be selected even when active rotation ticks are stale',()=>{
  const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ'];
  const candidates=buildFnoScanCandidates(active,['NSE:G1-EQ']);
  const now=Date.parse('2026-12-02T08:30:00Z');
- const ticks=new Map([['NSE:G1-EQ',{price:100,receivedAt:now,exchangeTime:now/1000}]]);
- assert.equal(getNextFreshFnoScanSymbol(candidates,ticks,new Map(),now),null);
+ const ticks=new Map([['NSE:G1-EQ',{symbol:'NSE:G1-EQ',price:100,receivedAt:now,exchangeTime:now/1000}]]);
+ assert.equal(getNextFreshFnoScanSymbol(candidates,ticks,new Map(),now),'NSE:G1-EQ');
 });
 test('stale tick after history wait is retryable while malformed history is not',()=>{
  assert.equal(isRetryableFnoScanError('Fresh FYERS underlying tick became stale after history wait; scan result discarded'),true);
@@ -218,36 +218,39 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol scanner simulation models five paced unsubscribe batches and completes all 20 scans before rotation',()=>{
+test('218-symbol hybrid scanner preserves all rotation scans with one Top-5 slot per five history requests',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
  let rotation=0,minute=0,lastRequestAt=null,requestCount=0,rotationActivationMinutes=0;
+ let scansSinceTopGainerPriority=FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1;
  const base=Date.parse('2026-11-30T03:45:00Z');
  const sliceCount=Math.ceil(total/FNO_SOCKET_ROTATION_ADVANCE);
  for(let sliceIndex=0;sliceIndex<sliceCount;sliceIndex++){
   const active=buildFnoRotationSlice(universe,rotation,20);
+  const priorityCandidates=stableTop5.filter(symbol=>!active.includes(symbol));
   const candidates=buildFnoScanCandidates(active,stableTop5);
+  assert.deepEqual(candidates,[...new Set([...stableTop5,...active])],'Top-5 leads while all active rotation names remain queued');
   const scannedThisSlice=new Set();
-  const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
-  const expectedCandidates=[...inSliceGainers,...active.filter(symbol=>!stableTop5.includes(symbol))];
-  assert.deepEqual(candidates,expectedCandidates,'only active rotating symbols receive history slots; in-slice Top Gainers lead');
   const activationDelayMinutes=sliceIndex===0?0:Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS/60000);
   const dwellMinutes=sliceIndex===sliceCount-1?activationDelayMinutes+active.length:Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS/60000);
   for(let minuteInSlice=0;minuteInSlice<dwellMinutes;minuteInSlice++){
    const now=base+minute*60000;
    const availableBatchCount=minuteInSlice<activationDelayMinutes?0:
     Math.min(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS,Math.floor((minuteInSlice-activationDelayMinutes)*60000/FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS)+1);
-   const subscribed=new Set(active.slice(0,availableBatchCount*SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE));
-   const ticks=new Map([...subscribed].map(symbol=>[symbol,{
-    symbol,price:100,receivedAt:now-1000,exchangeTime:(now-1000)/1000
-   }]));
-   const remainingCandidates=candidates.filter(candidate=>!scannedThisSlice.has(candidate));
-   const symbol=getNextFreshFnoScanSymbol(remainingCandidates,ticks,ledger,now);
+   const subscribed=new Set([...active.slice(0,availableBatchCount*SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE),...stableTop5]);
+   const ticks=new Map([...subscribed].map(symbol=>[symbol,{symbol,price:100,receivedAt:now-1000,exchangeTime:(now-1000)/1000}]));
+   const remainingPriority=priorityCandidates.filter(symbol=>!scannedThisSlice.has(symbol));
+   const remainingRotation=active.filter(symbol=>!scannedThisSlice.has(symbol));
+   const prioritySymbol=getNextFreshFnoScanSymbol(remainingPriority,ticks,ledger,now);
+   const rotationSymbol=getNextFreshFnoScanSymbol(remainingRotation,ticks,ledger,now);
+   const canUsePriority=prioritySymbol&&(scansSinceTopGainerPriority>=FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1||!rotationSymbol||prioritySymbol===rotationSymbol);
+   const symbol=canUsePriority?prioritySymbol:rotationSymbol;
    if(symbol){
     if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 60 seconds apart');
-    lastRequestAt=now;requestCount++;
-    successful.add(symbol);scannedThisSlice.add(symbol);
+    lastRequestAt=now;requestCount++;successful.add(symbol);scannedThisSlice.add(symbol);
     ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
+    if(stableTop5.includes(symbol))scansSinceTopGainerPriority=0;
+    else scansSinceTopGainerPriority=Math.min(FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1,scansSinceTopGainerPriority+1);
    }
    minute++;
   }
@@ -256,12 +259,11 @@ test('218-symbol scanner simulation models five paced unsubscribe batches and co
    rotationActivationMinutes+=activationDelayMinutes||Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS/60000);
   }
  }
- assert.equal(successful.size,218,'only successful completed history scans count toward coverage');
- assert.equal(requestCount,218,'each universe symbol receives one history scan in the initial pass');
- assert.equal(rotationActivationMinutes,80,'ten rotations each wait eight whole minutes for the first new subscription batch after five unsubscribe batches');
- assert.equal(minute,306,'ten 28-minute full slices plus the final 26-minute slice require 306 ideal minutes');
+ assert.equal(successful.size,218,'all 218 symbols receive a successful history scan');
+ assert.equal(requestCount,268,'ten full slices use five off-slice Top-5 slots each, then the final 18-symbol slice');
+ assert.equal(rotationActivationMinutes,80,'ten rotations each wait eight whole minutes for the first new subscription batch');
+ assert.equal(minute,356,'hybrid ideal pass includes priority slots and paced rotation transitions');
 });
-
 test('scanner and rolling leaderboard reject exchange-age above ten seconds even when receipt age and transport delay pass',()=>{
   const now=Date.parse('2026-12-02T08:30:00Z');
   const symbol='NSE:EXCHANGE-OLD-EQ';

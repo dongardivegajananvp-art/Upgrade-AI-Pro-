@@ -215,7 +215,7 @@ export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
 }
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');
- return /queued request expired|queue capacity|queue is full|cooldown active|recovery probe required|429|1015|tick became stale|fresh .* tick is required after history wait|fresh .* tick is required; history request skipped/i.test(message);
+ return /queued request expired|queue capacity|queue is full|cooldown active|cooldown cached-candle fallback BLOCKED|recovery probe required|429|1015|tick became stale|fresh .* tick is required after history wait|fresh .* tick is required; history request skipped/i.test(message);
 }
 
 // Recover the active-slice cursor from durable completed records after a process

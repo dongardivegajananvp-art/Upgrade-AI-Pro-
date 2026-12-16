@@ -20,4 +20,8 @@ test('socket persists only a successfully applied rotation and exposes its check
   assert.match(socket, /const rotationAdvanced=advance && rotationIndex!==previousRotationIndex/);
   assert.match(socket, /rotationCheckpointWriter\(checkpoint\)/);
   assert.match(socket, /lastRotationAt,\s*rotationIntervalMs/);
+  assert.match(socket, /rotationCheckpointRetry\.mark\(checkpoint\)/);
+  assert.match(socket, /rotationCheckpointRetry\.flush\(\)/);
+  assert.match(socket, /rotation checkpoint save pending retry/);
+  assert.match(socket, /createRetryingFnoRotationCheckpointWriter/);
 });

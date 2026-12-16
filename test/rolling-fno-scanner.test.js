@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getNextFreshFnoScanSymbol, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex, getFnoSliceScanSymbols } from '../src/rolling-fno-scanner.js';
+import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getNextFreshFnoScanSymbol, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex, getFnoSliceScanSymbols, isRetryableFnoScanError } from '../src/rolling-fno-scanner.js';
 const now = Date.parse('2026-11-19T06:00:00Z');
 const sec = Date.parse('2026-11-19T05:59:55Z') / 1000;
 test('ranks rolling observations across all symbols and exposes partial coverage', () => {
@@ -115,4 +115,11 @@ test('deterministic 218-symbol rotation reconciles every underlying without miss
     [],
     'all 218 official universe symbols must receive at least one history scan'
   );
+});
+
+
+test('missing cached candles during REST cooldown remain retryable after provider recovery', () => {
+  assert.equal(isRetryableFnoScanError('FYERS REST cooldown cached-candle fallback BLOCKED: No same-session actionable FYERS 5-minute cache is available'),true);
+  assert.equal(isRetryableFnoScanError('FYERS REST cooldown active; scanner safely paused'),true);
+  assert.equal(isRetryableFnoScanError('Invalid official option contract'),false);
 });

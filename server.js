@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assessFeed } from './src/safety.js';
 import { isFreshFnoTick } from './src/fno-scan-gate.js';
+import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallback.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
@@ -278,7 +279,7 @@ function startFnoStrategyScanner() {
       finally { fnoStrategyScanBusy=false; fnoStrategyScanStats.workStartedAt=null; }
       return;
     }
-    if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
+    if (Date.now() < fnoStrategyScanRetryAt && !getRestDiagnostics().cooldownActive) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (isNseSignalWindow(Date.now())) {
       const socketState=getMarketData().socketStatus;
       if (!['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketState)) {
@@ -299,12 +300,13 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
       return;
     }
-    // Do not consume warmup retry attempts or advance scans during FYERS's 429 cooldown.
+    // During a provider cooldown, continue only from same-session verified 5m cache + fresh per-stock WS ticks.
+    // No REST request is sent, and the Entry pipeline remains independently blocked by the cooldown.
     const restGate=getRestDiagnostics();
+    const scannerCooldownFallback=Boolean(restGate.cooldownActive);
     if (restGate.cooldownActive) {
-      fnoStrategyScanStats.status='FYERS_REST_COOLDOWN_WAIT';
-      fnoStrategyScanStats.lastReason='FYERS REST provider cooldown is active; scanner safely paused';
-      return;
+      fnoStrategyScanStats.status='FYERS_REST_COOLDOWN_CACHE_MODE';
+      fnoStrategyScanStats.lastReason='REST cooldown active; scanning only stocks with a fresh WS tick and the immediately prior completed FYERS 5m candle';
     }
     // Do not short-circuit on recoveryProbeRequired here. The exact fresh
     // stock-history dispatch below performs the stricter source + Upstash +
@@ -339,7 +341,7 @@ function startFnoStrategyScanner() {
     // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(fnoStrategyScanRetrySymbol && scanCandidates.includes(fnoStrategyScanRetrySymbol) &&
       isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
-    const shouldWarmup=!retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
+    const shouldWarmup=!scannerCooldownFallback && !retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
     if (shouldWarmup) {
       const warmupSymbol=fnoResearchWarmupQueue.take();
       fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
@@ -462,7 +464,9 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Fresh FYERS underlying/futures tick is required; history request not queued';
       return;
     }
-    const dispatchGate=getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history',Date.now(),'fno-scanner-5m');
+    const dispatchGate=scannerCooldownFallback
+      ? {ready:true,blockers:[],waitMs:0}
+      : getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history',Date.now(),'fno-scanner-5m');
     if(!dispatchGate.ready) {
       fnoStrategyScanRetrySymbol=symbol;
       fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
@@ -516,7 +520,14 @@ function startFnoStrategyScanner() {
       // already-dispatched request reuses its original slot.
       if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
       fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
-      const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
+      const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol);
+      if (scannerCooldownFallback) {
+        const cacheGate=getCooldownCachedScanReadiness({history:cachedBeforeScan,tick:scanTick,now:Date.now()});
+        if (!cacheGate.ok) throw new Error('FYERS REST cooldown cached-candle fallback BLOCKED: '+cacheGate.reason);
+      }
+      const history=scannerCooldownFallback
+        ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
+        : await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
       fnoStrategyScanStats.sliceScannedCount++;
       if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
       // REST queue waits can span multiple ticks. Re-read both the feed tick and
@@ -525,6 +536,10 @@ function startFnoStrategyScanner() {
       scanTick=latest.ticks.get(symbol)||null;
       if(!isFreshFnoTick(scanTick,Date.now())) {
         throw new Error('Fresh FYERS underlying/futures tick is required after history wait; scan result discarded');
+      }
+      if (scannerCooldownFallback) {
+        const cacheGate=getCooldownCachedScanReadiness({history,tick:scanTick,now:Date.now()});
+        if (!cacheGate.ok) throw new Error('FYERS REST cooldown cached-candle fallback BLOCKED after tick recheck: '+cacheGate.reason);
       }
       const websocketObservation=latest.websocketCandles?.get(symbol)||null;
       const tick=scanTick;
@@ -555,7 +570,8 @@ function startFnoStrategyScanner() {
         tickFresh:Boolean(tick&&tickAgeMs>=0&&tickAgeMs<=10000&&Date.now()/1000-Number(tick.exchangeTime)>=-3&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000>=0&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000<=5000),
         tickExchangeTime:tick?.exchangeTime||null,tickReceivedAt:tick?.receivedAt||null,
         candleCount:history.candles.length,lastCompletedCandleTime:history.candles.at(-1)?.time||null,
-        source:history.source||'FYERS_HISTORY',strategyLedger:research.strategyLedger||[],
+        source:scannerCooldownFallback?'FYERS_VERIFIED_CACHED_5M_COOLDOWN_FALLBACK':history.source||'FYERS_HISTORY',
+        cacheFallback:Boolean(scannerCooldownFallback),strategyLedger:research.strategyLedger||[],
         websocketObservation:{status:websocketObservation?.status||'NO_OBSERVATIONS',completedCount:websocketObservation?.completedCandles?.length||0,contiguousCompletedCount:websocketObservation?.contiguousCompletedCount||0,volumeVerified:Boolean(websocketObservation?.volumeVerified),actionable:Boolean(websocketObservation?.actionable)}
       });
       // Fetch 15m context only when verified 5m structure shows an EMA20

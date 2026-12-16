@@ -23,3 +23,14 @@ export function shouldLogFnoScannerHeartbeat(lastLoggedAt,lastLoggedStatus,statu
     !Number.isFinite(last) || last<=0 ||
     Number(now)-last>=FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS;
 }
+
+// Distinguish a live one-second timer from async scanner work that has not settled.
+export function getScannerWorkDiagnostics({ busy = false, startedAt = null, now = Date.now() } = {}) {
+  const started = Date.parse(startedAt || '');
+  const inFlight = busy === true && Number.isFinite(started);
+  return {
+    workInFlight: inFlight,
+    workStartedAt: inFlight ? new Date(started).toISOString() : null,
+    workAgeMs: inFlight ? Math.max(0, Number(now) - started) : 0
+  };
+}

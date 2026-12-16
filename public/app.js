@@ -116,7 +116,7 @@ function showEntryAlertNotification(row) {
   const body=underlying+' · '+String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
   const options={body,tag:'upgrade-ai-entry-'+String(row.id),renotify:false,icon:'/icon-192.svg',badge:'/icon-192.svg',vibrate:[250,120,250,120,450],data:{url:'/'}};
   if('serviceWorker' in navigator) {
-    void navigator.serviceWorker.ready.then(registration=>registration.showNotification('UPGRADE AI PRO · ENTRY CONFIRMED',options)).catch(()=>{});
+    void navigator.serviceWorker.ready.then(registration=>registration.showNotification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options)).catch(()=>{});
   } else {
     try { new Notification('UPGRADE AI PRO · ENTRY CONFIRMED',options); } catch {}
   }
@@ -138,7 +138,7 @@ if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
   }
   entryAlertsEnabled=soundReady||notificationReady;
   if(entryAlertsEnabled) {
-    entryAlertButton.textContent='ENTRY ALERTS ON';
+    entryAlertButton.textContent='SETUP ALERTS ON';
     entryAlertButton.dataset.state='enabled';
     if(soundReady)playEntryAlertSound();
     entryAlertButton.title=notificationReady?'Sound and Android/browser notifications enabled':'In-app sound enabled; browser notifications not granted';
@@ -396,7 +396,7 @@ async function refreshPaperJournal(force=false){
 async function submitPaperAction(setup,action,button){
  const original=button.textContent;button.disabled=true;button.textContent=action==='enter'?'VERIFYING FRESH QUOTE…':'VERIFYING EXIT QUOTE…';
  try{
-  const response=await fetch('/api/paper-journal/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setupId:setup.id})});
+  const response=await fetch('/api/paper-journal/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setupId:setup.id,manualConfirmation:true,actionSource:'USER_CLICK'})});
   const result=await response.json();
   if(!response.ok)throw new Error(result.reason||result.status||'Paper action rejected');
   paperJournalCache={status:'PAPER_JOURNAL_READY',mode:'PAPER_ONLY',broker:'NONE',journal:result.journal};
@@ -440,8 +440,8 @@ function renderActiveSetups(){
  panel.replaceChildren();
  syncRetainedSetupLevelsToHeader();
  renderOptionSetupLevels();
- const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · ENTRY / SL / TARGET';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const mode=document.createElement('div');mode.textContent='FYERS · LIVE MARKET DATA ONLY  |  PAPER ORDERS ONLY · REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
+ const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · MANUAL BUY ONLY';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
+ const mode=document.createElement('div');mode.textContent='SETUP DETECTION AUTOMATIC · PAPER BUY ONLY ON YOUR CLICK  |  REAL ORDER ROUTING OFF';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
  if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
@@ -454,7 +454,7 @@ function renderActiveSetups(){
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
   const paperAction=document.createElement('button');paperAction.type='button';
   const action=paperTrade?.status==='OPEN'?'exit':'enter';
-  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'PAPER BUY';
+  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'MANUAL PAPER BUY';
   paperAction.disabled=!paperJournalCache?.journal?.ready||row.status!=='ACTIVE'||Boolean(paperTrade&&paperTrade.status!=='OPEN');
   paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
   if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));

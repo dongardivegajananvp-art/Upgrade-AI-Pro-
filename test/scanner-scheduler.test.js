@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait } from '../src/scanner-scheduler.js';
+import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS } from '../src/scanner-scheduler.js';
 import { FNO_SCAN_PER_SLICE } from '../src/rolling-fno-scanner.js';
 import { REST_FIVE_MINUTE_REQUEST_LIMIT } from '../src/rest-scheduler-utils.js';
 import { getRestDiagnostics } from '../src/fyers-rest.js';
@@ -27,4 +27,13 @@ test('scanner REST dispatch wait diagnostics are throttled without hiding the fi
   assert.equal(shouldLogFnoScanDispatchWait(0, 1_000), true);
   assert.equal(shouldLogFnoScanDispatchWait(1_000, 30_999), false);
   assert.equal(shouldLogFnoScanDispatchWait(1_000, 31_000), true);
+});
+
+
+test('scanner heartbeat logs every status transition and periodically repeats a persistent wait', () => {
+  assert.equal(FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS,30_000);
+  assert.equal(shouldLogFnoScannerHeartbeat(0,null,'FYERS_REST_COOLDOWN_WAIT',1_000),true);
+  assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','FYERS_REST_COOLDOWN_WAIT',30_999),false);
+  assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','RUNNING',2_000),true);
+  assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','FYERS_REST_COOLDOWN_WAIT',31_000),true);
 });

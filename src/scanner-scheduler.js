@@ -12,3 +12,14 @@ export function shouldLogFnoScanDispatchWait(lastLoggedAt, now = Date.now()) {
   return !Number.isFinite(last) || last <= 0 ||
     Number(now) - last >= FNO_SCAN_DISPATCH_WAIT_LOG_INTERVAL_MS;
 }
+
+
+// Log the first scanner status immediately, then at a bounded interval while
+// the same wait condition persists. Status transitions are always visible.
+export const FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS = 30_000;
+export function shouldLogFnoScannerHeartbeat(lastLoggedAt,lastLoggedStatus,status,now=Date.now()) {
+  const last=Number(lastLoggedAt);
+  return String(status||'UNKNOWN')!==String(lastLoggedStatus||'') ||
+    !Number.isFinite(last) || last<=0 ||
+    Number(now)-last>=FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS;
+}

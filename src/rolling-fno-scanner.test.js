@@ -21,6 +21,7 @@ test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',
     assert.ok(iterations<=Math.ceil(universe.length/FNO_SOCKET_ROTATION_ADVANCE));
   }while(start!==0);
   assert.equal(visited.size,218);
+  assert.equal(buildFnoRotationSlice(universe,200,20).length,18,'final slice must not wrap and rescan the first two underlyings');
   assert.equal(iterations,11);
   assert.equal(getFnoScanBatchSize(218,216,FNO_SCAN_PER_SLICE),1);
 });
@@ -133,7 +134,7 @@ test('scanner picks the oldest fresh symbol and skips stale active ticks without
   assert.equal(getNextFreshFnoScanSymbol([symbols[1]],ticks,ledger,now),null);
 });
 
-test('twenty-symbol socket rotation covers the 218-symbol universe in eleven twenty-minute slices',()=>{
+test('socket rotation covers 218 underlyings in ten 28-minute full slices plus one 18-symbol final slice',()=>{
   const total=218, advance=FNO_SOCKET_ROTATION_ADVANCE, visited=new Set();
   let start=0, rotations=0;
   do {
@@ -144,6 +145,8 @@ test('twenty-symbol socket rotation covers the 218-symbol universe in eleven twe
     rotations++;
   } while(start!==0);
   assert.equal(visited.size,218);
+  assert.equal(buildFnoRotationSlice(universe,200,20).length,18);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,27.5*60*1000);
   assert.equal(rotations,11);
 });
 

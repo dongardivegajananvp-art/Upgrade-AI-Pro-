@@ -113,6 +113,9 @@ export function getNextFreshFnoScanSymbol(activeSymbols, ticks = new Map(), scan
   if (!eligible.length) return null;
   const lastAttempt = symbol => {
     const row = scanLedger.get(symbol);
+    // An interrupted SCANNING attempt or an explicit retry must be eligible
+    // immediately after process restart; neither represents completed coverage.
+    if (row?.status === 'SCANNING' || row?.status === 'RETRY_QUEUED') return null;
     const stamp = Date.parse(row?.scannedAt || row?.attemptedAt || '');
     return Number.isFinite(stamp) ? stamp : null;
   };
@@ -209,4 +212,14 @@ export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');
  return /queued request expired|queue capacity|queue is full|cooldown active|recovery probe required|429|1015|tick became stale|fresh .* tick is required after history wait|fresh .* tick is required; history request skipped/i.test(message);
+}
+
+// Recover the active-slice cursor from durable completed records after a process
+// restart. In-flight and retryable rows remain eligible and do not consume slots.
+export function getFnoScanCursorFromLedger(activeSymbols = [], scanLedger = new Map()) {
+  if (!Array.isArray(activeSymbols) || !(scanLedger instanceof Map)) return 0;
+  return activeSymbols.filter(symbol => {
+    const row = scanLedger.get(symbol);
+    return Boolean(row && row.scannedAt && row.status !== 'SCANNING' && row.status !== 'RETRY_QUEUED');
+  }).length;
 }

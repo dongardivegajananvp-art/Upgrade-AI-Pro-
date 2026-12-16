@@ -14,6 +14,7 @@ export function normalizeWorkstationState(value) {
     chartZoom: value.chartZoom !== null && value.chartZoom !== '' && finite(value.chartZoom) ? clamp(value.chartZoom, 1, 60) : null,
     chartPan: finite(value.chartPan) ? clamp(Math.floor(Number(value.chartPan)), 0, 5000) : 0,
     chartPriceZoom: value.chartPriceZoom !== null && value.chartPriceZoom !== '' && finite(value.chartPriceZoom) ? clamp(value.chartPriceZoom, .5, 20) : 1,
+    chartPricePan: finite(value.chartPricePan) ? clamp(value.chartPricePan, -10, 10) : 0,
     chartFollowLive: value.chartFollowLive !== false
   };
 }

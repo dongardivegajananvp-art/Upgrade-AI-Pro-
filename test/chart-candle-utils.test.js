@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
+import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
 
 const candle = (time, close, volume = 10) => ({
   time, open: close - 1, high: close + 1, low: close - 2, close, volume
@@ -81,4 +81,24 @@ test('chart autoscale never trims fixed Entry/SL/Target levels outside the candl
 
 test('chart autoscale still handles fixed levels when candle history is absent', () => {
   assert.deepEqual(getRobustChartPriceRange([], [45, 50]), { min: 45, max: 50 });
+});
+
+
+test('historical viewport anchor stays on the same candle as completed history grows', () => {
+  const original = Array.from({ length: 100 }, (_, index) => candle((index + 1) * 300, 100 + index));
+  const merged = [...original, candle(30_300, 201), candle(30_600, 202)];
+  const anchorTime = original[24].time;
+  const pan = getChartPanForAnchor(merged, anchorTime, 40);
+  const startIndex = merged.length - 40 - pan;
+  assert.equal(merged[startIndex].time, anchorTime);
+  assert.equal(merged.slice(startIndex, startIndex + 40).length, 40);
+});
+
+test('robust chart range always includes the full 09:15 NSE opening candle wick', () => {
+  const rows = Array.from({ length: 40 }, (_, index) => candle(1_797_000_000 + index * 300, 100 + (index % 5)));
+  const openingTime = Date.UTC(2026, 11, 16, 3, 45) / 1000;
+  rows[0] = { time: openingTime, open: 100, high: 180, low: 40, close: 105, volume: 1000 };
+  const range = getRobustChartPriceRange(rows);
+  assert.equal(range.min, 40);
+  assert.equal(range.max, 180);
 });

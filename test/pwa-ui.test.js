@@ -14,6 +14,7 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket,
   readFile(new URL('../public/session-snapshot.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8')
 ]);
+const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
 
 test('multi-timeframe research stays hidden while the ten-strategy scanner exposes a compact collapsed status', () => {
   assert.match(html, /hidden data-background-runner="ai-multi-timeframe-research"/);
@@ -107,6 +108,24 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+});
+
+test('vertical chart drag pans the price viewport and persists it without disabling live candle follow', () => {
+  assert.match(app, /chartPricePan=clamp\(dragState\.startPricePan\+dy\/Math\.max\(1,dragState\.plotHeight\)\/dragState\.startPriceZoom,-10,10\)/);
+  assert.match(app, /verticalPan\?\'translateY\(\'\+dy\+\'px\)\'/);
+  assert.match(app, /chartPricePan, chartFollowLive/);
+});
+
+test('chart drag disables live follow and history refresh preserves the inspected candle anchor', () => {
+  assert.match(app, /if\(!dragState\.axis&&!verticalPan\) chartFollowLive=false/);
+  assert.match(app, /const previousAnchorTime = chartCandles\[previousStartIndex\]\?\.time/);
+  assert.match(app, /getChartPanForAnchor\(chartCandles, previousAnchorTime, visibleCount\)/);
+  assert.match(app, /chartZoom = Math\.max\(1, chartCandles\.length \/ visibleCount\)/);
+});
+
+test('opening NSE candle extremes are protected from robust autoscale trimming', () => {
+  assert.match(app, /getRobustChartPriceRange\(visible,optionPriceLevels\)/);
+  assert.match(chartUtils, /NSE's opening 09:15 candle can be unusually wide/);
 });
 
 test('live-candle fast path cannot suppress viewport gestures or structural chart redraws', () => {
@@ -607,7 +626,7 @@ test('order controls are explicitly paper-only and require fresh quote entry/exi
 });
 
 test('underlying chart automatically reconciles completed history without synthetic candles or scanner coupling', () => {
-  assert.match(app, /import \{ getNextChartHistoryRefreshAt, mergeCompletedChartCandles(?:, getRobustChartPriceRange)? \} from '\.\/chart-candle-utils\.js'/);
+  assert.match(app, /import \{ getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
   assert.match(app, /async function refreshCompletedChartHistory\(tokenStored\)/);
   assert.match(app, /void refreshCompletedChartHistory\(Boolean\(s\.auth\?\.tokenStored\)\)/);
   assert.match(app, /chartViewMode !== 'UNDERLYING'/);

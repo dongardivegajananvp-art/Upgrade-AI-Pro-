@@ -35,6 +35,18 @@ export function mergeCompletedChartCandles(existing = [], incoming = [], {
 
 // Keep isolated provider outliers from flattening the visible price action.
 // This affects chart framing only; raw candles and all trading gates stay unchanged.
+export function getChartPanForAnchor(candles = [], anchorTime, visibleCount = 1) {
+  const rows = Array.isArray(candles) ? candles : [];
+  const anchor = Number(anchorTime);
+  if (!Number.isFinite(anchor) || !rows.length) return null;
+  const count = Math.max(1, Math.min(rows.length, Math.floor(Number(visibleCount) || 1)));
+  let startIndex = rows.findIndex(candle => Number(candle?.time) === anchor);
+  if (startIndex < 0) startIndex = rows.findIndex(candle => Number(candle?.time) > anchor);
+  if (startIndex < 0) return null;
+  startIndex = Math.min(startIndex, Math.max(0, rows.length - count));
+  return Math.max(0, rows.length - (startIndex + count));
+}
+
 export function getRobustChartPriceRange(candles = [], extraLevels = []) {
   const candlePrices = [];
   for (const candle of Array.isArray(candles) ? candles : []) {
@@ -47,6 +59,19 @@ export function getRobustChartPriceRange(candles = [], extraLevels = []) {
   const levels = (Array.isArray(extraLevels) ? extraLevels : [])
     .map(Number)
     .filter(value => Number.isFinite(value) && value > 0);
+  // NSE's opening 09:15 candle can be unusually wide but is real market data.
+  // Keep its complete wick inside the viewport even when isolated extremes are
+  // trimmed from the robust percentile range for the rest of the session.
+  for (const candle of Array.isArray(candles) ? candles : []) {
+    const time = Number(candle?.time);
+    const open = Number(candle?.open), high = Number(candle?.high);
+    const low = Number(candle?.low), close = Number(candle?.close);
+    if (![time, open, high, low, close].every(Number.isFinite) ||
+        ![open, high, low, close].every(value => value > 0) ||
+        high < Math.max(open, close, low) || low > Math.min(open, close) || high < low) continue;
+    const ist = new Date((time + 19800) * 1000);
+    if (ist.getUTCHours() === 9 && ist.getUTCMinutes() === 15) levels.push(high, low);
+  }
   if (!candlePrices.length) {
     return levels.length ? { min: Math.min(...levels), max: Math.max(...levels) } : null;
   }

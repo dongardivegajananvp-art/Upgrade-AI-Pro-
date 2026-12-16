@@ -7,7 +7,7 @@ import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, ca
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
@@ -20,7 +20,7 @@ function saveWorkstationState() {
   try {
     const next = normalizeWorkstationState({
       version: 1, symbol: selectedSymbol, chartInterval, indicators: chartIndicatorVisibility,
-      chartZoom, chartPan, chartPriceZoom, chartFollowLive
+      chartZoom, chartPan, chartPriceZoom, chartPricePan, chartFollowLive
     });
     if (!next) return;
     workstationState = next;
@@ -42,6 +42,7 @@ function applyWorkstationViewState() {
   const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
   chartPan = state.chartFollowLive ? 0 : Math.max(0, Math.min(state.chartPan || 0, chartCandles.length - visibleCount));
   chartPriceZoom = Math.max(.5, Math.min(state.chartPriceZoom || 1, 20));
+  chartPricePan = Math.max(-10, Math.min(Number(state.chartPricePan) || 0, 10));
   chartFollowLive = state.chartFollowLive !== false;
 }
 let selectedSymbol = null;
@@ -203,6 +204,7 @@ const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwa
 let chartZoom = workstationState?.chartZoom || 1;
 let chartPan = workstationState?.chartPan || 0;
 let chartPriceZoom = workstationState?.chartPriceZoom || 1;
+let chartPricePan = workstationState?.chartPricePan || 0;
 let chartGestureActive = false;
 let chartFollowLive = workstationState?.chartFollowLive !== false;
 let chartLastTouchTap = 0;
@@ -1196,12 +1198,22 @@ async function refreshCompletedChartHistory(tokenStored) {
     });
     if (!merged.length) throw new Error('No valid completed FYERS candles available to reconcile');
 
+    const previousVisibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
+    const previousStartIndex = Math.max(0, chartCandles.length - previousVisibleCount - Math.round(chartPan));
+    const previousAnchorTime = chartCandles[previousStartIndex]?.time;
     chartCandles = merged;
     if (chartFollowLive) {
       chartPan = 0;
     } else {
-      const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
-      chartPan = Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount));
+      // Keep the same left-edge candle and visible width when completed history grows.
+      // chartPan is measured from the right edge, so leaving it unchanged would
+      // silently slide a manually inspected historical window toward live data.
+      const visibleCount = Math.max(8, Math.min(chartCandles.length, previousVisibleCount));
+      chartZoom = Math.max(1, chartCandles.length / visibleCount);
+      const anchoredPan = getChartPanForAnchor(chartCandles, previousAnchorTime, visibleCount);
+      chartPan = anchoredPan === null
+        ? Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount))
+        : anchoredPan;
     }
     try {
       const snapshot = normalizeChartSnapshot({ symbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });
@@ -1488,7 +1500,7 @@ function restorePersistedChart() {
     if (snapshot) {
       chartCandles = snapshot.candles;
       chartZoom = Math.max(1, chartCandles.length / 75);
-      chartPan = 0; chartPriceZoom = 1; chartFollowLive = true;
+      chartPan = 0; chartPriceZoom = 1; chartPricePan = 0; chartFollowLive = true;
       applyWorkstationViewState();
       chartRestoredFromCache = true;
       const title = document.querySelector('#symbol');
@@ -1627,7 +1639,7 @@ function renderChartViewportNow() {
   const max=priceRange?.max??Math.max(...visible.map(c=>Number(c.high)),...optionPriceLevels);
   const min=priceRange?.min??Math.min(...visible.map(c=>Number(c.low)),...optionPriceLevels);
   const range=Math.max(max-min,0.000001);
-  const pad=range*.08, center=(max+min)/2, span=(range+pad*2)/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
+  const pad=range*.08, baseRange=range+pad*2, center=(max+min)/2+chartPricePan*baseRange, span=baseRange/chartPriceZoom, ceiling=center+span/2, floor=center-span/2;
   svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const y=p=>top+(ceiling-p)/span*plotH;
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
@@ -1910,8 +1922,12 @@ function renderChartViewportNow() {
       if(dragState.axis){
         const factor=clamp(Math.exp(-dy*.008),.7,1.4);
         chartPriceZoom=clamp(dragState.startPriceZoom*factor,.5,20);
+      }else if(Math.abs(dy)>Math.abs(dx)){
+        // Vertical drag inside the plot moves the price viewport instead of snapping back.
+        chartPricePan=clamp(dragState.startPricePan+dy/Math.max(1,dragState.plotHeight)/dragState.startPriceZoom,-10,10);
       }else{
         const candleShift=dx/Math.max(1,dragState.bounds.width)*1200/dragState.xStep;
+        chartFollowLive=false;
         chartPan=clamp(dragState.startPan+candleShift,0,candles.length-visible.length);
       }
     }
@@ -1936,7 +1952,7 @@ function renderChartViewportNow() {
     chartGestureActive=true;
     if(pointers.size===1){
       dragState={startX:event.clientX,startY:event.clientY,startPan:chartPan,startPriceZoom:chartPriceZoom,
-        axis:px>=left+plotW,bounds:rect,xStep,moved:false};
+        startPricePan:chartPricePan,plotHeight:plotH,axis:px>=left+plotW,bounds:rect,xStep,moved:false};
     }else if(pointers.size===2){
       const points=[...pointers.values()];
       pinchState={distance:Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y),startZoom:chartZoom};
@@ -1963,12 +1979,13 @@ function renderChartViewportNow() {
       applyGestureTransform('scaleX('+factor+')',centerX);
     }else if(dragState){
       const dx=event.clientX-dragState.startX,dy=event.clientY-dragState.startY;
-      const deliberateMovement=dragState.axis?Math.abs(dy)>6:Math.abs(dx)>6;
+      const verticalPan=!dragState.axis&&Math.abs(dy)>Math.abs(dx);
+      const deliberateMovement=dragState.axis?Math.abs(dy)>6:Math.max(Math.abs(dx),Math.abs(dy))>6;
       if(!deliberateMovement)return;
       event.preventDefault();
       dragState.moved=true;
-      if(!dragState.axis) chartFollowLive=false;
-      applyGestureTransform(dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':'translateX('+dx+'px)');
+      if(!dragState.axis&&!verticalPan) chartFollowLive=false;
+      applyGestureTransform(dragState.axis?'scaleY('+clamp(Math.exp(-dy*.008),.7,1.4)+')':verticalPan?'translateY('+dy+'px)':'translateX('+dx+'px)');
     }
   });
   area.addEventListener('pointerup',finishGesture);

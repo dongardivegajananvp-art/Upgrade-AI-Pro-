@@ -36,7 +36,7 @@ export function selectFyersExchangeTime({
   ].filter(item=>Number.isFinite(item.time)&&item.time>0&&item.time<=nowSeconds+maxFutureSeconds);
   const fresh=candidates.filter(item=>{
     const age=nowSeconds-item.time;
-    return age>=-maxFutureSeconds&&age<=maxAgeSeconds;
+    return age>=0&&age<=maxAgeSeconds;
   });
   const pool=fresh.length?fresh:candidates;
   const selected=pool.reduce((best,item)=>!best||item.time>best.time?item:best,null);

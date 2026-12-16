@@ -224,6 +224,7 @@ test('218-symbol scanner simulation models five paced unsubscribe batches and co
  for(let sliceIndex=0;sliceIndex<sliceCount;sliceIndex++){
   const active=buildFnoRotationSlice(universe,rotation,20);
   const candidates=buildFnoScanCandidates(active,stableTop5);
+  const scannedThisSlice=new Set();
   const inSliceGainers=active.filter(symbol=>stableTop5.includes(symbol));
   const expectedCandidates=[...inSliceGainers,...active.filter(symbol=>!stableTop5.includes(symbol))];
   assert.deepEqual(candidates,expectedCandidates,'only active rotating symbols receive history slots; in-slice Top Gainers lead');
@@ -237,11 +238,12 @@ test('218-symbol scanner simulation models five paced unsubscribe batches and co
    const ticks=new Map([...subscribed].map(symbol=>[symbol,{
     symbol,price:100,receivedAt:now-1000,exchangeTime:(now-1000)/1000
    }]));
-   const symbol=getNextFreshFnoScanSymbol(candidates,ticks,ledger,now);
+   const remainingCandidates=candidates.filter(candidate=>!scannedThisSlice.has(candidate));
+   const symbol=getNextFreshFnoScanSymbol(remainingCandidates,ticks,ledger,now);
    if(symbol){
     if(lastRequestAt!==null)assert.ok(now-lastRequestAt>=60000,'history requests must be at least 60 seconds apart');
     lastRequestAt=now;requestCount++;
-    successful.add(symbol);
+    successful.add(symbol);scannedThisSlice.add(symbol);
     ledger.set(symbol,{status:'SUCCESS',scannedAt:new Date(now).toISOString()});
    }
    minute++;

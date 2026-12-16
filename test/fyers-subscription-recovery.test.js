@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, createSubscriptionFirstTickTracker } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, buildSocketSubscriptionDiagnostics, pruneSymbolMap, isGenericSubscriptionAck, prioritizeSubscriptionQueue, resolveSelectedOptionOnUnderlyingChange, canResumeSocketSubscriptionRecovery, shouldRetrySocketConnectAttempt, requeueRejectedSocketSubscriptionOperation, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, createSubscriptionFirstTickTracker } from '../src/socket-subscription-utils.js';
 
 test('unchanged symbols are not duplicated while the same transport remains connected', () => {
   const current = ['NSE:SBIN-EQ', 'NSE:TCS-EQ', 'NSE:INFY-EQ', 'NSE:ABC-EQ'];
@@ -270,4 +270,22 @@ test('initial FYERS socket connect is deferred when an encrypted provider cooldo
   assert.match(startFunction, /scheduleSocketRateLimitRecovery\(startupCooldownWaitMs\)/,
     'the existing bounded recovery timer must own the deferred initial connect');
   assert.match(startFunction, /initial socket connect deferred by restored provider cooldown/);
+});
+
+
+test('a silent FYERS connect attempt times out instead of remaining CONNECTING forever', () => {
+  assert.equal(shouldRetrySocketConnectAttempt({transportConnected:false,socketStatus:'CONNECTING',startedAt:1_000,now:21_000,timeoutMs:20_000}),true);
+  assert.equal(shouldRetrySocketConnectAttempt({transportConnected:false,socketStatus:'CONNECTING',startedAt:1_000,now:20_999,timeoutMs:20_000}),false);
+  assert.equal(shouldRetrySocketConnectAttempt({transportConnected:true,socketStatus:'CONNECTING',startedAt:1_000,now:30_000,timeoutMs:20_000}),false);
+  assert.equal(shouldRetrySocketConnectAttempt({transportConnected:false,socketStatus:'CONNECTED',startedAt:1_000,now:30_000,timeoutMs:20_000}),false);
+});
+
+test('initial and 1015 reconnect attempts both arm a watchdog and clear it on connect or close', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  assert.ok(socketSource.includes('function scheduleSocketConnectAttemptTimeout'));
+  assert.ok(socketSource.includes("scheduleSocketConnectAttemptTimeout('initial-connect');"));
+  assert.ok(socketSource.includes("scheduleSocketConnectAttemptTimeout('1015-cooldown-reconnect');"));
+  assert.ok(socketSource.includes("socket.on('connect', () => {\n      clearSocketConnectAttemptTimeout();"));
+  assert.ok(socketSource.includes("socket.on('close', (...details) => {\n      clearSocketConnectAttemptTimeout();"));
+  assert.ok(socketSource.includes('scheduleSocketRateLimitRecovery(retryMs)'));
 });

@@ -1796,6 +1796,7 @@ const server = http.createServer(async (req,res) => {
       if (!isNseSignalWindow(now)) return rejectPaperAction(409,'OUTSIDE_NSE_SESSION_NO_TRADE','Paper entry/exit requires the regular NSE session and fresh exchange quotes');
       if (!(await waitForCurrentFnoMaster({loadPromise:fnoUniverseLoadPromise,isCurrent:isFnoMasterCurrent}))) return rejectPaperAction(503,'OFFICIAL_FNO_MASTER_NOT_READY','Current-session official NSE F&O master is required');
       const body=await readJson(req);
+      if(body.manualConfirmation!==true||body.actionSource!=='USER_CLICK') return rejectPaperAction(403,'MANUAL_USER_CONFIRMATION_REQUIRED','Paper BUY/SELL is accepted only from an explicit user-click action');
       setupId=String(body.setupId||'').trim();
       if (!setupId) return rejectPaperAction(400,'PAPER_SETUP_ID_REQUIRED','A current active setup ID is required');
       resetActiveSetupSessionIfNeeded(now);

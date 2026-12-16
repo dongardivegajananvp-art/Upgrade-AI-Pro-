@@ -18,7 +18,7 @@ test('scanner polling retries busy ticks without weakening FYERS REST pacing', (
   assert.equal(rest.fiveMinuteWindowWaitMs >= 0, true);
   assert.equal(rest.nonEntryRollingWindowLimitPerMinute, 1);
   assert.equal(rest.entryReservedSlotsPerMinute, 1);
-  assert.equal(rest.minGapMs, 12_000);
+  assert.equal(rest.minGapMs, 60_000);
   assert.ok(SCANNER_POLL_INTERVAL_MS < rest.minGapMs);
 });
 

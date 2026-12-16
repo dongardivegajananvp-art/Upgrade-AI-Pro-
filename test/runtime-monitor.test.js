@@ -17,6 +17,16 @@ test('runtime monitor reports healthy only when every live dependency is ready',
  assert.deepEqual(result.alerts,[]);
 });
 
+test('runtime monitor does not call a connected socket healthy when active F&O symbols have no fresh ticks',()=>{
+ const input=healthy();
+ input.market={socketStatus:'CONNECTED',fnoTickCoverage:{activeSymbols:20,fresh:0}};
+ const result=buildRuntimeMonitorReport(input);
+ assert.equal(result.status,'CRITICAL');
+ assert.ok(result.alerts.some(a=>a.code==='FYERS_WEBSOCKET_NO_FRESH_FNO_TICKS'&&a.action==='RESTORE_FRESH_FNO_TICK_FLOW'));
+ input.market.fnoTickCoverage.fresh=1;
+ assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='FYERS_WEBSOCKET_NO_FRESH_FNO_TICKS'),false);
+});
+
 test('runtime monitor exposes 1015 cooldown without requiring index market data',()=>{
  const input=healthy();
  input.rest={cooldownActive:true,cooldownUntil:'2026-11-30T05:15:00.000Z'};

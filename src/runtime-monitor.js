@@ -15,6 +15,13 @@ export function buildRuntimeMonitorReport({
   if (market.socketStatus !== 'CONNECTED') add('FYERS_WEBSOCKET_NOT_CONNECTED',
     rest.cooldownActive ? 'WARNING' : 'CRITICAL',
     'FYERS market WebSocket is not connected','WAIT_FOR_COOLDOWN_OR_CONTROLLED_RECONNECT');
+  const activeFnoSymbols = Number(market.fnoTickCoverage?.activeSymbols || 0);
+  const freshFnoTicks = Number(market.fnoTickCoverage?.fresh || 0);
+  if (market.socketStatus === 'CONNECTED' && activeFnoSymbols > 0 && freshFnoTicks === 0) {
+    add('FYERS_WEBSOCKET_NO_FRESH_FNO_TICKS','CRITICAL',
+      'FYERS WebSocket transport is connected but no active NSE F&O symbol has a fresh exchange tick',
+      'RESTORE_FRESH_FNO_TICK_FLOW');
+  }
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
   // These are live scheduler states, not a stopped scanner. Keep genuine
   // lifecycle failures visible while avoiding false "not running" alerts during

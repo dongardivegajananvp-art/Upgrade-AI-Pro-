@@ -636,7 +636,7 @@ async function refreshUniverseScan() {
     coverageTitle.textContent='F&O COVERAGE · '+(coverage.completedHistoryCount||0)+'/'+(coverage.universeCount||0)+' VERIFIED HISTORY · '+(coverage.attemptedCount||0)+' ATTEMPTS · TEN STRATEGIES '+(coverage.tenStrategyEvaluatedCount||0)+'/'+(coverage.universeCount||0)+' · LIVE TICKS '+(coverage.freshTickCount||0)+' FRESH / '+(coverage.staleTickCount||0)+' STALE / '+(coverage.noTickCount||0)+' MISSING';
     coverageAudit.append(coverageTitle);
     const coverageNote=document.createElement('small');coverageNote.className='empty-inline';
-    coverageNote.textContent='VERIFIED HISTORY = same-session FYERS 5m history + fresh underlying tick at scan time + completed candle no older than 10 minutes. Attempts are not counted as completed scans. Ten-strategy count requires all ten named strategy entries to be non-BLOCKED evaluations; blocked checks do not count as evaluated. Rolling coverage is not simultaneous.';
+    coverageNote.textContent='VERIFIED HISTORY = same-session FYERS 5m history + fresh underlying tick at scan time + completed candle no older than 10 minutes. Attempts are not counted as completed scans. Ten-strategy count requires all ten named strategies to be DETECTED or REJECTED; BLOCKED, NOT_EVALUATED and MISSING do not count as evaluated. Rolling coverage is not simultaneous.';
     coverageAudit.append(coverageNote);
     if(Array.isArray(coverage.strategyEvaluations)) {
       const strategyAudit=document.createElement('details');
@@ -645,7 +645,7 @@ async function refreshUniverseScan() {
       strategyAudit.append(strategyTitle);
       for(const item of coverage.strategyEvaluations) {
         const line=document.createElement('small');line.className='empty-inline';
-        line.textContent=item.strategy+' · '+item.evaluatedSymbols+'/'+(coverage.completedHistoryCount||0)+' verified symbols · DETECTED '+item.detected+' · REJECTED '+item.rejected+' · BLOCKED '+item.blocked;
+        line.textContent=item.strategy+' · EVALUATED '+item.evaluatedSymbols+'/'+(coverage.completedHistoryCount||0)+' · DETECTED '+item.detected+' · REJECTED '+item.rejected+' · BLOCKED '+item.blocked+' · NOT EVALUATED '+(item.notEvaluated||0)+' · MISSING '+(item.missingLedger||0);
         strategyAudit.append(line);
       }
       coverageAudit.append(strategyAudit);

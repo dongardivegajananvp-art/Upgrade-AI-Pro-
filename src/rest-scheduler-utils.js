@@ -347,11 +347,11 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
 
 // Queue age limits prevent requests whose UI/market context has expired from
 // being submitted upstream after a long rate-governor wait.
-// Cloudflare 1015 was observed after ten mixed FYERS REST requests in five
-// minutes, even though the one-minute governor was respected. Keep a stricter
-// six-request rolling five-minute cap to leave two slots of headroom below the
-// observed ten-request Cloudflare 1015 boundary. This is an app safety limit,
-// not a published FYERS quota.
+// Cloudflare 1015 was observed on the sixth app request inside a rolling
+// five-minute window, even though the one-minute governor was respected.
+// Keep four app requests per five minutes, leaving two internal slots of
+// headroom below that observed edge. This is an app safety limit, not a
+// published FYERS quota; requests from other clients may still count upstream.
 export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), maxRequests = REST_FIVE_MINUTE_REQUEST_LIMIT) {
   return getRestRequestWindowWaitMs(requests,now,maxRequests,5*60_000);
 }

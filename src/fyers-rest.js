@@ -289,9 +289,9 @@ async function drainRestQueue() {
           break;
         }
       }
-      // The shared governor enforces 2/minute and 6/five-minute ceilings
+      // The shared governor enforces 2/minute and 4/five-minute ceilings
       // across every endpoint. Priority orders queued work but never bypasses
-      // either rolling limit; six per five minutes is an app safety limit.
+      // either rolling limit; four per five minutes is an app safety limit.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({
           recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,

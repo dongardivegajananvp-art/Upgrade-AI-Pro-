@@ -682,6 +682,8 @@ export function setFnoUniverse(items, options = {}) {
   const requestedRotationAt = Number(options.lastRotationAt);
   lastRotationAt = Number.isFinite(requestedRotationAt) && requestedRotationAt > 0
     ? requestedRotationAt : Date.now();
+  // A new official universe/session must never inherit a dirty checkpoint from the prior session.
+  rotationCheckpointRetry.reset();
   rotationCheckpointWriter = typeof options.onRotationChange === 'function' ? options.onRotationChange : null;
   applyFnoRotation();
   if (rotationTimer) clearInterval(rotationTimer);

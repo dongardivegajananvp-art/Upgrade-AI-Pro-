@@ -3,8 +3,8 @@ import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js
 import { isFreshFnoTick, selectFyersExchangeTime } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
-import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker } from './socket-subscription-utils.js';
-import { getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
+import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
@@ -384,7 +384,7 @@ function scheduleSocketRateLimitRecovery(delayMs = 0) {
           lastError = safeError(error);
           socketReconnectAttempt += 1;
           console.error('[FYERS_DATA] controlled WebSocket reconnect failed:', lastError);
-          scheduleSocketRateLimitRecovery(getRecoveryProbeRetryDelayMs(socketReconnectAttempt, 2_000, 60_000));
+          scheduleSocketRateLimitRecovery(getSocketReconnectRetryDelayMs(socketReconnectAttempt));
         }
         return;
       }
@@ -458,7 +458,7 @@ function scheduleSocketConnectAttemptTimeout(reason = 'controlled-reconnect') {
       now,
       timeoutMs: SOCKET_CONNECT_ATTEMPT_TIMEOUT_MS
     })) return;
-    const retryMs = getRecoveryProbeRetryDelayMs(socketReconnectAttempt + 1, 2_000, 60_000);
+    const retryMs = getSocketReconnectRetryDelayMs(socketReconnectAttempt + 1);
     socketStatus = 'DISCONNECTED';
     console.error('[FYERS_DATA] WebSocket connect attempt timed out; controlled retry scheduled:', JSON.stringify({
       reason, startedAt: new Date(startedAt).toISOString(),
@@ -1198,7 +1198,7 @@ export function startMarketSocket() {
       } else if(waitMs>0)scheduleSocketRateLimitRecovery(waitMs);
       else {
         socketReconnectAttempt+=1;
-        const retryMs=getRecoveryProbeRetryDelayMs(socketReconnectAttempt,2_000,60_000);
+        const retryMs=getSocketReconnectRetryDelayMs(socketReconnectAttempt);
         console.warn('[FYERS_DATA] controlled reconnect scheduled after close:',JSON.stringify({attempt:socketReconnectAttempt,retryMs}));
         scheduleSocketRateLimitRecovery(retryMs);
       }

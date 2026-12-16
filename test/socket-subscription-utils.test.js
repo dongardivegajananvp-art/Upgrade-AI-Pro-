@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, getSocketSubscriptionPacingWaitMs, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
+import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, buildCriticalSubscriptionPriority, splitSubscriptionBatches, buildDesiredSocketSubscriptions, connectWithAutoReconnect, connectWithoutSdkAutoReconnect, formatSocketCloseDetail, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, getSocketSubscriptionPacingWaitMs, getSocketReconnectRetryDelayMs, SOCKET_RECONNECT_RETRY_BASE_MS, SOCKET_RECONNECT_RETRY_MAX_MS, shouldAdvanceFnoRotation, shouldReconnectSocketForDesiredSubscriptions, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, prioritizeSubscriptionQueue, canAttemptSocketRateLimitReconnect, getSocketSubscriptionBatchSize, getCriticalSubscriptionBatchBeforeUnsubscribe, prioritizeSubscriptionQueueByGroups } from '../src/socket-subscription-utils.js';
 
 test('subscription delta avoids duplicate additions and removes obsolete symbols', () => {
   assert.deepEqual(getSocketSubscriptionDelta(['A', 'B', 'A'], ['B', 'C', 'C']), {
@@ -273,4 +273,11 @@ test('off-session socket recovery stays idle without desired symbols and reconne
   assert.equal(shouldReconnectSocketForDesiredSubscriptions([]),false);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions(['NSE:ABC-EQ','NSE:ABC26DEC100CE']),true);
   assert.equal(shouldReconnectSocketForDesiredSubscriptions([null,'']),false);
+});
+
+test('generic FYERS socket failures use conservative reconnect backoff', () => {
+  assert.equal(SOCKET_RECONNECT_RETRY_BASE_MS,30_000);
+  assert.equal(SOCKET_RECONNECT_RETRY_MAX_MS,300_000);
+  assert.deepEqual([1,2,3,4,5,6].map(getSocketReconnectRetryDelayMs),
+    [30_000,60_000,120_000,240_000,300_000,300_000]);
 });

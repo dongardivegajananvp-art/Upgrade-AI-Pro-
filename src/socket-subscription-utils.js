@@ -357,3 +357,15 @@ export function createSubscriptionFirstTickTracker() {
     }
   });
 }
+
+export const SOCKET_RECONNECT_RETRY_BASE_MS = 30_000;
+export const SOCKET_RECONNECT_RETRY_MAX_MS = 300_000;
+
+// Generic transport failures should not cause rapid reconnect bursts that
+// amplify provider throttling. Explicit 1015 cooldowns continue to use their
+// separate persisted provider backoff.
+export function getSocketReconnectRetryDelayMs(attempt) {
+  const count=Math.max(1,Math.floor(Number(attempt)||1));
+  return Math.min(SOCKET_RECONNECT_RETRY_MAX_MS,
+    SOCKET_RECONNECT_RETRY_BASE_MS * (2 ** Math.min(count-1,10)));
+}

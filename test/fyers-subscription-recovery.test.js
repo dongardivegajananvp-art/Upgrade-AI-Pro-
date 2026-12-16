@@ -302,3 +302,9 @@ test('initial and 1015 reconnect attempts both arm a watchdog and clear it on co
   assert.ok(socketSource.includes("socket.on('close', (...details) => {\n      clearSocketConnectAttemptTimeout();"));
   assert.ok(socketSource.includes('scheduleSocketRateLimitRecovery(retryMs)'));
 });
+
+test('socket transport retries use conservative backoff at every reconnect site', async () => {
+  const source=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
+  assert.equal((source.match(/getSocketReconnectRetryDelayMs\(/g)||[]).length,3);
+  assert.doesNotMatch(source,/getRecoveryProbeRetryDelayMs\(socketReconnectAttempt/);
+});

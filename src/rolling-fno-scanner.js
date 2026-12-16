@@ -8,6 +8,8 @@ import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription
 // all 20 symbols receive REST history in one minute. Only actual successful checks
 // are counted by the scanner ledger and UI.
 export const FNO_SCAN_PER_SLICE = 1;
+// One of every five guarded history scans may serve the fresh Top-5 priority queue.
+export const FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS = 5;
 // Advance the live socket window by 20 F&O symbols at each rotation.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
 export const FNO_TOP_GAINER_PIN_COUNT = 5;
@@ -20,8 +22,13 @@ export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
 export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PIN_COUNT) / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
 export const FNO_ROTATION_TRANSITION_OPERATIONS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * 2;
 export const FNO_ROTATION_ACTIVATION_DELAY_MS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS;
-// 7.5-minute worst-case subscription activation plus twenty one-per-minute scans.
-export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS + (FNO_SOCKET_ROTATION_ADVANCE / FNO_SCAN_PER_SLICE) * 60_000;
+// After subscription activation, reserve four of every five history slots for
+// the 20-stock rotation and one for Top-5 priority: 25 scans per full slice.
+const FNO_TOP_GAINER_PRIORITY_SCANS_PER_SLICE = Math.ceil(
+  FNO_SOCKET_ROTATION_ADVANCE / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1)
+);
+export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS +
+  ((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PRIORITY_SCANS_PER_SLICE) / FNO_SCAN_PER_SLICE) * 60_000;
 
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
@@ -31,8 +38,12 @@ export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_
   if (slices === 1) return Math.ceil(total / rate);
   const fullSlicesBeforeFinal = slices - 1;
   const finalSliceSize = total - fullSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
-  const fullSliceMinutes = Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60_000);
-  const finalSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) + Math.ceil(finalSliceSize / rate);
+  const fullPriorityScans = Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1));
+  const fullSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) +
+    Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + fullPriorityScans) / rate);
+  const finalPriorityScans = Math.ceil(finalSliceSize / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1));
+  const finalSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) +
+    Math.ceil((finalSliceSize + finalPriorityScans) / rate);
   return fullSlicesBeforeFinal * fullSliceMinutes + finalSliceMinutes;
 }
 function istDayKey(epochSeconds) {
@@ -205,13 +216,14 @@ export function shouldResetFnoScanCursor(previousRotation, nextRotation, previou
 }
 
 
-export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[]) {
+export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[],retrySymbols=[]) {
  const active=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
- const gainers=new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean));
- // Only members of the current rotating slice may consume its history-scan slots.
- // Fresh Top Gainers receive priority within that slice; off-slice pinned gainers
- // remain observation-only until their own rotation, preserving 218-stock coverage.
- return [...active.filter(symbol=>gainers.has(symbol)),...active.filter(symbol=>!gainers.has(symbol))];
+ const gainers=[...new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean))];
+ const retries=[...new Set((Array.isArray(retrySymbols)?retrySymbols:[]).filter(Boolean))];
+ // A pending retry remains first. Fresh Top-5 gainers are then prioritized even
+ // when outside the active socket slice; all active rotation symbols remain behind
+ // them so the complete 218-stock coverage queue is never removed.
+ return [...new Set([...retries,...gainers,...active])];
 }
 export function isRetryableFnoScanError(error) {
  const message=String(error?.message||error||'');

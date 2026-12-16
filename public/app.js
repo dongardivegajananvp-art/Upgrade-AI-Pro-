@@ -7,7 +7,7 @@ import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, ca
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
@@ -1196,12 +1196,22 @@ async function refreshCompletedChartHistory(tokenStored) {
     });
     if (!merged.length) throw new Error('No valid completed FYERS candles available to reconcile');
 
+    const previousVisibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
+    const previousStartIndex = Math.max(0, chartCandles.length - previousVisibleCount - Math.round(chartPan));
+    const previousAnchorTime = chartCandles[previousStartIndex]?.time;
     chartCandles = merged;
     if (chartFollowLive) {
       chartPan = 0;
     } else {
-      const visibleCount = Math.max(8, Math.min(chartCandles.length, Math.ceil(chartCandles.length / chartZoom)));
-      chartPan = Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount));
+      // Keep the same left-edge candle and visible width when completed history grows.
+      // chartPan is measured from the right edge, so leaving it unchanged would
+      // silently slide a manually inspected historical window toward live data.
+      const visibleCount = Math.max(8, Math.min(chartCandles.length, previousVisibleCount));
+      chartZoom = Math.max(1, chartCandles.length / visibleCount);
+      const anchoredPan = getChartPanForAnchor(chartCandles, previousAnchorTime, visibleCount);
+      chartPan = anchoredPan === null
+        ? Math.max(0, Math.min(chartPan, chartCandles.length - visibleCount))
+        : anchoredPan;
     }
     try {
       const snapshot = normalizeChartSnapshot({ symbol, interval: chartInterval, savedAt: Date.now(), candles: chartCandles });

@@ -57,7 +57,7 @@ for _, requestList in ipairs({current.recentRequests or {}, incoming.recentReque
 end
 table.sort(mergedRequests, function(a, b) return tostring(a.at) < tostring(b.at) end)
 while #mergedRequests > 30 do table.remove(mergedRequests, 1) end
-current.recentRequests = mergedRequests
+if current.recentRequests ~= nil or incoming.recentRequests ~= nil then current.recentRequests = mergedRequests end
 local incomingLastRateLimitAt = incoming.lastRateLimitAt
 local currentLastRateLimitAt = current.lastRateLimitAt
 if incomingLastRateLimitAt ~= nil and incomingLastRateLimitAt ~= cjson.null and
@@ -114,7 +114,7 @@ function normalizeSnapshot(value, now = Date.now()) {
         source: request.source.slice(0, 100), priority: Number(request.priority) };
     }).filter(request => Date.parse(request.at) >= now - 5 * 60_000)
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-30);
-    snapshot.recentRequests = requests;
+    if (requests.length) snapshot.recentRequests = requests;
   }
   return snapshot;
 }

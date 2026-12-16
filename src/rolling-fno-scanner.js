@@ -142,6 +142,10 @@ export function getFnoScanWaitDiagnostics(activeSymbols=[], ticks=new Map(), sca
     if(!isFreshFnoTick(tick,now)){staleCount++;continue;}
     freshCount++;
     const row=scanLedger instanceof Map?scanLedger.get(symbol):null;
+    // Interrupted attempts and explicit retries are immediately eligible in
+    // getNextFreshFnoScanSymbol; diagnostics must report the same state instead
+    // of incorrectly labelling their attemptedAt/scannedAt as cooldown.
+    if(row?.status==='SCANNING'||row?.status==='RETRY_QUEUED'){freshUnscannedCount++;continue;}
     const stamp=Date.parse(row?.scannedAt||row?.attemptedAt||'');
     if(!Number.isFinite(stamp)){freshUnscannedCount++;continue;}
     const eligibleAt=stamp+Math.max(0,Number(minRescanIntervalMs)||0);

@@ -64,8 +64,11 @@ export function getRobustChartPriceRange(candles = [], extraLevels = []) {
   // trimmed from the robust percentile range for the rest of the session.
   for (const candle of Array.isArray(candles) ? candles : []) {
     const time = Number(candle?.time);
-    const high = Number(candle?.high), low = Number(candle?.low);
-    if (!Number.isFinite(time) || !Number.isFinite(high) || !Number.isFinite(low)) continue;
+    const open = Number(candle?.open), high = Number(candle?.high);
+    const low = Number(candle?.low), close = Number(candle?.close);
+    if (![time, open, high, low, close].every(Number.isFinite) ||
+        ![open, high, low, close].every(value => value > 0) ||
+        high < Math.max(open, close, low) || low > Math.min(open, close) || high < low) continue;
     const ist = new Date((time + 19800) * 1000);
     if (ist.getUTCHours() === 9 && ist.getUTCMinutes() === 15) levels.push(high, low);
   }

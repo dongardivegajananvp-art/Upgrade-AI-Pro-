@@ -42,15 +42,21 @@ export function isRestBackgroundPriority(priority = 0) {
 // is active, and the request is the exact current-slice 5m history scan. It remains
 // subject to the same global/history budgets and bounded retry policy.
 export function canRunRestRecoveryProbe({
-  recoveryProbeRequired, recoveryProbeAttempted = false, priority,
-  source, path, sharedSafetyStoreConfigured = false, cooldownActive = false
+  recoveryProbeRequired, recoveryProbeAttempted = false, recoveryProbeRetryAt = 0,
+  now = Date.now(), priority, source, path,
+  sharedSafetyStoreConfigured = false, cooldownActive = false
 } = {}) {
   const trustedProbe=Number(priority)>=REST_PRIORITY.CHART;
   const guardedScannerProbe=Number(priority)===REST_PRIORITY.SCANNER &&
     String(source||'')==='fno-scanner-5m' && isFyersHistoryPath(path) &&
     Boolean(sharedSafetyStoreConfigured) && !Boolean(cooldownActive);
+  // A failed probe must not permanently deadlock the scanner. The queue drain
+  // resets its attempt flag after this same bounded retry deadline; the dispatch
+  // gate must admit the next guarded probe at that exact deadline as well.
+  const retryElapsed=Boolean(recoveryProbeAttempted) &&
+    Number(recoveryProbeRetryAt)>0 && Number(now)>=Number(recoveryProbeRetryAt);
   return !Boolean(recoveryProbeRequired) ||
-    (!Boolean(recoveryProbeAttempted) && (trustedProbe || guardedScannerProbe));
+    ((!Boolean(recoveryProbeAttempted) || retryElapsed) && (trustedProbe || guardedScannerProbe));
 }
 
 export function isRestCooldownActive(now, cooldownUntil) {

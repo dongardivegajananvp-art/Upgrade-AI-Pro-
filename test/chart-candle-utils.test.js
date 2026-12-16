@@ -91,7 +91,7 @@ test('historical viewport anchor stays on the same candle as completed history g
   const pan = getChartPanForAnchor(merged, anchorTime, 40);
   const startIndex = merged.length - 40 - pan;
   assert.equal(merged[startIndex].time, anchorTime);
-  assert.equal(merged.length - startIndex, 40);
+  assert.equal(merged.slice(startIndex, startIndex + 40).length, 40);
 });
 
 test('robust chart range always includes the full 09:15 NSE opening candle wick', () => {

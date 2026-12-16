@@ -279,7 +279,7 @@ function startFnoStrategyScanner() {
       finally { fnoStrategyScanBusy=false; fnoStrategyScanStats.workStartedAt=null; }
       return;
     }
-    if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
+    if (Date.now() < fnoStrategyScanRetryAt && !getRestDiagnostics().cooldownActive) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (isNseSignalWindow(Date.now())) {
       const socketState=getMarketData().socketStatus;
       if (!['CONNECTING','CONNECTED','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketState)) {

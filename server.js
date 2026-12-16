@@ -273,7 +273,7 @@ function startFnoStrategyScanner() {
         return;
       }
       fnoStrategyScanStats.workStartedAt=new Date().toISOString();
-    fnoStrategyScanBusy=true;
+      fnoStrategyScanBusy=true;
       try { await persistFnoSymbolScanLedger(retry.symbol); }
       finally { fnoStrategyScanBusy=false; fnoStrategyScanStats.workStartedAt=null; }
       return;
@@ -409,8 +409,7 @@ function startFnoStrategyScanner() {
       } finally {
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         fnoStrategyScanBusy=false;
-      fnoStrategyScanStats.workStartedAt=null;
-      fnoStrategyScanStats.workStartedAt=null;
+        fnoStrategyScanStats.workStartedAt=null;
       }
       publishDurableEntryCandidates();
       return;

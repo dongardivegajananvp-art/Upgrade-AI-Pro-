@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHART_LIVE_POLL_INTERVAL_MS, hasLiveChartCandleChanged, isFreshSelectedChartTick } from './chart-live-poll.js';
+import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, hasLiveChartCandleChanged, isFreshSelectedChartTick } from './chart-live-poll.js';
 
 test('live chart snapshot polling is one second and requires the selected fresh FYERS tick',()=>{
   assert.equal(CHART_LIVE_POLL_INTERVAL_MS,1000);
@@ -17,4 +17,18 @@ test('live candle updates patch only when the actual OHLCV bucket changes',()=>{
   assert.equal(hasLiveChartCandleChanged(first,{...first}),false);
   assert.equal(hasLiveChartCandleChanged(first,{...first,close:101}),true);
   assert.equal(hasLiveChartCandleChanged(first,{...first,time:first.time+300}),true);
+});
+
+test('3m and 5m chart intervals select their matching live WebSocket candle',()=>{
+  const three={time:1800000000,open:100,high:102,low:99,close:101,volume:12};
+  const five={...three,time:1799999700};
+  const snapshot={liveCandle:five,liveCandles:{'3m':three,'5m':five}};
+  assert.equal(getLiveCandleForInterval(snapshot,'3m'),three);
+  assert.equal(getLiveCandleForInterval(snapshot,'5m'),five);
+  assert.equal(getLiveCandleForInterval(snapshot,'15m'),null);
+});
+test('5m legacy snapshot remains compatible while 3m never borrows a 5m candle',()=>{
+  const legacy={time:1800000000,open:100,high:101,low:99,close:100,volume:0};
+  assert.equal(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
+  assert.equal(getLiveCandleForInterval({liveCandle:legacy},'3m'),null);
 });

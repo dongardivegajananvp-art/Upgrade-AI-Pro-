@@ -96,7 +96,20 @@ export function createPaperJournal({ store } = {}) {
   }
   async function persist(next) {
     const result=await store.replace({expectedRevision:revision,trades:next});
-    if(!result.ok) { ready=false; throw new Error(result.reason||'PAPER_JOURNAL_WRITE_FAILED'); }
+    if(!result.ok) {
+      // A second device may have committed since this client last loaded.
+      // Reload the authoritative journal, but never replay a stale snapshot.
+      ready=false;
+      if(result.reason==='PAPER_JOURNAL_REVISION_CONFLICT') {
+        try {
+          const latest=await store.load();
+          revision=latest.revision; trades=latest.trades; ready=true;
+        } catch {
+          ready=false;
+        }
+      }
+      throw new Error(result.reason||'PAPER_JOURNAL_WRITE_FAILED');
+    }
     revision=result.revision; trades=result.trades;
     return state();
   }

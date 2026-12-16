@@ -61,3 +61,38 @@ test('paper journal rejects non-null broker order identifiers',async()=>{
  const store=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl:async()=>({ok:true,status:200,async json(){return{result:JSON.stringify({ok:true,revision:4,trades:[{...trade,brokerOrderId:'BROKER-123'}]})}}})});
  await assert.rejects(store.load(),/broker order state/);
 });
+
+test('two independent device clients share one journal revision and cannot overwrite each other',async()=>{
+ const state={revision:0,trades:[]};
+ const fetchImpl=async(url,init)=>{
+  const command=JSON.parse(init.body),script=command[1];
+  let result;
+  if(script.includes("local raw=redis.call('GET',KEYS[1])")&&script.includes('return cjson.encode({ok=true,revision=0,trades={}})')){
+   result={ok:true,revision:state.revision,trades:structuredClone(state.trades)};
+  } else {
+   const expected=Number(command[4]);
+   const next=JSON.parse(command[5]);
+   if(expected!==state.revision) result={ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT',revision:state.revision};
+   else {state.revision++;state.trades=next.trades;result={ok:true,revision:state.revision,trades:structuredClone(state.trades)};}
+  }
+  return {ok:true,status:200,async json(){return {result:JSON.stringify(result)}}};
+ };
+ const deviceA=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl});
+ const deviceB=createUpstashPaperJournalStore({url:'https://paper.test',token:'test-token',fetchImpl});
+ const [a,b]=await Promise.all([deviceA.load(),deviceB.load()]);
+ assert.equal(a.revision,0);assert.equal(b.revision,0);
+ const first=await deviceA.replace({expectedRevision:a.revision,trades:[trade]});
+ assert.equal(first.ok,true);assert.equal(first.revision,1);
+ const staleWrite=await deviceB.replace({expectedRevision:b.revision,trades:[]});
+ assert.deepEqual(staleWrite,{ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT',revision:1});
+ const refreshed=await deviceB.load();
+ assert.equal(refreshed.revision,1);
+ assert.equal(refreshed.trades.length,1);
+ assert.equal(refreshed.trades[0].id,trade.id);
+ assert.equal(refreshed.trades[0].rr,2);
+ const second=await deviceB.replace({expectedRevision:refreshed.revision,trades:[{...trade,status:'MANUAL_EXIT',exitPrice:105,exitAt:'2026-12-09T10:00:00.000Z',exitReason:'MANUAL_PAPER_EXIT',pnlPoints:5}]});
+ assert.equal(second.ok,true);assert.equal(second.revision,2);
+ const latest=await deviceA.load();
+ assert.equal(latest.revision,2);
+ assert.equal(latest.trades[0].status,'MANUAL_EXIT');
+});

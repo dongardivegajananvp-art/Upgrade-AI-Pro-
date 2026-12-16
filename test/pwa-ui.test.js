@@ -448,7 +448,7 @@ test('research context warms fresh 15m history without requesting daily candles'
   const flow = server.slice(start, end);
   assert.match(flow, /getFifteenMinuteHistory/);
   assert.doesNotMatch(flow, /getDailyHistory/);
-  assert.match(flow, /researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'/);
+  assert.match(flow, /researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'/);
 });
 
 
@@ -462,27 +462,25 @@ test('historical universe does not reject Top Gainer strategy without point-in-t
   assert.match(flow, /cannot authorize a trade/);
 });
 
-test('live setup loads daily strategy context only when the verified 5m prefilter passes', () => {
+test('live setup loads 15m trend context only when the verified 5m pullback prefilter passes', () => {
   const start = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/evaluate-setup')");
   const end = server.indexOf("if (req.method === 'POST' && url.pathname === '/api/auto-select-option')", start);
   const flow = server.slice(start, end);
   const underlying = flow.indexOf("const underlyingHistory = await getFiveMinuteEntryHistory");
+  const fifteenMinute = flow.indexOf("const needs15mContext=");
   const option = flow.indexOf("const optionHistory = await getFiveMinuteEntryHistory");
-  const daily = flow.indexOf("let dailyHistory = {candles:[]}");
-  assert.ok(underlying >= 0 && option > underlying && daily > option, '5m underlying and option histories precede the conditional daily context');
-  assert.match(flow, /needsDailyTrendPullbackHistory\(underlyingHistory\.candles,dailyContextTick\?\.exchangeTime\)/);
-  assert.match(flow, /if \(dailyContextRequired\)/);
-  assert.match(flow, /let dailyHistory = \{candles:\[\]\}/);
-  assert.match(flow, /await getDailyHistory[\s\S]*?catch \(error\)/, 'daily-history failure is isolated to Strategy 3 context');
-  assert.match(flow, /dailyHistoryError/);
-  assert.doesNotMatch(flow, /const dailyHistory = await getDailyHistory/, 'daily history is not fetched unconditionally');
-  assert.match(flow, /getFiveMinuteEntryHistory/, 'live Entry uses the bounded, freshness-checked 5m history accessor');
-  assert.match(flow, /dailyCandles:dailyHistory\.candles/);
+  assert.ok(underlying >= 0 && fifteenMinute > underlying && option > fifteenMinute,
+    '5m underlying history precedes conditional 15m context, then exact option history');
+  assert.match(flow, /needsFifteenMinuteTrendPullbackHistory\(underlyingHistory\.candles,getMarketTick\(body\.underlying\)\?\.exchangeTime\)/);
+  assert.match(flow, /if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/);
+  assert.match(flow, /fifteenMinuteCandles:fifteenMinuteHistory\.candles/);
+  assert.match(flow, /fifteenMinuteHistoryError/);
+  assert.doesNotMatch(flow, /getDailyHistory/, 'this strategy requires 15m trend, not daily candles');
+  assert.match(flow, /getFiveMinuteEntryHistory/, 'live Entry uses bounded, freshness-checked 5m history');
   assert.doesNotMatch(flow, /Promise\.all\(/, 'entry history reads are not queued as a burst');
   assert.match(flow, /REST_PRIORITY\.ENTRY/, 'entry reads retain ENTRY priority');
-  assert.match(server, /needsDailyTrendPullbackHistory\(history\.candles,scanTick\.exchangeTime\)/);
-  assert.match(server, /daily:histories\.daily,fifteenMinute:histories\.fifteenMinute/);
-  assert.match(server, /dailyCandles:histories\.daily\.get\(item\.symbol\)\?\.candles/);
+  assert.match(server, /needsFifteenMinuteTrendPullbackHistory\(history\.candles,scanTick\.exchangeTime\)/);
+  assert.match(server, /scanner-warmup-15m/);
 });
 
 test('autonomous Entry worker uses bounded fresh 5m history for underlying and exact option', () => {
@@ -879,4 +877,16 @@ test('live market banner uses the server-authoritative NSE session clock, not de
   assert.match(app,/const nseSessionOpen = serverSessionOpen/);
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
+});
+
+
+test('F&O coverage UI counts only DETECTED/REJECTED and exposes all five strategy outcomes', () => {
+  assert.match(app, /all ten named strategies to be DETECTED or REJECTED/);
+  assert.match(app, /BLOCKED, NOT_EVALUATED and MISSING do not count as evaluated/);
+  assert.match(app, /item\.evaluatedSymbols/);
+  assert.match(app, /item\.detected/);
+  assert.match(app, /item\.rejected/);
+  assert.match(app, /item\.blocked/);
+  assert.match(app, /item\.notEvaluated/);
+  assert.match(app, /item\.missingLedger/);
 });

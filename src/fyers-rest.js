@@ -823,13 +823,15 @@ export function getFifteenMinuteCacheValidUntil(candles, now = Date.now()) {
   if(!Number.isFinite(time)||time<=0)return 0;
   return time*1000+30*60_000+2_000;
 }
-export async function getFifteenMinuteHistory(symbol, now = Date.now(), priority = REST_PRIORITY.WARMUP, source = 'fifteen-minute-research') {
+export async function getFifteenMinuteHistory(symbol, now = Date.now(), priority = REST_PRIORITY.WARMUP, source = 'fifteen-minute-research', minimumCandles = 50) {
   if (!validateHistorySymbol(symbol)) throw new Error('A valid NSE equity/F&O underlying or supported NSE index is required for 15-minute history');
-  return runHistoryRequestOnce('15m:' + symbol, async () => {
+  const requiredCount=Math.max(1,Math.floor(Number(minimumCandles)||50));
+  return runHistoryRequestOnce('15m:' + symbol + ':min:' + requiredCount, async () => {
     const cached=fifteenMinuteCache.get(symbol);
     const cachedLast=Number(cached?.value?.candles?.at(-1)?.time);
     const cachedAge=now/1000-(cachedLast+900);
-    if(cached&&now<=cached.validUntil&&Number.isFinite(cachedAge)&&cachedAge>=-3&&cachedAge<=1800)return cached.value;
+    const cachedCount=Array.isArray(cached?.value?.candles)?cached.value.candles.length:0;
+    if(cached&&cachedCount>=requiredCount&&now<=cached.validUntil&&Number.isFinite(cachedAge)&&cachedAge>=-3&&cachedAge<=1800)return cached.value;
     const range=getFifteenMinuteHistoryRange(now,45);
     const body=await fyersGet(DATA_BASE,'/history',{
       symbol,resolution:'15',date_format:'0',
@@ -837,13 +839,13 @@ export async function getFifteenMinuteHistory(symbol, now = Date.now(), priority
     },priority,source);
     if(body.s!=='ok'||!Array.isArray(body.candles))throw new Error('FYERS did not return verified 15-minute history');
     const candles=normalizeFifteenMinuteCandles(body.candles,now);
-    if(candles.length<50)throw new Error('Insufficient completed FYERS 15-minute candles; 50 are required for EMA20/EMA50');
+    if(candles.length<requiredCount)throw new Error('Insufficient completed FYERS 15-minute candles; '+requiredCount+' are required for this strategy context');
     const last=candles.at(-1),age=now/1000-(Number(last.time)+900);
     if(!Number.isFinite(age)||age< -3||age>1800)throw new Error('Latest completed FYERS 15-minute candle is stale or out of sequence');
     const value={
       symbol,resolution:'15',candles,count:candles.length,source:'FYERS_HISTORY_15M',
       lastCompletedCandleTime:last.time,ageSeconds:Math.max(0,Math.floor(age)),
-      requestRange:{from:range.from,to:range.to,dateFormat:'0'}
+      requestRange:{from:range.from,to:range.to,dateFormat:'0'},minimumCandles:requiredCount
     };
     fifteenMinuteCache.set(symbol,{savedAt:now,validUntil:getFifteenMinuteCacheValidUntil(candles,now),value});
     return value;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
@@ -316,4 +316,39 @@ test('blank change-percent strings are not treated as verified zero-percent obse
   assert.equal(result.freshWithoutChangePercentCount,1);
   assert.equal(result.freshCount,0);
   assert.equal(result.topGainers.length,0);
+});
+
+
+test('scanner cursor restores only completed active-slice records after process restart',()=>{
+  const active=['NSE:A-EQ','NSE:B-EQ','NSE:C-EQ','NSE:D-EQ'];
+  const ledger=new Map([
+    ['NSE:A-EQ',{status:'DETECTED',scannedAt:'2026-12-16T03:45:00.000Z'}],
+    ['NSE:B-EQ',{status:'SCANNING',attemptedAt:'2026-12-16T03:46:00.000Z'}],
+    ['NSE:C-EQ',{status:'RETRY_QUEUED',scannedAt:'2026-12-16T03:47:00.000Z'}],
+    ['NSE:D-EQ',{status:'REJECTED',scannedAt:'2026-12-16T03:48:00.000Z'}],
+    ['NSE:OFF-SLICE-EQ',{status:'DETECTED',scannedAt:'2026-12-16T03:49:00.000Z'}]
+  ]);
+  assert.equal(getFnoScanCursorFromLedger(active,ledger),2);
+});
+
+test('restart makes interrupted and retry-queued symbols eligible without waiting for scan cooldown',()=>{
+  const now=Date.parse('2026-12-16T04:00:00Z');
+  const symbols=['NSE:INTERRUPTED-EQ','NSE:RETRY-EQ'];
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:100,receivedAt:now,exchangeTime:now/1000}]));
+  const ledger=new Map([
+    [symbols[0],{status:'SCANNING',attemptedAt:new Date(now-1000).toISOString()}],
+    [symbols[1],{status:'RETRY_QUEUED',scannedAt:new Date(now-1000).toISOString()}]
+  ]);
+  assert.equal(getNextFreshFnoScanSymbol(symbols,ticks,ledger,now),symbols[0]);
+});
+
+test('scanner restores cursor from durable slice results and only advances after durable attempt gate',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
+  const persist=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
+  const fresh=server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))',persist);
+  const advance=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',fresh);
+  const history=server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')",advance);
+  assert.ok(persist>=0&&fresh>persist&&advance>fresh&&history>advance);
+  assert.match(server,/fnoStrategyScanConsumedSlotKeys\.delete\(cursorSlotKey\)/);
 });

@@ -68,7 +68,7 @@ The archived `varnames.txt` is dated material and lists tick/trade fields and da
 
 The current main-branch strategy engine has ten named strategies and keeps strategy-specific detectors separate. It also has separate multi-timeframe research helpers. The rolling scanner currently passes 5-minute, daily and 15-minute maps into the detector but sets `researchEnabled: false`; research helpers therefore must not be described as active live-entry validation.
 
-The current `DAILY_TREND_5M_PULLBACK` implementation is a 5-minute EMA20 pullback/continuation detector, not a daily-plus-15-minute detector. Its name is misleading; do not change its entry semantics simply to imitate Spider's multi-timeframe design. Any rename or definition change should be a separately reviewed strategy-spec decision with regression fixtures.
+The current `FIFTEEN_MIN_TREND_5M_PULLBACK` detector now requires a verified 15-minute EMA20 directional trend aligned with the 5-minute EMA20 pullback/resume. The 15m fetch is conditional on the 5m prefilter; missing/stale 15m data blocks this strategy only. This is an explicit strategy-spec correction with regression fixtures, not a global multi-timeframe gate.
 
 ## Safe implementation backlog (not enabled by this review)
 
@@ -130,7 +130,7 @@ The earlier retrieval-status paragraphs above are historical and superseded by t
 ### Current UPGRADE AI PRO source comparison
 The reviewed GitHub `main` snapshot is `99f42aa012a05b453da8f9720d9b0822962626be`. It contains ten independent strategy evaluators and a strategy diagnostic ledger. Multi-timeframe research helpers exist, but the reviewed live scanner path has research disabled; therefore multi-timeframe research is not a common live Entry gate.
 
-- `DAILY_TREND_5M_PULLBACK` is a 5-minute EMA20 pullback/continuation detector with a 23-contiguous-candle window; it does not require 50 candles or daily/15-minute context. The separate `EMA20_EMA50_TREND` strategy has its own 50-candle EMA50 requirement.
+- `FIFTEEN_MIN_TREND_5M_PULLBACK` is a 5-minute EMA20 pullback/continuation detector with a 23-contiguous-candle window; it does not require 50 candles or daily/15-minute context. The separate `EMA20_EMA50_TREND` strategy has its own 50-candle EMA50 requirement.
 - `OPENING_RANGE_BREAKOUT` derives its range from the opening 5-minute/15-minute candles and remains eligible for later completed-candle breakouts/retests throughout the global NSE signal window (09:15–15:30); it is not restricted to entries only between 09:15 and 09:30.
 - All ten strategies are evaluated independently before candidate selection. The common evaluator does not impose a global buying/selling-pressure or volume gate. A stricter body/close-location/relative-volume confirmation is applied only to `OPENING_RANGE_BREAKOUT`; the other strategies do not inherit it.
 - `getOpportunityCycleState` deliberately has uncapped total active capacity (`availableSlots: null`), not a daily signal/entry count limit. It excludes an underlying while its setup is active and until a newer completed 5-minute candle arrives after closure. The durable ledger's 500-row bound is storage compaction, not a daily entry cap.
@@ -173,7 +173,7 @@ This section supersedes any earlier status statements above that conflict with t
 
 ### Current strategy and timeframe audit
 - The live rolling scanner calls `detectNineStrategySetup` with `researchEnabled: false`. It separately calls `analyzeSetupResearch` only to add optional ranking/evidence; if 15-minute research is unavailable, the candidate remains eligible with `PRICE_SETUP` grade and the conservative 2R default. Therefore 15-minute research is not a common live-entry gate.
-- `DAILY_TREND_5M_PULLBACK` is actually a 5-minute EMA20 pullback/continuation detector using 23 contiguous 5-minute candles. It does not require daily or 15-minute history. The name is legacy/misleading; do not change semantics without a separately approved strategy-spec decision.
+- `FIFTEEN_MIN_TREND_5M_PULLBACK` is actually a 5-minute EMA20 pullback/continuation detector using 23 contiguous 5-minute candles. It does not require daily or 15-minute history. The name is legacy/misleading; do not change semantics without a separately approved strategy-spec decision.
 - `EMA20_EMA50_TREND` alone has the 50-candle EMA50 lookback. The 50-candle requirement is strategy-specific, not a global restriction or a restriction on the pullback strategy.
 - The ten strategy detectors are evaluated independently. The common evaluator does not impose a global volume or buying/selling-pressure gate. The stronger body/close-location/1.25x relative-volume confirmation is scoped only to `OPENING_RANGE_BREAKOUT`.
 - Opening-range levels are formed from the opening session candles; the strategy can continue to detect later completed-candle breakouts/retests through the 15:30 session close. The 09:15–09:30 period defines the range, not the only time allowed for an entry.

@@ -8,7 +8,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getRobustChartPriceRange } from './chart-candle-utils.js';
-import { CHART_LIVE_POLL_INTERVAL_MS, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
+import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
@@ -636,7 +636,7 @@ async function refreshUniverseScan() {
     coverageTitle.textContent='F&O COVERAGE · '+(coverage.completedHistoryCount||0)+'/'+(coverage.universeCount||0)+' VERIFIED HISTORY · '+(coverage.attemptedCount||0)+' ATTEMPTS · TEN STRATEGIES '+(coverage.tenStrategyEvaluatedCount||0)+'/'+(coverage.universeCount||0)+' · LIVE TICKS '+(coverage.freshTickCount||0)+' FRESH / '+(coverage.staleTickCount||0)+' STALE / '+(coverage.noTickCount||0)+' MISSING';
     coverageAudit.append(coverageTitle);
     const coverageNote=document.createElement('small');coverageNote.className='empty-inline';
-    coverageNote.textContent='VERIFIED HISTORY = same-session FYERS 5m history + fresh underlying tick at scan time + completed candle no older than 10 minutes. Attempts are not counted as completed scans. Ten-strategy count requires all ten named strategy entries to be non-BLOCKED evaluations; blocked checks do not count as evaluated. Rolling coverage is not simultaneous.';
+    coverageNote.textContent='VERIFIED HISTORY = same-session FYERS 5m history + fresh underlying tick at scan time + completed candle no older than 10 minutes. Attempts are not counted as completed scans. Ten-strategy count requires all ten named strategies to be DETECTED or REJECTED; BLOCKED, NOT_EVALUATED and MISSING do not count as evaluated. Rolling coverage is not simultaneous.';
     coverageAudit.append(coverageNote);
     if(Array.isArray(coverage.strategyEvaluations)) {
       const strategyAudit=document.createElement('details');
@@ -645,7 +645,7 @@ async function refreshUniverseScan() {
       strategyAudit.append(strategyTitle);
       for(const item of coverage.strategyEvaluations) {
         const line=document.createElement('small');line.className='empty-inline';
-        line.textContent=item.strategy+' · '+item.evaluatedSymbols+'/'+(coverage.completedHistoryCount||0)+' verified symbols · DETECTED '+item.detected+' · REJECTED '+item.rejected+' · BLOCKED '+item.blocked;
+        line.textContent=item.strategy+' · EVALUATED '+item.evaluatedSymbols+'/'+(coverage.completedHistoryCount||0)+' · DETECTED '+item.detected+' · REJECTED '+item.rejected+' · BLOCKED '+item.blocked+' · NOT EVALUATED '+(item.notEvaluated||0)+' · MISSING '+(item.missingLedger||0);
         strategyAudit.append(line);
       }
       coverageAudit.append(strategyAudit);
@@ -981,7 +981,7 @@ function stopBackgroundHeartbeat() {
   backgroundHeartbeatTimer = null;
 }
 async function pollLiveChartSnapshot() {
-  if(chartLivePollingRunning||document.hidden||chartViewMode!=='UNDERLYING'||chartInterval!=='5m'||!selectedSymbol)return;
+  if(chartLivePollingRunning||document.hidden||chartViewMode!=='UNDERLYING'||!['3m','5m'].includes(chartInterval)||!selectedSymbol)return;
   chartLivePollingRunning=true;
   try {
     // Read the server's in-process FYERS WebSocket snapshot; this endpoint does
@@ -992,7 +992,7 @@ async function pollLiveChartSnapshot() {
     if(document.hidden||chartViewMode!=='UNDERLYING'||!selectedSymbol)return;
     const tick=snapshot.selectedUnderlying;
     if(isFreshSelectedChartTick(tick,selectedSymbol)) {
-      const next=tick.liveCandle||null;
+      const next=getLiveCandleForInterval(tick,chartInterval);
       const changed=hasLiveChartCandleChanged(chartLiveCandle,next);
       chartLiveCandle=next;
       if(changed&&!chartGestureActive)renderChartViewport();
@@ -1511,8 +1511,9 @@ function renderLiveCandleSummary(tick) {
   if (!panel) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = chartInterval === '5m' ? 'LIVE 5-MIN CANDLE' : chartInterval.toUpperCase() + ' · COMPLETED HISTORY ONLY';
-  if (chartInterval !== '5m') { const state=document.createElement('span'); state.className='live-candle-state'; state.dataset.state='stale'; state.textContent='NO SYNTHETIC LIVE CANDLE'; panel.append(heading,state); return; }
+  const liveIntervalSeconds = chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : 0;
+  heading.textContent = liveIntervalSeconds ? 'LIVE ' + chartInterval.toUpperCase() + ' CANDLE' : chartInterval.toUpperCase() + ' · COMPLETED HISTORY ONLY';
+  if (!liveIntervalSeconds) { const state=document.createElement('span'); state.className='live-candle-state'; state.dataset.state='stale'; state.textContent='NO SYNTHETIC LIVE CANDLE'; panel.append(heading,state); return; }
   const fresh = Boolean(tick?.fresh && tick.symbol === selectedSymbol && chartLiveCandle);
   const state = document.createElement('span');
   state.className = 'live-candle-state';
@@ -1523,7 +1524,7 @@ function renderLiveCandleSummary(tick) {
   const c = chartLiveCandle;
   const time = new Date((Number(c.time) + 19800) * 1000).toISOString().slice(0,16).replace('T',' ');
   const fields = [
-    ['TIME', time + '–' + new Date((Number(c.time) + 19800 + 300) * 1000).toISOString().slice(11,16) + ' IST'],
+    ['TIME', time + '–' + new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16) + ' IST'],
     ['LIVE PRICE', fresh ? '₹' + showNumber(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
     ['HIGH', showNumber(c.high)],
@@ -1592,7 +1593,7 @@ function renderChartViewportNow() {
   // not a substitute for verified completed FYERS history, especially on indices.
   if (!chartCandles.length) return;
   ensureChartControls(area);
-  const candles = chartInterval === '5m' && chartLiveCandle && chartLiveCandle.time > 0 ? [...chartCandles, chartLiveCandle] : chartCandles;
+  const candles = ['3m','5m'].includes(chartInterval) && chartLiveCandle && chartLiveCandle.time > 0 ? [...chartCandles, chartLiveCandle] : chartCandles;
   area.style.touchAction = 'none';
   area.style.userSelect = 'none';
   area.style.webkitUserSelect = 'none';

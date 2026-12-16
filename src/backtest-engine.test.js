@@ -43,7 +43,7 @@ test('historical signal replay evaluates candle prefixes and never fabricates op
   assert.equal(result.tradePerformance, null);
   assert.equal(Object.keys(result.strategyDiagnostics).length, 10);
   assert.equal(result.strategyDiagnostics.TOP_GAINER_MOMENTUM_BREAKOUT.notEvaluated, result.evaluatedCandles);
-  assert.ok(result.strategyDiagnostics.DAILY_TREND_5M_PULLBACK.rejected > 0);
+  assert.ok(result.strategyDiagnostics.FIFTEEN_MIN_TREND_5M_PULLBACK.rejected > 0);
   assert.ok(result.signals.every(signal =>
     signal.optionExecution === 'NOT_SIMULATED' &&
     signal.entry === null && signal.stopLoss === null &&
@@ -87,6 +87,6 @@ test('historical replay does not require daily candles when no strategy declares
   assert.equal(result.status, 'COMPLETE');
   assert.ok(result.evaluatedCandles > 0);
   assert.equal(result.skippedWarmupCandles, 1);
-  assert.ok(result.strategyDiagnostics.DAILY_TREND_5M_PULLBACK.rejected > 0);
+  assert.ok(result.strategyDiagnostics.FIFTEEN_MIN_TREND_5M_PULLBACK.rejected > 0);
   assert.equal(result.tradePerformance, null);
 });

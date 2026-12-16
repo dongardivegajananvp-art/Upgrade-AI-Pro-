@@ -12,7 +12,7 @@ import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } f
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
-import { evaluateNineStrategies, detectNineStrategySetup, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './src/strategy-engine.js';
+import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
@@ -23,7 +23,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -33,6 +33,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
+import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
@@ -179,6 +180,7 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
+const fnoStrategyScanConsumedSlotKeys = new Set();
 let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
@@ -206,17 +208,31 @@ let durableWorkerStartedAtMs = 0;
 const fnoSymbolScanLedger = new Map();
 let fnoScanCoverageStore = null;
 let fnoScanCoverageDurabilityStatus = 'NOT_INITIALIZED';
+// Failed final writes remain dirty and are retried before another symbol scan.
+// A restored SCANNING row is intentionally never promoted to completed coverage.
+const fnoCoverageWriteRetryQueue = new Set();
+const fnoCoverageWriteRetryAttempts = new Map();
+const fnoCoverageWriteRetryAt = new Map();
 async function persistFnoSymbolScanLedger(symbol) {
   const record=fnoSymbolScanLedger.get(symbol);
   if(!record||!fnoScanCoverageStore)return false;
   try {
     await fnoScanCoverageStore.save({record});
-    fnoScanCoverageDurabilityStatus='DURABLE_ACTIVE';
+    fnoCoverageWriteRetryQueue.delete(symbol);
+    fnoCoverageWriteRetryAttempts.delete(symbol);
+    fnoCoverageWriteRetryAt.delete(symbol);
+    fnoScanCoverageDurabilityStatus=fnoCoverageWriteRetryQueue.size?'WRITE_RETRY_PENDING':'DURABLE_ACTIVE';
     return true;
   } catch(error) {
-    fnoScanCoverageDurabilityStatus='WRITE_FAILED';
-    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed:',JSON.stringify({
-      symbol,reason:String(error?.message||error).slice(0,160)
+    fnoCoverageWriteRetryQueue.add(symbol);
+    const retryAttempt=(fnoCoverageWriteRetryAttempts.get(symbol)||0)+1;
+    fnoCoverageWriteRetryAttempts.set(symbol,retryAttempt);
+    const retryDelayMs=getFnoCoverageRetryDelayMs(retryAttempt);
+    const retryAt=Date.now()+retryDelayMs;
+    fnoCoverageWriteRetryAt.set(symbol,retryAt);
+    fnoScanCoverageDurabilityStatus='WRITE_FAILED_RETRY_PENDING';
+    console.error('[FYERS_SCANNER] durable per-symbol coverage write failed; retained for bounded retry:',JSON.stringify({
+      symbol,pendingRetryCount:fnoCoverageWriteRetryQueue.size,retryAttempt,retryDelayMs,retryAt:new Date(retryAt).toISOString(),reason:String(error?.message||error).slice(0,160)
     }));
     return false;
   }
@@ -239,6 +255,21 @@ function startFnoStrategyScanner() {
   fnoStrategyScanTimer=setInterval(async () => {
     fnoStrategyScanStats.lastPollAt=new Date().toISOString();
     if (fnoStrategyScanBusy) return;
+    // Drain one failed durable write before dispatching more market-history work.
+    // A failed write never counts as completed coverage; the original SCANNING
+    // attempt remains visible after restart if Upstash is still unavailable.
+    if(fnoCoverageWriteRetryQueue.size && fnoScanCoverageStore) {
+      const retry=getNextFnoCoverageRetry(fnoCoverageWriteRetryQueue,fnoCoverageWriteRetryAt,Date.now());
+      if(!retry?.ready) {
+        fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY';
+        fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; next retry due at '+(retry?.retryAt?new Date(retry.retryAt).toISOString():'unknown');
+        return;
+      }
+      fnoStrategyScanBusy=true;
+      try { await persistFnoSymbolScanLedger(retry.symbol); }
+      finally { fnoStrategyScanBusy=false; }
+      return;
+    }
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
     if (isNseSignalWindow(Date.now())) {
       const socketState=getMarketData().socketStatus;
@@ -276,8 +307,9 @@ function startFnoStrategyScanner() {
       const resetReason=fnoStrategyScanRotation!==snapshot.rotationIndex?'ROTATION_CHANGED':'ACTIVE_SYMBOL_MEMBERSHIP_CHANGED';
       fnoStrategyScanRotation=snapshot.rotationIndex;
       fnoStrategyScanActiveKey=activeSliceKey;
-      fnoStrategyScanCursor=0;
-      fnoStrategyScanStats.sliceScannedCount=0;
+      fnoStrategyScanCursor=getFnoScanCursorFromLedger(active,fnoSymbolScanLedger);
+      fnoStrategyScanConsumedSlotKeys.clear();
+      fnoStrategyScanStats.sliceScannedCount=fnoStrategyScanCursor;
       fnoStrategyScanStats.candleReceivedCount=0;
       fnoStrategyScanStats.sliceStrategyCheckCount=0;
       console.info('[FYERS_SCANNER] scan cursor reset:',JSON.stringify({
@@ -296,7 +328,7 @@ function startFnoStrategyScanner() {
     const scanCandidates=buildFnoScanCandidates(active,freshTopGainers);
     const scanLimit=active.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
-    // daily context refreshes so research preparation cannot starve F&O coverage.
+    // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(fnoStrategyScanRetrySymbol && scanCandidates.includes(fnoStrategyScanRetrySymbol) &&
       isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
     const shouldWarmup=!retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
@@ -306,13 +338,52 @@ function startFnoStrategyScanner() {
       if (!warmupSymbol) return;
       fnoStrategyScanBusy=true;
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
-      fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_DAILY_CONTEXT';
+      fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
       try {
-        await getDailyHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-daily');
+        await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21);
+        // Re-evaluate Strategy 3 against the exact cached 5m scan and newly
+        // verified 15m context. Persist the revised per-strategy outcome so
+        // coverage does not remain falsely BLOCKED/MISSING after warmup.
+        const cached=getCachedResearchHistories();
+        const fiveMinute=cached.fiveMinute.get(warmupSymbol);
+        const fifteenMinute=cached.fifteenMinute.get(warmupSymbol);
+        const latest=getFnoUniverseSnapshot();
+        const warmupTick=latest.ticks.get(warmupSymbol)||null;
+        const existing=fnoSymbolScanLedger.get(warmupSymbol);
+        if(existing && fiveMinute?.candles?.length && fifteenMinute?.candles?.length &&
+          isFreshFnoTick(warmupTick,Date.now())) {
+          const market=getMarketData();
+          const refreshed=detectNineStrategySetup({
+            underlyingCandles:fiveMinute.candles,underlyingTick:warmupTick,
+            dailyCandles:cached.daily.get(warmupSymbol)?.candles||[],
+            fifteenMinuteCandles:fifteenMinute.candles,
+            isTopGainer:(market.fno?.topGainers||[]).some(item=>item.symbol===warmupSymbol),
+            researchEnabled:false,now:Date.now()
+          });
+          const previousRows=Array.isArray(existing.strategyLedger)?existing.strategyLedger:[];
+          const strategy3=refreshed.strategyLedger?.find(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          const mergedRows=previousRows.filter(row=>row.strategy!=='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          if(strategy3) mergedRows.push(strategy3);
+          fnoSymbolScanLedger.set(warmupSymbol,{
+            ...existing,strategyLedger:mergedRows,
+            strategy3WarmupStatus:strategy3?.status||'NOT_EVALUATED',
+            strategy3WarmupAt:new Date().toISOString(),
+            strategy3WarmupReason:strategy3?.reason||null
+          });
+          await persistFnoSymbolScanLedger(warmupSymbol);
+        } else if(existing) {
+          const previousRows=Array.isArray(existing.strategyLedger)?existing.strategyLedger:[];
+          const mergedRows=previousRows.filter(row=>row.strategy!=='FIFTEEN_MIN_TREND_5M_PULLBACK');
+          mergedRows.push({strategy:'FIFTEEN_MIN_TREND_5M_PULLBACK',status:'BLOCKED',
+            reason:'Verified 15m warmup completed but fresh 5m/underlying context was unavailable for re-evaluation'});
+          fnoSymbolScanLedger.set(warmupSymbol,{...existing,strategyLedger:mergedRows,
+            strategy3WarmupStatus:'BLOCKED',strategy3WarmupAt:new Date().toISOString()});
+          await persistFnoSymbolScanLedger(warmupSymbol);
+        }
         if (!fnoResearchWarmupQueue.complete(warmupSymbol)) {
           throw new Error('Research warmup queue completion state was not registered');
         }
-        fnoStrategyScanStats.warmupStatus='VERIFIED_DAILY_CONTEXT_CACHED';
+        fnoStrategyScanStats.warmupStatus='VERIFIED_15M_CONTEXT_CACHED';
         fnoStrategyScanStats.warmupLastCompletedSymbol=warmupSymbol;
         fnoStrategyScanStats.warmupLastFailure=null;
         fnoStrategyScanStats.warmupLastRetryAt=null;
@@ -401,22 +472,38 @@ function startFnoStrategyScanner() {
     // A cursor slot is consumed when the history request is actually dispatched,
     // including a previously deferred fresh-tick/REST retry. Otherwise a successful
     // retry scans its symbol but leaves the slice cursor one slot behind forever.
-    fnoStrategyScanCursor++;
     fnoStrategyScanStats.status='RUNNING';
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
+    const cursorSlotKey=activeSliceKey+'|'+symbol;
+    let attemptPersisted=false;
     try {
       // Persist the attempt before network work so a Render restart cannot erase
       // evidence that this symbol was already selected for a scan.
-      await persistFnoSymbolScanLedger(symbol);
+      attemptPersisted=await persistFnoSymbolScanLedger(symbol);
+      if(!attemptPersisted) {
+        // Do not dispatch history when the attempt itself is not durable. Keep the
+        // symbol retryable and let the bounded coverage-write queue persist SCANNING.
+        fnoStrategyScanRetrySymbol=symbol;
+        fnoStrategyScanRetryAt=0;
+        fnoStrategyScanStats.status='WAITING_FOR_COVERAGE_DURABILITY_RETRY';
+        fnoStrategyScanStats.lastStatus='DURABILITY_BLOCKED';
+        fnoStrategyScanStats.lastReason='History dispatch held because the SCANNING attempt could not be persisted durably';
+        return;
+      }
       // Re-read immediately before requesting history; the tick must still be fresh.
       let latest=getFnoUniverseSnapshot();
       scanTick=latest.ticks.get(symbol)||null;
       if(!isFreshFnoTick(scanTick,Date.now())) {
         throw new Error('Fresh FYERS underlying/futures tick is required; history request skipped');
       }
+      // Count this slot only when the durable attempt and fresh-tick checks have
+      // passed and the history request is actually dispatched. A retry after an
+      // already-dispatched request reuses its original slot.
+      if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
+      fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
       fnoStrategyScanStats.sliceScannedCount++;
       if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
@@ -440,6 +527,7 @@ function startFnoStrategyScanner() {
       const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
       if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
+      fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;
       fnoStrategyScanStats.lastReason=research.reason||null;
@@ -455,9 +543,9 @@ function startFnoStrategyScanner() {
         source:history.source||'FYERS_HISTORY',strategyLedger:research.strategyLedger||[],
         websocketObservation:{status:websocketObservation?.status||'NO_OBSERVATIONS',completedCount:websocketObservation?.completedCandles?.length||0,contiguousCompletedCount:websocketObservation?.contiguousCompletedCount||0,volumeVerified:Boolean(websocketObservation?.volumeVerified),actionable:Boolean(websocketObservation?.actionable)}
       });
-      // Fetch daily context only when verified 5m structure shows an EMA20
+      // Fetch 15m context only when verified 5m structure shows an EMA20
       // pullback touch followed by a resume candle; do not warm every symbol.
-      if(needsDailyTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
+      if(needsFifteenMinuteTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
         const queued=fnoResearchWarmupQueue.enqueue(symbol);
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         if(queued) {
@@ -476,9 +564,12 @@ function startFnoStrategyScanner() {
         const retryDiagnostics=getRestDiagnostics();
         fnoStrategyScanRetryAt=retryDiagnostics.cooldownUntil ? Date.parse(retryDiagnostics.cooldownUntil) : Date.now()+10_000;
         fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
-      } else if(retryCandidate) {
-        fnoStrategyScanRetrySymbol=null;
-        fnoStrategyScanRetryAt=0;
+      } else {
+        if(retryCandidate) {
+          fnoStrategyScanRetrySymbol=null;
+          fnoStrategyScanRetryAt=0;
+        }
+        fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       }
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=retryable?'RETRY_QUEUED':'DATA_UNAVAILABLE_NO_TRADE';
@@ -494,8 +585,9 @@ function startFnoStrategyScanner() {
       });
     } finally {
       // Store the completed result (including explicit failures/blocks) before
-      // releasing the scanner lock. Coverage survives a process restart.
-      await persistFnoSymbolScanLedger(symbol);
+      // releasing the scanner lock. If the initial SCANNING write failed, leave
+      // the bounded retry queue in charge instead of immediately retrying here.
+      if(attemptPersisted) await persistFnoSymbolScanLedger(symbol);
       fnoStrategyScanBusy=false;
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};
@@ -861,17 +953,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // DAILY_TREND_5M_PULLBACK is currently a 5-minute EMA20 pullback/continuation strategy,
-  // not a daily/15-minute strategy. No current live strategy requires daily history;
-  // keep the explicit hook for a future separately specified daily strategy only.
-  const dailyHistory = requiresDailyHistoryForStrategy(pending.candidate.strategy)
-    ? await getDailyHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-daily')
-    : {candles:[]};
-  // Live autonomous Entry runs researchEnabled:false. The current ten strategy
-  // triggers consume their own verified completed 5-minute candle rules; 15-minute
-  // candles are optional research enrichment, not a live Entry prerequisite. Do not
-  // spend a scarce FYERS history slot fetching unused 15-minute context per candidate.
-  const fifteenMinuteCandles = [];
+  // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
+  // pullback/resume prefilter is present; other nine strategies use no extra history.
+  const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  let fifteenMinuteCandles=[];
+  if(needs15mContext) {
+    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
+    fifteenMinuteCandles=history15m.candles||[];
+  }
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
   // Revalidate completed-candle windows after queued REST work. A request can
@@ -896,14 +985,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const result = evaluateNineStrategies({
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
-    dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles,
+    dailyCandles:[],fifteenMinuteCandles,
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
   });
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
     underlying:pending.underlying,contract:pending.contract.symbol,
     candidateStrategy:pending.candidate.strategy,status:result.status,
     reason:result.reason||null,underlying5mCount:underlyingHistory.candles?.length||0,
-    option5mCount:optionHistory.candles?.length||0,dailyCandleCount:dailyHistory.candles?.length||0,
+    option5mCount:optionHistory.candles?.length||0,
     fifteenMinuteCandleCount:fifteenMinuteCandles.length,
     evaluatedStrategies:result.evaluatedStrategies||[],blockedStrategies:result.blockedStrategies||[],
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
@@ -1430,6 +1519,11 @@ function ensureFyersMarketStarted() {
       // A new official NSE session starts a new audit ledger; yesterday's scan
       // results must never appear as today's coverage. Restore only this exact
       // session and exact official universe before starting the scanner.
+      // Failed writes belong to the prior session-scoped store and must not
+      // block the new session's scanner after its ledger/store are replaced.
+      fnoCoverageWriteRetryQueue.clear();
+      fnoCoverageWriteRetryAttempts.clear();
+      fnoCoverageWriteRetryAt.clear();
       fnoSymbolScanLedger.clear();
       const scanCoverageConfig=createFnoScanCoverageStoreFromEnv(process.env,{sessionDate:date});
       fnoScanCoverageStore=scanCoverageConfig.store;
@@ -1725,7 +1819,7 @@ const server = http.createServer(async (req,res) => {
         // Keep context warmup inside the shared REST pacing instead of
         // enqueueing two lower-priority history requests as a burst.
         const fifteenMinute = await getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.CONTEXT,'research-context-15m');
-        return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_5M_RESEARCH_ONLY_NOT_STRATEGY_3'});
+        return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'});
       }
       if (url.pathname === '/api/research/historical-universe') {
         if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'SYMBOL_MASTER_NOT_LOADED',mode:'HISTORICAL_ONLY',universeCount:0,evaluatedCount:0,blockedCount:0,candidateCount:0,candidates:[],reason:'Current-session official FYERS NSE F&O master is not verified'});
@@ -1835,23 +1929,14 @@ const server = http.createServer(async (req,res) => {
           getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-5m'),
           getFifteenMinuteHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-15m')
         ]);
-        const preDailyMarket = getMarketData();
-        const preDailyUnderlying = preDailyMarket.selectedUnderlying;
-        if (!preDailyUnderlying?.fresh || preDailyUnderlying.symbol !== symbol) {
+        const preContextMarket = getMarketData();
+        const preContextUnderlying = preContextMarket.selectedUnderlying;
+        if (!preContextUnderlying?.fresh || preContextUnderlying.symbol !== symbol) {
           return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',researchRanking:[],reason:'Underlying tick became stale while verified research history was loading'});
         }
-        // Daily EMA20/EMA50 is Strategy 3's required context. Avoid a daily
-        // REST call unless completed 5m structure reaches its pullback/resume prefilter.
-        let dailyHistory={candles:[]};
-        let dailyHistoryError=null;
-        const dailyContextRequired=needsDailyTrendPullbackHistory(fiveMinute.candles,preDailyUnderlying.exchangeTime);
-        if(dailyContextRequired) {
-          try {
-            dailyHistory=await getDailyHistory(symbol,Date.now(),REST_PRIORITY.RESEARCH,'manual-research-daily');
-          } catch(error) {
-            dailyHistoryError=String(error?.message||'Daily research context unavailable').slice(0,160);
-          }
-        }
+        // 15-minute history is already fetched above; no daily candles are needed
+        // for the 15m trend + 5m pullback detector.
+        const fifteenMinuteContextRequired=needsFifteenMinuteTrendPullbackHistory(fiveMinute.candles,preContextUnderlying.exchangeTime);
         const latestMarket = getMarketData();
         const latestUnderlying = latestMarket.selectedUnderlying;
         if (!latestUnderlying?.fresh || latestUnderlying.symbol !== symbol) {
@@ -1860,7 +1945,7 @@ const server = http.createServer(async (req,res) => {
         const isTopGainer = (latestMarket.fno?.topGainers || []).some(item => item.symbol === symbol);
         const research = detectNineStrategySetup({
           underlyingCandles:fiveMinute.candles, underlyingTick:latestUnderlying,
-          dailyCandles:dailyHistory.candles||[],fifteenMinuteCandles:fifteenMinute.candles,
+          dailyCandles:[],fifteenMinuteCandles:fifteenMinute.candles,
           isTopGainer, researchEnabled:true, now:Date.now()
         });
         return send(res,200,{
@@ -1870,11 +1955,11 @@ const server = http.createServer(async (req,res) => {
           research:research.research || null,
           strategyLedger:research.strategyLedger || [],
           underlying:symbol,
-          source:'FYERS_VERIFIED_DAILY_15M_5M_OHLCV',
+          source:'FYERS_VERIFIED_15M_5M_OHLCV',
           dailyContextRequired,
-          dailyCandleCount:Array.isArray(dailyHistory.candles)?dailyHistory.candles.length:0,
-          dailyContextStatus:dailyContextRequired?(dailyHistory.candles.length>=50?'FYERS_DAILY_CONTEXT_AVAILABLE':'BLOCKED'):'NOT_REQUIRED_5M_PREFILTER',
-          dailyContextReason:dailyHistoryError,
+          fifteenMinuteCandleCount:Array.isArray(fifteenMinute.candles)?fifteenMinute.candles.length:0,
+          fifteenMinuteContextStatus:dailyContextRequired?'15M_CONTEXT_REQUIRED':'NOT_REQUIRED_5M_PREFILTER',
+          fifteenMinuteContextReason:null,
           asOfExchangeTime:latestUnderlying.exchangeTime
         });
       }
@@ -2071,36 +2156,29 @@ const server = http.createServer(async (req,res) => {
         // job could expire before dispatch even when the upstream was healthy.
         // Each history accessor reuses its verified in-memory cache / single-flight.
         const underlyingHistory = await getFiveMinuteEntryHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-5m',2);
-        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
-        // Strategy 3 is Daily EMA20/EMA50 trend + 5m pullback/resume.
-        // Only request daily candles when its verified 5m pullback/resume prefilter passes;
-        // the other nine independent strategies must not spend an unused FYERS REST slot.
-        const dailyContextTick = getMarketTick(body.underlying);
-        const dailyContextRequired = needsDailyTrendPullbackHistory(underlyingHistory.candles,dailyContextTick?.exchangeTime);
-        let dailyHistory = {candles:[]};
-        let dailyHistoryError = null;
-        if (dailyContextRequired) {
+        const needs15mContext=needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,getMarketTick(body.underlying)?.exchangeTime);
+        let fifteenMinuteHistory={candles:[]};
+        let fifteenMinuteHistoryError=null;
+        if(needs15mContext) {
           try {
-            dailyHistory = await getDailyHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-daily');
-          } catch (error) {
-            // A daily-context failure blocks Strategy 3 only. The other nine
-            // independent strategies can still use their verified 5m/option inputs.
-            dailyHistoryError = String(error?.message || 'Daily strategy context unavailable').slice(0,180);
+            fifteenMinuteHistory=await getFifteenMinuteHistory(body.underlying,Date.now(),REST_PRIORITY.ENTRY,'setup-underlying-entry-15m',21);
+          } catch(error) {
+            fifteenMinuteHistoryError=String(error?.message||'15-minute trend context unavailable').slice(0,180);
           }
         }
+        const optionHistory = await getFiveMinuteEntryHistory(body.contract,Date.now(),REST_PRIORITY.ENTRY,'setup-option-entry-5m',1);
         console.info('[SETUP_EVAL] histories_verified:',JSON.stringify({
           underlying:body.underlying,contract:body.contract,
           underlying5mCount:underlyingHistory.candles.length,
           underlyingLastCompletedCandleTime:underlyingHistory.lastCompletedCandleTime,
           underlying5mAgeSeconds:underlyingHistory.ageSeconds,
-          dailyContextRequired,
-          dailyHistoryError,
-          underlyingDailyCount:dailyHistory.candles.length,
-          dailyLastCompletedCandleTime:dailyHistory.candles.at(-1)?.time||null,
+          needs15mContext,fifteenMinuteHistoryError,
+          underlying15mCount:fifteenMinuteHistory.candles.length,
+          fifteenMinuteLastCompletedCandleTime:fifteenMinuteHistory.candles.at(-1)?.time||null,
           option5mCount:optionHistory.candles.length,
           optionLastCompletedCandleTime:optionHistory.candles.at(-1)?.time||null,
-          strategyContext:'DAILY_TREND_PLUS_5M_PULLBACK_RESUME',
-          sources:[underlyingHistory.source,dailyHistory.source,optionHistory.source]
+          strategyContext:'15M_TREND_PLUS_5M_PULLBACK_RESUME',
+          sources:[underlyingHistory.source,fifteenMinuteHistory.source,optionHistory.source]
         }));
         // Re-read after REST work: never let history latency silently weaken the
         // strict 10-second underlying/option WebSocket freshness gates.
@@ -2124,7 +2202,7 @@ const server = http.createServer(async (req,res) => {
         const result = evaluateNineStrategies({
           underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
           optionCandles:optionHistory.candles,optionTick:latestOption,contract,
-          dailyCandles:dailyHistory.candles,fifteenMinuteCandles:[],
+          dailyCandles:[],fifteenMinuteCandles:fifteenMinuteHistory.candles,
           isTopGainer,researchEnabled:false,now:evaluationAt
         });
         console.info('[SETUP_EVAL] completed:',JSON.stringify({

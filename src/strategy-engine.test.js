@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectDailyTrendPullback, needsDailyTrendPullbackHistory, requiresDailyHistoryForStrategy } from './strategy-engine.js';
+import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectFifteenMinuteTrendPullback, needsFifteenMinuteTrendPullbackHistory, requiresDailyHistoryForStrategy } from './strategy-engine.js';
+function fifteenMinuteHistory(now,side='LONG') {
+  const end=Math.floor(Number(now)/900000)*900-900;
+  const start=end-20*900;
+  return Array.from({length:21},(_,i)=>{
+    const close=side==='LONG'?100+i*.5:120-i*.5;
+    return {time:start+i*900,open:side==='LONG'?close-.1:close+.1,high:close+.2,low:close-.2,close,volume:1000};
+  });
+}
+
 
 test('exactly ten established NSE strategies are present, including Day-Low reversal', () => {
   assert.equal(STRATEGIES.length, 10);
   assert.deepEqual(STRATEGIES, [
-    'EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','DAILY_TREND_5M_PULLBACK',
+    'EMA20_EMA50_TREND','TOP_GAINER_MOMENTUM_BREAKOUT','FIFTEEN_MIN_TREND_5M_PULLBACK',
     'DAY_HIGH_LOW_BREAK_RETEST','DOUBLE_TOP_BOTTOM_NECKLINE_RETEST','BULLISH_CONTINUATION',
     'BEARISH_CONTINUATION','FLAG_BREAKOUT_PRICE_STRUCTURE','OPENING_RANGE_BREAKOUT','DAY_LOW_REVERSAL_BREAKOUT'
   ]);
@@ -203,7 +212,7 @@ test('diagnostic ledger uses strategy-specific rejection reasons when verified w
   assert.ok(result.strategyLedger.every(row=>['DETECTED','REJECTED','BLOCKED'].includes(row.status)&&row.reason));
   assert.ok(result.strategyLedger.every(row=>row.status!=='SKIPPED_AFTER_FIRST_PASS'));
   assert.ok(result.strategyLedger.some(row=>row.status==='REJECTED'&&row.reason.includes('EMA20')));
-  assert.ok(result.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&['REJECTED','BLOCKED'].includes(row.status)&&/EMA20/.test(row.reason)));
+  assert.ok(result.strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&['REJECTED','BLOCKED'].includes(row.status)&&/EMA20/.test(row.reason)));
 });
 
 test('early option entry exposes exact tick-aligned trigger while waiting inside the same 5-minute candle', () => {
@@ -260,7 +269,7 @@ test('option entry requires one fresh completed bullish candle and a live premiu
     'blocked strategy metadata must remain available after downstream gating');
   assert.ok(invalid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
     'downstream option-gate failures must preserve the underlying strategy that actually evaluated');
-  assert.ok(invalid.strategyLedger.some(row=>row.strategy==='DAILY_TREND_5M_PULLBACK'&&row.status==='REJECTED'),
+  assert.ok(invalid.strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&row.status==='REJECTED'),
     'downstream option-gate failures must preserve the independently rejected 5m pullback result');
   assert.equal(invalid.strategyLedger.length,10,
     'all ten independent strategy outcomes must remain available after downstream gating');
@@ -644,33 +653,33 @@ test('bullish and bearish flag detectors use price structure only, regardless of
 test('daily trend pullback rejects stale 15m candles even when 5m candles are present',()=>{
   const rows=Array.from({length:50},(_,i)=>({time:1800000000+i*300,open:100+i*.1,high:100.2+i*.1,low:99.9+i*.1,close:100.1+i*.1,volume:100}));
   const stale=Array.from({length:50},(_,i)=>({time:1700000000+i*900,open:100+i,high:101+i,low:99+i,close:100.5+i,volume:1000}));
-  assert.equal(detectDailyTrendPullback(rows,stale,1800000000000),null);
+  assert.equal(detectFifteenMinuteTrendPullback(rows,stale,1800000000000),null);
 });
 test('5m trend pullback confirms bullish continuation without daily candles or a 50-bar window', () => {
-  const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
+  const now=Date.parse('2026-11-23T10:00:00Z'),start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
   rows[22]={time:start+22*300,open:105.42,high:105.55,low:102.5,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:105.05,high:105.9,low:104.98,close:105.8,volume:150};
-  const result=detectDailyTrendPullback(rows,[],now);
-  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
+  const result=detectFifteenMinuteTrendPullback(rows,fifteenMinuteHistory(now,'LONG'),now);
+  assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result?.side,'LONG');
-  assert.equal(result?.trendSource,'5M_EMA20_RISING_PULLBACK_CONTINUATION');
-  assert.equal(detectDailyTrendPullback(rows.slice(-22),[],now),null,'insufficient EMA20 slope history must not create a setup');
+  assert.equal(result?.trendSource,'15M_EMA20_TREND_ALIGNED_5M_EMA20_PULLBACK_CONTINUATION');
+  assert.equal(detectFifteenMinuteTrendPullback(rows.slice(-22),fifteenMinuteHistory(now,'LONG'),now),null,'insufficient EMA20 slope history must not create a setup');
 });
 test('5m trend pullback confirms bearish continuation without daily candles', () => {
-  const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
+  const now=Date.parse('2026-11-23T10:00:00Z'),start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=110-i*.25;return{time:start+i*300,open:close+.08,high:close+.15,low:close-.12,close,volume:100};});
   rows[22]={time:start+22*300,open:104.58,high:107.8,low:104.45,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:104.95,high:105.02,low:104.0,close:104.1,volume:150};
-  const result=detectDailyTrendPullback(rows,[],now);
-  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
+  const result=detectFifteenMinuteTrendPullback(rows,fifteenMinuteHistory(now,'SHORT'),now);
+  assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result?.side,'SHORT');
-  assert.equal(result?.trendSource,'5M_EMA20_FALLING_PULLBACK_CONTINUATION');
+  assert.equal(result?.trendSource,'15M_EMA20_TREND_ALIGNED_5M_EMA20_PULLBACK_CONTINUATION');
 });
 test('5m trend pullback rejects a missing pullback or continuation break', () => {
-  const now=Date.parse('2026-11-23T05:45:00Z'),start=Math.floor(now/1000)-24*300;
+  const now=Date.parse('2026-11-23T10:00:00Z'),start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
-  assert.equal(detectDailyTrendPullback(rows,[],now),null);
+  assert.equal(detectFifteenMinuteTrendPullback(rows,[],now),null);
 });
 
 test('double-top and double-bottom detectors require a neckline break followed by a retest',()=>{
@@ -700,13 +709,13 @@ test('double-top and double-bottom detectors require a neckline break followed b
 
 
 test('5m pullback detector accepts the required trend-continuation pattern without daily context',()=>{
-  const now=Date.parse('2026-11-23T05:45:00Z');
+  const now=Date.parse('2026-11-23T10:00:00Z');
   const start=Math.floor(now/1000)-24*300;
   const rows=Array.from({length:24},(_,i)=>{const close=100+i*.25;return{time:start+i*300,open:close-.08,high:close+.12,low:close-.15,close,volume:100};});
   rows[22]={time:start+22*300,open:105.42,high:105.55,low:102.5,close:105.0,volume:120};
   rows[23]={time:start+23*300,open:105.05,high:105.9,low:104.98,close:105.8,volume:150};
-  const result=detectDailyTrendPullback(rows,[],now);
-  assert.equal(result?.strategy,'DAILY_TREND_5M_PULLBACK');
+  const result=detectFifteenMinuteTrendPullback(rows,fifteenMinuteHistory(now,'LONG'),now);
+  assert.equal(result?.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result?.side,'LONG');
 });
  
@@ -1095,26 +1104,26 @@ test('end-to-end flag price-breakout is independently selectable when continuati
   assertStaleOptionQuoteBlocks(rows,'LONG','FLAG_BREAKOUT_PRICE_STRUCTURE');
 });
 
-test('end-to-end daily trend pullback requires fresh daily context and completes the SHORT/PE risk plan',()=>{
-  const now=Date.parse('2026-11-23T08:00:00Z'),start=Math.floor(now/1000)-60*300;
+test('end-to-end 15m trend plus 5m pullback requires fresh 15m context and completes the SHORT/PE risk plan',()=>{
+  const now=Date.parse('2026-11-23T10:05:00Z'),start=Math.floor(now/1000)-61*300;
   const rows=Array.from({length:60},(_,i)=>{const close=200-i*.2;return{time:start+i*300,open:close+.05,high:close+.1,low:close-.1,close,volume:100};});
   rows[58]={time:start+58*300,open:190,high:190.2,low:189.9,close:190.05,volume:120};
   rows[59]={time:start+59*300,open:189.8,high:189.85,low:189.2,close:189.3,volume:220};
-  const lastTime=rows.at(-1).time,evaluationNow=(lastTime+360)*1000;
-  const daily=makeDailyCandles(evaluationNow,'SHORT');
+  const lastTime=rows.at(-1).time,evaluationNow=now;
+  const fifteenMinute=fifteenMinuteHistory(evaluationNow,'SHORT');
   const option=makeOptionPipelineFields(lastTime-600,'PE');
   option.optionTick={...option.optionTick,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow};
-  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:daily,fifteenMinuteCandles:[],now:evaluationNow,researchEnabled:false,requiredStrategy:'DAILY_TREND_5M_PULLBACK'};
+  const base={underlyingCandles:rows,underlyingTick:{symbol:'NSE:ABC-EQ',price:189.3,exchangeTime:evaluationNow/1000,receivedAt:evaluationNow},...option,dailyCandles:[],fifteenMinuteCandles:fifteenMinute,now:evaluationNow,researchEnabled:false,requiredStrategy:'FIFTEEN_MIN_TREND_5M_PULLBACK'};
   const result=evaluateNineStrategies(base);
-  assert.equal(result.status,'SETUP_CONFIRMED');
-  assert.equal(result.strategy,'DAILY_TREND_5M_PULLBACK');
+  assert.equal(result.status,'SETUP_CONFIRMED',JSON.stringify(result));
+  assert.equal(result.strategy,'FIFTEEN_MIN_TREND_5M_PULLBACK');
   assert.equal(result.underlyingSide,'SHORT');
   assert.equal(result.optionSide,'PE');
   assert.ok(result.rr>=2);
-  const missingDaily=evaluateNineStrategies({...base,dailyCandles:[],fifteenMinuteCandles:[]});
-  assert.equal(missingDaily.status,'SETUP_CONFIRMED',JSON.stringify(missingDaily));
-  assert.equal(missingDaily.strategy,'DAILY_TREND_5M_PULLBACK','the 5m-only setup must not depend on daily-history availability');
-  assertStaleOptionQuoteBlocks(rows,'SHORT','DAILY_TREND_5M_PULLBACK',{dailyCandles:[]});
+  const missing15m=evaluateNineStrategies({...base,fifteenMinuteCandles:[]});
+  assert.notEqual(missing15m.status,'SETUP_CONFIRMED','missing 15m trend data must block this strategy');
+  assert.ok(missing15m.strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&row.status==='BLOCKED'));
+  assertStaleOptionQuoteBlocks(rows,'SHORT','FIFTEEN_MIN_TREND_5M_PULLBACK',{dailyCandles:[],fifteenMinuteCandles:fifteenMinute});
 });
 
 
@@ -1176,7 +1185,7 @@ test('end-to-end ten-strategy negative matrix rejects a fresh, contiguous but pa
   for(const strategy of STRATEGIES){
     const row=result.strategyLedger.find(item=>item.strategy===strategy);
     assert.ok(row, strategy+' must be present in the evaluator ledger');
-    assert.equal(row.status,strategy==='DAILY_TREND_5M_PULLBACK'?'REJECTED':'REJECTED',strategy+' must reject a neutral completed-candle pattern: '+row.reason);
+    assert.equal(row.status,strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'?'REJECTED':'REJECTED',strategy+' must reject a neutral completed-candle pattern: '+row.reason);
     assert.ok(row.reason, strategy+' must expose its pattern rejection reason');
   }
 });
@@ -1199,7 +1208,7 @@ test('targeted strategy detector invalidation matrix rejects each missing patter
   assert.equal(detectTopGainerMomentum(rows5,true),null,'Top Gainer membership without a breakout must reject');
 
   // daily trend pullback: absent verified daily context cannot produce a setup.
-  assert.equal(detectDailyTrendPullback(rows50,[],Date.parse('2026-11-23T12:00:00Z')),null,
+  assert.equal(detectFifteenMinuteTrendPullback(rows50,[],Date.parse('2026-11-23T12:00:00Z')),null,
     '15m pullback must reject missing verified 15m history');
 
   // Day high/low retest: no prior level break means no reclaim/rejection setup.
@@ -1278,6 +1287,6 @@ test('5m trend pullback does not enqueue unnecessary daily-history warmup',()=>{
  const rows=Array.from({length:50},(_,i)=>({time:start+i*300,open:100,high:100.4,low:99.6,close:100,volume:100}));
  rows[48]={...rows[48],open:100,high:100.5,low:99.5,close:100};
  rows[49]={...rows[49],open:100.4,high:101.2,low:100.2,close:101};
- assert.equal(needsDailyTrendPullbackHistory(rows,now/1000),false);
- assert.equal(needsDailyTrendPullbackHistory(rows,now/1000-700),false);
+ assert.equal(needsFifteenMinuteTrendPullbackHistory(rows,now/1000),false);
+ assert.equal(needsFifteenMinuteTrendPullbackHistory(rows,now/1000-700),false);
 });

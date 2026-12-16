@@ -61,6 +61,29 @@ test('manual paper exit requires a fresh tick and records a paper-only close',as
  assert.equal(exit.trade.broker,'NONE');
 });
 
+
+test('paper journal reloads authoritative shared state after a concurrent device revision conflict',async()=>{
+ let data={revision:0,trades:[]};
+ const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){
+  if(expectedRevision!==data.revision)return{ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT',revision:data.revision};
+  data={revision:data.revision+1,trades:structuredClone(trades)};
+  return{ok:true,...structuredClone(data)};
+ }};
+ const deviceA=createPaperJournal({store}),deviceB=createPaperJournal({store});
+ await Promise.all([deviceA.restore(),deviceB.restore()]);
+ const now=Date.now(),quote={symbol:setup.contract,price:100,fresh:true,receivedAt:now,exchangeTime:Math.floor(now/1000)};
+ await deviceA.openFromFreshQuote({...setup,id:'device-a'},quote,{now});
+ await assert.rejects(()=>deviceB.openFromFreshQuote({...setup,id:'device-b'},quote,{now}),/PAPER_JOURNAL_REVISION_CONFLICT/);
+ const recovered=deviceB.state();
+ assert.equal(recovered.ready,true);
+ assert.equal(recovered.revision,1);
+ assert.deepEqual(recovered.trades.map(row=>row.setupId),['device-a']);
+ const second=await deviceB.openFromFreshQuote({...setup,id:'device-b'},quote,{now});
+ assert.equal(second.created,true);
+ assert.equal(second.journal.revision,2);
+ assert.deepEqual(data.trades.map(row=>row.setupId),['device-a','device-b']);
+});
+
 test('paper journal rejects a fresh quote for a different option contract',async()=>{
  let data={revision:0,trades:[]};
  const store={async load(){return structuredClone(data)},async replace({expectedRevision,trades}){data={revision:expectedRevision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};

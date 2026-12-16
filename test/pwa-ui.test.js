@@ -912,3 +912,9 @@ test('F&O coverage UI counts only DETECTED/REJECTED and exposes all five strateg
   assert.match(app, /item\.notEvaluated/);
   assert.match(app, /item\.missingLedger/);
 });
+
+
+test('setup evaluation response exposes the verified option lot size to the active setup UI', () => {
+  assert.match(server, /contractDetails:\{side:contract\.side,strike:contract\.strike,expiry:contract\.expiry,lotSize:contract\.lotSize\}/);
+  assert.match(app, /lotSize:Number\(setup\.contractDetails\?\.lotSize\)\|\|null/);
+});

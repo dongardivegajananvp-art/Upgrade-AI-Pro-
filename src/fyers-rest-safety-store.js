@@ -38,6 +38,26 @@ elseif oldDay == '' then
   current.cloudflareRateLimitCountToday = tonumber(incoming.cloudflareRateLimitCountToday or 0) or 0
   current.unknownRateLimitCountToday = tonumber(incoming.unknownRateLimitCountToday or 0) or 0
 end
+-- Merge the rolling upstream request history atomically as well as cooldowns.
+-- The app writes a request record before sending it upstream, so a process restart
+-- cannot erase the last-five-minute budget history and immediately refill the quota.
+local mergedRequests = {}
+local seenRequests = {}
+for _, requestList in ipairs({current.recentRequests or {}, incoming.recentRequests or {}}) do
+  for _, request in ipairs(requestList) do
+    if type(request) == 'table' and request.at ~= nil then
+      local requestKey = tostring(request.at) .. '|' .. tostring(request.path or '') .. '|' ..
+        tostring(request.source or '') .. '|' .. tostring(request.priority or 0)
+      if not seenRequests[requestKey] then
+        seenRequests[requestKey] = true
+        table.insert(mergedRequests, request)
+      end
+    end
+  end
+end
+table.sort(mergedRequests, function(a, b) return tostring(a.at) < tostring(b.at) end)
+while #mergedRequests > 30 do table.remove(mergedRequests, 1) end
+current.recentRequests = mergedRequests
 local incomingLastRateLimitAt = incoming.lastRateLimitAt
 local currentLastRateLimitAt = current.lastRateLimitAt
 if incomingLastRateLimitAt ~= nil and incomingLastRateLimitAt ~= cjson.null and
@@ -67,7 +87,7 @@ function normalizeSnapshot(value, now = Date.now()) {
     throw new Error('FYERS REST safety store returned an invalid IST day key');
   }
   const count = key => Math.max(0, Math.min(1_000_000, Math.floor(Number(value[key]) || 0)));
-  return {
+  const snapshot = {
     cooldownUntil: deadline > now ? deadline : null,
     socketCooldownUntil: socketDeadline > now ? socketDeadline : null,
     socketRateLimitAttempt: Math.max(0, Math.min(100, Math.floor(Number(value.socketRateLimitAttempt) || 0))),
@@ -78,6 +98,25 @@ function normalizeSnapshot(value, now = Date.now()) {
     lastRateLimitAt: typeof value.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(value.lastRateLimitAt)) ? value.lastRateLimitAt : null,
     lastRateLimitKind: typeof value.lastRateLimitKind === 'string' ? value.lastRateLimitKind.slice(0, 40) : null
   };
+  if (Object.prototype.hasOwnProperty.call(value, 'recentRequests')) {
+    if (!Array.isArray(value.recentRequests)) throw new Error('FYERS REST safety store returned invalid rolling request history');
+    const requests = value.recentRequests.map(request => {
+      if (!request || typeof request !== 'object' || Array.isArray(request) ||
+          typeof request.at !== 'string' || !Number.isFinite(Date.parse(request.at)) ||
+          typeof request.path !== 'string' || !request.path.startsWith('/') ||
+          typeof request.source !== 'string' || !request.source ||
+          !Number.isFinite(Number(request.priority))) {
+        throw new Error('FYERS REST safety store returned an invalid rolling request record');
+      }
+      const at = Date.parse(request.at);
+      if (at > now + 5_000) throw new Error('FYERS REST safety store returned a future rolling request timestamp');
+      return { at: new Date(at).toISOString(), path: request.path.slice(0, 160),
+        source: request.source.slice(0, 100), priority: Number(request.priority) };
+    }).filter(request => Date.parse(request.at) >= now - 5 * 60_000)
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-30);
+    snapshot.recentRequests = requests;
+  }
+  return snapshot;
 }
 
 export function createUpstashFyersRestSafetyStore({

@@ -957,9 +957,9 @@ export function getRestSafetyState(now = Date.now()) {
   };
 }
 
-// Restore only a future, bounded cooldown. A stale browser cookie can never
-// shorten a cooldown already known by this process; daily counters restore only
-// when their IST date matches the current session date.
+// Restore a bounded rolling request history and only a future, bounded cooldown.
+// A stale browser cookie can never shorten a cooldown already known by this process;
+// daily counters restore only when their IST date matches the current session date.
 export function restoreRestSafetyState(state, now = Date.now()) {
   if (!state || typeof state !== 'object') return false;
   const currentDay = istDayKey(now);

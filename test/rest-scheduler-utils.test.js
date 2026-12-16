@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getRestWaitMs, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
+  getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
   getActiveAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
@@ -542,4 +542,20 @@ test('missing selected symbol never cancels queued chart work', () => {
   const result=partitionSupersededChartHistoryJobs(jobs,'');
   assert.deepEqual(result.superseded,[]);
   assert.deepEqual(result.retained,jobs);
+});
+
+test('an early queue wake never bypasses the remaining global REST minimum gap', async () => {
+  const signal=createRestQueueWakeSignal();
+  const startedAt=Date.now();
+  const nextRequestAt=startedAt+80;
+  const earlyWake=setTimeout(()=>signal.wake(),5);
+  await waitForRestPacingWindow({
+    nextRequestAt,
+    now:Date.now,
+    wait:ms=>signal.wait(ms),
+    hasPending:()=>true
+  });
+  clearTimeout(earlyWake);
+  assert.ok(Date.now()>=nextRequestAt,
+    'a new queued job may change priority but cannot dispatch before the global pacing deadline');
 });

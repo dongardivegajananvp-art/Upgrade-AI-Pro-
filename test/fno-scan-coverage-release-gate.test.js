@@ -56,9 +56,11 @@ test('scanner diagnostics distinguish evaluated, blocked, not-evaluated and miss
   assert.match(block, /missingStrategyCount:/);
 });
 
-test('a dispatched retry consumes its F&O slice cursor slot', () => {
-  const dispatch = server.indexOf('const retryCandidate=retryPendingActive;');
-  const cursor = server.indexOf('fnoStrategyScanCursor++;', dispatch);
-  const running = server.indexOf("fnoStrategyScanStats.status='RUNNING';", dispatch);
-  assert.ok(dispatch >= 0 && cursor > dispatch && running > cursor);
-});
+test('scanner cursor advances only after durable attempt and fresh-tick checks, immediately before history dispatch', () => {
+  const attempt = server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
+  const durableGuard = server.indexOf('if(!attemptPersisted)', attempt);
+  const tickGuard = server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))', durableGuard);
+  const cursor = server.indexOf('if(fnoStrategyScanRetrySlotConsumedSymbol!==symbol) fnoStrategyScanCursor++;', tickGuard);
+  const history = server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')", cursor);
+  assert.ok(attempt >= 0 && durableGuard > attempt && tickGuard > durableGuard && cursor > tickGuard && history > cursor);
+});;

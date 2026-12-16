@@ -18,7 +18,7 @@ import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHi
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
-import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat } from './src/scanner-scheduler.js';
+import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, getScannerWorkDiagnostics } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
@@ -677,9 +677,7 @@ function startFnoStrategyScanner() {
           console.info('[FYERS_SCANNER] runtime heartbeat:',JSON.stringify({
             status:heartbeatStatus,
             lastPollAt:fnoStrategyScanStats.lastPollAt,
-            workInFlight:Boolean(fnoStrategyScanBusy),
-            workStartedAt:fnoStrategyScanStats.workStartedAt,
-            workAgeMs:fnoStrategyScanBusy&&fnoStrategyScanStats.workStartedAt?Math.max(0,heartbeatAt-Date.parse(fnoStrategyScanStats.workStartedAt)):0,
+            ...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:heartbeatAt}),
             lastScanAt:fnoStrategyScanStats.lastScanAt,
             lastSymbol:fnoStrategyScanStats.lastSymbol,
             lastStatus:fnoStrategyScanStats.lastStatus,

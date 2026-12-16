@@ -309,7 +309,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanActiveKey=activeSliceKey;
       fnoStrategyScanCursor=getFnoScanCursorFromLedger(active,fnoSymbolScanLedger);
       fnoStrategyScanRetrySlotConsumedSymbol=null;
-      fnoStrategyScanStats.sliceScannedCount=0;
+      fnoStrategyScanStats.sliceScannedCount=fnoStrategyScanCursor;
       fnoStrategyScanStats.candleReceivedCount=0;
       fnoStrategyScanStats.sliceStrategyCheckCount=0;
       console.info('[FYERS_SCANNER] scan cursor reset:',JSON.stringify({

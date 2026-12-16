@@ -496,11 +496,17 @@ export function buildRestDispatchGate({
   if (Number(totalWindowWaitMs) > 0) blockers.push('TOTAL_WINDOW_BUDGET_WAIT');
   if (Number(backgroundWindowWaitMs) > 0) blockers.push('BACKGROUND_WINDOW_BUDGET_WAIT');
   if (Number(historyWindowWaitMs) > 0) blockers.push('HISTORY_WINDOW_BUDGET_WAIT');
+  const waitBreakdown = {
+    minGapWaitMs: Math.max(0, Number(minGapWaitMs) || 0),
+    totalWindowWaitMs: Math.max(0, Number(totalWindowWaitMs) || 0),
+    backgroundWindowWaitMs: Math.max(0, Number(backgroundWindowWaitMs) || 0),
+    historyWindowWaitMs: Math.max(0, Number(historyWindowWaitMs) || 0)
+  };
   return {
     ready: blockers.length === 0,
     blockers,
-    waitMs: Math.max(0, Number(minGapWaitMs)||0, Number(totalWindowWaitMs)||0,
-      Number(backgroundWindowWaitMs)||0, Number(historyWindowWaitMs)||0)
+    waitMs: Math.max(...Object.values(waitBreakdown)),
+    waitBreakdown
   };
 }
 

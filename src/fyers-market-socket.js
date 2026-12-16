@@ -19,9 +19,9 @@ const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
 // across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
 // paper-position option feeds. NSE-only: no index subscriptions are allocated.
 const MAX_UNDERLYING_SLOTS = 20;
-// History-backed strategy checks use one guarded REST slot per minute. Hold the
-// 20-symbol socket slice for 20 minutes so every subscribed symbol can receive
-// a fresh tick and one history scan before the next slice replaces it.
+// History-backed strategy checks use one guarded REST slot per minute. After a
+// rotation, four paced unsubscribe batches delay the first new subscribe batch
+// by six minutes; the 26-minute dwell then leaves twenty minutes for all scans.
 const SCAN_PER_SLICE = FNO_SCAN_PER_SLICE;
 const ROTATION_INTERVAL_MS = FNO_SOCKET_ROTATION_INTERVAL_MS;
 const SOCKET_CONNECT_ATTEMPT_TIMEOUT_MS = 20_000;

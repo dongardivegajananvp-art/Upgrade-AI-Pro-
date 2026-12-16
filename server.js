@@ -180,7 +180,7 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
-let fnoStrategyScanRetrySlotConsumedSymbol = null;
+const fnoStrategyScanConsumedSlotKeys = new Set();
 let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
@@ -308,7 +308,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanRotation=snapshot.rotationIndex;
       fnoStrategyScanActiveKey=activeSliceKey;
       fnoStrategyScanCursor=getFnoScanCursorFromLedger(active,fnoSymbolScanLedger);
-      fnoStrategyScanRetrySlotConsumedSymbol=null;
+      fnoStrategyScanConsumedSlotKeys.clear();
       fnoStrategyScanStats.sliceScannedCount=fnoStrategyScanCursor;
       fnoStrategyScanStats.candleReceivedCount=0;
       fnoStrategyScanStats.sliceStrategyCheckCount=0;
@@ -477,6 +477,7 @@ function startFnoStrategyScanner() {
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
+    const cursorSlotKey=activeSliceKey+'|'+symbol;
     let attemptPersisted=false;
     try {
       // Persist the attempt before network work so a Render restart cannot erase
@@ -501,8 +502,8 @@ function startFnoStrategyScanner() {
       // Count this slot only when the durable attempt and fresh-tick checks have
       // passed and the history request is actually dispatched. A retry after an
       // already-dispatched request reuses its original slot.
-      if(fnoStrategyScanRetrySlotConsumedSymbol!==symbol) fnoStrategyScanCursor++;
-      fnoStrategyScanRetrySlotConsumedSymbol=symbol;
+      if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;
+      fnoStrategyScanConsumedSlotKeys.add(cursorSlotKey);
       const history=await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
       fnoStrategyScanStats.sliceScannedCount++;
       if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;
@@ -526,7 +527,7 @@ function startFnoStrategyScanner() {
       const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
       if(successfulStrategyChecks>0){fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;}
       if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
-      if(fnoStrategyScanRetrySlotConsumedSymbol===symbol) fnoStrategyScanRetrySlotConsumedSymbol=null;
+      fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;
       fnoStrategyScanStats.lastReason=research.reason||null;
@@ -568,7 +569,7 @@ function startFnoStrategyScanner() {
           fnoStrategyScanRetrySymbol=null;
           fnoStrategyScanRetryAt=0;
         }
-        if(fnoStrategyScanRetrySlotConsumedSymbol===symbol) fnoStrategyScanRetrySlotConsumedSymbol=null;
+        fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       }
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=retryable?'RETRY_QUEUED':'DATA_UNAVAILABLE_NO_TRADE';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS } from '../src/scanner-scheduler.js';
+import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, FNO_SCANNER_HEARTBEAT_LOG_INTERVAL_MS, getScannerWorkDiagnostics } from '../src/scanner-scheduler.js';
 import { FNO_SCAN_PER_SLICE } from '../src/rolling-fno-scanner.js';
 import { REST_FIVE_MINUTE_REQUEST_LIMIT } from '../src/rest-scheduler-utils.js';
 import { getRestDiagnostics } from '../src/fyers-rest.js';
@@ -36,4 +36,16 @@ test('scanner heartbeat logs every status transition and periodically repeats a 
   assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','FYERS_REST_COOLDOWN_WAIT',30_999),false);
   assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','RUNNING',2_000),true);
   assert.equal(shouldLogFnoScannerHeartbeat(1_000,'FYERS_REST_COOLDOWN_WAIT','FYERS_REST_COOLDOWN_WAIT',31_000),true);
+});
+
+test('scanner heartbeat distinguishes a running timer from an unsettled async work item', () => {
+  assert.deepEqual(getScannerWorkDiagnostics({busy:false,startedAt:'2026-12-16T07:00:00.000Z',now:Date.parse('2026-12-16T07:00:10.000Z')}), {
+    workInFlight:false,workStartedAt:null,workAgeMs:0
+  });
+  assert.deepEqual(getScannerWorkDiagnostics({busy:true,startedAt:'2026-12-16T07:00:00.000Z',now:Date.parse('2026-12-16T07:00:10.000Z')}), {
+    workInFlight:true,workStartedAt:'2026-12-16T07:00:00.000Z',workAgeMs:10_000
+  });
+  assert.deepEqual(getScannerWorkDiagnostics({busy:true,startedAt:'invalid',now:100}), {
+    workInFlight:false,workStartedAt:null,workAgeMs:0
+  });
 });

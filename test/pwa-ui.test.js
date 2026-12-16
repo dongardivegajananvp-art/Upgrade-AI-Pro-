@@ -117,7 +117,7 @@ test('vertical chart drag pans the price viewport and persists it without disabl
 });
 
 test('chart drag disables live follow and history refresh preserves the inspected candle anchor', () => {
-  assert.match(app, /if\(!dragState\.axis\) chartFollowLive=false/);
+  assert.match(app, /if\(!dragState\.axis&&!verticalPan\) chartFollowLive=false/);
   assert.match(app, /const previousAnchorTime = chartCandles\[previousStartIndex\]\?\.time/);
   assert.match(app, /getChartPanForAnchor\(chartCandles, previousAnchorTime, visibleCount\)/);
   assert.match(app, /chartZoom = Math\.max\(1, chartCandles\.length \/ visibleCount\)/);

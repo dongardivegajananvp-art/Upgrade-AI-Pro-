@@ -2342,6 +2342,8 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
       scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      scannerLastPollAt:fnoStrategyScanStats.lastPollAt,
+      scannerHeartbeatStaleAfterMs:30_000,
       workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
       workerRestartAllowed:activeSetupLedgerDurabilityStatus==='DURABLE_LEDGER_READY' || (!String(process.env.UPSTASH_REDIS_REST_URL||'').trim() && !String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim() && Boolean(autonomousEntryWorker)),
       ledgerRestoreRetryable:activeSetupLedgerRestoreRetryable,
@@ -2357,6 +2359,17 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('START_FNO_SCANNER') && isFnoMasterCurrent()) {
       startFnoStrategyScanner();
       console.warn('[RUNTIME_SUPERVISOR] missing F&O scanner timer restored');
+    }
+    if(actions.includes('RESTART_FNO_SCANNER') && isFnoMasterCurrent()) {
+      if (fnoStrategyScanTimer) clearInterval(fnoStrategyScanTimer);
+      fnoStrategyScanTimer=null;
+      fnoStrategyScanStats.status='RECOVERING_STALE_HEARTBEAT';
+      startFnoStrategyScanner();
+      console.warn('[RUNTIME_SUPERVISOR] stale F&O scanner heartbeat recovered:',JSON.stringify({
+        previousLastPollAt:fnoStrategyScanStats.lastPollAt,
+        recovery:'SCANNER_INTERVAL_RESTARTED',
+        scanInFlight:fnoStrategyScanBusy
+      }));
     }
     if(actions.includes('RESTORE_DURABLE_LEDGER')) {
       initializeDurableActiveSetupLedger();

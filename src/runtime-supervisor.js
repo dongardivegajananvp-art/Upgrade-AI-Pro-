@@ -48,7 +48,13 @@ export function createRuntimeSupervisor({
     const actions = [];
     const socketStatus = String(snapshot.socketStatus || 'NOT_STARTED');
     if (!snapshot.masterCurrent || !['CONNECTED', 'CONNECTING'].includes(socketStatus)) actions.push('ENSURE_FYERS_MARKET');
+    const scannerPollAt = Date.parse(snapshot.scannerLastPollAt || '');
+    const scannerPollAgeMs = Number.isFinite(scannerPollAt) ? Math.max(0, timestamp - scannerPollAt) : Infinity;
+    const scannerHeartbeatStaleAfterMs = Math.max(15_000, Number(snapshot.scannerHeartbeatStaleAfterMs) || 30_000);
     if (snapshot.masterCurrent && snapshot.scannerTimerActive === false) actions.push('START_FNO_SCANNER');
+    else if (snapshot.masterCurrent && snapshot.scannerTimerActive === true && scannerPollAgeMs > scannerHeartbeatStaleAfterMs) {
+      actions.push('RESTART_FNO_SCANNER');
+    }
     if (snapshot.workerRestartAllowed === true && snapshot.workerStatus === 'STOPPED') actions.push('RESTART_ENTRY_WORKER');
     if (snapshot.ledgerRestoreRetryable === true && Number(snapshot.ledgerRestoreRetryAt) > 0 &&
         timestamp >= Number(snapshot.ledgerRestoreRetryAt)) actions.push('RESTORE_DURABLE_LEDGER');

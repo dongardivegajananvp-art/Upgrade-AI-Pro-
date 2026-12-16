@@ -288,6 +288,22 @@ test('scanner wait diagnostics expose next eligible time during rescan cooldown'
   assert.equal(result.nextEligibleAt,new Date(now-60_000+FNO_SYMBOL_RESCAN_COOLDOWN_MS).toISOString());
 });
 
+test('scanner wait diagnostics treat interrupted and retry-queued symbols as immediately eligible',()=>{
+  const now=Date.parse('2026-12-16T04:00:00Z');
+  const symbols=['NSE:INTERRUPTED-EQ','NSE:RETRY-EQ'];
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:100,receivedAt:now,exchangeTime:now/1000}]));
+  const ledger=new Map([
+    [symbols[0],{status:'SCANNING',attemptedAt:new Date(now-1000).toISOString()}],
+    [symbols[1],{status:'RETRY_QUEUED',scannedAt:new Date(now-1000).toISOString()}]
+  ]);
+  const result=getFnoScanWaitDiagnostics(symbols,ticks,ledger,now);
+  assert.equal(result.freshCount,2);
+  assert.equal(result.freshUnscannedCount,2);
+  assert.equal(result.freshCoolingCount,0);
+  assert.equal(result.reason,'NO_FRESH_UNSCANNED_SYMBOL');
+  assert.equal(result.nextEligibleAt,null);
+});
+
 test('scanner wait diagnostics identify when the active slice has no fresh ticks',()=>{
   const now=Date.parse('2026-12-09T09:00:00Z');
   const result=getFnoScanWaitDiagnostics(['NSE:MISSING-EQ'],new Map(),new Map(),now);

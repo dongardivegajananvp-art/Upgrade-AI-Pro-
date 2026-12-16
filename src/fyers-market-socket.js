@@ -738,9 +738,10 @@ export function setFnoUniverse(items, options = {}) {
   const validIndex = Number.isSafeInteger(requestedIndex) && requestedIndex >= 0 &&
     requestedIndex < Math.max(1, universe.length) && requestedIndex % FNO_SOCKET_ROTATION_ADVANCE === 0;
   rotationIndex = validIndex ? requestedIndex : 0;
-  const requestedRotationAt = Number(options.lastRotationAt);
-  lastRotationAt = Number.isFinite(requestedRotationAt) && requestedRotationAt > 0
-    ? requestedRotationAt : Date.now();
+  // A durable checkpoint restores which slice was active, not how long that
+  // slice has been observed live. Render may have been asleep/disconnected for
+  // most of the saved wall-clock interval, so start a fresh dwell window here.
+  lastRotationAt = Date.now();
   // A new official universe/session must never inherit a dirty checkpoint from the prior session.
   rotationCheckpointRetry.reset();
   rotationCheckpointWriter = typeof options.onRotationChange === 'function' ? options.onRotationChange : null;
@@ -1037,6 +1038,16 @@ export function startMarketSocket() {
       socketConnectedAt = Date.now();
       socketLastConnectedAt = new Date(socketConnectedAt).toISOString();
       socketTransportConnected = true;
+      // A reconnect invalidates elapsed wall-clock rotation time: the active
+      // slice may not have received live ticks while the transport was down.
+      const previousRotationAt = lastRotationAt;
+      lastRotationAt = socketConnectedAt;
+      console.info('[FYERS_DATA] F&O rotation dwell reset after socket connection:', JSON.stringify({
+        rotationIndex,
+        previousRotationAt: previousRotationAt ? new Date(previousRotationAt).toISOString() : null,
+        rotationStartedAt: new Date(lastRotationAt).toISOString(),
+        reason: socketHasConnected ? 'CONTROLLED_RECONNECT' : 'INITIAL_CONNECTION'
+      }));
       startFeedSilenceWatchdog();
       const subscriptions = desiredSocketSubscriptions();
       const waitMs = Math.max(0, socketRateLimitUntil - Date.now());

@@ -218,7 +218,9 @@ export function getSocketSubscriptionBatchSize(pendingSymbols = [], prioritySymb
 
 // Background F&O rotation uses one paced SDK operation for a bounded 20-symbol
 // batch. This reduces repeated HSM lookups without increasing operation frequency.
-export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 20;
+// Keep bulk rotation operations small: FYERS returned WebSocket 1015 on a 15-symbol unsubscribe batch.
+// Five symbols per SDK operation limits provider burst size while preserving the global 60-second gap.
+export const SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE = 5;
 
 // Pick one homogeneous operation batch: removals first, then official indices,
 // then one critical Entry pair, then background F&O symbols. Never mix priorities.

@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, splitSubscriptionBatches, canResumeSocketSubscriptionRecovery, shouldReconnectSocketForDesiredSubscriptions, buildSetupEvaluationSubscriptionSymbols, getPacedSubscriptionBatchSize, buildSessionSetupEvaluationSubscriptionSymbols } from './socket-subscription-utils.js';
 
-test('20-symbol F&O slice is sent in one bounded SDK batch at the existing one-minute cadence', () => {
+test('20-symbol F&O slice is sent in conservative five-symbol SDK batches at the existing one-minute cadence', () => {
   const symbols=Array.from({length:20},(_,i)=>'NSE:SYMBOL'+i+'-EQ');
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_SIZE,1); // critical/default fallback remains conservative
-  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
+  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,5);
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS,60_000);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:symbols}),20);
-  assert.deepEqual(splitSubscriptionBatches(symbols,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE),[symbols]);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:symbols}),5);
+  assert.deepEqual(splitSubscriptionBatches(symbols,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE),[symbols.slice(0,5),symbols.slice(5,10),symbols.slice(10,15),symbols.slice(15,20)]);
 });
 
 test('critical Entry option pair is sent ahead of background rotation symbols', () => {
@@ -19,7 +19,7 @@ test('critical Entry option pair is sent ahead of background rotation symbols', 
     pendingSubscribeSymbols:pending,
     criticalSymbols:critical,
     criticalBatchSize:2,
-    backgroundBatchSize:20,
+    backgroundBatchSize:5,
     includeBackgroundWithCritical:false
   });
   assert.equal(batchSize,2);

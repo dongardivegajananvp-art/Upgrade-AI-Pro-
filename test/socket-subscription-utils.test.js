@@ -241,11 +241,11 @@ test('paced socket batching handles only critical Stock/F&O and background symbo
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];
   const background=Array.from({length:20},(_,i)=>'NSE:STOCK'+i+'-EQ');
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],criticalSymbols:critical}),2);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],criticalSymbols:critical,includeBackgroundWithCritical:true}),22);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background}),20);
-  assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),20);
-  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,20);
-  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...background,'NSE:EXTRA-EQ']}),20);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...critical,...background],criticalSymbols:critical,includeBackgroundWithCritical:true}),7);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:background}),5);
+  assert.equal(getPacedSubscriptionBatchSize({pendingUnsubscribeSymbols:background}),5);
+  assert.equal(SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE,5);
+  assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:[...background,'NSE:EXTRA-EQ']}),5);
 });
 
 test('critical Stock/F&O option pair can bypass rotation removals only with verified socket headroom', () => {

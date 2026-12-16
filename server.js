@@ -18,7 +18,7 @@ import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHi
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
-import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait } from './src/scanner-scheduler.js';
+import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, getScannerWorkDiagnostics } from './src/scanner-scheduler.js';
 import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
@@ -240,13 +240,14 @@ async function persistFnoSymbolScanLedger(symbol) {
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoStrategyScanStats = {
-  status:'NOT_STARTED', lastPollAt:null, scannedCount:0, sliceScannedCount:0,
+  status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
   lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null,
   warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0,
   warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0,
   warmupLastCompletedSymbol:null, warmupLastFailure:null, warmupLastRetryAt:null,
-  lastPollError:null, lastPollErrorAt:null, lastPollErrorLoggedAt:0
+  lastPollError:null, lastPollErrorAt:null, lastPollErrorLoggedAt:0,
+  lastHeartbeatLoggedAt:0, lastHeartbeatLoggedStatus:null
 };
 let runtimeMonitor = null;
 
@@ -271,9 +272,10 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.lastReason='A durable per-symbol coverage write is pending; next retry due at '+(retry?.retryAt?new Date(retry.retryAt).toISOString():'unknown');
         return;
       }
+      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
       fnoStrategyScanBusy=true;
       try { await persistFnoSymbolScanLedger(retry.symbol); }
-      finally { fnoStrategyScanBusy=false; }
+      finally { fnoStrategyScanBusy=false; fnoStrategyScanStats.workStartedAt=null; }
       return;
     }
     if (Date.now() < fnoStrategyScanRetryAt) { fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET'; return; }
@@ -342,6 +344,7 @@ function startFnoStrategyScanner() {
       const warmupSymbol=fnoResearchWarmupQueue.take();
       fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
       if (!warmupSymbol) return;
+      fnoStrategyScanStats.workStartedAt=new Date().toISOString();
       fnoStrategyScanBusy=true;
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
       fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
@@ -406,6 +409,7 @@ function startFnoStrategyScanner() {
       } finally {
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         fnoStrategyScanBusy=false;
+        fnoStrategyScanStats.workStartedAt=null;
       }
       publishDurableEntryCandidates();
       return;
@@ -482,6 +486,7 @@ function startFnoStrategyScanner() {
     fnoStrategyScanStats.status='RUNNING';
     const scanStartedAt=Date.now();
     fnoStrategyScanNextAllowedAt=scanStartedAt+FNO_SCAN_MIN_INTERVAL_MS;
+    fnoStrategyScanStats.workStartedAt=new Date(scanStartedAt).toISOString();
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
     const cursorSlotKey=activeSliceKey+'|'+symbol;
@@ -596,6 +601,7 @@ function startFnoStrategyScanner() {
       // the bounded retry queue in charge instead of immediately retrying here.
       if(attemptPersisted) await persistFnoSymbolScanLedger(symbol);
       fnoStrategyScanBusy=false;
+      fnoStrategyScanStats.workStartedAt=null;
       const memory=process.memoryUsage();
       const scanRecord=fnoSymbolScanLedger.get(symbol)||{};
       console.info('[FYERS_SCANNER] symbol scan completed:',JSON.stringify({
@@ -647,6 +653,47 @@ function startFnoStrategyScanner() {
         console.error('[FYERS_SCANNER] unexpected poll error caught; scheduler will retry:',JSON.stringify({
           error:message,at:fnoStrategyScanStats.lastPollErrorAt
         }));
+      }
+    } finally {
+      // Emit a bounded heartbeat even when the poll exits through any of the
+      // many safe WAIT/RETURN branches above. This makes cooldown, rotation,
+      // stale-tick and durability waits distinguishable in production logs.
+      try {
+        const heartbeatAt=Date.now();
+        const heartbeatStatus=String(fnoStrategyScanStats.status||'UNKNOWN');
+        if(shouldLogFnoScannerHeartbeat(
+          fnoStrategyScanStats.lastHeartbeatLoggedAt,
+          fnoStrategyScanStats.lastHeartbeatLoggedStatus,
+          heartbeatStatus,
+          heartbeatAt
+        )) {
+          const heartbeatSnapshot=getFnoUniverseSnapshot();
+          const heartbeatActive=heartbeatSnapshot.activeSymbols||[];
+          const heartbeatFresh=heartbeatActive.filter(symbol=>isFreshFnoTick(heartbeatSnapshot.ticks.get(symbol),heartbeatAt)).length;
+          const rest=getRestDiagnostics(heartbeatAt);
+          fnoStrategyScanStats.lastHeartbeatLoggedAt=heartbeatAt;
+          fnoStrategyScanStats.lastHeartbeatLoggedStatus=heartbeatStatus;
+          console.info('[FYERS_SCANNER] runtime heartbeat:',JSON.stringify({
+            status:heartbeatStatus,
+            lastPollAt:fnoStrategyScanStats.lastPollAt,
+            ...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:heartbeatAt}),
+            lastScanAt:fnoStrategyScanStats.lastScanAt,
+            lastSymbol:fnoStrategyScanStats.lastSymbol,
+            lastStatus:fnoStrategyScanStats.lastStatus,
+            lastReason:fnoStrategyScanStats.lastReason,
+            activeCount:heartbeatActive.length,
+            freshActiveCount:heartbeatFresh,
+            scanCursor:fnoStrategyScanCursor,
+            sliceScannedCount:fnoStrategyScanStats.sliceScannedCount,
+            strategyCheckCount:fnoStrategyScanStats.strategyCheckCount,
+            restStatus:rest.status,
+            restCooldownActive:Boolean(rest.cooldownActive),
+            recoveryProbeRequired:Boolean(rest.recoveryProbeRequired),
+            at:new Date(heartbeatAt).toISOString()
+          }));
+        }
+      } catch(heartbeatError) {
+        // Diagnostics must never interrupt the market scanner's retry loop.
       }
     }
   },SCANNER_POLL_INTERVAL_MS);
@@ -1532,7 +1579,8 @@ function ensureFyersMarketStarted() {
       }
       const coverage = setFnoUniverse(universe,{
         rotationIndex:rotationCheckpoint.rotationIndex,
-        lastRotationAt:rotationCheckpoint.lastRotationAt,
+        // The socket starts a fresh live-observation dwell after connect; a
+        // persisted wall-clock timestamp must not consume time while Render sleeps.
         onRotationChange:rotationStoreConfig.store
           ? checkpoint=>rotationStoreConfig.store.save(checkpoint)
           : null

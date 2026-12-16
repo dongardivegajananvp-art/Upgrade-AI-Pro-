@@ -241,7 +241,8 @@ test('shared FYERS REST five-minute ceiling keeps two slots of headroom below th
   assert.equal(REST_FIVE_MINUTE_REQUEST_LIMIT,4);
   assert.ok(getRestFiveMinuteWindowWaitMs(six,now)>0);
   assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now)>0);
-  assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,3),now)===0);
+  assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,4),now)>0);
+  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,3),now),0);
 });
 
 test('global FYERS REST budget caps all priorities at two requests per minute', () => {

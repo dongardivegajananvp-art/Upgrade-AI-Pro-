@@ -88,7 +88,8 @@ test('Upstash REST adapter GET and EVAL commands round-trip through the Redis 7 
     cloudflareRateLimitCountToday:3,
     unknownRateLimitCountToday:0,
     lastRateLimitAt:'2026-12-04T05:00:00.000Z',
-    lastRateLimitKind:'CLOUDFLARE_1015'
+    lastRateLimitKind:'CLOUDFLARE_1015',
+    recentRequests:[{at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10}]
   };
   try {
     assert.deepEqual(await store.persist(state,{now}),state);
@@ -137,6 +138,7 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
     assert.equal(merged.cloudflareRateLimitCountToday,2);
     assert.equal(merged.lastRateLimitAt,first.lastRateLimitAt);
     assert.equal(merged.lastRateLimitKind,first.lastRateLimitKind);
+    assert.deepEqual(merged.recentRequests,first.recentRequests);
 
     const nextDay={...first,rateLimitDayKey:'2026-12-05',rateLimitCountToday:1,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-05T03:45:00.000Z'};
     const nextDayRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(nextDay),'2592000']);

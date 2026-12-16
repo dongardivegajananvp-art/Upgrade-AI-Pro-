@@ -14,6 +14,7 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket,
   readFile(new URL('../public/session-snapshot.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8')
 ]);
+const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
 
 test('multi-timeframe research stays hidden while the ten-strategy scanner exposes a compact collapsed status', () => {
   assert.match(html, /hidden data-background-runner="ai-multi-timeframe-research"/);
@@ -732,7 +733,6 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(html, /id="paper-journal-panel"/);
   assert.match(app, /firstFresh=.*fnoTickCoverage/);

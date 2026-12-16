@@ -110,6 +110,12 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
 });
 
+test('vertical chart drag pans the price viewport and persists it without disabling live candle follow', () => {
+  assert.match(app, /chartPricePan=clamp\(dragState\.startPricePan\+dy\/Math\.max\(1,dragState\.plotHeight\)\/dragState\.startPriceZoom,-10,10\)/);
+  assert.match(app, /verticalPan\?\'translateY\(\'\+dy\+\'px\)\'/);
+  assert.match(app, /chartPricePan, chartFollowLive/);
+});
+
 test('chart drag disables live follow and history refresh preserves the inspected candle anchor', () => {
   assert.match(app, /if\(!dragState\.axis\) chartFollowLive=false/);
   assert.match(app, /const previousAnchorTime = chartCandles\[previousStartIndex\]\?\.time/);

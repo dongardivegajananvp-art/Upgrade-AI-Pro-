@@ -424,21 +424,25 @@ test('REST dispatch diagnostics expose each independent wait without changing th
     historyWindowWaitMs: 60000,
     entryFollowupReservationWaitMs: 90000
   });
-  assert.equal(result.waitMs, 60000);
+  assert.equal(result.waitMs, 90000);
 });
 
 test('REST dispatch diagnostics clamp invalid and negative wait values to zero', () => {
   const result = buildRestDispatchGate({
     minGapWaitMs: -1,
     totalWindowWaitMs: Number.NaN,
+    fiveMinuteWindowWaitMs: -50,
     backgroundWindowWaitMs: 250,
-    historyWindowWaitMs: 0
+    historyWindowWaitMs: 0,
+    entryFollowupReservationWaitMs: Number.NaN
   });
   assert.deepEqual(result.waitBreakdown, {
     minGapWaitMs: 0,
     totalWindowWaitMs: 0,
+    fiveMinuteWindowWaitMs: 0,
     backgroundWindowWaitMs: 250,
-    historyWindowWaitMs: 0
+    historyWindowWaitMs: 0,
+    entryFollowupReservationWaitMs: 0
   });
   assert.equal(result.waitMs, 250);
 });

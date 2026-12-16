@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
@@ -235,11 +235,13 @@ test('history lanes reserve one background slot alongside high-priority history 
 });
 
 
-test('shared FYERS REST five-minute ceiling leaves headroom below the observed Cloudflare 1015 boundary', () => {
-  const now=Date.UTC(2026,11,3,5,0,0);
+test('shared FYERS REST five-minute ceiling keeps two slots of headroom below the production 1015 observation', () => {
+  const now=Date.UTC(2026,11,16,6,10,34);
   const six=Array.from({length:6},(_,i)=>({at:new Date(now-i*30_000).toISOString(),priority:REST_PRIORITY.CHART}));
+  assert.equal(REST_FIVE_MINUTE_REQUEST_LIMIT,4);
   assert.ok(getRestFiveMinuteWindowWaitMs(six,now)>0);
-  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now),0);
+  assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now)>0);
+  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,4),now),0);
 });
 
 test('global FYERS REST budget caps all priorities at two requests per minute', () => {

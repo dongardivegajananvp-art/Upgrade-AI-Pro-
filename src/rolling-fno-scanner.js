@@ -1,4 +1,5 @@
 import { isFreshFnoTick } from './fno-scan-gate.js';
+import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 
 // Rolling market-wide F&O observation ranking for FYERS Standard's shared 100-symbol cap.
 // This is deliberately NOT a simultaneous live scan and never creates actionable signals.
@@ -9,31 +10,29 @@ import { isFreshFnoTick } from './fno-scan-gate.js';
 export const FNO_SCAN_PER_SLICE = 1;
 // Advance the live socket window by 20 F&O symbols at each rotation.
 export const FNO_SOCKET_ROTATION_ADVANCE = 20;
-// Hold each 20-symbol live slice for 20 minutes: one history-backed scan per
-// minute covers the slice without racing the scanner cursor.
-export const FNO_SOCKET_ROTATION_INTERVAL_MS = 20 * 60 * 1000;
 export const FNO_SYMBOL_RESCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// Each non-final socket slice remains active for its fixed 20-minute rotation
-// window. Moving between slices requires four 5-symbol unsubscribe batches and four
-// 5-symbol subscribe batches. Each SDK control operation uses the same 90s
-// global pacing interval; the full-cycle estimate includes all eight operations.
+// Background F&O changes use four unsubscribe batches before the first new
+// subscribe batch. At 90s per operation, new-slice ticks begin after six minutes;
+// the remaining subscribe batches arrive while the 20 history scans are running.
 export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
-export const FNO_ROTATION_TRANSITION_OPERATIONS = 8;
+export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
+export const FNO_ROTATION_TRANSITION_OPERATIONS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * 2;
+export const FNO_ROTATION_ACTIVATION_DELAY_MS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS;
+// Six-minute subscription activation plus twenty one-per-minute history scans.
+export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS + (FNO_SOCKET_ROTATION_ADVANCE / FNO_SCAN_PER_SLICE) * 60_000;
+
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
   if (!total) return null;
   const slices = Math.ceil(total / FNO_SOCKET_ROTATION_ADVANCE);
-  const completedSlicesBeforeFinal = Math.max(0, slices - 1);
-  const finalSliceSize = total - completedSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
-  const fullSliceMinutes = Math.max(
-    Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / rate),
-    Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60000)
-  );
-  const scanMinutes = completedSlicesBeforeFinal * fullSliceMinutes + Math.ceil(finalSliceSize / rate);
-  const rotationTransitionMinutes = Math.ceil(completedSlicesBeforeFinal * FNO_ROTATION_TRANSITION_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS / 60000);
-  return scanMinutes + rotationTransitionMinutes;
+  if (slices === 1) return Math.ceil(total / rate);
+  const fullSlicesBeforeFinal = slices - 1;
+  const finalSliceSize = total - fullSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
+  const fullSliceMinutes = Math.ceil(FNO_SOCKET_ROTATION_INTERVAL_MS / 60_000);
+  const finalSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) + Math.ceil(finalSliceSize / rate);
+  return fullSlicesBeforeFinal * fullSliceMinutes + finalSliceMinutes;
 }
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0, 10);

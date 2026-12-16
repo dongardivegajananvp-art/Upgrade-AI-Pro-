@@ -388,6 +388,16 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
 });
 
 
+test('rolling REST request timestamps restore across process state and discard expired entries',()=>{
+  const now=Date.UTC(2026,11,16,6,30,0);
+  const recent={at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10};
+  const expired={at:new Date(now-6*60_000).toISOString(),path:'/history',source:'expired-request',priority:10};
+  restoreRestSafetyState({recentRequests:[expired,recent]},now);
+  const restored=getRestSafetyState(now).recentRequests;
+  assert.ok(restored.some(item=>item.at===recent.at&&item.source===recent.source));
+  assert.ok(!restored.some(item=>item.source==='expired-request'));
+});
+
 test('stale completed Entry candles defer durable retries until the next 5m boundary plus settle time',()=>{
   const now=Date.UTC(2026,11,10,7,45,17); // 13:15:17 IST
   assert.equal(getEntryCandleBoundaryRetryDelayMs(now),293_000);

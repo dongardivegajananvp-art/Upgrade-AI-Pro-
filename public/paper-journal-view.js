@@ -12,14 +12,15 @@ export function filterPaperTradesForNseSession(trades=[],sessionDate=getNseSessi
   });
 }
 export function calculatePaperTradeAmounts(trade={}) {
-  const quantity=Math.max(1,Number(trade.quantity)||1);
+  const rawQuantity=Number(trade.quantity);
+  const quantity=Number.isSafeInteger(rawQuantity)&&rawQuantity>0?rawQuantity:null;
   const entry=Number(trade.entryPrice),stop=Number(trade.stopLoss),target=Number(trade.target);
   const riskPoints=entry-stop,rewardPoints=target-entry;
-  const riskAmount=Number.isFinite(riskPoints)&&riskPoints>0?Number((riskPoints*quantity).toFixed(2)):null;
-  const rewardAmount=Number.isFinite(rewardPoints)&&rewardPoints>0?Number((rewardPoints*quantity).toFixed(2)):null;
+  const riskAmount=quantity!==null&&Number.isFinite(riskPoints)&&riskPoints>0?Number((riskPoints*quantity).toFixed(2)):null;
+  const rewardAmount=quantity!==null&&Number.isFinite(rewardPoints)&&rewardPoints>0?Number((rewardPoints*quantity).toFixed(2)):null;
   const pnlPoints=Number(trade.pnlPoints);
   const hasRealizedPnl=trade.pnlPoints!==null&&trade.pnlPoints!==undefined&&trade.pnlPoints!==''&&Number.isFinite(pnlPoints);
-  const pnlAmount=trade.status!=='OPEN'&&hasRealizedPnl?Number((pnlPoints*quantity).toFixed(2)):null;
+  const pnlAmount=quantity!==null&&trade.status!=='OPEN'&&hasRealizedPnl?Number((pnlPoints*quantity).toFixed(2)):null;
   return {quantity,riskAmount,rewardAmount,rr:riskAmount>0&&rewardAmount!==null?Number((rewardAmount/riskAmount).toFixed(2)):null,pnlAmount};
 }
 
@@ -75,9 +76,11 @@ export function calculatePaperJournalSessionSummary(trades=[], activeSetups=[], 
     const setup=setupById.get(String(trade.setupId));
     const mark=Number(setup?.lastObservedPrice);
     const observedAt=Date.parse(setup?.lastObservedAt||'');
-    const fresh=setup?.feedStatus==='FRESH'&&Number.isFinite(mark)&&mark>0&&Number.isFinite(observedAt)&&Date.now()-observedAt>=0&&Date.now()-observedAt<=10_000;
+    const quantity=Number(trade.quantity);
+    const validQuantity=Number.isSafeInteger(quantity)&&quantity>0;
+    const fresh=validQuantity&&setup?.feedStatus==='FRESH'&&Number.isFinite(mark)&&mark>0&&Number.isFinite(observedAt)&&Date.now()-observedAt>=0&&Date.now()-observedAt<=10_000;
     if(!fresh) continue;
-    unrealizedPnl+=(mark-Number(trade.entryPrice))*Math.max(1,Number(trade.quantity)||1);
+    unrealizedPnl+=(mark-Number(trade.entryPrice))*quantity;
     markedOpenCount++;
   }
   unrealizedPnl=Number(unrealizedPnl.toFixed(2));

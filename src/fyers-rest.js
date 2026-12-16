@@ -279,7 +279,7 @@ async function drainRestQueue() {
       }
       if (recoveryProbeRequired) {
         const recoveryIndex = restQueue.findIndex(job => canRunRestRecoveryProbe({
-          recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,
+          recoveryProbeRequired, recoveryProbeAttempted, recoveryProbeRetryAt, now:Date.now(), priority:job.priority,
           source:job.source, path:job.url.pathname,
           sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
           cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
@@ -296,7 +296,7 @@ async function drainRestQueue() {
       // either rolling limit; four per five minutes is an app safety limit.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({
-          recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,
+          recoveryProbeRequired, recoveryProbeAttempted, recoveryProbeRetryAt, now:Date.now(), priority:job.priority,
           source:job.source, path:job.url.pathname,
           sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
           cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
@@ -919,8 +919,8 @@ export async function getFyersOptionChain(symbol, strikecount = 10, timestamp = 
 export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path = '/history', now = Date.now(), source = '') {
   const background = Number(priority) < REST_PRIORITY.CHART;
   const recoveryProbeAllowed = canRunRestRecoveryProbe({
-    recoveryProbeRequired, recoveryProbeAttempted, priority, source, path,
-    sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
+    recoveryProbeRequired, recoveryProbeAttempted, recoveryProbeRetryAt, now,
+    priority, source, path, sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
     cooldownActive:isRestCooldownActive(now,cooldownUntil)
   });
   return buildRestDispatchGate({

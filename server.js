@@ -529,9 +529,12 @@ function startFnoStrategyScanner() {
       const websocketObservation=latest.websocketCandles?.get(symbol)||null;
       const tick=scanTick;
       const market=getMarketData();
-      const cachedDaily=getCachedResearchHistories().daily.get(symbol);
+      const cachedResearchHistories=getCachedResearchHistories();
+      const cachedDaily=cachedResearchHistories.daily.get(symbol);
+      const cachedFifteenMinute=cachedResearchHistories.fifteenMinute.get(symbol);
       const research=detectNineStrategySetup({
         underlyingCandles:history.candles,underlyingTick:tick,dailyCandles:cachedDaily?.candles||[],
+        fifteenMinuteCandles:cachedFifteenMinute?.candles||[],
         isTopGainer:(market.fno?.topGainers||[]).some(item=>item.symbol===symbol),
         researchEnabled:false,now:Date.now()
       });

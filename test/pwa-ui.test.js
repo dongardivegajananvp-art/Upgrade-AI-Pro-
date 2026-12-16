@@ -119,7 +119,7 @@ test('chart drag disables live follow and history refresh preserves the inspecte
 
 test('opening NSE candle extremes are protected from robust autoscale trimming', () => {
   assert.match(app, /getRobustChartPriceRange\(visible,optionPriceLevels\)/);
-  assert.match(chartUtils, /09:15 NSE opening candle wick/);
+  assert.match(chartUtils, /NSE's opening 09:15 candle can be unusually wide/);
 });
 
 test('live-candle fast path cannot suppress viewport gestures or structural chart redraws', () => {
@@ -620,7 +620,7 @@ test('order controls are explicitly paper-only and require fresh quote entry/exi
 });
 
 test('underlying chart automatically reconciles completed history without synthetic candles or scanner coupling', () => {
-  assert.match(app, /import \{ getNextChartHistoryRefreshAt, mergeCompletedChartCandles(?:, getRobustChartPriceRange)? \} from '\.\/chart-candle-utils\.js'/);
+  assert.match(app, /import \{ getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
   assert.match(app, /async function refreshCompletedChartHistory\(tokenStored\)/);
   assert.match(app, /void refreshCompletedChartHistory\(Boolean\(s\.auth\?\.tokenStored\)\)/);
   assert.match(app, /chartViewMode !== 'UNDERLYING'/);

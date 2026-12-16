@@ -2,7 +2,7 @@ import { runHistoryRequestOnce } from './history-request-flight.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
 import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
-import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
+import { getRestWaitMs, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
 const MIN_REST_GAP_MS = 12_000;
@@ -289,9 +289,9 @@ async function drainRestQueue() {
           break;
         }
       }
-      // The shared governor enforces 2/minute and 6/five-minute ceilings
+      // The shared governor enforces 2/minute and 4/five-minute ceilings
       // across every endpoint. Priority orders queued work but never bypasses
-      // either rolling limit; six per five minutes is an app safety limit.
+      // either rolling limit; four per five minutes is an app safety limit.
       const eligibleIndex = findFairRestQueueIndex(restQueue, recentUpstreamRequests, Date.now(), job => {
         if (recoveryProbeRequired && !canRunRestRecoveryProbe({
           recoveryProbeRequired, recoveryProbeAttempted, priority:job.priority,
@@ -299,7 +299,7 @@ async function drainRestQueue() {
           sharedSafetyStoreConfigured:Boolean(sharedRestSafetyStore),
           cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
         })) return false;
-        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
+        const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
         // Keep one shared rolling-minute slot available for Entry/official
         // option-chain verification. Background market-data work uses the other slot.
         const nonReservedWindowWait = Number(job.priority) < REST_PRIORITY.CHART
@@ -320,7 +320,7 @@ async function drainRestQueue() {
       });
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
-          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,Date.now(),6));
+          const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
           const nonReservedWait = Number(job.priority) < REST_PRIORITY.CHART
             ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())
             : 0;
@@ -346,6 +346,23 @@ async function drainRestQueue() {
       if (job.coalesceKey) inFlightRestJobs.set(job.coalesceKey, job);
       if (recoveryProbeRequired) recoveryProbeAttempted = true;
       const requestRecord = recordUpstreamRequest(requestStartedAt, job.source, job.url.pathname, job.priority);
+      // Persist the request timestamp BEFORE sending it upstream. If Render restarts
+      // between requests, the next process must still observe this rolling budget.
+      if (sharedRestSafetyStore) {
+        try {
+          const persistedSafety = await sharedRestSafetyStore.persist(getRestSafetyState(requestStartedAt), {now:requestStartedAt});
+          if (persistedSafety) restoreRestSafetyState(persistedSafety, requestStartedAt);
+          sharedRestSafetyStoreLastError = null;
+        } catch (error) {
+          sharedRestSafetyStoreLastError = String(error?.message || error).slice(0, 180);
+          lastRestStatus = 'COOLDOWN_STORE_UNAVAILABLE';
+          lastRestError = 'Shared FYERS rolling request history could not be persisted; request blocked before upstream submission';
+          console.error('[FYERS_REST] rolling request history persistence failed; failing closed:', sharedRestSafetyStoreLastError);
+          settleRestJob(job, false, new Error(lastRestError));
+          for (const pending of restQueue.splice(0)) settleRestJob(pending, false, new Error(lastRestError));
+          break;
+        }
+      }
       try {
         const response = await fetch(job.url, { ...job.options, signal: AbortSignal.timeout(12000) });
         requestRecord.status = response.status;
@@ -914,14 +931,16 @@ export function getRestDispatchReadiness(priority = REST_PRIORITY.SCANNER, path 
     queueAdmissionAllowed: Number(priority) === REST_PRIORITY.SCANNER && isFyersHistoryPath(path),
     queueDepth: restQueue.length + (drainingRestQueue ? 1 : 0),
     minGapWaitMs: getRestWaitMs(now, nextRequestAt),
-    totalWindowWaitMs: Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6)),
+    totalWindowWaitMs: getRestRequestWindowWaitMs(recentUpstreamRequests, now, getRestTotalWindowLimit(priority)),
+    fiveMinuteWindowWaitMs: getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
     backgroundWindowWaitMs: getRestDispatchBackgroundWindowWaitMs(recentUpstreamRequests, now, priority),
     historyWindowWaitMs: isFyersHistoryPath(path)
       ? Math.max(
           getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 2),
           background ? getHistoryRequestWindowWaitMs(recentUpstreamRequests, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1) : 0
         )
-      : 0
+      : 0,
+    entryFollowupReservationWaitMs: getActiveAutonomousEntryFollowupReservationWaitMs([...activeAutonomousEntryFollowupReservations.values()], now, priority)
   });
 }
 
@@ -933,13 +952,14 @@ export function getRestSafetyState(now = Date.now()) {
     cloudflareRateLimitCountToday,
     unknownRateLimitCountToday,
     lastRateLimitAt,
-    lastRateLimitKind
+    lastRateLimitKind,
+    recentRequests: recentUpstreamRequests.slice(-30).map(({at,path,source,priority})=>({at,path,source,priority}))
   };
 }
 
-// Restore only a future, bounded cooldown. A stale browser cookie can never
-// shorten a cooldown already known by this process; daily counters restore only
-// when their IST date matches the current session date.
+// Restore a bounded rolling request history and only a future, bounded cooldown.
+// A stale browser cookie can never shorten a cooldown already known by this process;
+// daily counters restore only when their IST date matches the current session date.
 export function restoreRestSafetyState(state, now = Date.now()) {
   if (!state || typeof state !== 'object') return false;
   const currentDay = istDayKey(now);
@@ -953,6 +973,26 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
   if (typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
+  if (Array.isArray(state.recentRequests)) {
+    const merged = new Map();
+    for (const request of recentUpstreamRequests) {
+      const key = [request.at,request.path,request.source,request.priority].join('|');
+      merged.set(key,request);
+    }
+    for (const request of state.recentRequests) {
+      const at = Date.parse(request?.at || '');
+      if (!Number.isFinite(at) || at < now - 5 * 60_000 || at > now + 5_000 ||
+          typeof request.path !== 'string' || !request.path.startsWith('/') ||
+          typeof request.source !== 'string' || !request.source ||
+          !Number.isFinite(Number(request.priority))) continue;
+      const normalized = {at:new Date(at).toISOString(),path:request.path,source:request.source,priority:Number(request.priority)};
+      const key = [normalized.at,normalized.path,normalized.source,normalized.priority].join('|');
+      const existing = merged.get(key);
+      merged.set(key,existing ? {...normalized,...existing} : {...normalized,status:'RESTORED'});
+    }
+    const ordered = [...merged.values()].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-30);
+    recentUpstreamRequests.splice(0,recentUpstreamRequests.length,...ordered);
+  }
   const restoredUntil = Number(state.cooldownUntil);
   if (!Number.isFinite(restoredUntil) || restoredUntil <= now || restoredUntil > now + 30 * 24 * 60 * 60 * 1000) return false;
   cooldownUntil = Math.max(cooldownUntil, restoredUntil);
@@ -985,12 +1025,12 @@ export function getRestDiagnostics(now = Date.now()) {
     lastRateLimitAt,
     minGapMs: MIN_REST_GAP_MS,
     rollingWindowLimitPerMinute: 2,
-    rollingWindowLimitPerFiveMinutes: 6,
-    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests,now,6),
+    rollingWindowLimitPerFiveMinutes: REST_FIVE_MINUTE_REQUEST_LIMIT,
+    fiveMinuteWindowWaitMs:getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
     nonEntryRollingWindowLimitPerMinute: 1,
     entryReservedSlotsPerMinute: 1,
     backgroundRollingWindowLimitPerMinute: 1,
-    rollingWindowScope: 'ALL_FYERS_REST_ENDPOINTS_PROCESS_LOCAL',
+    rollingWindowScope: sharedRestSafetyStore ? 'ALL_FYERS_REST_ENDPOINTS_SHARED_UPSTASH_DURABLE' : 'ALL_FYERS_REST_ENDPOINTS_PROCESS_LOCAL',
     queueDepth: restQueue.length,
     queueCapacity: MAX_REST_QUEUE_SIZE,
     interactiveQueueDepth: restQueue.filter(job => job.priority >= 50).length,
@@ -1013,11 +1053,11 @@ export function getRestDiagnostics(now = Date.now()) {
     recoveryProbeFailureCount,
     recoveryProbePolicy: 'ONE_PROBE_PER_START_OR_429_COOLDOWN; FAILED_PROBE_RETRIES_WITH_BOUNDED_60S_TO_5M_BACKOFF',
     cooldownUntil: cooldownUntil > now ? cooldownUntil : null,
-    // Shared Upstash state persists cooldown deadlines and daily 429 counters.
-    // Rolling request timestamps/queue state intentionally remain process-local.
+    // Shared Upstash state persists cooldown deadlines, daily 429 counters and
+    // rolling request timestamps. In-flight queue state remains process-local.
     restartSafe: Boolean(sharedRestSafetyStore),
     restartSafeScope: sharedRestSafetyStore
-      ? 'SHARED_UPSTASH_COOLDOWN_AND_DAILY_RATE_LIMIT_COUNTERS; ROLLING_REQUEST_HISTORY_PROCESS_LOCAL'
+      ? 'SHARED_UPSTASH_COOLDOWN_DAILY_COUNTERS_AND_ROLLING_REQUEST_HISTORY; QUEUE_STATE_PROCESS_LOCAL'
       : 'NO_SHARED_STORE; AUTHENTICATED_BROWSER_COOKIE_FALLBACK_ONLY'
   };
 }

@@ -1,4 +1,7 @@
 export const REST_RECOVERY_REQUIRED_ON_START = true;
+// Production logged Cloudflare 1015 on the sixth app request inside a rolling
+// five-minute window. Keep two internal slots of headroom below that observed edge.
+export const REST_FIVE_MINUTE_REQUEST_LIMIT = 4;
 
 export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
@@ -344,12 +347,12 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
 
 // Queue age limits prevent requests whose UI/market context has expired from
 // being submitted upstream after a long rate-governor wait.
-// Cloudflare 1015 was observed after ten mixed FYERS REST requests in five
-// minutes, even though the one-minute governor was respected. Keep a stricter
-// six-request rolling five-minute cap to leave two slots of headroom below the
-// observed ten-request Cloudflare 1015 boundary. This is an app safety limit,
-// not a published FYERS quota.
-export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), maxRequests = 6) {
+// Cloudflare 1015 was observed on the sixth app request inside a rolling
+// five-minute window, even though the one-minute governor was respected.
+// Keep four app requests per five minutes, leaving two internal slots of
+// headroom below that observed edge. This is an app safety limit, not a
+// published FYERS quota; requests from other clients may still count upstream.
+export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), maxRequests = REST_FIVE_MINUTE_REQUEST_LIMIT) {
   return getRestRequestWindowWaitMs(requests,now,maxRequests,5*60_000);
 }
 
@@ -484,7 +487,8 @@ export function findRestQueueDuplicate(jobs = [], coalesceKey) {
 export function buildRestDispatchGate({
   cooldownActive = false, recoveryProbeRequired = false, priority = 0,
   recoveryProbeAllowed = true, queueDepth = 0, queueAdmissionAllowed = false, minGapWaitMs = 0,
-  totalWindowWaitMs = 0, backgroundWindowWaitMs = 0, historyWindowWaitMs = 0
+  totalWindowWaitMs = 0, fiveMinuteWindowWaitMs = 0, backgroundWindowWaitMs = 0,
+  historyWindowWaitMs = 0, entryFollowupReservationWaitMs = 0
 } = {}) {
   const blockers = [];
   if (cooldownActive) blockers.push('COOLDOWN_ACTIVE');
@@ -494,13 +498,23 @@ export function buildRestDispatchGate({
   if (Number(queueDepth) > 0 && !Boolean(queueAdmissionAllowed)) blockers.push('QUEUE_NOT_EMPTY');
   if (Number(minGapWaitMs) > 0) blockers.push('MIN_GAP_WAIT');
   if (Number(totalWindowWaitMs) > 0) blockers.push('TOTAL_WINDOW_BUDGET_WAIT');
+  if (Number(fiveMinuteWindowWaitMs) > 0) blockers.push('FIVE_MINUTE_WINDOW_BUDGET_WAIT');
   if (Number(backgroundWindowWaitMs) > 0) blockers.push('BACKGROUND_WINDOW_BUDGET_WAIT');
   if (Number(historyWindowWaitMs) > 0) blockers.push('HISTORY_WINDOW_BUDGET_WAIT');
+  if (Number(entryFollowupReservationWaitMs) > 0) blockers.push('ENTRY_FOLLOWUP_RESERVATION_WAIT');
+  const waitBreakdown = {
+    minGapWaitMs: Math.max(0, Number(minGapWaitMs) || 0),
+    totalWindowWaitMs: Math.max(0, Number(totalWindowWaitMs) || 0),
+    fiveMinuteWindowWaitMs: Math.max(0, Number(fiveMinuteWindowWaitMs) || 0),
+    backgroundWindowWaitMs: Math.max(0, Number(backgroundWindowWaitMs) || 0),
+    historyWindowWaitMs: Math.max(0, Number(historyWindowWaitMs) || 0),
+    entryFollowupReservationWaitMs: Math.max(0, Number(entryFollowupReservationWaitMs) || 0)
+  };
   return {
     ready: blockers.length === 0,
     blockers,
-    waitMs: Math.max(0, Number(minGapWaitMs)||0, Number(totalWindowWaitMs)||0,
-      Number(backgroundWindowWaitMs)||0, Number(historyWindowWaitMs)||0)
+    waitMs: Math.max(...Object.values(waitBreakdown)),
+    waitBreakdown
   };
 }
 

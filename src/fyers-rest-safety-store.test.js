@@ -48,9 +48,38 @@ test('read restores a validated shared cooldown snapshot without exposing the ap
   assert.equal(mock.calls[0].options.headers.authorization,'Bearer secret');
 });
 
+test('read restores only valid request timestamps from the shared five-minute rolling window',async()=>{
+  const now=Date.UTC(2026,11,16,6,30);
+  const recent={at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10};
+  const old={at:new Date(now-6*60_000).toISOString(),path:'/history',source:'old-request',priority:10};
+  const snapshot={cooldownUntil:null,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:null,
+    rateLimitCountToday:0,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,
+    lastRateLimitAt:null,lastRateLimitKind:null,recentRequests:[old,recent]};
+  const mock=mockFetch(JSON.stringify(snapshot));
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+  const restored=await store.read({now});
+  assert.deepEqual(restored.recentRequests,[recent]);
+});
+
+test('rolling request history rejects malformed and future timestamps rather than allowing a clean budget',async()=>{
+  for(const recentRequests of [
+    [{at:'bad',path:'/history',source:'scanner',priority:10}],
+    [{at:'2026-12-16T06:31:00.000Z',path:'/history',source:'scanner',priority:10}],
+    'invalid'
+  ]){
+    const snapshot={cooldownUntil:null,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:null,
+      rateLimitCountToday:0,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,
+      lastRateLimitAt:null,lastRateLimitKind:null,recentRequests};
+    const mock=mockFetch(JSON.stringify(snapshot));
+    const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+    await assert.rejects(store.read({now:Date.UTC(2026,11,16,6,30)}),/rolling request/);
+  }
+});
+
 test('persist uses atomic monotonic Redis merge and returns the persisted snapshot',async()=>{
   const now=Date.UTC(2026,11,4,5,0);
-  const snapshot={cooldownUntil:now+1800000,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:'2026-12-04',rateLimitCountToday:0,cloudflareRateLimitCountToday:3,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015'};
+  const recentRequests=[{at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10}];
+  const snapshot={cooldownUntil:now+1800000,socketCooldownUntil:null,socketRateLimitAttempt:0,rateLimitDayKey:'2026-12-04',rateLimitCountToday:0,cloudflareRateLimitCountToday:3,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-04T05:00:00.000Z',lastRateLimitKind:'CLOUDFLARE_1015',recentRequests};
   const mock=mockFetch(JSON.stringify(snapshot));
   const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
   assert.deepEqual(await store.persist(snapshot,{now}),snapshot);
@@ -66,6 +95,9 @@ test('atomic Lua merge treats Redis cjson null values as absent instead of block
   assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/currentLastRateLimitAt == cjson\.null/);
   assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/math\.max\(oldDeadline, newDeadline\)/);
   assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/math\.max\(oldSocketDeadline, newSocketDeadline\)/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/current\.recentRequests or \{\}/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/table\.sort\(mergedRequests/);
+  assert.match(MERGE_FYERS_REST_SAFETY_SCRIPT,/while #mergedRequests > 30/);
 });
 
 test('socket-only 1015 state is durably merged without creating an REST cooldown',async()=>{

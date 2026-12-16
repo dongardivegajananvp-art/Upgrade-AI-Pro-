@@ -88,7 +88,8 @@ test('Upstash REST adapter GET and EVAL commands round-trip through the Redis 7 
     cloudflareRateLimitCountToday:3,
     unknownRateLimitCountToday:0,
     lastRateLimitAt:'2026-12-04T05:00:00.000Z',
-    lastRateLimitKind:'CLOUDFLARE_1015'
+    lastRateLimitKind:'CLOUDFLARE_1015',
+    recentRequests:[{at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10}]
   };
   try {
     assert.deepEqual(await store.persist(state,{now}),state);
@@ -111,13 +112,15 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
     cloudflareRateLimitCountToday:2,
     unknownRateLimitCountToday:0,
     lastRateLimitAt:'2026-12-04T05:00:00.000Z',
-    lastRateLimitKind:'CLOUDFLARE_1015'
+    lastRateLimitKind:'CLOUDFLARE_1015',
+    recentRequests:[{at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10}]
   };
   try {
     const firstRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(first),'2592000']);
     assert.equal(typeof firstRaw,'string');
     assert.deepEqual(JSON.parse(firstRaw),{...first,version:1});
 
+    const laterRequest={at:new Date(now-30_000).toISOString(),path:'/history',source:'chart-history-3m',priority:80};
     const stale={
       ...first,
       cooldownUntil:now+5*60_000,
@@ -126,7 +129,8 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
       rateLimitCountToday:0,
       cloudflareRateLimitCountToday:0,
       lastRateLimitAt:'2026-12-04T04:59:00.000Z',
-      lastRateLimitKind:'UNKNOWN'
+      lastRateLimitKind:'UNKNOWN',
+      recentRequests:[...first.recentRequests,laterRequest]
     };
     const staleRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(stale),'2592000']);
     const merged=JSON.parse(staleRaw);
@@ -137,6 +141,7 @@ test('Redis 7 atomically merges REST and WebSocket cooldown state monotonically'
     assert.equal(merged.cloudflareRateLimitCountToday,2);
     assert.equal(merged.lastRateLimitAt,first.lastRateLimitAt);
     assert.equal(merged.lastRateLimitKind,first.lastRateLimitKind);
+    assert.deepEqual(merged.recentRequests,[...first.recentRequests,laterRequest]);
 
     const nextDay={...first,rateLimitDayKey:'2026-12-05',rateLimitCountToday:1,cloudflareRateLimitCountToday:0,unknownRateLimitCountToday:0,lastRateLimitAt:'2026-12-05T03:45:00.000Z'};
     const nextDayRaw=await redisCommand(['EVAL',MERGE_FYERS_REST_SAFETY_SCRIPT,'1',key,JSON.stringify(nextDay),'2592000']);

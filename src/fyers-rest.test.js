@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { readFile } from 'node:fs/promises';
+import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
@@ -235,11 +236,14 @@ test('history lanes reserve one background slot alongside high-priority history 
 });
 
 
-test('shared FYERS REST five-minute ceiling leaves headroom below the observed Cloudflare 1015 boundary', () => {
-  const now=Date.UTC(2026,11,3,5,0,0);
+test('shared FYERS REST five-minute ceiling keeps two slots of headroom below the production 1015 observation', () => {
+  const now=Date.UTC(2026,11,16,6,10,34);
   const six=Array.from({length:6},(_,i)=>({at:new Date(now-i*30_000).toISOString(),priority:REST_PRIORITY.CHART}));
+  assert.equal(REST_FIVE_MINUTE_REQUEST_LIMIT,4);
   assert.ok(getRestFiveMinuteWindowWaitMs(six,now)>0);
-  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now),0);
+  assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,5),now)>0);
+  assert.ok(getRestFiveMinuteWindowWaitMs(six.slice(0,4),now)>0);
+  assert.equal(getRestFiveMinuteWindowWaitMs(six.slice(0,3),now),0);
 });
 
 test('global FYERS REST budget caps all priorities at two requests per minute', () => {
@@ -385,6 +389,26 @@ test('encrypted browser safety state restores a future cooldown monotonically',(
 });
 
 
+test('REST dispatch durably records rolling budget before sending and fails closed on persistence errors',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const persistAt=source.indexOf('sharedRestSafetyStore.persist(getRestSafetyState(requestStartedAt)');
+  const fetchAt=source.indexOf('fetch(job.url',persistAt);
+  const failClosedAt=source.indexOf('request blocked before upstream submission',persistAt);
+  assert.ok(persistAt>=0);
+  assert.ok(fetchAt>persistAt,'upstream fetch must happen only after rolling request history persistence');
+  assert.ok(failClosedAt>persistAt,'persistence failure must block the upstream request');
+});
+
+test('rolling REST request timestamps restore across process state and discard expired entries',()=>{
+  const now=Date.UTC(2026,11,16,6,30,0);
+  const recent={at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10};
+  const expired={at:new Date(now-6*60_000).toISOString(),path:'/history',source:'expired-request',priority:10};
+  restoreRestSafetyState({recentRequests:[expired,recent]},now);
+  const restored=getRestSafetyState(now).recentRequests;
+  assert.ok(restored.some(item=>item.at===recent.at&&item.source===recent.source));
+  assert.ok(!restored.some(item=>item.source==='expired-request'));
+});
+
 test('stale completed Entry candles defer durable retries until the next 5m boundary plus settle time',()=>{
   const now=Date.UTC(2026,11,10,7,45,17); // 13:15:17 IST
   assert.equal(getEntryCandleBoundaryRetryDelayMs(now),293_000);
@@ -396,4 +420,66 @@ test('only the exact stale completed-candle condition uses boundary-aligned retr
   assert.equal(isStaleCompletedEntryCandleError('Latest completed FYERS Entry 5-minute candle is stale or out of sequence; ageSeconds=318'),true);
   assert.equal(isStaleCompletedEntryCandleError('FYERS REST rate limit'),false);
   assert.equal(isStaleCompletedEntryCandleError('Entry history requires at least 50 completed candles'),false);
+});
+
+test('Entry follow-up reservations defer only background REST and release at the earliest expiry', () => {
+  const now = Date.UTC(2026, 11, 16, 5, 0, 0);
+  const reservations = [
+    { expiresAtMs: now + 45_000 },
+    { expiresAtMs: now + 90_000 },
+    { expiresAtMs: now - 1 }
+  ];
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.SCANNER), 45_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.RESEARCH), 45_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.CHART), 0);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([], now, REST_PRIORITY.SCANNER), 0);
+});
+
+test('REST dispatch diagnostics expose each independent wait without changing the strictest wait', () => {
+  const result = buildRestDispatchGate({
+    minGapWaitMs: 1200,
+    totalWindowWaitMs: 45000,
+    fiveMinuteWindowWaitMs: 75000,
+    backgroundWindowWaitMs: 30000,
+    historyWindowWaitMs: 60000,
+    entryFollowupReservationWaitMs: 90000
+  });
+  assert.equal(result.ready, false);
+  assert.deepEqual(result.blockers, [
+    'MIN_GAP_WAIT',
+    'TOTAL_WINDOW_BUDGET_WAIT',
+    'FIVE_MINUTE_WINDOW_BUDGET_WAIT',
+    'BACKGROUND_WINDOW_BUDGET_WAIT',
+    'HISTORY_WINDOW_BUDGET_WAIT',
+    'ENTRY_FOLLOWUP_RESERVATION_WAIT'
+  ]);
+  assert.deepEqual(result.waitBreakdown, {
+    minGapWaitMs: 1200,
+    totalWindowWaitMs: 45000,
+    fiveMinuteWindowWaitMs: 75000,
+    backgroundWindowWaitMs: 30000,
+    historyWindowWaitMs: 60000,
+    entryFollowupReservationWaitMs: 90000
+  });
+  assert.equal(result.waitMs, 90000);
+});
+
+test('REST dispatch diagnostics clamp invalid and negative wait values to zero', () => {
+  const result = buildRestDispatchGate({
+    minGapWaitMs: -1,
+    totalWindowWaitMs: Number.NaN,
+    fiveMinuteWindowWaitMs: -50,
+    backgroundWindowWaitMs: 250,
+    historyWindowWaitMs: 0,
+    entryFollowupReservationWaitMs: Number.NaN
+  });
+  assert.deepEqual(result.waitBreakdown, {
+    minGapWaitMs: 0,
+    totalWindowWaitMs: 0,
+    fiveMinuteWindowWaitMs: 0,
+    backgroundWindowWaitMs: 250,
+    historyWindowWaitMs: 0,
+    entryFollowupReservationWaitMs: 0
+  });
+  assert.equal(result.waitMs, 250);
 });

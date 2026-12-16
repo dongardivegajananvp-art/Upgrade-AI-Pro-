@@ -89,12 +89,11 @@ export function buildFnoRotationSlice(universe = [], startIndex = 0, slotCount =
   if(!symbols.length)return [];
   const count=Math.min(Math.max(1,Math.floor(Number(slotCount)||20)),symbols.length);
   const start=((Math.floor(Number(startIndex)||0)%symbols.length)+symbols.length)%symbols.length;
-  const slice=[];
-  for(let i=0;i<count;i++)slice.push(symbols[(start+i)%symbols.length]);
-  // Keep the market-wide rotation deterministic. The selected underlying is
-  // subscribed separately by the socket manager and must not replace a rotating
-  // symbol, otherwise each UI selection churns up to 20 subscriptions.
-  return slice;
+  // The final slice may be smaller than the slot cap (e.g. 18 of 218).
+  // Do not wrap it to the start of the universe: that duplicates history scans
+  // for the first two symbols and wastes two guarded REST slots per full pass.
+  // Keep the selected underlying separate; it must not replace a rotating symbol.
+  return symbols.slice(start,start+count);
 }
 
 export function getFreshTopGainerSymbols(leaderboard = {}, limit = 5) {

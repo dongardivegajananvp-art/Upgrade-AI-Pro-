@@ -156,6 +156,19 @@ test('paced subscription flush references the declared unsubscribe queue and gua
 });
 
 
+test('subscription flush enforces a global 60-second gap even when independent sync calls arrive early', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const flushStart = socketSource.indexOf('function scheduleSubscriptionFlush');
+  const flushEnd = socketSource.indexOf('\\nfunction ', flushStart + 1);
+  assert.ok(flushStart >= 0 && flushEnd > flushStart);
+  const flush = socketSource.slice(flushStart, flushEnd);
+  assert.match(socketSource, /let lastSubscriptionOperationAt = 0/);
+  assert.match(flush, /getSocketSubscriptionPacingWaitMs\\(lastSubscriptionOperationAt,Date\\.now\\(\\),SUBSCRIPTION_BATCH_INTERVAL_MS\\)/);
+  assert.match(flush, /const scheduledDelayMs = Math\\.max\\(requestedDelayMs,pacingWaitMs\\)/);
+  assert.match(flush, /\\}, scheduledDelayMs\\)/);
+  assert.match(socketSource, /lastSubscriptionOperationAt = Date\\.now\\(\\)/);
+});
+
 test('setup-pinned option ticks are included in bounded live tick telemetry', () => {
   assert.equal(isSocketTickTelemetrySymbol({
     symbol:'NSE:NHPC26DEC78PE',

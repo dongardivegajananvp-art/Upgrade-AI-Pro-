@@ -22,8 +22,11 @@ test('active autonomous Entry reservation protects the follow-up slot until fres
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.SCANNER),180_000);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.RESEARCH),180_000);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.SETUP_MONITOR),180_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.CHART),180_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.TOP5_SCANNER),180_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.TOP_GAINERS),180_000);
+  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.OPTION_CHAIN),180_000);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.ENTRY),0);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.CHART),0);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now+180_000,REST_PRIORITY.SCANNER),0);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([],now,REST_PRIORITY.SCANNER),0);
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([

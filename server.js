@@ -1155,7 +1155,17 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
         // If the prewarm failed or aged out while waiting for the exact option
         // tick, obtain a new bounded Entry-priority history. Freshness is never
         // bypassed and the final evaluation-time guard below still applies.
-        return getFiveMinuteEntryHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+        const refreshStartedAt=Date.now();
+        const refreshPromise=getFiveMinuteEntryHistory(pending.underlying,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+        pending.underlyingHistoryWarmupStartedAtMs=refreshStartedAt;
+        pending.underlyingHistoryWarmupPromise=refreshPromise.then(history=>{
+          pending.underlyingHistoryWarmupReadyAtMs=Date.now();
+          return history;
+        }).catch(error=>{
+          pending.underlyingHistoryWarmupError=String(error?.message||error).slice(0,180);
+          return null;
+        });
+        return pending.underlyingHistoryWarmupPromise;
       })();
       optionHistoryPromise = (async()=>{
         const warmedOptionHistory = pending.optionHistoryWarmupPromise
@@ -1173,7 +1183,17 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
           return warmedOptionHistory;
         }
         // A stale/failed option prewarm never bypasses the completed-candle gate.
-        return getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+        const refreshStartedAt=Date.now();
+        const refreshPromise=getFiveMinuteEntryHistory(pending.contract.symbol,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
+        pending.optionHistoryWarmupStartedAtMs=refreshStartedAt;
+        pending.optionHistoryWarmupPromise=refreshPromise.then(history=>{
+          pending.optionHistoryWarmupReadyAtMs=Date.now();
+          return history;
+        }).catch(error=>{
+          pending.optionHistoryWarmupError=String(error?.message||error).slice(0,180);
+          return null;
+        });
+        return pending.optionHistoryWarmupPromise;
       })();
     } finally {
       const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');

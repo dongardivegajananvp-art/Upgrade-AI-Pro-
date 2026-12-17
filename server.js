@@ -70,6 +70,7 @@ let fnoTopGainersScreenerLastError = null;
 let fnoTopGainersScreenerCallCount = 0;
 let fnoTopGainersScreenerPinsExpired = false;
 let fnoTopGainersScreenerSessionDate = '';
+let fnoTopGainersScreenerDisabledSessionDate = '';
 const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.store
   ? fnoTopGainersStoreConfiguration.store.load().then(snapshot => {
       lastSessionFnoTopGainersSnapshot = snapshot;
@@ -1449,6 +1450,12 @@ function startAutonomousEntryWorker() {
         const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
         const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
         const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=20*60*1000;
+        const underlying=String(row.underlying||'');
+        if(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol) {
+          fnoStrategyScanRetrySymbol=underlying;
+          fnoStrategyScanRetryAt=0;
+          console.info('[AUTONOMOUS_ENTRY] durable candidate underlying queued for priority scanner rediscovery:',JSON.stringify({underlying,sourceCandleTime,orders:'DISABLED'}));
+        }
         return scannerRevalidated||candidateExpired;
       },
       onCandidateNoLongerCurrent:row=>{
@@ -1482,6 +1489,8 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
   const sessionDate=getNseSessionDate(now);
   if(fnoTopGainersScreenerSessionDate!==sessionDate) {
     fnoTopGainersScreenerSessionDate=sessionDate;
+    fnoTopGainersScreenerDisabledSessionDate='';
+    fnoTopGainersScreenerLastError=null;
     fnoTopGainersScreenerCallCount=0;
     const lastSameSessionSnapshot=lastSessionFnoTopGainersSnapshot?.sessionDate===sessionDate
       ?Number(lastSessionFnoTopGainersSnapshot?.savedAt):0;
@@ -1493,7 +1502,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
       ?lastSameSessionSnapshot+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS:0;
   }
   if(!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
-     fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||
+     fnoTopGainersScreenerDisabledSessionDate===sessionDate||fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||
      fnoTopGainersScreenerCallCount>=42) return;
   fnoTopGainersScreenerRefreshBusy=true;
   fnoTopGainersScreenerNextRefreshAt=now+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
@@ -1523,6 +1532,14 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }));
   })().catch(error=>{
     fnoTopGainersScreenerLastError=String(error?.message||error).slice(0,180);
+    if(/\\b404\\b/.test(fnoTopGainersScreenerLastError)) {
+      fnoTopGainersScreenerDisabledSessionDate=sessionDate;
+      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
+      console.warn('[FNO_TOP_GAINERS] official screener endpoint returned HTTP 404; disabled for this NSE session; rolling fallback remains active:',JSON.stringify({
+        reason:fnoTopGainersScreenerLastError,sessionDate,localSessionCallCount:fnoTopGainersScreenerCallCount
+      }));
+      return;
+    }
     const retryDecision=getFnoTopGainersScreenerRetryDecision(error,getRestDiagnostics(),Date.now());
     if(retryDecision.preDispatchHold) {
       // The REST gate rejected this request before the screener endpoint was
@@ -1612,8 +1629,9 @@ function getSessionMarketData() {
       fnoTopGainersScreenerPinsExpired=true;
     }
     market.fno.screenedTopGainers=[];
-    market.fno.topGainerScreenerStatus=fnoTopGainersScreenerLastError?'ERROR'
-      :fnoTopGainersScreenerSnapshot?'STALE':'WAITING';
+    const screenerDisabledForSession=fnoTopGainersScreenerDisabledSessionDate===getNseSessionDate(now);
+    market.fno.topGainerScreenerStatus=screenerDisabledForSession?'FALLBACK_ACTIVE'
+      :fnoTopGainersScreenerLastError?'ERROR':fnoTopGainersScreenerSnapshot?'STALE':'WAITING';
     market.fno.topGainerScreenerSource=fnoTopGainersScreenerSnapshot?.source||null;
     market.fno.topGainerScreenerUpdatedAt=fnoTopGainersScreenerSnapshot?.lastUpdateTime||null;
     market.fno.topGainerScreenerAgeSeconds=fnoTopGainersScreenerSnapshot
@@ -1623,7 +1641,9 @@ function getSessionMarketData() {
     market.fno.topGainerScreenerRankingScope=fnoTopGainersScreenerSnapshot?.rankingScope||null;
     market.fno.topGainerScreenerFreshTickCount=0;
     market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
-    market.fno.topGainerScreenerError=fnoTopGainersScreenerLastError;
+    market.fno.topGainerScreenerError=screenerDisabledForSession
+      ?'FYERS Standard Screener endpoint returned HTTP 404; same-session rolling F&O fallback is active and remains partial/non-simultaneous'
+      :fnoTopGainersScreenerLastError;
   }
   persistVerifiedFnoTopGainers(market,now);
   if (!isFnoMasterCurrent()) {

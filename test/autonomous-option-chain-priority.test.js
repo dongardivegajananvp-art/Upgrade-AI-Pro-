@@ -50,3 +50,11 @@ test('autonomous Entry enqueues underlying and exact-option histories before awa
     'both queued Entry histories must be awaited together so background work cannot take the inter-request gap'
   );
 });
+
+test('autonomous underlying Entry history is prewarmed after the exact option subscription is sent', async () => {
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(server.includes('function startAutonomousEntryUnderlyingHistoryWarmup(pending)'), 'underlying history warmup helper must exist');
+  assert.ok(server.includes("getFiveMinuteEntryHistory(\n    pending.underlying,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2"), 'warmup must use the same coalesced, reserved Entry history request');
+  assert.ok(server.includes('if (subscriptionSent) startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);'), 'warmup must start only after the exact option subscription is sent');
+  assert.ok(server.includes('getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2)'), 'Entry must still revalidate the completed underlying candle at evaluation time');
+});

@@ -228,3 +228,11 @@ test('FYERS screener HTTP 404 disables repeat calls for the current NSE session 
   assert.match(server,/fnoTopGainersScreenerDisabledSessionDate===sessionDate\|\|fnoTopGainersScreenerRefreshBusy/);
   assert.match(server,/topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });
+
+test('production durable Entry queue uses three independent consumers so a queued candidate cannot block every other setup',async()=>{
+  const server=await read('../server.js');
+  assert.match(server,/const workerCount=3/);
+  assert.match(server,/Array\.from\(\{length:workerCount\}/);
+  assert.match(server,/createDurableAutonomousEntryWorkerPool\(workers\)/);
+  assert.match(server,/workerId:workerBaseId\+':'+workerSlot/);
+});

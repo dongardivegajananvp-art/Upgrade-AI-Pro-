@@ -119,6 +119,8 @@ test('stalled autonomous option-feed pins expire only after four minutes without
     'each fresh exact-option tick must refresh the pin idle timer immediately at receipt');
   assert.match(processor, /const pinRequestedAtMs=Date\.now\(\);\s*pending\.pinActive=true;\s*pending\.pinRequestedAtMs=pinRequestedAtMs;\s*pending\.lastResult='WAITING_FOR_FRESH_OPTION_TICK';\s*const reservation = reserveAutonomousEntryFollowupSlot\(key,pinRequestedAtMs,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS\)/,
     'the idle timer and REST reservation must start at the actual pin time, after upstream REST queue waits');
+  assert.match(server, /AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 150_000/,
+    'the reservation must cover the 90-second paced socket batch plus a 60-second REST dispatch margin');
   assert.match(processor, /getOptionFeedPinExpiryReason\(pendingAtStart,now/);
   assert.match(server, /AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000/);
   assert.match(processor, /releaseAutonomousCandidate\(key\)/);

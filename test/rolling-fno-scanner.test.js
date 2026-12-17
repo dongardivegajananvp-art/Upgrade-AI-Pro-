@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRollingFnoLeaderboard, buildFnoRotationSlice, buildFnoScanCandidates, getNextFreshFnoScanSymbol, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, getFnoScanBatchSize, getNextFnoRotationIndex, getFnoSliceScanSymbols, isRetryableFnoScanError } from '../src/rolling-fno-scanner.js';
+import { buildRollingFnoLeaderboard, buildFnoRotationSlice, buildFnoScanCandidates, getNextFreshFnoScanSymbol, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_ROTATION_ACTIVATION_DELAY_MS, FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES, getFnoFullCycleMinutes, getFnoScanBatchSize, getNextFnoRotationIndex, getFnoSliceScanSymbols, isRetryableFnoScanError } from '../src/rolling-fno-scanner.js';
 const now = Date.parse('2026-11-19T06:00:00Z');
 const sec = Date.parse('2026-11-19T05:59:55Z') / 1000;
 test('fresh Top-5 gainers outside the active slice are prioritized without removing rotation coverage', () => {
@@ -138,4 +138,20 @@ test('missing cached candles during REST cooldown remain retryable after provide
   assert.equal(isRetryableFnoScanError('FYERS REST cooldown cached-candle fallback BLOCKED: No same-session actionable FYERS 5-minute cache is available'),true);
   assert.equal(isRetryableFnoScanError('FYERS REST cooldown active; scanner safely paused'),true);
   assert.equal(isRetryableFnoScanError('Invalid official option contract'),false);
+});
+
+test('socket rotation dwell respects the shared four-per-five-minute REST budget',()=>{
+  assert.equal(FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES,4);
+  // 20 rotating symbols plus five reserved Top-5 scans = 25 requests.
+  // Four requests dispatch at 0,1,2,3 minutes; the fifth cannot dispatch
+  // until minute 5. The 25th request therefore lands at minute 30.
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,FNO_ROTATION_ACTIVATION_DELAY_MS+30*60_000);
+  assert.equal(FNO_SOCKET_ROTATION_INTERVAL_MS,37.5*60_000);
+});
+
+test('218-stock ideal full-cycle estimate includes rolling REST budget and each slice activation',()=>{
+  assert.equal(getFnoFullCycleMinutes(20),30);
+  assert.equal(getFnoFullCycleMinutes(218),409.5);
+  // Last slice has 18 rotating symbols plus five reserved Top-5 checks.
+  assert.equal(getFnoFullCycleMinutes(218)-10*37.5,34.5);
 });

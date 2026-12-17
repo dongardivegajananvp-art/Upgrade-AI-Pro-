@@ -543,3 +543,13 @@ test('REST dispatch diagnostics clamp invalid and negative wait values to zero',
   });
   assert.equal(result.waitMs, 250);
 });
+
+test('FYERS Top Gainers screener requests stay below scanner and Entry priorities',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const start=source.indexOf('export async function getFyersTopGainersScreener');
+  const end=source.indexOf('export function normalizeDailyCandles',start);
+  const block=source.slice(start,end);
+  assert.ok(start>=0&&end>start);
+  assert.equal((block.match(/REST_PRIORITY\.WARMUP/g)||[]).length,2);
+  assert.doesNotMatch(block,/REST_PRIORITY\.INTERACTIVE/);
+});

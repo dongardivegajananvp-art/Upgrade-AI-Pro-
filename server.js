@@ -53,7 +53,7 @@ import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durab
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
-import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
+import { getEntryCandleBoundaryRetryDelayMs, getEntryCandleRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
 import { normalizeFnoTopGainersScreenerResponse, isFnoTopGainersScreenerFresh, getFnoTopGainersScreenerRetryDecision, FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS } from './src/fno-top-gainers-screener.js';
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
@@ -1078,13 +1078,13 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {
-      const retryAfterMs=getEntryCandleBoundaryRetryDelayMs(Date.now());
+      const retryAfterMs=getEntryCandleRetryDelayMs(reason,Date.now());
       console.warn('[AUTONOMOUS_ENTRY] waiting for next completed FYERS candle:',JSON.stringify({
         underlying:pending.underlying,contract:pending.contract.symbol,
         retryAfterMs,reason:reason.slice(0,180),orders:'DISABLED'
       }));
       return {retryable:true,retryAfterMs,status:'WAITING_FOR_FRESH_COMPLETED_CANDLE',
-        reason:'FYERS history has not published the latest completed 5-minute candle yet; retry aligned to the next candle boundary'};
+        reason:'FYERS Entry history is stale or crossed a candle boundary while queued; refresh with a new request before Entry'};
     }
     throw error;
   }

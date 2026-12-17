@@ -225,7 +225,7 @@ test('durable candidate after restart queues its underlying for priority scanner
 test('FYERS screener HTTP 404 disables repeat calls for the current NSE session and activates rolling fallback',async()=>{
   const server=await read('../server.js');
   assert.match(server,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
-  assert.match(server,/fnoTopGainersScreenerDisabledSessionDate===sessionDate\|\|fnoTopGainersScreenerRefreshBusy/);
+  assert.match(server,/if\(fnoTopGainersScreenerDisabledSessionDate===sessionDate\) skipReasons\.push\('DISABLED_FOR_SESSION'\)/);
   assert.match(server,/topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });
 
@@ -240,6 +240,6 @@ test('production durable Entry queue uses three independent consumers so a queue
 test('official FYERS screener uses API v3 while retaining rolling F&O fallback',async()=>{
   const server=await read('../server.js');
   assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
-  assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|!isNseRegularSession\(now\)/);
+  assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\) skipReasons\.push\('OFFICIAL_SCREENER_DISABLED'\)/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|/);
 });

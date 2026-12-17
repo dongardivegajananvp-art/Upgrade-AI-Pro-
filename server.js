@@ -1423,7 +1423,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       currentBucket===Number(pending.lastOptionBucket)) {
     return { retryable:true,retryAfterMs:1_000,status:'WAITING_FOR_OPTION_BREAKOUT',reason:'Fresh option tick has not crossed the verified completed-candle high plus one official tick' };
   }
-  const result = await evaluateAutonomousCandidate(pending,optionTick,now);
+  const evaluationAt = Date.now();
+  const result = await evaluateAutonomousCandidate(pending,optionTick,evaluationAt);
   if (result.status==='SETUP_CONFIRMED' || !result.retryable) releaseAutonomousCandidate(key);
   else result.feedPinned = true;
   return result;

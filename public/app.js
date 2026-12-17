@@ -8,6 +8,7 @@ import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { getChartCandleGaps } from './chart-candle-gaps.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
@@ -1715,6 +1716,30 @@ function renderChartViewportNow() {
   svg.dataset.chartTop=String(top);svg.dataset.chartPlotHeight=String(plotH);svg.dataset.chartCeiling=String(ceiling);svg.dataset.chartFloor=String(floor);svg.dataset.chartSpan=String(span);
   const y=p=>top+(ceiling-p)/span*plotH;
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
+  // Make missing intraday intervals visible. We never interpolate or add candles;
+  // the red marker is a chart-only warning, while Entry's 5m gate remains authoritative.
+  const intervalSeconds=chartInterval==='3m'?180:chartInterval==='5m'?300:chartInterval==='15m'?900:86400;
+  const chartGaps=getChartCandleGaps(visible,intervalSeconds);
+  for(const gap of chartGaps){
+    const leftIndex=visible.findIndex(row=>Number(row.time)===gap.leftTime);
+    const rightIndex=visible.findIndex(row=>Number(row.time)===gap.rightTime);
+    if(leftIndex<0||rightIndex!==leftIndex+1)continue;
+    const gapX=(xAt(leftIndex)+xAt(rightIndex))/2;
+    const line=document.createElementNS(ns,'line');
+    line.dataset.chartGapMarker='true';
+    line.setAttribute('x1',gapX);line.setAttribute('x2',gapX);
+    line.setAttribute('y1',top);line.setAttribute('y2',top+plotH);
+    line.setAttribute('stroke','#ff6577');line.setAttribute('stroke-width','2');
+    line.setAttribute('stroke-dasharray','3 5');line.setAttribute('opacity','.9');
+    const detail=gap.missingCount===null?'IRREGULAR TIME GAP':'MISSING '+gap.missingCount+' × '+chartInterval.toUpperCase();
+    const title=document.createElementNS(ns,'title');title.textContent=detail+' · '+new Date((gap.leftTime+19800)*1000).toISOString()+' → '+new Date((gap.rightTime+19800)*1000).toISOString();
+    line.append(title);svg.append(line);
+    const label=document.createElementNS(ns,'text');
+    label.setAttribute('x',gapX);label.setAttribute('y',top+16);
+    label.setAttribute('text-anchor','middle');label.setAttribute('font-size','11');
+    label.setAttribute('font-weight','900');label.setAttribute('fill','#ff8793');
+    label.textContent=detail;svg.append(label);
+  }
   for(let i=0;i<=4;i++){
     const price=ceiling-span*i/4, gy=y(price);
     const grid=document.createElementNS(ns,'line');

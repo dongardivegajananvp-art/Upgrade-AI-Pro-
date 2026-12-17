@@ -21,8 +21,9 @@ test('autonomous underlying and option completed-candle verification use reserve
     'underlying Entry candle verification must use the reserved ENTRY priority'
   );
   assert.ok(
-    server.includes("getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
-    'option Entry candle verification must use the reserved ENTRY priority'
+    server.includes("getFiveMinuteEntryHistory(\n    pending.contract.symbol,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1") &&
+      server.includes("getFiveMinuteEntryHistory(pending.contract.symbol,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
+    'option Entry warmup and stale-history refresh must use the reserved ENTRY priority'
   );
   assert.ok(
     !server.includes("getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-underlying-5m',2)"),

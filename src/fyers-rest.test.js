@@ -606,3 +606,13 @@ test('queued Entry history requests refresh their range at actual REST dispatch 
   assert.match(entryHistory,/getFiveMinuteEntryHistoryRange\(Date\.now\(\)\)/);
   assert.match(entryHistory,/fyersGet\(DATA_BASE, '\/history', \(\) =>/);
 });
+
+test('official Standard Top Gainers config and refresh requests use the reserved Top Gainers priority',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const start=source.indexOf('export async function getFyersTopGainersScreener');
+  const end=source.indexOf('export function normalizeDailyCandles',start);
+  const block=source.slice(start,end);
+  assert.ok(start>=0&&end>start);
+  assert.equal((block.match(/REST_PRIORITY\.TOP_GAINERS/g)||[]).length,2);
+  assert.doesNotMatch(block,/REST_PRIORITY\.(?:WARMUP|SCANNER|RESEARCH)/);
+});

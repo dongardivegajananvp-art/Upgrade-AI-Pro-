@@ -67,9 +67,10 @@ export function calculatePaperAnalytics(trades=[]) {
 
 export function calculatePaperJournalSessionSummary(trades=[], activeSetups=[], sessionDate=getNseSessionDate()) {
   const rows=filterPaperTradesForNseSession(trades,sessionDate);
-  const closed=rows.filter(row=>row.status!=='OPEN'&&row.pnlPoints!==null&&row.pnlPoints!==undefined&&row.pnlPoints!==''&&Number.isFinite(Number(row.pnlPoints)));
+  const closed=rows.filter(row=>row.status!=='OPEN');
   const open=rows.filter(row=>row.status==='OPEN');
-  const realizedPnl=Number(closed.reduce((sum,row)=>sum+(calculatePaperTradeAmounts(row).pnlAmount||0),0).toFixed(2));
+  const pricedClosed=closed.map(row=>calculatePaperTradeAmounts(row)).filter(amounts=>amounts.pnlAmount!==null);
+  const realizedPnl=Number(pricedClosed.reduce((sum,amounts)=>sum+amounts.pnlAmount,0).toFixed(2));
   const setupById=new Map((Array.isArray(activeSetups)?activeSetups:[]).filter(Boolean).map(row=>[String(row.id),row]));
   let unrealizedPnl=0, markedOpenCount=0;
   for(const trade of open) {
@@ -85,10 +86,12 @@ export function calculatePaperJournalSessionSummary(trades=[], activeSetups=[], 
   }
   unrealizedPnl=Number(unrealizedPnl.toFixed(2));
   const unpricedOpenCount=open.length-markedOpenCount;
+  const unpricedClosedCount=closed.length-pricedClosed.length;
   return {
     sessionDate, trades:rows, totalTrades:rows.length, openTrades:open.length,
     closedTrades:closed.length, realizedPnl, unrealizedPnl,
     totalKnownPnl:Number((realizedPnl+unrealizedPnl).toFixed(2)),
-    markedOpenCount, unpricedOpenCount, complete:unpricedOpenCount===0
+    markedOpenCount, unpricedOpenCount, unpricedClosedCount,
+    complete:unpricedOpenCount===0&&unpricedClosedCount===0
   };
 }

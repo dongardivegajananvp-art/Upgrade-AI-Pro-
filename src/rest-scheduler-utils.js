@@ -420,6 +420,10 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Entry action. Keep its bounded retry window long enough for the conservative
   // shared REST budget, but let selected charts and manual user work run first.
   const sourceKey = String(source).toLowerCase();
+  // Official Top Gainers refresh is a single coalesced market-data request.
+  // Preserve it across one full five-minute governor window plus a one-minute
+  // scheduling margin; this changes queue lifetime only, not the REST quota.
+  if (sourceKey.startsWith('fno-top-gainers-screener')) return 360_000;
   if (sourceKey.startsWith('autonomous-entry-')) return 180_000;
   // Manual setup Entry history retains its existing bounded admission window.
   if (value >= REST_PRIORITY.ENTRY && sourceKey.startsWith('setup-')) return 180_000;

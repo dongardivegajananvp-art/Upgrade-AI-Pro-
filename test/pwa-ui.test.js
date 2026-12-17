@@ -527,8 +527,12 @@ test('autonomous Entry worker uses bounded fresh 5m history for underlying and e
   assert.ok(start >= 0, 'autonomous Entry evaluator is present');
   const flow = server.slice(start, start + 12000);
   assert.match(flow, /pending\.underlyingHistoryWarmupPromise[\s\S]*?getFiveMinuteEntryHistoryFreshness\(warmedHistory\.candles,warmupCheckedAt,2\)\.ok/);
-  assert.match(flow, /return getFiveMinuteEntryHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-underlying-5m',2\)/);
-  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.contract\.symbol,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-option-5m',1\)/);
+  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.underlying,refreshStartedAt,REST_PRIORITY\.ENTRY,'autonomous-entry-underlying-5m',2\)/);
+  assert.match(flow, /pending\.underlyingHistoryWarmupPromise=refreshPromise\.then/);
+  assert.match(flow, /pending\.optionHistoryWarmupPromise/);
+  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.contract\.symbol,refreshStartedAt,REST_PRIORITY\.ENTRY,'autonomous-entry-option-5m',1\)/);
+  assert.match(flow, /pending\.optionHistoryWarmupPromise=refreshPromise\.then/);
+  assert.match(flow, /getFiveMinuteEntryHistoryFreshness\(warmedOptionHistory\.candles,optionWarmupCheckedAt,1\)\.ok/);
   assert.doesNotMatch(flow, /getFiveMinuteHistory\(pending\.(?:underlying|contract\.symbol)/);
 });
 

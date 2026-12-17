@@ -22,28 +22,41 @@ export const FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS = 90_000;
 export const FNO_ROTATION_UNSUBSCRIBE_OPERATIONS = Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PIN_COUNT) / SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE);
 export const FNO_ROTATION_TRANSITION_OPERATIONS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * 2;
 export const FNO_ROTATION_ACTIVATION_DELAY_MS = FNO_ROTATION_UNSUBSCRIBE_OPERATIONS * FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS;
-// After subscription activation, reserve four of every five history slots for
-// the 20-stock rotation and one for Top-5 priority: 25 scans per full slice.
+// The shared FYERS REST governor allows at most four app requests in any
+// rolling five-minute window and enforces a 60s minimum gap. Model both limits:
+// a 25-request slice therefore takes 30 minutes from its first to last dispatch,
+// not 25 minutes. The socket dwell must not rotate away before the slice is done.
+export const FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES = 4;
+export const FNO_SCAN_MIN_GAP_MS = 60_000;
 const FNO_TOP_GAINER_PRIORITY_SCANS_PER_SLICE = Math.ceil(
   FNO_SOCKET_ROTATION_ADVANCE / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1)
 );
+function getGuardedScanElapsedMinutes(scanCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
+  const count = Math.max(0, Math.floor(Number(scanCount) || 0));
+  if (!count) return 0;
+  const requestedRate = Math.max(1, Number(scansPerMinute) || FNO_SCAN_PER_SLICE);
+  const cadenceMinutes = Math.max(FNO_SCAN_MIN_GAP_MS / 60_000, 1 / requestedRate);
+  const priorIndex = count - 1;
+  const fullWindows = Math.floor(priorIndex / FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES);
+  const withinWindow = priorIndex % FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES;
+  return fullWindows * 5 + withinWindow * cadenceMinutes;
+}
+const FNO_FULL_SLICE_SCAN_COUNT = FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PRIORITY_SCANS_PER_SLICE;
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS +
-  ((FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_PRIORITY_SCANS_PER_SLICE) / FNO_SCAN_PER_SLICE) * 60_000;
+  getGuardedScanElapsedMinutes(FNO_FULL_SLICE_SCAN_COUNT) * 60_000;
 
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
-  const rate = Math.max(1, Math.floor(Number(scansPerMinute) || FNO_SCAN_PER_SLICE));
   if (!total) return null;
   const slices = Math.ceil(total / FNO_SOCKET_ROTATION_ADVANCE);
-  if (slices === 1) return Math.ceil(total / rate);
   const fullSlicesBeforeFinal = slices - 1;
   const finalSliceSize = total - fullSlicesBeforeFinal * FNO_SOCKET_ROTATION_ADVANCE;
-  const fullPriorityScans = Math.ceil(FNO_SOCKET_ROTATION_ADVANCE / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1));
   const fullSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) +
-    Math.ceil((FNO_SOCKET_ROTATION_ADVANCE + fullPriorityScans) / rate);
+    getGuardedScanElapsedMinutes(FNO_FULL_SLICE_SCAN_COUNT, scansPerMinute);
   const finalPriorityScans = Math.ceil(finalSliceSize / (FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1));
-  const finalSliceMinutes = Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) +
-    Math.ceil((finalSliceSize + finalPriorityScans) / rate);
+  const finalSliceScanCount = finalSliceSize + finalPriorityScans;
+  const finalSliceMinutes = (slices > 1 ? Math.ceil(FNO_ROTATION_ACTIVATION_DELAY_MS / 60_000) : 0) +
+    getGuardedScanElapsedMinutes(finalSliceScanCount, scansPerMinute);
   return fullSlicesBeforeFinal * fullSliceMinutes + finalSliceMinutes;
 }
 function istDayKey(epochSeconds) {

@@ -77,7 +77,7 @@ export function buildWorkstationReadiness({
     },
     paper:{
       status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING'
-        :paperJournalStatus==='READY'?'READY':String(paperJournalStatus||'UNKNOWN'),
+        :['READY','PAPER_JOURNAL_READY'].includes(String(paperJournalStatus))?'READY':String(paperJournalStatus||'UNKNOWN'),
       detail:brokerOrderIntegration?'Real broker order integration must remain disabled'
         :'Paper-only mode · real broker orders disabled'
     }
@@ -88,6 +88,7 @@ export function buildWorkstationReadiness({
   if(checks.fyers.status==='DISCONNECTED') hardFailures.push('FYERS_WEBSOCKET_DISCONNECTED');
   if(checks.fnoMaster.status!=='READY') hardFailures.push('FNO_MASTER_NOT_READY');
   if(!screenerFresh) hardFailures.push('TOP_GAINERS_NOT_FRESH');
+  else if(screenerStatus==='FRESH'&&screenerTicks<5) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
   if(checks.strategies.status!=='READY') hardFailures.push('TEN_STRATEGY_SCAN_NOT_VERIFIED');
   if(!workerReady) hardFailures.push('AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');

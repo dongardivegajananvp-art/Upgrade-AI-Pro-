@@ -66,7 +66,7 @@ test('official FYERS screener-ranked F&O Top 5 takes precedence over partial 20-
 
 test('verified screener empty result suppresses fallback rolling gainers instead of showing a misleading Top 5',()=>{
   const view=resolveTopGainersView({
-    topGainerScreenerStatus:'NO_POSITIVE_FNO_GAINERS',
+    topGainerScreenerStatus:'NO_FNO_MATCHES_IN_RETURNED_ROWS',
     screenedTopGainers:[],
     maxObservationAgeSeconds:3600,
     observedTopGainers:snapshot.items.map(item=>({...item,ageSeconds:5}))

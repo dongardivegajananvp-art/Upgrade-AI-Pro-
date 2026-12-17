@@ -237,11 +237,11 @@ test('grouped subscription priority preserves active feed pairs and de-duplicate
 
 test('official Top Gainers pins follow exact Entry feeds but precede rotating background symbols', async () => {
   const {getPacedSubscriptionBatchSize}=await import('../src/socket-subscription-utils.js');
-  const pending=['BG-A','GAINER-1','ENTRY-UNDER','BG-B','GAINER-2','ENTRY-OPTION','GAINER-3'];
+  const pending=['BG-A','GAINER-1','ENTRY-UNDER','BG-B','GAINER-2','ENTRY-OPTION','GAINER-3','GAINER-4','GAINER-5'];
   const entry=['ENTRY-UNDER','ENTRY-OPTION'];
-  const gainers=['GAINER-1','GAINER-2','GAINER-3'];
+  const gainers=['GAINER-1','GAINER-2','GAINER-3','GAINER-4','GAINER-5'];
   const ordered=prioritizeSubscriptionQueueByGroups(pending,[entry,gainers]);
-  assert.deepEqual(ordered,['ENTRY-UNDER','ENTRY-OPTION','GAINER-1','GAINER-2','GAINER-3','BG-A','BG-B']);
+  assert.deepEqual(ordered,['ENTRY-UNDER','ENTRY-OPTION','GAINER-1','GAINER-2','GAINER-3','GAINER-4','GAINER-5','BG-A','BG-B']);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:ordered,criticalSymbols:entry}),2);
   const afterEntry=ordered.slice(entry.length);
   assert.equal(getPacedSubscriptionBatchSize({pendingSubscribeSymbols:afterEntry,criticalSymbols:entry}),5);

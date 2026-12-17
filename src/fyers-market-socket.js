@@ -1244,7 +1244,9 @@ export function setFnoTopGainerPrioritySymbols(symbols) {
       .slice(0,FNO_TOP_GAINER_PIN_COUNT)
     : null;
   pinnedTopGainerSymbols=externalTopGainerSymbols===null
-    ? pinnedTopGainerSymbols
+    ? getFreshTopGainerSymbols(buildRollingFnoLeaderboard({
+        universe,ticks,now:Date.now(),slotCount:MAX_UNDERLYING_SLOTS,rotationIntervalMs:ROTATION_INTERVAL_MS
+      }),FNO_TOP_GAINER_PIN_COUNT)
     : externalTopGainerSymbols;
   if(socket && socketStatus==='CONNECTED' && socketTransportConnected) {
     syncSocketSubscriptions([...new Set([

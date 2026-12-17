@@ -42,7 +42,7 @@ export function normalizeFnoTopGainersScreenerResponse(payload, officialSymbols 
   matched.sort((a,b)=>b.changePercent-a.changePercent || b.volume-a.volume || a.symbol.localeCompare(b.symbol));
   const items = matched.slice(0,5).map((item,index)=>({...item,rank:index+1}));
   return {
-    status:items.length?'FRESH':'NO_POSITIVE_FNO_GAINERS',
+    status:items.length?'FRESH':'NO_FNO_MATCHES_IN_RETURNED_ROWS',
     source:'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
     fetchedAt:fetchTime,
     lastUpdateTime,

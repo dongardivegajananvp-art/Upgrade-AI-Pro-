@@ -1522,10 +1522,20 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }));
   })().catch(error=>{
     fnoTopGainersScreenerLastError=String(error?.message||error).slice(0,180);
-    fnoTopGainersScreenerNextRefreshAt=Date.now()+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
-    console.warn('[FNO_TOP_GAINERS] official screener refresh failed; old ranking will expire and will not remain actionable:',JSON.stringify({
+    const retryDecision=getFnoTopGainersScreenerRetryDecision(error,getRestDiagnostics(),Date.now());
+    if(retryDecision.preDispatchHold) {
+      // The REST gate rejected this request before the screener endpoint was
+      // submitted upstream. Do not burn a daily screener call or wait a full
+      // ten-minute refresh interval while the scanner's recovery probe runs.
+      fnoTopGainersScreenerCallCount=Math.max(0,fnoTopGainersScreenerCallCount-1);
+    }
+    fnoTopGainersScreenerNextRefreshAt=Date.now()+retryDecision.retryDelayMs;
+    console.warn(retryDecision.preDispatchHold
+      ? '[FNO_TOP_GAINERS] official screener refresh deferred by REST safety gate; no screener call consumed:'
+      : '[FNO_TOP_GAINERS] official screener refresh failed; old ranking will expire and will not remain actionable:',JSON.stringify({
       reason:fnoTopGainersScreenerLastError,
       nextRetryAt:new Date(fnoTopGainersScreenerNextRefreshAt).toISOString(),
+      retryDelayMs:retryDecision.retryDelayMs,
       localSessionCallCount:fnoTopGainersScreenerCallCount
     }));
   }).finally(()=>{fnoTopGainersScreenerRefreshBusy=false;});

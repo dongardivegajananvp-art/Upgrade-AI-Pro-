@@ -26,7 +26,11 @@ export function buildWorkstationReadiness({
   const screenerTicks=Number(fno.topGainerScreenerFreshTickCount)||0;
   const screenerExpected=Array.isArray(fno.screenedTopGainers)?fno.screenedTopGainers.length:0;
   const workerState=String(autonomousEntry.status||'NOT_STARTED');
-  const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true;
+  const processStartedAt=Date.parse(autonomousEntry.lastProcessStartedAt||'');
+  const processAgeMs=Number.isFinite(processStartedAt)?Math.max(0,Number(now)-processStartedAt):0;
+  const workerProcessingStale=autonomousEntry.busy===true&&processAgeMs>180_000;
+  const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
+  const scannerRunning=String(scanner.status||'')==='RUNNING';
   const checks={
     fyers:{
       status:!authStatus.tokenStored?'LOGIN_REQUIRED'
@@ -51,11 +55,11 @@ export function buildWorkstationReadiness({
           : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{
-      status:strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'
+      status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'
         :strategyFresh&&strategyTotal===10?'PARTIAL':'WAITING',
       detail:scanner.lastSymbol
-        ? scanner.lastSymbol+': '+strategyEvaluated+'/10 evaluated, '+strategyBlocked+' blocked'
-        : 'No completed strategy scan recorded yet',
+        ? scanner.lastSymbol+': '+strategyEvaluated+'/10 evaluated, '+strategyBlocked+' blocked · scanner '+String(scanner.status||'UNKNOWN')
+        : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN'),
       lastScanAt:scanner.lastScanAt||null,
       ageMs:strategyAgeMs
     },
@@ -90,8 +94,9 @@ export function buildWorkstationReadiness({
   if(checks.fnoMaster.status!=='READY') hardFailures.push('FNO_MASTER_NOT_READY');
   if(!screenerFresh) hardFailures.push('TOP_GAINERS_NOT_FRESH');
   else if(screenerStatus==='FRESH'&&screenerExpected>0&&screenerTicks<screenerExpected) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
+  if(!scannerRunning) hardFailures.push('FNO_SCANNER_NOT_RUNNING');
   if(checks.strategies.status!=='READY') hardFailures.push('TEN_STRATEGY_SCAN_NOT_VERIFIED');
-  if(!workerReady) hardFailures.push('AUTONOMOUS_ENTRY_WORKER_NOT_READY');
+  if(!workerReady) hardFailures.push(workerProcessingStale?'AUTONOMOUS_ENTRY_PROCESSING_STALE':'AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');
   if(brokerOrderIntegration) hardFailures.push('BROKER_ORDER_ROUTING_ENABLED');
   const systemStatus=!marketSessionOpen?'MARKET_CLOSED'

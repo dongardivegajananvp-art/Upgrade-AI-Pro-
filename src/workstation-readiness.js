@@ -64,8 +64,8 @@ export function buildWorkstationReadiness({
       ageMs:strategyAgeMs
     },
     entry:{
-      status:workerReady?'RUNNING':workerState,
-      detail:workerReady
+      status:workerProcessingStale?'PROCESSING_STALE':workerReady?'RUNNING':workerState,
+      detail:workerProcessingStale?'Current candidate exceeded the 180-second processing guard':workerReady
         ? (autonomousEntry.busy?'Processing current candidate':'Durable worker waiting for verified candidates')
         : autonomousEntry.lastReason||autonomousEntry.lastResult||'Entry worker is not ready',
       lastResult:autonomousEntry.lastResult||null,

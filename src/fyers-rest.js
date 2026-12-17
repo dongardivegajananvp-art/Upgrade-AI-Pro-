@@ -882,6 +882,41 @@ export async function getFyersQuotes(symbols, source = 'quotes-panel') {
   }
   return fyersGet(DATA_BASE, '/quotes', { symbols: symbols.join(',') }, REST_PRIORITY.INTERACTIVE, source);
 }
+
+// FYERS Standard Screeners can rank a broad cash-market universe in one
+// read-only request. Intersect its result with the official F&O master before
+// using it for the NSE F&O Top-5 subscription priority.
+let fnoTopGainersScreenerConfigPromise = null;
+export async function getFyersTopGainersScreener(source = 'fno-top-gainers-screener') {
+  if (!fnoTopGainersScreenerConfigPromise) {
+    fnoTopGainersScreenerConfigPromise = runHistoryRequestOnce('screeners-config', async () => {
+      const config = await fyersGet(DATA_BASE, '/screeners/config', {}, REST_PRIORITY.INTERACTIVE, source);
+      const screeners = config?.data?.screeners_standard;
+      const topGainers = Array.isArray(screeners) ? screeners.find(row => row?.id === 'top_gainers') : null;
+      if (!topGainers || !Array.isArray(topGainers.supported_params) ||
+          !topGainers.supported_params.includes('universe') ||
+          !topGainers.supported_params.includes('fields') ||
+          !topGainers.supported_params.includes('order_by')) {
+        throw new Error('FYERS Standard Screeners configuration does not verify the Top Gainers equity screener');
+      }
+      return config;
+    }).catch(error => {
+      fnoTopGainersScreenerConfigPromise = null;
+      throw error;
+    });
+  }
+  await fnoTopGainersScreenerConfigPromise;
+  return runHistoryRequestOnce('screeners-standard:top_gainers:cs001', () =>
+    fyersGet(DATA_BASE, '/screeners/standard', {
+      screener_id:'top_gainers',
+      universe:'cs001',
+      fields:'t0_close_ltp,t0_per_change,t0_volume',
+      order_by:'t0_per_change',
+      order:'desc',
+      timeframe:'t0'
+    }, REST_PRIORITY.INTERACTIVE, source)
+  );
+}
 export function normalizeDailyCandles(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];
   // FYERS may include today's still-forming daily candle. Research must use

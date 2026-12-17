@@ -4,9 +4,10 @@ import { buildRuntimeMonitorReport, createRuntimeMonitor } from '../src/runtime-
 
 const healthy = () => ({
   now:Date.parse('2026-11-30T05:00:00Z'),marketSessionOpen:true,
-  authStatus:{tokenStored:true},market:{socketStatus:'CONNECTED'},
+  authStatus:{tokenStored:true},market:{socketStatus:'CONNECTED',fno:{topGainerScreenerStatus:'FRESH',topGainerScreenerFreshTickCount:5}},
   masterCurrent:true,
-  scanner:{status:'RUNNING',lastPollAt:'2026-11-30T05:00:00.000Z'},worker:{status:'RUNNING',heartbeatAt:'2026-11-30T05:00:00.000Z'},
+  scanner:{status:'RUNNING',lastPollAt:'2026-11-30T05:00:00.000Z',lastScanAt:'2026-11-30T05:00:00.000Z',lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0},
+  worker:{status:'RUNNING',heartbeatAt:'2026-11-30T05:00:00.000Z'},
   rest:{cooldownActive:false}
 });
 
@@ -25,6 +26,27 @@ test('runtime monitor does not call a connected socket healthy when active F&O s
  assert.ok(result.alerts.some(a=>a.code==='FYERS_WEBSOCKET_NO_FRESH_FNO_TICKS'&&a.action==='RESTORE_FRESH_FNO_TICK_FLOW'));
  input.market.fnoTickCoverage.fresh=1;
  assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='FYERS_WEBSOCKET_NO_FRESH_FNO_TICKS'),false);
+});
+
+test('runtime monitor flags stale official Top Gainers and incomplete ten-strategy evaluation',()=>{
+ const input=healthy();
+ input.market.fno.topGainerScreenerStatus='STALE';
+ input.scanner.lastStrategyEvaluatedCount=7;
+ input.scanner.lastStrategyBlockedCount=3;
+ const result=buildRuntimeMonitorReport(input);
+ assert.ok(result.alerts.some(a=>a.code==='FNO_TOP_GAINERS_SCREENER_NOT_READY'));
+ assert.ok(result.alerts.some(a=>a.code==='TEN_STRATEGY_EVALUATION_PARTIAL'));
+});
+
+test('runtime monitor reports a long-running Entry candidate and queue backlog without a wake',()=>{
+ const input=healthy();
+ input.worker={status:'PROCESSING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:true,
+   lastClaimAt:'2026-11-30T04:56:00.000Z',lastProcessStartedAt:'2026-11-30T04:56:00.000Z',
+   lastLeaseRenewedAt:'2026-11-30T05:00:00.000Z',leaseRenewalIntervalMs:10_000,queueDepth:2};
+ const result=buildRuntimeMonitorReport(input);
+ assert.ok(result.alerts.some(a=>a.code==='ENTRY_CANDIDATE_PROCESSING_LONG'));
+ input.worker={status:'RUNNING',scheduler:'EVENT_DRIVEN_NO_POLLING',busy:false,queueDepth:2,lastWakeAt:null};
+ assert.ok(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_QUEUE_BACKLOG_WITHOUT_WAKE'));
 });
 
 test('runtime monitor exposes 1015 cooldown without requiring index market data',()=>{

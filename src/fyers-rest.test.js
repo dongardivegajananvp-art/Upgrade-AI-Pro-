@@ -11,6 +11,19 @@ test('cached chart history is a cache-only display path and safely misses withou
   assert.equal(getCachedChartHistory('NSE:SBIN-EQ', '15m'), null);
 });
 
+test('FYERS Standard Top Gainers screener URL is constrained to all cash stocks and required columns',()=>{
+  const url=buildFyersUrl('https://api-t1.fyers.in/data','/screeners/standard',{
+    screener_id:'top_gainers',universe:'cs001',
+    fields:'t0_close_ltp,t0_per_change,t0_volume',
+    order_by:'t0_per_change',order:'desc',timeframe:'t0'
+  });
+  assert.equal(url.pathname,'/data/screeners/standard');
+  assert.equal(url.searchParams.get('screener_id'),'top_gainers');
+  assert.equal(url.searchParams.get('universe'),'cs001');
+  assert.equal(url.searchParams.get('fields'),'t0_close_ltp,t0_per_change,t0_volume');
+  assert.equal(url.searchParams.get('timeframe'),'t0');
+});
+
 test('FYERS REST accepts only a single NSE symbol', () => {
   assert.equal(validateNseSymbol('NSE:SBIN-EQ'), true);
   assert.equal(validateNseSymbol('NSE:NIFTY50-INDEX'), false);

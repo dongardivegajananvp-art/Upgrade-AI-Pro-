@@ -244,6 +244,49 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
+function renderWorkstationReadiness(readiness) {
+  const summary=document.querySelector('#readiness-summary');
+  const container=document.querySelector('#readiness-checks');
+  const action=document.querySelector('#readiness-action');
+  if(!summary||!container||!action)return;
+  if(!readiness||typeof readiness!=='object') {
+    summary.textContent='READINESS DATA UNAVAILABLE · NO TRADE';
+    summary.dataset.state='degraded';
+    action.textContent='The server readiness snapshot is unavailable. Do not treat the workstation as ready.';
+    return;
+  }
+  const state=String(readiness.status||'DEGRADED').toLowerCase();
+  summary.textContent=String(readiness.status||'DEGRADED').replaceAll('_',' ')+' · '+(readiness.readyForScanning?'SCANNING READY':'NOT READY FOR SCANNING');
+  summary.dataset.state=state;
+  const rows=[
+    ['FYERS',readiness.checks?.fyers],
+    ['F&O MASTER',readiness.checks?.fnoMaster],
+    ['TOP GAINERS',readiness.checks?.topGainers],
+    ['10 STRATEGIES',readiness.checks?.strategies],
+    ['ENTRY ENGINE',readiness.checks?.entry],
+    ['ACTIVE SETUPS',readiness.checks?.activeSetups],
+    ['REST SAFETY',readiness.checks?.rest],
+    ['PAPER ONLY',readiness.checks?.paper]
+  ];
+  container.replaceChildren();
+  for(const [label,check] of rows) {
+    const item=document.createElement('div');
+    item.className='readiness-item';
+    const status=String(check?.status||'UNKNOWN');
+    const stateKey=status.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+    item.dataset.state=stateKey;
+    const heading=document.createElement('strong');heading.textContent=label;
+    const value=document.createElement('span');value.textContent=status.replaceAll('_',' ');
+    const detail=document.createElement('small');detail.textContent=String(check?.detail||'Status not reported');
+    item.append(heading,value,detail);container.append(item);
+  }
+  if(readiness.userAction==='FYERS_DAILY_2FA_LOGIN_REQUIRED') {
+    action.textContent='ACTION REQUIRED · FYERS daily 2FA login is required by the broker. Tap CONNECT FYERS; the app will then resume its own feed, scanner and Entry checks.';
+  } else {
+    action.textContent='TRADE EVIDENCE · '+String(readiness.tradeEvidenceStatus||'WAITING')+' · PAPER ONLY · REAL BROKER ORDERS DISABLED';
+  }
+}
+
 function tickStatusText(md, sessionOpen = isNseRegularSession(Date.now())) {
   if (!sessionOpen) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;
@@ -776,6 +819,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    renderWorkstationReadiness(s.workstationReadiness);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
@@ -1080,7 +1124,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   const view = resolveTopGainersView(fno, snapshot, now);
   const top = view.items;
   const status = document.querySelector('#movers-status');
-  if (view.mode === 'ROLLING') {
+  if (view.mode === 'SCREENER') {
+    const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
+    status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' FROM '+view.matchedCount+' MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
+  } else if (view.mode === 'SCREENER_EMPTY') {
+    status.textContent='FYERS SCREENER VERIFIED · NO F&O MATCH IN RETURNED 500 ROWS · NO PRIORITY SYMBOLS';
+  } else if (view.mode === 'ROLLING') {
     status.textContent = 'ROLLING NSE F&O TOP 5 · ' + (fno.observedCount ?? view.items.length) + '/' + fno.universeCount + ' OBSERVED · NON-SIMULTANEOUS · NOT ACTIONABLE';
   } else if (view.mode === 'LIVE') {
     const coverageText = (fno.observedCount ?? 0) + '/' + fno.universeCount + ' OBSERVED';
@@ -1106,7 +1155,9 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   if (!top.length) {
     const note = document.createElement('div');
     note.className = 'empty-inline';
-    note.textContent = view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
+    note.textContent = view.mode === 'SCREENER_EMPTY'
+      ? 'FYERS verified the all-stock Top Gainers screener, but no positive F&O symbols appeared in its returned rows (maximum 500). This does not prove that every one of the 218 F&O stocks was present. No sample prices or forced fallback ranking are shown.'
+      : view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
       ? 'No verified Top 5 snapshot was saved during the last session. No sample gainers are shown.'
       : fno.status === 'SYMBOL_MASTER_NOT_LOADED'
         ? 'Official FYERS NSE F&O symbol master is not loaded. No sample gainers are shown.'
@@ -1126,11 +1177,19 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     button.className = 'mover-card';
     const pct = Number(item.changePercent);
     const direction = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
-    const cardState = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
+    const itemLiveFresh=(view.mode === 'LIVE' || view.mode === 'SCREENER') && item.fresh === true;
+    const cardState = itemLiveFresh ? direction : 'stale';
     button.dataset.state = cardState;
     button.dataset.direction = direction;
     button.dataset.rank = String(index + 1);
-    button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE')));
+    button.title = itemLiveFresh
+      ? 'Fresh FYERS WebSocket tick for screener-ranked F&O stock · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
+      : view.mode === 'SCREENER'
+        ? 'Official FYERS screener rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
+        : view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE'
+        : view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE'
+        : view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE'
+        : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE';
     button.addEventListener('click', () => selectUserSymbol(item.symbol, item.price));
     const name = document.createElement('strong');
     name.className = 'mover-name';
@@ -1144,8 +1203,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     change.dataset.direction = direction;
     const freshness = document.createElement('span');
     freshness.className = 'mover-freshness';
-    freshness.dataset.state = view.mode === 'LIVE' && item.fresh ? 'fresh' : 'stale';
-    freshness.textContent = view.mode === 'LIVE' && item.fresh ? 'FRESH FYERS TICK' : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION · NOT LIVE' : 'LAST OBSERVED · NOT LIVE';
+    freshness.dataset.state = itemLiveFresh ? 'fresh' : 'stale';
+    freshness.textContent = itemLiveFresh ? 'FRESH FYERS TICK'
+      : view.mode === 'SCREENER' ? 'SCREENER RANK · WAITING LIVE TICK'
+      : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE'
+      : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE'
+      : view.mode === 'LAST_SESSION' ? 'LAST SESSION · NOT LIVE' : 'LAST OBSERVED · NOT LIVE';
     button.append(name, price, change, freshness);
     container.append(button);
   });

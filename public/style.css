@@ -378,3 +378,17 @@ header{min-width:0}
 .entry-alert-enable[data-state="enabled"]{border-color:#176847;background:#08281e;color:#3ee0a1}
 .entry-alert-enable[data-state="blocked"]{border-color:#79303a;background:#2b1117;color:#ff9aa1}
 @media(max-width:700px){.entry-alert-enable{font-size:9px;padding:8px 9px}}
+
+
+/* One concise source of truth for the NSE F&O workstation's runtime readiness. */
+.readiness-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:10px}
+.readiness-item{min-width:0;border:1px solid var(--line,#263244);border-radius:9px;padding:9px 10px;background:rgba(12,20,32,.55)}
+.readiness-item strong{display:block;font-size:11px;letter-spacing:.04em;color:var(--muted,#9aa9bd);margin-bottom:5px}
+.readiness-item span{display:block;font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.readiness-item small{display:block;font-size:10px;line-height:1.35;color:var(--muted,#9aa9bd);margin-top:5px}
+.readiness-item[data-state="ready"],.readiness-item[data-state="running"],.readiness-item[data-state="connected_fresh"]{border-color:rgba(48,173,122,.45)}
+.readiness-item[data-state="degraded"],.readiness-item[data-state="login_required"],.readiness-item[data-state="cooldown"],.readiness-item[data-state="recovery_required"],.readiness-item[data-state="not_ready"]{border-color:rgba(226,165,67,.5)}
+.readiness-item[data-state="failed"],.readiness-item[data-state="unsafe_broker_routing"]{border-color:rgba(220,85,85,.55)}
+.readiness-action{display:block;margin-top:9px;color:var(--muted,#9aa9bd);font-size:11px;line-height:1.45}
+#readiness-summary[data-state="ready"]{color:#58d39a}
+#readiness-summary[data-state="degraded"],#readiness-summary[data-state="market_closed"]{color:#e4b45c}

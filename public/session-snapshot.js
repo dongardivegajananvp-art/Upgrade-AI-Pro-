@@ -38,6 +38,21 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
   if (!inSession && durable) {
     return { mode: 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   }
+  const screened = Array.isArray(fno.screenedTopGainers) ? fno.screenedTopGainers.slice(0,5).filter(item =>
+    item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol||'')) &&
+    Number.isFinite(Number(item.price)) && Number(item.price)>0 &&
+    Number.isFinite(Number(item.changePercent))
+  ).map(item=>({...item,fresh:item.fresh===true,actionable:false})) : [];
+  if(inSession && fno.topGainerScreenerStatus==='FRESH' && screened.length) {
+    return {mode:'SCREENER',items:screened,source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
+      updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0,
+      matchedCount:Number(fno.topGainerScreenerMatchedCount)||screened.length,
+      freshTickCount:Number(fno.topGainerScreenerFreshTickCount)||0};
+  }
+  if(inSession && fno.topGainerScreenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS') {
+    return {mode:'SCREENER_EMPTY',items:[],source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
+      updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0};
+  }
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const observed = Array.isArray(fno.observedTopGainers) && Number.isFinite(maxAge) && maxAge > 0
     ? fno.observedTopGainers.slice(0, 5).filter(item =>

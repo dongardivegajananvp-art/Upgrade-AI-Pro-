@@ -37,6 +37,10 @@ export function createDurableAutonomousEntryWorker({
   let lastClaimAt = null;
   let lastLeaseRenewedAt = null;
   let lastCandidateKey = null;
+  let activeCandidateKey = null;
+  let lastProcessStartedAt = null;
+  let lastCompletedAt = null;
+  let queueDepth = 0;
   let discovered = 0;
   let inserted = 0;
   let processed = 0;
@@ -62,7 +66,10 @@ export function createDurableAutonomousEntryWorker({
     lastClaimAt: lastClaimAt ? new Date(lastClaimAt).toISOString() : null,
     lastLeaseRenewedAt: lastLeaseRenewedAt ? new Date(lastLeaseRenewedAt).toISOString() : null,
     leaseRenewalIntervalMs,
-    lastCandidateKey,
+    lastCandidateKey, activeCandidateKey,
+    lastProcessStartedAt:lastProcessStartedAt?new Date(lastProcessStartedAt).toISOString():null,
+    lastCompletedAt:lastCompletedAt?new Date(lastCompletedAt).toISOString():null,
+    queueDepth,
     discovered, inserted, processed, confirmed, retried, rejected, storageErrors
   });
   function clearWake() {
@@ -155,6 +162,7 @@ export function createDurableAutonomousEntryWorker({
         if (!item || seenCandidateKeys.has(item.candidateKey)) continue;
         discovered++;
         const result = await store.enqueue(item);
+        if(Number.isFinite(Number(result?.queueDepth))) queueDepth=Number(result.queueDepth);
         if (!result?.ok) {
           // Queue capacity is backpressure, not a storage outage. Leave this and
           // later candidates undiscovered so a later scanner event can retry them.
@@ -204,6 +212,7 @@ export function createDurableAutonomousEntryWorker({
       lastClaimAt = now();
       const claim = await store.claim({ now:lastClaimAt, workerId });
       if (!claim?.ok) throw new Error(claim?.reason || 'Durable queue claim failed');
+      if(Number.isFinite(Number(claim?.queueDepth))) queueDepth=Number(claim.queueDepth);
       if (!claim.item) {
         lastResult = claim.hasPending ? 'WAITING_FOR_DURABLE_RETRY_DEADLINE' : 'DURABLE_QUEUE_EMPTY';
         if (claim.hasPending && claim.nextWakeAt) scheduleWake(claim.nextWakeAt);
@@ -213,6 +222,8 @@ export function createDurableAutonomousEntryWorker({
       const claimed = claim.item;
       const key = String(claimed.candidateKey || '');
       activeLease = {key};
+      activeCandidateKey=key;
+      lastProcessStartedAt=now();
       lastLeaseRenewedAt = now();
       scheduleLeaseRenewal();
       lastCandidateKey = key;
@@ -261,6 +272,8 @@ export function createDurableAutonomousEntryWorker({
           reason:String(result.reason || result.status || 'RETRY_REQUESTED').slice(0,180)
         });
         if (!retry?.ok) throw new Error(retry?.reason || 'Durable queue retry commit failed');
+        if(Number.isFinite(Number(retry?.queueDepth))) queueDepth=Number(retry.queueDepth);
+        lastCompletedAt=now();
         retried++;
         lastResult = 'RETRY_SCHEDULED_DURABLY';
         emit('DURABLE_CANDIDATE_RETRY_SCHEDULED', {
@@ -272,6 +285,8 @@ export function createDurableAutonomousEntryWorker({
       } else {
         const complete = await store.complete({ candidateKey:key, workerId, completedAt:now() });
         if (!complete?.ok) throw new Error(complete?.reason || 'Durable queue completion commit failed');
+        if(Number.isFinite(Number(complete?.queueDepth))) queueDepth=Number(complete.queueDepth);
+        lastCompletedAt=now();
         if (lastResult === 'SETUP_CONFIRMED') confirmed++;
         else rejected++;
         emit('DURABLE_CANDIDATE_COMPLETED', { key, status:lastResult, hasPending:Boolean(complete.hasPending) });
@@ -284,6 +299,7 @@ export function createDurableAutonomousEntryWorker({
       pause(error);
     } finally {
       clearLeaseRenewal();
+      activeCandidateKey=null;
       pumping = false;
       if (pendingPump && started && !paused) {
         pendingPump = false;

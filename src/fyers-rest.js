@@ -882,6 +882,47 @@ export async function getFyersQuotes(symbols, source = 'quotes-panel') {
   }
   return fyersGet(DATA_BASE, '/quotes', { symbols: symbols.join(',') }, REST_PRIORITY.INTERACTIVE, source);
 }
+
+// FYERS Standard Screeners can rank a broad cash-market universe in one
+// read-only request. Intersect its result with the official F&O master before
+// using it for the NSE F&O Top-5 subscription priority.
+let fnoTopGainersScreenerConfigPromise = null;
+export async function getFyersTopGainersScreener(source = 'fno-top-gainers-screener') {
+  if (!fnoTopGainersScreenerConfigPromise) {
+    fnoTopGainersScreenerConfigPromise = runHistoryRequestOnce('screeners-config', async () => {
+      const config = await fyersGet(DATA_BASE, '/screeners/config', {}, REST_PRIORITY.INTERACTIVE, source);
+      const screeners = config?.data?.screeners_standard;
+      const topGainers = Array.isArray(screeners) ? screeners.find(row => row?.id === 'top_gainers') : null;
+      const supported=Array.isArray(topGainers?.supported_params)?topGainers.supported_params:[];
+      const universeIds=Array.isArray(config?.data?.universes)?config.data.universes.map(row=>String(row?.id||'')):[];
+      const equityUniverses=Array.isArray(config?.data?.universe_groups?.equity)?config.data.universe_groups.equity.map(row=>String(row?.id||row)):[];
+      const equityColumns=Array.isArray(config?.data?.column_groups?.equity)?config.data.column_groups.equity.map(row=>String(row?.id||row)):[];
+      const requiredFields=['t0_close_ltp','t0_per_change','t0_volume'];
+      if (!topGainers || topGainers.universe_group!=='equity' || topGainers.column_group!=='equity' ||
+          !supported.includes('universe') || !supported.includes('fields') ||
+          !supported.includes('order_by') || !supported.includes('order') || !supported.includes('timeframe') ||
+          !topGainers.allowed_timeframes?.includes('t0') || !universeIds.includes('cs001') ||
+          !equityUniverses.includes('cs001') || !requiredFields.every(field=>equityColumns.includes(field))) {
+        throw new Error('FYERS config did not verify the all-stocks Top Gainers screener, universe, timeframe and fields');
+      }
+      return config;
+    }).catch(error => {
+      fnoTopGainersScreenerConfigPromise = null;
+      throw error;
+    });
+  }
+  await fnoTopGainersScreenerConfigPromise;
+  return runHistoryRequestOnce('screeners-standard:top_gainers:cs001', () =>
+    fyersGet(DATA_BASE, '/screeners/standard', {
+      screener_id:'top_gainers',
+      universe:'cs001',
+      fields:'t0_close_ltp,t0_per_change,t0_volume',
+      order_by:'t0_per_change',
+      order:'desc',
+      timeframe:'t0'
+    }, REST_PRIORITY.INTERACTIVE, source)
+  );
+}
 export function normalizeDailyCandles(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];
   // FYERS may include today's still-forming daily candle. Research must use

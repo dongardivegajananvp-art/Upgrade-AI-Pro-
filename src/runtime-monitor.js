@@ -23,6 +23,34 @@ export function buildRuntimeMonitorReport({
       'RESTORE_FRESH_FNO_TICK_FLOW');
   }
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
+  const topGainerStatus=String(market.fno?.topGainerScreenerStatus||'WAITING');
+  if(!['FRESH','NO_FNO_MATCHES_IN_RETURNED_ROWS'].includes(topGainerStatus)) {
+    add('FNO_TOP_GAINERS_SCREENER_NOT_READY','WARNING',
+      'Official F&O Top Gainers screener status is '+topGainerStatus,
+      'REFRESH_OFFICIAL_FNO_TOP_GAINERS');
+  } else if(topGainerStatus==='FRESH'&&Array.isArray(market.fno?.screenedTopGainers)&&
+      market.fno.screenedTopGainers.length>0&&
+      Number(market.fno?.topGainerScreenerFreshTickCount||0)<market.fno.screenedTopGainers.length) {
+    add('FNO_TOP_GAINERS_LIVE_TICKS_PENDING','WARNING',
+      'Official screener ranking is fresh but only '+Number(market.fno?.topGainerScreenerFreshTickCount||0)+'/'+market.fno.screenedTopGainers.length+' exact symbols have fresh WebSocket ticks',
+      'WAIT_FOR_PINNED_FNO_TICKS');
+  }
+  const lastStrategyScanAt=Date.parse(scanner.lastScanAt||'');
+  const lastStrategyScanAgeMs=Number.isFinite(lastStrategyScanAt)?Math.max(0,Number(now)-lastStrategyScanAt):Infinity;
+  if(Number(scanner.lastStrategyTotalCount)>0&&Number(scanner.lastStrategyTotalCount)!==10) {
+    add('TEN_STRATEGY_LEDGER_INCOMPLETE','WARNING',
+      'Last scanner result exposed '+Number(scanner.lastStrategyTotalCount)+'/10 strategy rows',
+      'CHECK_STRATEGY_ENGINE_LEDGER');
+  } else if(Number(scanner.lastStrategyTotalCount)===10&&Number(scanner.lastStrategyEvaluatedCount)!==10&&lastStrategyScanAgeMs<=5*60_000) {
+    add('TEN_STRATEGY_EVALUATION_PARTIAL','WARNING',
+      'Last stock '+String(scanner.lastSymbol||'unknown')+' evaluated '+Number(scanner.lastStrategyEvaluatedCount||0)+'/10 strategies; blocked='+Number(scanner.lastStrategyBlockedCount||0)+', not-evaluated='+Number(scanner.lastStrategyNotEvaluatedCount||0),
+      'WAIT_FOR_REQUIRED_COMPLETED_CANDLE_CONTEXT');
+  }
+  if(lastStrategyScanAgeMs>5*60_000&&scanner.status!=='OUTSIDE_NSE_SESSION') {
+    add('FNO_SCANNER_NO_RECENT_COMPLETED_SCAN','WARNING',
+      'No completed stock strategy scan in the last five minutes; scheduler='+String(scanner.status||'UNKNOWN'),
+      'CHECK_FRESH_TICKS_AND_SHARED_REST_QUEUE');
+  }
   // These are live scheduler states, not a stopped scanner. Keep genuine
   // lifecycle failures visible while avoiding false "not running" alerts during
   // the intentionally conservative FYERS REST budget and scan cadence waits.
@@ -77,6 +105,18 @@ export function buildRuntimeMonitorReport({
       add('ENTRY_WORKER_HEARTBEAT_STALE','CRITICAL',
         'Entry worker heartbeat is stale (' + (Number.isFinite(ageMs) ? Math.round(ageMs) + 'ms' : 'missing') + ')',
         'CHECK_WORKER_PROCESS_AND_RENDER_HEALTH');
+    }
+    const processStartedAt=Date.parse(worker.lastProcessStartedAt||worker.busySinceAt||'');
+    const processAgeMs=Number.isFinite(processStartedAt)?Math.max(0,Number(now)-processStartedAt):0;
+    if(worker.busy===true&&processAgeMs>180_000) {
+      add('ENTRY_CANDIDATE_PROCESSING_LONG','WARNING',
+        'Current Entry candidate has been processing for '+Math.round(processAgeMs/1000)+'s; no setup may be confirmed until exact option tick and candle gates pass',
+        'CHECK_OPTION_SUBSCRIPTION_AND_REST_QUEUE');
+    }
+    if(Number(worker.queueDepth)>0&&worker.busy!==true&&!worker.lastWakeAt) {
+      add('ENTRY_QUEUE_BACKLOG_WITHOUT_WAKE','WARNING',
+        'Durable Entry queue has '+Number(worker.queueDepth)+' pending candidates but no processing lease or scheduled wake',
+        'CHECK_DURABLE_ENTRY_QUEUE');
     }
   }
   const critical = alerts.some(alert => alert.severity === 'CRITICAL');

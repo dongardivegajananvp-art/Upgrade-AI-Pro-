@@ -1,0 +1,125 @@
+const READY_WORKER_STATES = new Set(['RUNNING','PROCESSING']);
+
+export function buildWorkstationReadiness({
+  now = Date.now(),
+  marketSessionOpen = false,
+  authStatus = {},
+  market = {},
+  masterCurrent = false,
+  scanner = {},
+  autonomousEntry = {},
+  rest = {},
+  paperJournalStatus = 'UNKNOWN',
+  activeSetupLedgerStatus = 'UNKNOWN',
+  brokerOrderIntegration = false
+} = {}) {
+  const fno=market.fno||{};
+  const freshTicks=Number(market.fnoTickCoverage?.fresh)||0;
+  const universeCount=Number(fno.universeCount)||0;
+  const strategyAgeMs=scanner.lastScanAt
+    ? Math.max(0,Number(now)-Date.parse(scanner.lastScanAt)) : null;
+  const strategyFresh=Number.isFinite(strategyAgeMs)&&strategyAgeMs<=5*60_000;
+  const strategyTotal=Number(scanner.lastStrategyTotalCount)||0;
+  const strategyEvaluated=Number(scanner.lastStrategyEvaluatedCount)||0;
+  const strategyBlocked=Number(scanner.lastStrategyBlockedCount)||0;
+  const screenerStatus=String(fno.topGainerScreenerStatus||'WAITING');
+  const screenerFresh=screenerStatus==='FRESH'||screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS';
+  const screenerTicks=Number(fno.topGainerScreenerFreshTickCount)||0;
+  const screenerExpected=Array.isArray(fno.screenedTopGainers)?fno.screenedTopGainers.length:0;
+  const workerState=String(autonomousEntry.status||'NOT_STARTED');
+  const processStartedAt=Date.parse(autonomousEntry.lastProcessStartedAt||'');
+  const processAgeMs=Number.isFinite(processStartedAt)?Math.max(0,Number(now)-processStartedAt):0;
+  const workerProcessingStale=autonomousEntry.busy===true&&processAgeMs>180_000;
+  const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
+  const scannerRunning=String(scanner.status||'')==='RUNNING';
+  const checks={
+    fyers:{
+      status:!authStatus.tokenStored?'LOGIN_REQUIRED'
+        :market.socketStatus!=='CONNECTED'?'DISCONNECTED'
+        :freshTicks>0?'CONNECTED_FRESH':'CONNECTED_WAITING_FOR_TICKS',
+      detail:!authStatus.tokenStored?'FYERS daily authentication is required'
+        :market.socketStatus!=='CONNECTED'?'FYERS WebSocket is not connected'
+        :freshTicks+' fresh ticks in the active F&O slice'
+    },
+    fnoMaster:{
+      status:masterCurrent&&universeCount===218?'READY':'NOT_READY',
+      detail:universeCount+'/218 official NSE F&O underlyings mapped'
+    },
+    topGainers:{
+      status:screenerStatus==='FRESH'?(screenerExpected>0&&screenerTicks===screenerExpected?'READY':'WAITING_FOR_LIVE_TICKS')
+        :screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'?'NO_MATCH_IN_TOP500'
+        :screenerStatus,
+      detail:screenerStatus==='FRESH'
+        ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks; '+(Number(fno.topGainerScreenerMatchedCount)||0)+' F&O matches among '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock rows (max 500)'
+        : screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'
+          ? 'No positive F&O symbols appeared in '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock screener rows; this is not proof across all 218 stocks'
+          : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
+    },
+    strategies:{
+      status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'
+        :strategyFresh&&strategyTotal===10?'PARTIAL':'WAITING',
+      detail:scanner.lastSymbol
+        ? scanner.lastSymbol+': '+strategyEvaluated+'/10 evaluated, '+strategyBlocked+' blocked · scanner '+String(scanner.status||'UNKNOWN')
+        : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN'),
+      lastScanAt:scanner.lastScanAt||null,
+      ageMs:strategyAgeMs
+    },
+    entry:{
+      status:workerProcessingStale?'PROCESSING_STALE':workerReady?'RUNNING':workerState,
+      detail:workerProcessingStale?'Current candidate exceeded the 180-second processing guard':workerReady
+        ? (autonomousEntry.busy?'Processing current candidate':'Durable worker waiting for verified candidates')
+        : autonomousEntry.lastReason||autonomousEntry.lastResult||'Entry worker is not ready',
+      lastResult:autonomousEntry.lastResult||null,
+      lastClaimAt:autonomousEntry.lastClaimAt||null,
+      queueDepth:Number.isFinite(Number(autonomousEntry.queueDepth))?Number(autonomousEntry.queueDepth):null
+    },
+    activeSetups:{
+      status:activeSetupLedgerStatus==='DURABLE_LEDGER_READY'?'READY':String(activeSetupLedgerStatus||'UNKNOWN'),
+      detail:activeSetupLedgerStatus==='DURABLE_LEDGER_READY'
+        ? 'Durable active-setup ledger restored; option pins and lifecycle are server-managed'
+        : 'Active setup durability is not verified; autonomous Entry must remain paused'
+    },
+    rest:{
+      status:rest.cooldownActive?'COOLDOWN'
+        :rest.recoveryProbeRequired?'RECOVERY_REQUIRED'
+        :rest.status||'READY',
+      detail:rest.cooldownActive?'REST cooldown active'
+        :rest.recoveryProbeRequired?'REST recovery probe required'
+        :'REST safety governor active; limits remain enforced'
+    },
+    paper:{
+      status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING'
+        :['READY','PAPER_JOURNAL_READY'].includes(String(paperJournalStatus))?'READY':String(paperJournalStatus||'UNKNOWN'),
+      detail:brokerOrderIntegration?'Real broker order integration must remain disabled'
+        :'Paper-only mode · real broker orders disabled'
+    }
+  };
+  const hardFailures=[];
+  if(!marketSessionOpen) hardFailures.push('NSE_MARKET_CLOSED');
+  if(checks.fyers.status==='LOGIN_REQUIRED') hardFailures.push('FYERS_LOGIN_REQUIRED');
+  if(checks.fyers.status==='DISCONNECTED') hardFailures.push('FYERS_WEBSOCKET_DISCONNECTED');
+  if(checks.fnoMaster.status!=='READY') hardFailures.push('FNO_MASTER_NOT_READY');
+  if(!screenerFresh) hardFailures.push('TOP_GAINERS_NOT_FRESH');
+  else if(screenerStatus==='FRESH'&&screenerExpected>0&&screenerTicks<screenerExpected) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
+  if(!scannerRunning) hardFailures.push('FNO_SCANNER_NOT_RUNNING');
+  if(checks.strategies.status!=='READY') hardFailures.push('TEN_STRATEGY_SCAN_NOT_VERIFIED');
+  if(activeSetupLedgerStatus!=='DURABLE_LEDGER_READY') hardFailures.push('ACTIVE_SETUP_LEDGER_NOT_READY');
+  if(!workerReady) hardFailures.push(workerProcessingStale?'AUTONOMOUS_ENTRY_PROCESSING_STALE':'AUTONOMOUS_ENTRY_WORKER_NOT_READY');
+  if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');
+  if(brokerOrderIntegration) hardFailures.push('BROKER_ORDER_ROUTING_ENABLED');
+  const systemStatus=!marketSessionOpen?'MARKET_CLOSED'
+    :hardFailures.length?'DEGRADED':'READY';
+  const tradeEvidenceReady=Boolean(market.selectedUnderlying?.fresh&&market.selectedOption?.fresh&&
+    market.optionSubscription?.symbol&&market.optionSubscription.symbol===market.selectedOption.symbol);
+  return {
+    status:systemStatus,
+    readyForScanning:systemStatus==='READY',
+    tradeEvidenceStatus:tradeEvidenceReady?'FRESH_UNDERLYING_AND_OPTION_TICKS':'NO_TRADE_UNTIL_EXACT_FRESH_OPTION_EVIDENCE',
+    userAction:authStatus.tokenStored?null:'FYERS_DAILY_2FA_LOGIN_REQUIRED',
+    checks,
+    blockers:hardFailures,
+    brokerOrders:'DISABLED',
+    universeScope:'NSE_FNO_STOCKS_ONLY',
+    generatedAt:new Date(Number(now)).toISOString()
+  };
+}

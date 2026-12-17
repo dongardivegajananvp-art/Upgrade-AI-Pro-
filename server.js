@@ -1532,7 +1532,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }));
   })().catch(error=>{
     fnoTopGainersScreenerLastError=String(error?.message||error).slice(0,180);
-    if(/\\b404\\b/.test(fnoTopGainersScreenerLastError)) {
+    if(/\b404\b/.test(fnoTopGainersScreenerLastError)) {
       fnoTopGainersScreenerDisabledSessionDate=sessionDate;
       fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
       console.warn('[FNO_TOP_GAINERS] official screener endpoint returned HTTP 404; disabled for this NSE session; rolling fallback remains active:',JSON.stringify({

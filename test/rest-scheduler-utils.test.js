@@ -327,6 +327,11 @@ test('all REST priorities share a two-request rolling-minute ceiling', () => {
   assert.ok(getRestRequestWindowWaitMs(fiveTotal,now,getRestTotalWindowLimit(100))>0);
 });
 
+test('official Top Gainers screener request survives one full shared REST window without increasing quota', () => {
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.TOP_GAINERS,'fno-top-gainers-screener'),360_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.TOP_GAINERS,'other-market-data'),180_000);
+});
+
 test('queued REST requests expire at their exact deadline and invalid timestamps fail closed', () => {
   assert.equal(getRestQueueMaxAgeMs(100),90000);
   assert.equal(getRestQueueMaxAgeMs(90),90000);

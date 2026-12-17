@@ -1130,8 +1130,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' FROM '+view.matchedCount+' MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
   } else if (view.mode === 'SCREENER_EMPTY') {
     status.textContent='FYERS SCREENER VERIFIED · NO F&O MATCH IN RETURNED 500 ROWS · NO PRIORITY SYMBOLS';
-  } else if (view.mode === 'ROLLING') {
-    status.textContent = 'ROLLING NSE F&O TOP 5 · ' + (fno.observedCount ?? view.items.length) + '/' + fno.universeCount + ' OBSERVED · NON-SIMULTANEOUS · NOT ACTIONABLE';
+  } else if (view.mode === 'ROLLING' || view.mode === 'ROLLING_PARTIAL') {
+    const partial = view.mode === 'ROLLING_PARTIAL';
+    status.textContent = (partial ? 'ROLLING F&O FALLBACK · PARTIAL TOP ' : 'ROLLING F&O FALLBACK · TOP ') +
+      view.items.length + ' · ' + (view.observedCount ?? fno.observedCount ?? view.items.length) + '/' +
+      (view.universeCount ?? fno.universeCount ?? '218') + ' OBSERVED · ' +
+      (view.freshCount ?? fno.freshCount ?? 0) + ' FRESH · SAME-SESSION · NON-SIMULTANEOUS · NOT ACTIONABLE';
   } else if (view.mode === 'LIVE') {
     const coverageText = (fno.observedCount ?? 0) + '/' + fno.universeCount + ' OBSERVED';
     status.textContent = (fno.coverageComplete ? 'ROLLING FULL-UNIVERSE · ' : 'ROLLING PARTIAL · ') + coverageText + ' · ' + (fno.freshCount ?? 0) + ' FRESH · ' + Math.round((fno.rotationIntervalMs || 60000) / 1000) + 's/SLICE · NON-SIMULTANEOUS · ' + fno.subscriptionCount + '/100 SYMBOLS';

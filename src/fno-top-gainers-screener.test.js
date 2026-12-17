@@ -86,3 +86,13 @@ test('an upstream screener failure keeps the normal ten-minute retry interval',(
   assert.equal(decision.preDispatchHold,false);
   assert.equal(decision.retryDelayMs,600_000);
 });
+
+test('a REST queue expiry before upstream submission retries without consuming the screener call slot',()=>{
+  const now=Date.UTC(2026,11,17,5,34);
+  const decision=getFnoTopGainersScreenerRetryDecision(
+    new Error('FYERS REST queued request expired before upstream submission; stale work was discarded'),
+    {recoveryProbeRequired:false,fiveMinuteWindowWaitMs:57_230},now
+  );
+  assert.equal(decision.preDispatchHold,true);
+  assert.equal(decision.retryDelayMs,57_230);
+});

@@ -28,9 +28,11 @@ export function buildRuntimeMonitorReport({
     add('FNO_TOP_GAINERS_SCREENER_NOT_READY','WARNING',
       'Official F&O Top Gainers screener status is '+topGainerStatus,
       'REFRESH_OFFICIAL_FNO_TOP_GAINERS');
-  } else if(topGainerStatus==='FRESH'&&Number(market.fno?.topGainerScreenerFreshTickCount||0)<5) {
+  } else if(topGainerStatus==='FRESH'&&Array.isArray(market.fno?.screenedTopGainers)&&
+      market.fno.screenedTopGainers.length>0&&
+      Number(market.fno?.topGainerScreenerFreshTickCount||0)<market.fno.screenedTopGainers.length) {
     add('FNO_TOP_GAINERS_LIVE_TICKS_PENDING','WARNING',
-      'Official screener ranking is fresh but only '+Number(market.fno?.topGainerScreenerFreshTickCount||0)+'/5 exact symbols have fresh WebSocket ticks',
+      'Official screener ranking is fresh but only '+Number(market.fno?.topGainerScreenerFreshTickCount||0)+'/'+market.fno.screenedTopGainers.length+' exact symbols have fresh WebSocket ticks',
       'WAIT_FOR_PINNED_FNO_TICKS');
   }
   const lastStrategyScanAt=Date.parse(scanner.lastScanAt||'');

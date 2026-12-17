@@ -54,6 +54,19 @@ test('partial Top 5 live ticks or incomplete ten-strategy evaluation cannot be r
   assert.ok(result.blockers.includes('TEN_STRATEGY_SCAN_NOT_VERIFIED'));
 });
 
+test('scanner waits and a long-running Entry candidate prevent a false READY state',()=>{
+  const input=readyInput();
+  input.scanner.status='WAITING_FOR_REST_BUDGET';
+  input.autonomousEntry.status='PROCESSING';
+  input.autonomousEntry.busy=true;
+  input.autonomousEntry.lastProcessStartedAt=new Date(now-181_000).toISOString();
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.ok(result.blockers.includes('FNO_SCANNER_NOT_RUNNING'));
+  assert.ok(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'));
+  assert.equal(result.checks.entry.status,'PROCESSING_STALE');
+});
+
 test('no positive F&O gainers is a valid screened state and does not fabricate a Top 5',()=>{
   const input=readyInput();
   input.market.fno.topGainerScreenerStatus='NO_FNO_MATCHES_IN_RETURNED_ROWS';

@@ -19,7 +19,7 @@ const readyInput=()=>({
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
-  paperJournalStatus:'PAPER_JOURNAL_READY',
+  paperJournalStatus:'PAPER_JOURNAL_READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
   brokerOrderIntegration:false
 });
 
@@ -52,6 +52,15 @@ test('partial Top 5 live ticks or incomplete ten-strategy evaluation cannot be r
   assert.equal(result.status,'DEGRADED');
   assert.ok(result.blockers.includes('TOP_GAINER_LIVE_TICKS_PENDING'));
   assert.ok(result.blockers.includes('TEN_STRATEGY_SCAN_NOT_VERIFIED'));
+});
+
+test('missing durable active-setup ledger prevents a false READY state',()=>{
+  const input=readyInput();
+  input.activeSetupLedgerStatus='DURABLE_LEDGER_UNAVAILABLE';
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.ok(result.blockers.includes('ACTIVE_SETUP_LEDGER_NOT_READY'));
+  assert.notEqual(result.checks.activeSetups.status,'READY');
 });
 
 test('scanner waits and a long-running Entry candidate prevent a false READY state',()=>{

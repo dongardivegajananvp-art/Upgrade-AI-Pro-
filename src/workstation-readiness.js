@@ -22,7 +22,7 @@ export function buildWorkstationReadiness({
   const strategyEvaluated=Number(scanner.lastStrategyEvaluatedCount)||0;
   const strategyBlocked=Number(scanner.lastStrategyBlockedCount)||0;
   const screenerStatus=String(fno.topGainerScreenerStatus||'WAITING');
-  const screenerFresh=screenerStatus==='FRESH'||screenerStatus==='NO_POSITIVE_FNO_GAINERS';
+  const screenerFresh=screenerStatus==='FRESH'||screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS';
   const screenerTicks=Number(fno.topGainerScreenerFreshTickCount)||0;
   const screenerExpected=Array.isArray(fno.screenedTopGainers)?fno.screenedTopGainers.length:0;
   const workerState=String(autonomousEntry.status||'NOT_STARTED');
@@ -42,12 +42,12 @@ export function buildWorkstationReadiness({
     },
     topGainers:{
       status:screenerStatus==='FRESH'?(screenerExpected>0&&screenerTicks===screenerExpected?'READY':'WAITING_FOR_LIVE_TICKS')
-        :screenerStatus==='NO_POSITIVE_FNO_GAINERS'?'NO_POSITIVE_GAINERS'
+        :screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'?'NO_MATCH_IN_TOP500'
         :screenerStatus,
       detail:screenerStatus==='FRESH'
         ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks'
-        : screenerStatus==='NO_POSITIVE_FNO_GAINERS'
-          ? 'No positive-gaining stocks in the official F&O universe'
+        : screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'
+          ? 'No positive F&O symbols appeared in the returned all-stock screener rows'
           : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{

@@ -56,10 +56,10 @@ test('partial Top 5 live ticks or incomplete ten-strategy evaluation cannot be r
 
 test('no positive F&O gainers is a valid screened state and does not fabricate a Top 5',()=>{
   const input=readyInput();
-  input.market.fno.topGainerScreenerStatus='NO_POSITIVE_FNO_GAINERS';
+  input.market.fno.topGainerScreenerStatus='NO_FNO_MATCHES_IN_RETURNED_ROWS';
   input.market.fno.topGainerScreenerFreshTickCount=0;
   const result=buildWorkstationReadiness(input);
-  assert.equal(result.checks.topGainers.status,'NO_POSITIVE_GAINERS');
+  assert.equal(result.checks.topGainers.status,'NO_MATCH_IN_TOP500');
   assert.equal(result.blockers.includes('TOP_GAINERS_NOT_FRESH'),false);
 });
 

@@ -1127,7 +1127,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
     status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' FROM '+view.matchedCount+' MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
   } else if (view.mode === 'SCREENER_EMPTY') {
-    status.textContent='FYERS SCREENER VERIFIED · NO POSITIVE F&O GAINERS · NO PRIORITY SYMBOLS';
+    status.textContent='FYERS SCREENER VERIFIED · NO F&O MATCH IN RETURNED 500 ROWS · NO PRIORITY SYMBOLS';
   } else if (view.mode === 'ROLLING') {
     status.textContent = 'ROLLING NSE F&O TOP 5 · ' + (fno.observedCount ?? view.items.length) + '/' + fno.universeCount + ' OBSERVED · NON-SIMULTANEOUS · NOT ACTIONABLE';
   } else if (view.mode === 'LIVE') {
@@ -1155,7 +1155,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     const note = document.createElement('div');
     note.className = 'empty-inline';
     note.textContent = view.mode === 'SCREENER_EMPTY'
-      ? 'FYERS verified the current all-stock Top Gainers screener, but no positive-gaining symbols intersect the official 218-stock NSE F&O universe. No fallback ranking or sample prices are shown.'
+      ? 'FYERS verified the all-stock Top Gainers screener, but no positive F&O symbols appeared in its returned rows (maximum 500). This does not prove that every one of the 218 F&O stocks was present. No sample prices or forced fallback ranking are shown.'
       : view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
       ? 'No verified Top 5 snapshot was saved during the last session. No sample gainers are shown.'
       : fno.status === 'SYMBOL_MASTER_NOT_LOADED'

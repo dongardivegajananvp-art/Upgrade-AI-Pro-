@@ -44,8 +44,16 @@ test('autonomous Entry reuses prewarmed underlying history while awaiting exact-
     'underlying Entry history must reuse the pending prewarm promise'
   );
   assert.ok(
-    evaluator.includes("optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
-    'exact-option Entry history must still be queued at reserved Entry priority'
+    evaluator.includes('optionHistoryPromise = (async()=>') && evaluator.includes('pending.optionHistoryWarmupPromise'),
+    'exact-option Entry history must reuse the prewarm promise'
+  );
+  assert.ok(
+    evaluator.includes("return getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
+    'a failed or stale option prewarm must fall back to a new bounded Entry-priority history request'
+  );
+  assert.ok(
+    evaluator.includes('getFiveMinuteEntryHistoryFreshness(warmedOptionHistory.candles,optionWarmupCheckedAt,1).ok'),
+    'a prewarmed option history may be reused only while its completed-candle freshness check passes'
   );
   assert.ok(
     evaluator.includes('[underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise])'),
@@ -53,11 +61,24 @@ test('autonomous Entry reuses prewarmed underlying history while awaiting exact-
   );
 });
 
+
+test('autonomous exact-option Entry history is prewarmed alongside underlying history and consumed only when fresh', async () => {
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(server.includes('function startAutonomousEntryOptionHistoryWarmup(pending)'), 'exact-option history warmup helper must exist');
+  assert.ok(server.includes("getFiveMinuteEntryHistory(\n    pending.contract.symbol,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1"), 'option warmup must use the reserved Entry priority and the exact verified contract');
+  const evaluatorStart = server.indexOf('async function evaluateAutonomousCandidate(');
+  const evaluator = server.slice(evaluatorStart, evaluatorStart + 16000);
+  assert.ok(evaluator.includes('pending.optionHistoryWarmupPromise'), 'Entry evaluation must consume the pending option warmup promise');
+  assert.ok(evaluator.includes('getFiveMinuteEntryHistoryFreshness(warmedOptionHistory.candles,optionWarmupCheckedAt,1).ok'), 'option warmup freshness must be checked before reuse');
+  assert.ok(evaluator.includes("return getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"), 'stale or failed option warmup must use a bounded verified fallback');
+  assert.ok(evaluator.includes('getFiveMinuteEntryHistoryFreshness(optionHistory.candles,evaluationAt,1)'), 'final option history freshness must still be revalidated at evaluation time');
+});
+
 test('autonomous underlying Entry history is prewarmed after the exact option subscription is sent', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.ok(server.includes('function startAutonomousEntryUnderlyingHistoryWarmup(pending)'), 'underlying history warmup helper must exist');
   assert.ok(server.includes("getFiveMinuteEntryHistory(\n    pending.underlying,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2"), 'warmup must use the same coalesced, reserved Entry history request');
-  assert.ok(server.includes('if (subscriptionSent) startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);'), 'warmup must start only after the exact option subscription is sent');
+  assert.ok(server.includes('if (subscriptionSent) {\n      startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);\n      startAutonomousEntryOptionHistoryWarmup(pendingAtStart);\n    }'), 'both Entry history warmups must start only after the exact option subscription is sent');
   assert.ok(server.includes('getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2)'), 'Entry must still revalidate the completed underlying candle at evaluation time');
   assert.ok(server.includes('pending.underlyingHistoryWarmupPromise'), 'Entry evaluation must consume the pending warmup promise rather than enqueueing a duplicate underlying history request');
   assert.ok(server.includes('getFiveMinuteEntryHistoryFreshness(warmedHistory.candles,warmupCheckedAt,2).ok'), 'a prewarmed history may be reused only while its completed-candle freshness check passes');

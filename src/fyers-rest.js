@@ -1,4 +1,5 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
+import { validateSessionCandleWindow } from './candle-validation.js';
 import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
 import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
@@ -1116,7 +1117,7 @@ export function deriveFifteenMinuteCandlesFromFiveMinute(candles, now = Date.now
     });
   }
   aggregated.sort((a,b)=>a.time-b.time);
-  if (aggregated.length < required) return null;
+  if (aggregated.length < required || !validateSessionCandleWindow(aggregated,required,900,555,930)) return null;
   const last = aggregated.at(-1);
   const ageSeconds = Number(now)/1000 - (Number(last.time)+900);
   if (!Number.isFinite(ageSeconds) || ageSeconds < -3 || ageSeconds > 1800) return null;
@@ -1148,6 +1149,7 @@ export function getCachedResearchHistories(now = Date.now()) {
     const officialLast = Number(official?.candles?.at(-1)?.time);
     const officialAge = Number(now)/1000 - (officialLast + 900);
     const officialReady = Array.isArray(official?.candles) && official.candles.length >= 21 &&
+      validateSessionCandleWindow(official.candles,21,900,555,930) &&
       Number.isFinite(officialAge) && officialAge >= -3 && officialAge <= 1800;
     if (!officialReady) fifteenMinute.set(symbol, {symbol,sessionDate:entry.sessionDate,...derived});
   }

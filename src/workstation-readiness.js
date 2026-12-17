@@ -50,9 +50,9 @@ export function buildWorkstationReadiness({
         :screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'?'NO_MATCH_IN_TOP500'
         :screenerStatus,
       detail:screenerStatus==='FRESH'
-        ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks'
+        ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks; '+(Number(fno.topGainerScreenerMatchedCount)||0)+' F&O matches among '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock rows (max 500)'
         : screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'
-          ? 'No positive F&O symbols appeared in the returned all-stock screener rows'
+          ? 'No positive F&O symbols appeared in '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock screener rows; this is not proof across all 218 stocks'
           : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{

@@ -1443,7 +1443,7 @@ function startAutonomousEntryWorker() {
     const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate(),leaseMs:300_000});
     if (!queueConfig.configured || !queueConfig.store) throw new Error(queueConfig.reason||'Durable Autonomous Entry queue storage is unavailable');
     durableWorkerStartedAtMs=Date.now();
-    const workerCount=3;
+    const workerCount=1;
     const workerBaseId='upgrade-ai-pro:'+process.pid+':'+randomUUID();
     const workers=Array.from({length:workerCount},(_,workerSlot)=>createDurableAutonomousEntryWorker({
       store:queueConfig.store,

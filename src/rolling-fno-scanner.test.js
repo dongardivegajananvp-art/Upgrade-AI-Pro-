@@ -381,7 +381,7 @@ test('scanner restores cursor from durable slice results and only advances after
   const persist=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
   const fresh=server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))',persist);
   const advance=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',fresh);
-  const history=server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')",advance);
+  const history=server.indexOf('getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource)',advance);
   assert.ok(persist>=0&&fresh>persist&&advance>fresh&&history>advance);
   assert.match(server,/fnoStrategyScanConsumedSlotKeys\.delete\(cursorSlotKey\)/);
 });

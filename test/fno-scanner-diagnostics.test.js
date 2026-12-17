@@ -34,11 +34,19 @@ test('retry dispatch reuses an already-consumed cursor slot and does not advance
   const retryState=server.indexOf('const retryCandidate=retryPendingActive;');
   const attempt=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);',retryState);
   const cursor=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',attempt);
-  const history=server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')",cursor);
+  const history=server.indexOf('getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource)',cursor);
   assert.ok(retryState>=0&&attempt>retryState&&cursor>attempt&&history>cursor);
   assert.match(server,/fnoStrategyScanConsumedSlotKeys\.add\(cursorSlotKey\)/);
   assert.match(server,/fnoStrategyScanConsumedSlotKeys\.delete\(cursorSlotKey\)/);
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
+});
+
+
+test('official Top 5 scanner histories outrank chart refreshes while the remaining rotation stays background', () => {
+  assert.match(server,/const scannerHistoryPriority=freshTopGainers\.includes\(symbol\)\s*\? REST_PRIORITY\.TOP5_SCANNER : REST_PRIORITY\.SCANNER/);
+  assert.match(server,/const scannerHistorySource=freshTopGainers\.includes\(symbol\)\s*\? 'fno-top5-scanner-5m' : 'fno-scanner-5m'/);
+  assert.match(server,/getRestDispatchReadiness\(scannerHistoryPriority,'\/history',Date\.now\(\),scannerHistorySource\)/);
+  assert.match(server,/getFiveMinuteHistory\(symbol,Date\.now\(\),scannerHistoryPriority,scannerHistorySource\)/);
 });
 
 test('scanner passes cached verified 15-minute history into the ten-strategy detector', () => {

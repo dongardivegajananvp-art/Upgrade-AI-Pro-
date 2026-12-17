@@ -64,7 +64,7 @@ test('failed durable writes back off and pause new history dispatch until retry 
 test('scanner will not dispatch FYERS history unless the SCANNING attempt was durably saved', () => {
   const attempt = server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
   const guard = server.indexOf('if(!attemptPersisted)', attempt);
-  const history = server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')", attempt);
+  const history = server.indexOf('getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource)', attempt);
   assert.ok(attempt >= 0 && guard > attempt && history > guard);
   const guarded = server.slice(guard, history);
   assert.match(guarded, /fnoStrategyScanRetrySymbol=symbol/);

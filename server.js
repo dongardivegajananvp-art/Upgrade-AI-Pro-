@@ -494,9 +494,13 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Fresh FYERS underlying/futures tick is required; history request not queued';
       return;
     }
+    const scannerHistoryPriority=freshTopGainers.includes(symbol)
+      ? REST_PRIORITY.TOP5_SCANNER : REST_PRIORITY.SCANNER;
+    const scannerHistorySource=freshTopGainers.includes(symbol)
+      ? 'fno-top5-scanner-5m' : 'fno-scanner-5m';
     const dispatchGate=scannerCooldownFallback
       ? {ready:true,blockers:[],waitMs:0}
-      : getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/history',Date.now(),'fno-scanner-5m');
+      : getRestDispatchReadiness(scannerHistoryPriority,'/history',Date.now(),scannerHistorySource);
     if(!dispatchGate.ready) {
       fnoStrategyScanRetrySymbol=symbol;
       fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
@@ -506,7 +510,7 @@ function startFnoStrategyScanner() {
       if(shouldLogFnoScanDispatchWait(fnoStrategyScanDispatchWaitLoggedAt,dispatchWaitAt)){
         fnoStrategyScanDispatchWaitLoggedAt=dispatchWaitAt;
         console.info('[FYERS_SCANNER] REST dispatch wait:',JSON.stringify({
-          symbol,source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER,
+          symbol,source:scannerHistorySource,priority:scannerHistoryPriority,
           blockers:dispatchGate.blockers,waitMs:dispatchGate.waitMs,
           waitBreakdown:dispatchGate.waitBreakdown||null,
           at:new Date(dispatchWaitAt).toISOString()
@@ -565,7 +569,7 @@ function startFnoStrategyScanner() {
       }
       const history=scannerCooldownFallback
         ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
-        : await getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m');
+        : await getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource);
       if(isRotatingSliceSymbol) {
         fnoStrategyScanStats.sliceScannedCount++;
         if(Array.isArray(history.candles)&&history.candles.length>0) fnoStrategyScanStats.candleReceivedCount++;

@@ -61,7 +61,7 @@ test('scanner cursor advances only after durable attempt and fresh-tick checks, 
   const durableGuard = server.indexOf('if(!attemptPersisted)', attempt);
   const tickGuard = server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))', durableGuard);
   const cursor = server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;', tickGuard);
-  const history = server.indexOf("getFiveMinuteHistory(symbol,Date.now(),REST_PRIORITY.SCANNER,'fno-scanner-5m')", cursor);
+  const history = server.indexOf('getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource)', cursor);
   assert.ok(attempt >= 0 && durableGuard > attempt && tickGuard > durableGuard && cursor > tickGuard && history > cursor);
 });
 

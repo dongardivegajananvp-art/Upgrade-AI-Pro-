@@ -3,7 +3,7 @@ export const REST_RECOVERY_REQUIRED_ON_START = true;
 // five-minute window. Keep two internal slots of headroom below that observed edge.
 export const REST_FIVE_MINUTE_REQUEST_LIMIT = 4;
 
-export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, TOP_GAINERS:85, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
+export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, TOP_GAINERS:85, TOP5_SCANNER:82, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
 
 /**
  * Keep only the newest user-selected underlying chart request in the pending
@@ -424,6 +424,9 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Preserve it across one full five-minute governor window plus a one-minute
   // scheduling margin; this changes queue lifetime only, not the REST quota.
   if (sourceKey.startsWith('fno-top-gainers-screener')) return 360_000;
+  // Official Top 5 strategy scans must survive a full shared REST window,
+  // while the remaining 213-symbol rotation keeps the background deadline.
+  if (sourceKey.startsWith('fno-top5-scanner-5m')) return 360_000;
   if (sourceKey.startsWith('autonomous-entry-')) return 180_000;
   // Manual setup Entry history retains its existing bounded admission window.
   if (value >= REST_PRIORITY.ENTRY && sourceKey.startsWith('setup-')) return 180_000;

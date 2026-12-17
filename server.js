@@ -599,9 +599,17 @@ function startFnoStrategyScanner() {
         cacheFallback:Boolean(scannerCooldownFallback),strategyLedger:research.strategyLedger||[],
         websocketObservation:{status:websocketObservation?.status||'NO_OBSERVATIONS',completedCount:websocketObservation?.completedCandles?.length||0,contiguousCompletedCount:websocketObservation?.contiguousCompletedCount||0,volumeVerified:Boolean(websocketObservation?.volumeVerified),actionable:Boolean(websocketObservation?.actionable)}
       });
-      // Fetch 15m context only when verified 5m structure shows an EMA20
-      // pullback touch followed by a resume candle; do not warm every symbol.
-      if(needsFifteenMinuteTrendPullbackHistory(history.candles,scanTick.exchangeTime)) {
+      // The verified 5m cache can supply exact 15m OHLCV aggregates. Only
+      // request separate 15m history when Strategy 3 still lacks usable context,
+      // and wait until the first complete current-session 15m bucket exists.
+      const strategy3Evaluation=(research.strategyLedger||[]).find(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK');
+      const currentSessionFiveMinuteCount=history.candles.filter(candle=>
+        new Date((Number(candle.time)+19800)*1000).toISOString().slice(0,10)===getNseSessionDate()
+      ).length;
+      const strategy3ContextUnavailable=!strategy3Evaluation||
+        strategy3Evaluation.status==='BLOCKED'||strategy3Evaluation.status==='NOT_EVALUATED';
+      if(needsFifteenMinuteTrendPullbackHistory(history.candles,scanTick.exchangeTime) &&
+         strategy3ContextUnavailable && currentSessionFiveMinuteCount>=3) {
         const queued=fnoResearchWarmupQueue.enqueue(symbol);
         fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
         if(queued) {

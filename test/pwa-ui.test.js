@@ -51,7 +51,7 @@ test('top five gainer cards show price direction independently from tick freshne
   assert.match(app, /name\.className = 'mover-name'/);
   assert.match(app, /name\.dataset\.direction = direction/);
   assert.match(app, /change\.dataset\.direction = direction/);
-  assert.match(app, /freshness\.dataset\.state = view\.mode === 'LIVE' && item\.fresh \? 'fresh' : 'stale'/);
+  assert.match(app, /freshness\.dataset\.state = itemLiveFresh \? 'fresh' : 'stale'/);
   assert.match(css, /\.mover-card \.mover-freshness\[data-state="stale"\]/);
   assert.match(css, /\.mover-card \.mover-change\[data-direction="up"\]/);
   assert.match(css, /\.mover-card \.mover-change\[data-direction="down"\]/);
@@ -121,7 +121,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v56/);
 });
 
 test('vertical chart drag pans the price viewport and persists it without disabling live candle follow', () => {
@@ -314,7 +314,7 @@ test('same-day Paper Journal rows show risk and reward in rupees, not points', (
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v56/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
   assert.match(serviceWorker, /'\/entry-alerts\.js'/);
 });
@@ -411,7 +411,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v56/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -659,7 +659,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /Date.now\(\) \+ 15_000/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v56/);
 });
 
 
@@ -715,7 +715,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v56/);
 });
 
 
@@ -723,7 +723,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v56/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {
@@ -753,7 +753,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
   assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
   assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
   assert.doesNotMatch(bootstrap,/void loadSearch\(\);\s*void loadJournal/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v56/);
 });
 
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
@@ -797,7 +797,7 @@ test('standalone workstation bootstrap loads official stock search and reports j
   assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
   assert.ok(bootstrap.includes('AUTHENTICATION_REQUIRED'));
   assert.ok(access.includes("'/api/fno/search'"));
-  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v55'));
+  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v56'));
 });
 
 

@@ -49,7 +49,7 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
       matchedCount:Number(fno.topGainerScreenerMatchedCount)||screened.length,
       freshTickCount:Number(fno.topGainerScreenerFreshTickCount)||0};
   }
-  if(inSession && fno.topGainerScreenerStatus==='NO_POSITIVE_FNO_GAINERS') {
+  if(inSession && fno.topGainerScreenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS') {
     return {mode:'SCREENER_EMPTY',items:[],source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
       updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0};
   }

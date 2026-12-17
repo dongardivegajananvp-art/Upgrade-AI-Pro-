@@ -234,5 +234,5 @@ test('production durable Entry queue uses three independent consumers so a queue
   assert.match(server,/const workerCount=3/);
   assert.match(server,/Array\.from\(\{length:workerCount\}/);
   assert.match(server,/createDurableAutonomousEntryWorkerPool\(workers\)/);
-  assert.match(server,/workerId:workerBaseId\+':'+workerSlot/);
+  assert.match(server,/workerId:workerBaseId\+':'\+workerSlot/);
 });

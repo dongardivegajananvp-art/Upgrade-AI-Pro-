@@ -17,7 +17,7 @@ test('autonomous option-chain discovery uses the reserved official option-chain 
 test('autonomous underlying and option completed-candle verification use reserved Entry REST priority', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.ok(
-    server.includes("getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)"),
+    server.includes("return getFiveMinuteEntryHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)"),
     'underlying Entry candle verification must use the reserved ENTRY priority'
   );
   assert.ok(

@@ -1508,6 +1508,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }
     fnoTopGainersScreenerSnapshot=normalized;
     fnoTopGainersScreenerLastError=null;
+    fnoTopGainersScreenerNextRefreshAt=Date.now()+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
     fnoTopGainersScreenerPinsExpired=false;
     const pinResult=setFnoTopGainerPrioritySymbols(normalized.items.map(item=>item.symbol));
     console.info('[FNO_TOP_GAINERS] official Standard Screener refreshed:',JSON.stringify({

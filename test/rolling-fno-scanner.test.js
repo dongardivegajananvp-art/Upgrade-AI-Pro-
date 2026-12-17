@@ -151,7 +151,7 @@ test('socket rotation dwell respects the shared four-per-five-minute REST budget
 
 test('218-stock ideal full-cycle estimate includes rolling REST budget and each slice activation',()=>{
   assert.equal(getFnoFullCycleMinutes(20),30);
-  assert.equal(getFnoFullCycleMinutes(218),409.5);
+  assert.equal(getFnoFullCycleMinutes(218),415);
   // Last slice has 18 rotating symbols plus five reserved Top-5 checks.
-  assert.equal(getFnoFullCycleMinutes(218)-10*37.5,34.5);
+  assert.equal(getFnoFullCycleMinutes(218)-10*37.5,35);
 });

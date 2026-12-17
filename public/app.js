@@ -1718,7 +1718,7 @@ function renderChartViewportNow() {
   const xStep=plotW/visible.length, xAt=i=>left+xStep*(i+.5);
   // Make missing intraday intervals visible. We never interpolate or add candles;
   // the red marker is a chart-only warning, while Entry's 5m gate remains authoritative.
-  const intervalSeconds=chartInterval==='3m'?180:chartInterval==='5m'?300:chartInterval==='15m'?900:86400;
+  const intervalSeconds=chartInterval==='3m'?180:chartInterval==='5m'?300:chartInterval==='15m'?900:0;
   const chartGaps=getChartCandleGaps(visible,intervalSeconds);
   for(const gap of chartGaps){
     const leftIndex=visible.findIndex(row=>Number(row.time)===gap.leftTime);

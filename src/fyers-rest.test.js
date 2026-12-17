@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
 import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory, deriveFifteenMinuteCandlesFromFiveMinute } from './fyers-rest.js';
-import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
+import { getEntryCandleBoundaryRetryDelayMs, getEntryCandleRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
 test('cached chart history is a cache-only display path and safely misses without fetched candles', () => {
   assert.equal(getCachedChartHistory('NSE:SBIN-EQ'), null);
@@ -542,4 +542,26 @@ test('REST dispatch diagnostics clamp invalid and negative wait values to zero',
     entryFollowupReservationWaitMs: 0
   });
   assert.equal(result.waitMs, 250);
+});
+
+test('FYERS Top Gainers screener requests stay below scanner and Entry priorities',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const start=source.indexOf('export async function getFyersTopGainersScreener');
+  const end=source.indexOf('export function normalizeDailyCandles',start);
+  const block=source.slice(start,end);
+  assert.ok(start>=0&&end>start);
+  assert.equal((block.match(/REST_PRIORITY\.WARMUP/g)||[]).length,2);
+  assert.doesNotMatch(block,/REST_PRIORITY\.INTERACTIVE/);
+});
+
+test('stale Entry history that missed a candle while queued retries promptly with a fresh range',()=>{
+  const now=Date.UTC(2026,11,17,5,35,23);
+  const error='Latest completed FYERS Entry 5-minute candle is stale or out of sequence; last candle=2026-12-17T05:25:00.000Z; ageSeconds=623';
+  assert.equal(getEntryCandleRetryDelayMs(error,now),2_000);
+});
+
+test('Entry history still waits for the next boundary when the latest completed candle is current',()=>{
+  const now=Date.UTC(2026,11,17,5,32,0);
+  const error='Latest completed FYERS Entry 5-minute candle is stale or out of sequence; last candle=2026-12-17T05:25:00.000Z; ageSeconds=120';
+  assert.equal(getEntryCandleRetryDelayMs(error,now),190_000);
 });

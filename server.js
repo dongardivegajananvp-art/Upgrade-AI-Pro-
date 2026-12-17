@@ -53,7 +53,7 @@ import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durab
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
-import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
+import { getEntryCandleBoundaryRetryDelayMs, getEntryCandleRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
 import { normalizeFnoTopGainersScreenerResponse, isFnoTopGainersScreenerFresh, getFnoTopGainersScreenerRetryDecision, FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS } from './src/fno-top-gainers-screener.js';
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
@@ -1078,13 +1078,13 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   } catch (error) {
     const reason=String(error?.message||error);
     if (isStaleCompletedEntryCandleError(reason)) {
-      const retryAfterMs=getEntryCandleBoundaryRetryDelayMs(Date.now());
+      const retryAfterMs=getEntryCandleRetryDelayMs(reason,Date.now());
       console.warn('[AUTONOMOUS_ENTRY] waiting for next completed FYERS candle:',JSON.stringify({
         underlying:pending.underlying,contract:pending.contract.symbol,
         retryAfterMs,reason:reason.slice(0,180),orders:'DISABLED'
       }));
       return {retryable:true,retryAfterMs,status:'WAITING_FOR_FRESH_COMPLETED_CANDLE',
-        reason:'FYERS history has not published the latest completed 5-minute candle yet; retry aligned to the next candle boundary'};
+        reason:'FYERS Entry history is stale or crossed a candle boundary while queued; refresh with a new request before Entry'};
     }
     throw error;
   }
@@ -1328,9 +1328,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   // than one candle. A candle rollover is not itself a terminal failure:
   // evaluateAutonomousCandidate fetches fresh 5m history and reruns the same
   // strategy before any Entry can be retained.
-  if (now/1000-(currentCandleTime+300)>600) {
+  if (now/1000-(currentCandleTime+300)>1200) {
     releaseAutonomousCandidate(key);
-    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 10-minute freshness window' };
+    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 20-minute bounded acquisition window' };
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
   // Stock option-chain work is admitted on the stock's own fresh exchange tick.
@@ -1423,7 +1423,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       currentBucket===Number(pending.lastOptionBucket)) {
     return { retryable:true,retryAfterMs:1_000,status:'WAITING_FOR_OPTION_BREAKOUT',reason:'Fresh option tick has not crossed the verified completed-candle high plus one official tick' };
   }
-  const result = await evaluateAutonomousCandidate(pending,optionTick,now);
+  const evaluationAt = Date.now();
+  const result = await evaluateAutonomousCandidate(pending,optionTick,evaluationAt);
   if (result.status==='SETUP_CONFIRMED' || !result.retryable) releaseAutonomousCandidate(key);
   else result.feedPinned = true;
   return result;
@@ -1447,7 +1448,7 @@ function startAutonomousEntryWorker() {
         const sourceCandleTime=Number(row.sourceCandleTime);
         const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
         const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
-        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=10*60*1000;
+        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=20*60*1000;
         return scannerRevalidated||candidateExpired;
       },
       onCandidateNoLongerCurrent:row=>{

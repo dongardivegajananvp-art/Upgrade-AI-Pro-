@@ -204,3 +204,11 @@ test('F&O scanner reaches the exact guarded dispatch gate instead of early-retur
   assert.doesNotMatch(scanner,/restGate\.cooldownActive \|\| restGate\.recoveryProbeRequired/);
   assert.match(scanner,/getRestDispatchReadiness\(REST_PRIORITY\.SCANNER,'\/history',Date\.now\(\),'fno-scanner-5m'\)/);
 });
+
+test('durable Entry candidates allow bounded option-chain and paced-feed acquisition while revalidating before Entry',async()=>{
+  const server=await read('../server.js');
+  assert.match(server,/timestamp-sourceCandleTime\*1000>=20\*60\*1000/);
+  assert.match(server,/now\/1000-\(currentCandleTime\+300\)>1200/);
+  assert.match(server,/evaluateAutonomousCandidate\(pending,optionTick,evaluationAt\)/);
+  assert.match(server,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
+});

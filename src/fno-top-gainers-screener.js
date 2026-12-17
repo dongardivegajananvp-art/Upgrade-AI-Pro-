@@ -68,7 +68,7 @@ export function isFnoTopGainersScreenerFresh(snapshot, now = Date.now()) {
 
 export function getFnoTopGainersScreenerRetryDecision(error, rest = {}, now = Date.now()) {
   const message=String(error?.message||error||'');
-  const preDispatchHold=/held before upstream submission|REST recovery probe required|FIVE_MINUTE_WINDOW_BUDGET_WAIT|MIN_GAP_WAIT/.test(message);
+  const preDispatchHold=/held before upstream submission|queued request expired before upstream submission|stale work was discarded|REST recovery probe required|FIVE_MINUTE_WINDOW_BUDGET_WAIT|MIN_GAP_WAIT/.test(message);
   if(!preDispatchHold) return {preDispatchHold:false,retryDelayMs:10*60*1000};
   const retryAt=Date.parse(rest.recoveryProbeRetryAt||'');
   const recoveryWait=Number.isFinite(retryAt)?Math.max(0,retryAt-Number(now)):0;

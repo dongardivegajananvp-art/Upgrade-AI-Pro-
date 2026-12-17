@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildWorkstationReadiness } from './workstation-readiness.js';
+
+const now=Date.UTC(2026,11,17,4,30);
+const readyInput=()=>({
+  now,marketSessionOpen:true,
+  authStatus:{tokenStored:true},
+  market:{
+    socketStatus:'CONNECTED',
+    fnoTickCoverage:{fresh:20},
+    fno:{universeCount:218,topGainerScreenerStatus:'FRESH',topGainerScreenerFreshTickCount:5},
+    selectedUnderlying:{fresh:true},
+    selectedOption:{fresh:true,symbol:'NSE:ABC26DECC100CE'},
+    optionSubscription:{symbol:'NSE:ABC26DECC100CE'}
+  },
+  masterCurrent:true,
+  scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
+    lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0},
+  autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
+  rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
+  paperJournalStatus:'PAPER_JOURNAL_READY',
+  brokerOrderIntegration:false
+});
+
+test('workstation readiness is READY only when feed, master, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
+  const result=buildWorkstationReadiness(readyInput());
+  assert.equal(result.status,'READY');
+  assert.equal(result.readyForScanning,true);
+  assert.equal(result.tradeEvidenceStatus,'FRESH_UNDERLYING_AND_OPTION_TICKS');
+  assert.equal(result.checks.strategies.status,'READY');
+  assert.equal(result.checks.entry.status,'RUNNING');
+  assert.equal(result.brokerOrders,'DISABLED');
+  assert.deepEqual(result.blockers,[]);
+});
+
+test('missing daily FYERS authentication is surfaced as the only user action and blocks readiness',()=>{
+  const input=readyInput();
+  input.authStatus={tokenStored:false};
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.equal(result.userAction,'FYERS_DAILY_2FA_LOGIN_REQUIRED');
+  assert.ok(result.blockers.includes('FYERS_LOGIN_REQUIRED'));
+});
+
+test('partial Top 5 live ticks or incomplete ten-strategy evaluation cannot be reported READY',()=>{
+  const input=readyInput();
+  input.market.fno.topGainerScreenerFreshTickCount=3;
+  input.scanner.lastStrategyEvaluatedCount=7;
+  input.scanner.lastStrategyBlockedCount=3;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.ok(result.blockers.includes('TOP_GAINER_LIVE_TICKS_PENDING'));
+  assert.ok(result.blockers.includes('TEN_STRATEGY_SCAN_NOT_VERIFIED'));
+});
+
+test('no positive F&O gainers is a valid screened state and does not fabricate a Top 5',()=>{
+  const input=readyInput();
+  input.market.fno.topGainerScreenerStatus='NO_POSITIVE_FNO_GAINERS';
+  input.market.fno.topGainerScreenerFreshTickCount=0;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.topGainers.status,'NO_POSITIVE_GAINERS');
+  assert.equal(result.blockers.includes('TOP_GAINERS_NOT_FRESH'),false);
+});
+
+test('market closed and broker order routing are always reported distinctly',()=>{
+  const input=readyInput();
+  input.marketSessionOpen=false;
+  input.brokerOrderIntegration=true;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'MARKET_CLOSED');
+  assert.ok(result.blockers.includes('NSE_MARKET_CLOSED'));
+  assert.ok(result.blockers.includes('BROKER_ORDER_ROUTING_ENABLED'));
+});

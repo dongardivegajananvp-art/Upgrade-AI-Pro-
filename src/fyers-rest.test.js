@@ -594,3 +594,15 @@ test('Top Gainers screener logs guard reasons and schedules a bounded retry afte
   assert.match(server,/scheduleFnoTopGainersScreenerRefresh\(Date\.now\(\)\)/);
   assert.match(server,/fnoTopGainersScreenerRetryTimer\.unref\?\.\(\)/);
 });
+
+test('queued Entry history requests refresh their range at actual REST dispatch time',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  assert.match(source,/function scheduledFetch\(url, options, priority = 0, source = 'UNCLASSIFIED', urlFactory = null\)/);
+  assert.match(source,/if\(job\.urlFactory\) job\.url=job\.urlFactory\(\)/);
+  assert.match(source,/const paramsFactory=typeof params==='function'\?params:null/);
+  const start=source.indexOf('export async function getFiveMinuteEntryHistory');
+  const end=source.indexOf('export function normalizeFifteenMinuteCandles',start);
+  const entryHistory=source.slice(start,end);
+  assert.match(entryHistory,/getFiveMinuteEntryHistoryRange\(Date\.now\(\)\)/);
+  assert.match(entryHistory,/fyersGet\(DATA_BASE, '\/history', \(\) =>/);
+});

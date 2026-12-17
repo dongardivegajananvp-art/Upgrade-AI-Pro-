@@ -48,6 +48,9 @@ export function normalizeFnoTopGainersScreenerResponse(payload, officialSymbols 
     lastUpdateTime,
     ageMs:Math.max(0,Number(now)-lastUpdateTime),
     universeCount:allowed.size,
+    screenerRowsReceived:data.body.length,
+    screenerRowLimit:500,
+    rankingScope:'TOP_500_ALL_STOCKS_INTERSECTED_WITH_OFFICIAL_FNO_MASTER',
     matchedFnoCount:matched.length,
     items
   };

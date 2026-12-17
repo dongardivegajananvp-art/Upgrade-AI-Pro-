@@ -1583,7 +1583,8 @@ function getSessionMarketData() {
         screenerAgeSeconds:Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000)),
         actionable:false
       };
-    });
+    }).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent))
+      .map((item,index)=>({...item,rank:index+1}));
     market.fno.topGainerScreenerStatus=fnoTopGainersScreenerSnapshot.status;
     market.fno.topGainerScreenerSource=fnoTopGainersScreenerSnapshot.source;
     market.fno.topGainerScreenerUpdatedAt=fnoTopGainersScreenerSnapshot.lastUpdateTime;

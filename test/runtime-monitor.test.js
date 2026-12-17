@@ -189,3 +189,11 @@ test('event-driven durable worker uses lease renewals as its in-flight liveness 
   input.worker.lastLeaseRenewedAt='2026-11-30T04:59:20.000Z';
   assert.equal(buildRuntimeMonitorReport(input).alerts.some(a=>a.code==='ENTRY_WORKER_HEARTBEAT_STALE'),true);
 });
+
+test('runtime monitor reports the rolling Top Gainers fallback distinctly from an unavailable official screener',()=>{
+ const input=healthy();
+ input.market.fno.topGainerScreenerStatus='FALLBACK_ACTIVE';
+ const result=buildRuntimeMonitorReport(input);
+ assert.ok(result.alerts.some(a=>a.code==='FNO_TOP_GAINERS_ROLLING_FALLBACK_ACTIVE'));
+ assert.equal(result.alerts.some(a=>a.code==='FNO_TOP_GAINERS_SCREENER_NOT_READY'),false);
+});

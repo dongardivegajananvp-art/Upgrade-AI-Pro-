@@ -1482,7 +1482,14 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
   if(fnoTopGainersScreenerSessionDate!==sessionDate) {
     fnoTopGainersScreenerSessionDate=sessionDate;
     fnoTopGainersScreenerCallCount=0;
-    fnoTopGainersScreenerNextRefreshAt=0;
+    const lastSameSessionSnapshot=lastSessionFnoTopGainersSnapshot?.sessionDate===sessionDate
+      ?Number(lastSessionFnoTopGainersSnapshot?.savedAt):0;
+    // The durable same-session Top-5 checkpoint also acts as a restart-safe
+    // throttle so Render restarts cannot burn through FYERS Standard's 50/day
+    // screener allowance by immediately repeating the same read.
+    fnoTopGainersScreenerNextRefreshAt=Number.isFinite(lastSameSessionSnapshot)&&lastSameSessionSnapshot>0&&
+      now-lastSameSessionSnapshot<FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS
+      ?lastSameSessionSnapshot+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS:0;
   }
   if(!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
      fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||

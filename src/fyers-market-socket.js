@@ -155,10 +155,11 @@ function scheduleSubscriptionFlush(delay = 0) {
       selectedUnderlyingSymbol
     });
     // Preserve strict group order: exact underlying+option pairs for autonomous
-    // Entry first, then retained/chart feeds, and finally background F&O symbols.
+    // Entry first, official fresh Top Gainers second, then background F&O symbols.
+    // Top Gainers must not sit behind a full rotating-slice subscription backlog.
     const prioritizedSubscriptionQueue = prioritizeSubscriptionQueueByGroups(
       pendingSubscriptionSymbols,
-      [criticalSymbols]
+      [criticalSymbols,pinnedTopGainerSymbols]
     );
     // One serialized operation remains paced at 60 seconds; Entry pairs and
     // background F&O batches retain their existing provider-safe limits.

@@ -212,9 +212,11 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // exchange tick (or pin request before the first tick), not candidate creation, so a
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
-// Protect at most one rolling REST minute for the follow-up history request;
-// if the option feed is still pending, background scanning must resume on expiry.
-const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 60_000;
+// The exact option is subscribed in 90-second paced WebSocket batches.
+// Keep the Entry follow-up reservation through that batch plus one 60-second
+// REST dispatch margin, then release it as soon as both history requests enqueue.
+// This reserves priority only; the shared 4-per-5m quota and 60s minimum gap stay intact.
+const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 150_000;
 // Candidates waiting for one of the two setup pins are not yet subscribed.
 // Give them a bounded queue window separate from the four-minute live-pin idle timeout.
 const AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000;

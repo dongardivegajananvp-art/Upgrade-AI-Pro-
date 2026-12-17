@@ -64,15 +64,49 @@ test('official FYERS screener-ranked F&O Top 5 takes precedence over partial 20-
   assert.equal(view.items.every(item=>item.actionable===false),true);
 });
 
-test('verified screener empty result suppresses fallback rolling gainers instead of showing a misleading Top 5',()=>{
+test('verified screener empty result falls back to same-session rolling F&O observations with an explicit scope',()=>{
   const view=resolveTopGainersView({
     topGainerScreenerStatus:'NO_FNO_MATCHES_IN_RETURNED_ROWS',
     screenedTopGainers:[],
     maxObservationAgeSeconds:3600,
+    observedCount:28,
+    universeCount:218,
     observedTopGainers:snapshot.items.map(item=>({...item,ageSeconds:5}))
   },null,marketOpen);
-  assert.equal(view.mode,'SCREENER_EMPTY');
-  assert.deepEqual(view.items,[]);
+  assert.equal(view.mode,'ROLLING');
+  assert.equal(view.items.length,5);
+  assert.equal(view.source,'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS');
+  assert.equal(view.rankingScope,'SAME_SESSION_OBSERVED_FNO_SUBSET');
+  assert.equal(view.nonSimultaneous,true);
+  assert.equal(view.items.every(item=>item.actionable===false),true);
+});
+
+test('rolling fallback displays one to four valid same-session rows as partial instead of hiding them',()=>{
+  const rows=snapshot.items.slice(0,3).map(item=>({...item,ageSeconds:5,fresh:false}));
+  const view=resolveTopGainersView({
+    topGainerScreenerStatus:'ERROR',
+    maxObservationAgeSeconds:3600,
+    observedCount:9,
+    universeCount:218,
+    observedTopGainers:rows
+  },null,marketOpen);
+  assert.equal(view.mode,'ROLLING_PARTIAL');
+  assert.equal(view.items.length,3);
+  assert.equal(view.observedCount,9);
+  assert.equal(view.universeCount,218);
+  assert.equal(view.freshCount,0);
+  assert.equal(view.items.every(item=>item.actionable===false),true);
+});
+
+test('rolling fallback rejects observations from a previous NSE session',()=>{
+  const yesterday=snapshot.items.map(item=>({...item,exchangeTime:exchangeTime-86400,ageSeconds:1}));
+  const view=resolveTopGainersView({
+    topGainerScreenerStatus:'WAITING',
+    maxObservationAgeSeconds:3600,
+    observedTopGainers:yesterday
+  },null,marketOpen);
+  assert.notEqual(view.mode,'ROLLING');
+  assert.notEqual(view.mode,'ROLLING_PARTIAL');
 });
 
 test('durable snapshot rejects non-NSE and malformed rows without inventing replacements', () => {

@@ -69,6 +69,8 @@ let fnoTopGainersScreenerRefreshBusy = false;
 let fnoTopGainersScreenerNextRefreshAt = 0;
 let fnoTopGainersScreenerLastError = null;
 let fnoTopGainersScreenerCallCount = 0;
+let fnoTopGainersScreenerRetryTimer = null;
+let fnoTopGainersScreenerLastSkipReason = '';
 let fnoTopGainersScreenerPinsExpired = false;
 // FYERS Standard Screeners endpoint returned HTTP 404 in production; keep the verified rolling F&O feed as the supported alternative until the provider endpoint contract is confirmed.
 const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true;
@@ -1508,9 +1510,29 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
       now-lastSameSessionSnapshot<FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS
       ?lastSameSessionSnapshot+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS:0;
   }
-  if(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED||!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
-     fnoTopGainersScreenerDisabledSessionDate===sessionDate||fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||
-     fnoTopGainersScreenerCallCount>=42) return;
+  const skipReasons=[];
+  if(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED) skipReasons.push('OFFICIAL_SCREENER_DISABLED');
+  if(!isNseRegularSession(now)) skipReasons.push('OUTSIDE_NSE_SESSION');
+  if(!isFnoMasterCurrent()) skipReasons.push('FNO_MASTER_NOT_CURRENT');
+  if(!getAuthStatus().tokenStored) skipReasons.push('FYERS_AUTH_NOT_READY');
+  if(fnoTopGainersScreenerDisabledSessionDate===sessionDate) skipReasons.push('DISABLED_FOR_SESSION');
+  if(fnoTopGainersScreenerRefreshBusy) skipReasons.push('REFRESH_ALREADY_IN_FLIGHT');
+  if(fnoTopGainersScreenerRetryTimer) skipReasons.push('RETRY_TIMER_PENDING');
+  if(now<fnoTopGainersScreenerNextRefreshAt) skipReasons.push('REFRESH_INTERVAL_OR_RETRY_BACKOFF');
+  if(fnoTopGainersScreenerCallCount>=42) skipReasons.push('LOCAL_STANDARD_DAILY_CAP');
+  if(skipReasons.length) {
+    const reason=skipReasons.join(',');
+    if(reason!==fnoTopGainersScreenerLastSkipReason) {
+      fnoTopGainersScreenerLastSkipReason=reason;
+      console.info('[FNO_TOP_GAINERS] official screener refresh skipped:',JSON.stringify({
+        reason,sessionDate,now:new Date(now).toISOString(),
+        nextRefreshAt:fnoTopGainersScreenerNextRefreshAt?new Date(fnoTopGainersScreenerNextRefreshAt).toISOString():null,
+        localSessionCallCount:fnoTopGainersScreenerCallCount
+      }));
+    }
+    return;
+  }
+  fnoTopGainersScreenerLastSkipReason='';
   fnoTopGainersScreenerRefreshBusy=true;
   fnoTopGainersScreenerNextRefreshAt=now+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
   fnoTopGainersScreenerCallCount+=1;
@@ -1563,6 +1585,12 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
       retryDelayMs:retryDecision.retryDelayMs,
       localSessionCallCount:fnoTopGainersScreenerCallCount
     }));
+    if(fnoTopGainersScreenerRetryTimer) clearTimeout(fnoTopGainersScreenerRetryTimer);
+    fnoTopGainersScreenerRetryTimer=setTimeout(()=>{
+      fnoTopGainersScreenerRetryTimer=null;
+      scheduleFnoTopGainersScreenerRefresh(Date.now());
+    },Math.max(1_000,retryDecision.retryDelayMs));
+    fnoTopGainersScreenerRetryTimer.unref?.();
   }).finally(()=>{fnoTopGainersScreenerRefreshBusy=false;});
 }
 

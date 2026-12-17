@@ -58,3 +58,31 @@ test('a screener snapshot expires after the bounded refresh interval and never b
   assert.equal(isFnoTopGainersScreenerFresh(result,now+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS),true);
   assert.equal(isFnoTopGainersScreenerFresh(result,now+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS+3*60_000),false);
 });
+
+import { getFnoTopGainersScreenerRetryDecision } from './fno-top-gainers-screener.js';
+
+test('REST recovery-probe hold retries Top Gainers without consuming the screener call slot',()=>{
+  const now=Date.UTC(2026,11,17,5,28);
+  const decision=getFnoTopGainersScreenerRetryDecision(
+    new Error('FYERS REST recovery probe required; background request was held before upstream submission'),
+    {recoveryProbeRequired:true,recoveryProbeRetryAt:null,fiveMinuteWindowWaitMs:16_615},now
+  );
+  assert.equal(decision.preDispatchHold,true);
+  assert.equal(decision.retryDelayMs,16_615);
+});
+
+test('a future REST recovery retry deadline is respected but bounded',()=>{
+  const now=Date.UTC(2026,11,17,5,28);
+  const decision=getFnoTopGainersScreenerRetryDecision(
+    new Error('REST recovery probe required'),
+    {recoveryProbeRetryAt:new Date(now+90_000).toISOString(),fiveMinuteWindowWaitMs:10_000},now
+  );
+  assert.equal(decision.preDispatchHold,true);
+  assert.equal(decision.retryDelayMs,60_000);
+});
+
+test('an upstream screener failure keeps the normal ten-minute retry interval',()=>{
+  const decision=getFnoTopGainersScreenerRetryDecision(new Error('FYERS screener HTTP 503'),{},Date.now());
+  assert.equal(decision.preDispatchHold,false);
+  assert.equal(decision.retryDelayMs,600_000);
+});

@@ -65,3 +65,16 @@ export function isFnoTopGainersScreenerFresh(snapshot, now = Date.now()) {
     Number(now)-lastUpdateTime<=FNO_TOP_GAINERS_SCREENER_MAX_AGE_MS &&
     Array.isArray(snapshot.items);
 }
+
+export function getFnoTopGainersScreenerRetryDecision(error, rest = {}, now = Date.now()) {
+  const message=String(error?.message||error||'');
+  const preDispatchHold=/held before upstream submission|REST recovery probe required|FIVE_MINUTE_WINDOW_BUDGET_WAIT|MIN_GAP_WAIT/.test(message);
+  if(!preDispatchHold) return {preDispatchHold:false,retryDelayMs:10*60*1000};
+  const retryAt=Date.parse(rest.recoveryProbeRetryAt||'');
+  const recoveryWait=Number.isFinite(retryAt)?Math.max(0,retryAt-Number(now)):0;
+  const fiveMinuteWait=Math.max(0,Number(rest.fiveMinuteWindowWaitMs)||0);
+  return {
+    preDispatchHold:true,
+    retryDelayMs:Math.max(15_000,Math.min(60_000,Math.max(recoveryWait,fiveMinuteWait)))
+  };
+}

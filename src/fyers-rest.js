@@ -901,7 +901,7 @@ let fnoTopGainersScreenerConfigPromise = null;
 export async function getFyersTopGainersScreener(source = 'fno-top-gainers-screener') {
   if (!fnoTopGainersScreenerConfigPromise) {
     fnoTopGainersScreenerConfigPromise = runHistoryRequestOnce('screeners-config', async () => {
-      const config = await fyersGet(API_BASE, '/screeners/config', {}, REST_PRIORITY.WARMUP, source);
+      const config = await fyersGet(API_BASE, '/screeners/config', {}, REST_PRIORITY.TOP_GAINERS, source);
       const screeners = config?.data?.screeners_standard;
       const topGainers = Array.isArray(screeners) ? screeners.find(row => row?.id === 'top_gainers') : null;
       const supported=Array.isArray(topGainers?.supported_params)?topGainers.supported_params:[];
@@ -931,7 +931,7 @@ export async function getFyersTopGainersScreener(source = 'fno-top-gainers-scree
       order_by:'t0_per_change',
       order:'desc',
       timeframe:'t0'
-    }, REST_PRIORITY.WARMUP, source)
+    }, REST_PRIORITY.TOP_GAINERS, source)
   );
 }
 export function normalizeDailyCandles(rows, now = Date.now()) {

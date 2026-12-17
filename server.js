@@ -1589,6 +1589,8 @@ function getSessionMarketData() {
     market.fno.topGainerScreenerUpdatedAt=fnoTopGainersScreenerSnapshot.lastUpdateTime;
     market.fno.topGainerScreenerAgeSeconds=Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000));
     market.fno.topGainerScreenerMatchedCount=fnoTopGainersScreenerSnapshot.matchedFnoCount;
+    market.fno.topGainerScreenerRowsReceived=fnoTopGainersScreenerSnapshot.screenerRowsReceived;
+    market.fno.topGainerScreenerRankingScope=fnoTopGainersScreenerSnapshot.rankingScope;
     market.fno.topGainerScreenerFreshTickCount=market.fno.screenedTopGainers.filter(item=>item.fresh).length;
     market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
   } else {
@@ -1604,6 +1606,8 @@ function getSessionMarketData() {
     market.fno.topGainerScreenerAgeSeconds=fnoTopGainersScreenerSnapshot
       ?Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000)):null;
     market.fno.topGainerScreenerMatchedCount=fnoTopGainersScreenerSnapshot?.matchedFnoCount||0;
+    market.fno.topGainerScreenerRowsReceived=fnoTopGainersScreenerSnapshot?.screenerRowsReceived||0;
+    market.fno.topGainerScreenerRankingScope=fnoTopGainersScreenerSnapshot?.rankingScope||null;
     market.fno.topGainerScreenerFreshTickCount=0;
     market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
     market.fno.topGainerScreenerError=fnoTopGainersScreenerLastError;

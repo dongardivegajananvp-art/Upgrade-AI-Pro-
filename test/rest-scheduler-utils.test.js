@@ -559,3 +559,10 @@ test('an early queue wake never bypasses the remaining global REST minimum gap',
   assert.ok(Date.now()>=nextRequestAt,
     'a new queued job may change priority but cannot dispatch before the global pacing deadline');
 });
+
+test('official Top Gainers priority stays below Entry and option chain but above chart and scanner',()=>{
+  assert.equal(REST_PRIORITY.TOP_GAINERS,85);
+  assert.ok(REST_PRIORITY.TOP_GAINERS<REST_PRIORITY.OPTION_CHAIN);
+  assert.ok(REST_PRIORITY.TOP_GAINERS>REST_PRIORITY.CHART);
+  assert.ok(REST_PRIORITY.TOP_GAINERS>REST_PRIORITY.SCANNER);
+});

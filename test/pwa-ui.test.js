@@ -28,6 +28,20 @@ test('multi-timeframe research stays hidden while the ten-strategy scanner expos
   assert.match(app, /document\.hidden/);
 });
 
+test('workstation readiness panel and official screener Top 5 status are visible without manual daily component checks',()=>{
+  assert.match(html,/class="panel workstation-readiness"/);
+  assert.match(html,/id="readiness-checks"/);
+  assert.match(app,/function renderWorkstationReadiness\(readiness\)/);
+  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\)/);
+  assert.match(app,/FYERS daily 2FA login is required by the broker/);
+  assert.match(app,/view\.mode === 'SCREENER'/);
+  assert.match(app,/LIVE TICKS/);
+  assert.match(server,/workstationReadiness:buildWorkstationReadiness/);
+  assert.match(server,/getFyersTopGainersScreener/);
+  assert.match(marketSocket,/setFnoTopGainerPrioritySymbols/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v56/);
+});
+
 test('top five gainer cards show price direction independently from tick freshness', () => {
   for (const state of ['up', 'down', 'flat', 'stale']) {
     assert.ok(css.includes('.mover-card[data-state="' + state + '"]') || css.includes('.mover-card .mover-change[data-direction="' + state + '"]'));
@@ -54,7 +68,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v56/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -72,7 +86,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v56/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 

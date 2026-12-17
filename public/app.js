@@ -1125,7 +1125,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   const status = document.querySelector('#movers-status');
   if (view.mode === 'SCREENER') {
     const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
-    status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
+    status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' FROM '+view.matchedCount+' MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
   } else if (view.mode === 'SCREENER_EMPTY') {
     status.textContent='FYERS SCREENER VERIFIED · NO POSITIVE F&O GAINERS · NO PRIORITY SYMBOLS';
   } else if (view.mode === 'ROLLING') {

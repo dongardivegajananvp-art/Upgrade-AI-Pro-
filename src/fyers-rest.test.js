@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
-import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory } from './fyers-rest.js';
+import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory, deriveFifteenMinuteCandlesFromFiveMinute } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
 
 test('cached chart history is a cache-only display path and safely misses without fetched candles', () => {
@@ -39,6 +39,46 @@ test('history normalization returns only valid completed NSE-session candles', (
   const candles = normalizeFiveMinuteCandles(rows, now);
   assert.deepEqual(candles.map(c => c.time), [first, first + 300]);
   assert.ok(candles.every(c => c.completed && c.source === 'FYERS_HISTORY'));
+});
+
+test('verified 5m history derives exact completed 15m OHLCV groups without a second history request',()=>{
+  const first=Date.UTC(2027,0,4,3,45)/1000; // 09:15 IST
+  const fiveMinute=[];
+  for(let i=0;i<75;i++){
+    const time=first+i*300,open=100+i,close=open+1;
+    fiveMinute.push({time,open,high:close+2,low:open-1,close,volume:100+i,
+      completed:true,source:'FYERS_HISTORY'});
+  }
+  const now=(first+75*300+600)*1000;
+  const derived=deriveFifteenMinuteCandlesFromFiveMinute(fiveMinute,now,21);
+  assert.ok(derived);
+  assert.equal(derived.source,'FYERS_DERIVED_15M_FROM_VERIFIED_5M');
+  assert.equal(derived.count,25);
+  assert.equal(derived.candles[0].time,first);
+  assert.equal(derived.candles[0].open,100);
+  assert.equal(derived.candles[0].close,103);
+  assert.equal(derived.candles[0].high,105);
+  assert.equal(derived.candles[0].low,99);
+  assert.equal(derived.candles[0].volume,303);
+  assert.equal(derived.candles[0].volumeVerified,true);
+  assert.deepEqual(derived.candles[0].sourceCandleTimes,[first,first+300,first+600]);
+});
+
+test('15m aggregation fails closed on an incomplete 5m group, unverified source, or stale context',()=>{
+  const first=Date.UTC(2027,0,4,3,45)/1000;
+  const rows=[];
+  for(let i=0;i<75;i++)rows.push({time:first+i*300,open:100,high:102,low:99,close:101,volume:10,completed:true,source:'FYERS_HISTORY'});
+  const now=(first+75*300+600)*1000;
+  const withGap=rows.filter(row=>row.time!==first+300);
+  const gapResult=deriveFifteenMinuteCandlesFromFiveMinute(withGap,now,21);
+  assert.ok(gapResult);
+  assert.equal(gapResult.candles.some(row=>row.time===first),false);
+  const recentGap=rows.filter(row=>row.time!==first+61*300);
+  assert.equal(deriveFifteenMinuteCandlesFromFiveMinute(recentGap,now,21),null);
+  const unverified=rows.map(row=>({...row}));
+  unverified[0]={...unverified[0],source:'FYERS_WS_OBSERVED_TICKS'};
+  assert.equal(deriveFifteenMinuteCandlesFromFiveMinute(unverified,now,21),null);
+  assert.equal(deriveFifteenMinuteCandlesFromFiveMinute(rows,now+2_000_000,21),null);
 });
 
 test('3-minute FYERS chart normalization keeps only aligned completed NSE candles',()=>{

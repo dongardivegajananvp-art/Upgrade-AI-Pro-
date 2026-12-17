@@ -48,6 +48,16 @@ test('open paper trade without verified lot size remains unpriced even with a fr
  assert.equal(summary.complete,false);
 });
 
+test('closed trade without verified quantity is not counted as zero realized P&L',()=>{
+  const closed={...openTrade('missing-lot-closed'),status:'TARGET_HIT',quantity:null,pnlPoints:20};
+  const summary=calculatePaperJournalSessionSummary([closed],[],sessionDate);
+  assert.equal(summary.closedTrades,1);
+  assert.equal(summary.realizedPnl,0);
+  assert.equal(summary.totalKnownPnl,0);
+  assert.equal(summary.unpricedClosedCount,1);
+  assert.equal(summary.complete,false);
+});
+
 test('only trades entered in the requested NSE session contribute to summary',()=>{
   const today=openTrade('today');
   const yesterday=openTrade('yesterday','2026-12-13T04:00:00.000Z');

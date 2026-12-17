@@ -54,7 +54,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -72,7 +72,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 
@@ -107,7 +107,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
 });
 
 test('vertical chart drag pans the price viewport and persists it without disabling live candle follow', () => {
@@ -291,13 +291,16 @@ test('same-day Paper Journal rows show risk and reward in rupees, not points', (
   const journalEnd=app.indexOf('function showNumber',journalStart);
   const renderer=app.slice(journalStart,journalEnd);
   assert.ok(journalStart>=0&&journalEnd>journalStart);
-  assert.match(renderer,/RISK ₹'\+showNumber\(money\.riskAmount,2\)/);
-  assert.match(renderer,/REWARD ₹'\+showNumber\(money\.rewardAmount,2\)/);
-  assert.match(renderer,/RR 1:'\+showNumber\(money\.rr,2\)/);
+  assert.match(renderer,/RISK ₹'\+showOptionalNumber\(money\.riskAmount,2\)/);
+  assert.match(renderer,/REWARD ₹'\+showOptionalNumber\(money\.rewardAmount,2\)/);
+  assert.match(renderer,/formatPaperRiskReward\(money\)/);
+  assert.match(renderer,/money\.quantity!==null/);
+  assert.match(renderer,/money\.pnlAmount===null/);
+  assert.match(renderer,/unpricedClosedCount/);
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
   assert.match(serviceWorker, /'\/entry-alerts\.js'/);
 });
@@ -394,7 +397,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -642,7 +645,7 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /Date.now\(\) \+ 15_000/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v55/);
 });
 
 
@@ -698,7 +701,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
 });
 
 
@@ -706,7 +709,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {
@@ -736,7 +739,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
   assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
   assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
   assert.doesNotMatch(bootstrap,/void loadSearch\(\);\s*void loadJournal/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v54/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v55/);
 });
 
 test('workstation keeps paper journal visible and offers stock list plus fresh-tick chart fallback', async () => {
@@ -780,7 +783,7 @@ test('standalone workstation bootstrap loads official stock search and reports j
   assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
   assert.ok(bootstrap.includes('AUTHENTICATION_REQUIRED'));
   assert.ok(access.includes("'/api/fno/search'"));
-  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v54'));
+  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v55'));
 });
 
 
@@ -858,7 +861,7 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(html,/id="option-setup-levels"/);
   assert.match(app,/function renderOptionSetupLevels\(\)/);
   assert.match(app,/FIXED TRADE LEVELS · SAME VALUES AS CHART/);
-  assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*RR 1:/);
+  assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*formatPaperRiskReward\(money\)/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\);[\s\S]*?renderChartViewport\(true\);[\s\S]*?fetch\('\/api\/evaluate-setup'/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(true\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
   assert.match(app,/const matchingUnderlying=activeSetups\.filter\(row=>row\?\.status==='ACTIVE'&&row\.underlying===selectedSymbol\)/);

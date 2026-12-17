@@ -35,19 +35,21 @@ test('autonomous underlying and option completed-candle verification use reserve
 });
 
 
-test('autonomous Entry enqueues underlying and exact-option histories before awaiting either response', async () => {
+test('autonomous Entry reuses prewarmed underlying history while awaiting exact-option history', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  const evaluatorStart = server.indexOf('async function evaluateAutonomousCandidate(');
+  const evaluator = server.slice(evaluatorStart, evaluatorStart + 16000);
   assert.ok(
-    server.includes("underlyingHistoryPromise = getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)"),
-    'underlying Entry history must be queued first at reserved Entry priority'
+    evaluator.includes('underlyingHistoryPromise = (async()=>') && evaluator.includes('pending.underlyingHistoryWarmupPromise'),
+    'underlying Entry history must reuse the pending prewarm promise'
   );
   assert.ok(
-    server.includes("optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
-    'exact-option Entry history must be queued in the same turn'
+    evaluator.includes("optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
+    'exact-option Entry history must still be queued at reserved Entry priority'
   );
   assert.ok(
-    server.includes('[underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise])'),
-    'both queued Entry histories must be awaited together so background work cannot take the inter-request gap'
+    evaluator.includes('[underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise])'),
+    'prewarmed underlying and exact-option histories must both be awaited before evaluation'
   );
 });
 

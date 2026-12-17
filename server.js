@@ -67,6 +67,7 @@ let fnoTopGainersScreenerRefreshBusy = false;
 let fnoTopGainersScreenerNextRefreshAt = 0;
 let fnoTopGainersScreenerLastError = null;
 let fnoTopGainersScreenerCallCount = 0;
+let fnoTopGainersScreenerPinsExpired = false;
 let fnoTopGainersScreenerSessionDate = '';
 const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.store
   ? fnoTopGainersStoreConfiguration.store.load().then(snapshot => {
@@ -1493,6 +1494,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }
     fnoTopGainersScreenerSnapshot=normalized;
     fnoTopGainersScreenerLastError=null;
+    fnoTopGainersScreenerPinsExpired=false;
     const pinResult=setFnoTopGainerPrioritySymbols(normalized.items.map(item=>item.symbol));
     console.info('[FNO_TOP_GAINERS] official Standard Screener refreshed:',JSON.stringify({
       source:normalized.source,status:normalized.status,sessionDate,
@@ -1548,8 +1550,51 @@ function persistVerifiedFnoTopGainers(market, now = Date.now()) {
 }
 
 function getSessionMarketData() {
-  const market = getMarketData();
-  persistVerifiedFnoTopGainers(market);
+  const now=Date.now();
+  scheduleFnoTopGainersScreenerRefresh(now);
+  const market = getMarketData(now);
+  const screenerFresh=isFnoTopGainersScreenerFresh(fnoTopGainersScreenerSnapshot,now);
+  if(screenerFresh) {
+    market.fno.screenedTopGainers=fnoTopGainersScreenerSnapshot.items.map(item=>{
+      const tick=getMarketTick(item.symbol,now);
+      const fresh=Boolean(tick?.fresh&&Number.isFinite(Number(tick.changePercent)));
+      return {
+        ...item,
+        price:fresh?Number(tick.price):item.price,
+        changePercent:fresh?Number(tick.changePercent):item.changePercent,
+        fresh,
+        exchangeTime:fresh?Number(tick.exchangeTime):null,
+        ageSeconds:fresh?Math.max(0,Math.floor((now-Number(tick.receivedAt))/1000))
+          :Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000)),
+        screenerAgeSeconds:Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000)),
+        actionable:false
+      };
+    });
+    market.fno.topGainerScreenerStatus=fnoTopGainersScreenerSnapshot.status;
+    market.fno.topGainerScreenerSource=fnoTopGainersScreenerSnapshot.source;
+    market.fno.topGainerScreenerUpdatedAt=fnoTopGainersScreenerSnapshot.lastUpdateTime;
+    market.fno.topGainerScreenerAgeSeconds=Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000));
+    market.fno.topGainerScreenerMatchedCount=fnoTopGainersScreenerSnapshot.matchedFnoCount;
+    market.fno.topGainerScreenerFreshTickCount=market.fno.screenedTopGainers.filter(item=>item.fresh).length;
+    market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
+  } else {
+    if(fnoTopGainersScreenerSnapshot&&!fnoTopGainersScreenerPinsExpired) {
+      setFnoTopGainerPrioritySymbols(null);
+      fnoTopGainersScreenerPinsExpired=true;
+    }
+    market.fno.screenedTopGainers=[];
+    market.fno.topGainerScreenerStatus=fnoTopGainersScreenerLastError?'ERROR'
+      :fnoTopGainersScreenerSnapshot?'STALE':'WAITING';
+    market.fno.topGainerScreenerSource=fnoTopGainersScreenerSnapshot?.source||null;
+    market.fno.topGainerScreenerUpdatedAt=fnoTopGainersScreenerSnapshot?.lastUpdateTime||null;
+    market.fno.topGainerScreenerAgeSeconds=fnoTopGainersScreenerSnapshot
+      ?Math.max(0,Math.floor((now-fnoTopGainersScreenerSnapshot.lastUpdateTime)/1000)):null;
+    market.fno.topGainerScreenerMatchedCount=fnoTopGainersScreenerSnapshot?.matchedFnoCount||0;
+    market.fno.topGainerScreenerFreshTickCount=0;
+    market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
+    market.fno.topGainerScreenerError=fnoTopGainersScreenerLastError;
+  }
+  persistVerifiedFnoTopGainers(market,now);
   if (!isFnoMasterCurrent()) {
     market.fno = {
       ...market.fno,

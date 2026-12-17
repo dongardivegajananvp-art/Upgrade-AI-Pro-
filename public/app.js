@@ -244,6 +244,48 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
+function renderWorkstationReadiness(readiness) {
+  const summary=document.querySelector('#readiness-summary');
+  const container=document.querySelector('#readiness-checks');
+  const action=document.querySelector('#readiness-action');
+  if(!summary||!container||!action)return;
+  if(!readiness||typeof readiness!=='object') {
+    summary.textContent='READINESS DATA UNAVAILABLE · NO TRADE';
+    summary.dataset.state='degraded';
+    action.textContent='The server readiness snapshot is unavailable. Do not treat the workstation as ready.';
+    return;
+  }
+  const state=String(readiness.status||'DEGRADED').toLowerCase();
+  summary.textContent=String(readiness.status||'DEGRADED').replaceAll('_',' ')+' · '+(readiness.readyForScanning?'SCANNING READY':'NOT READY FOR SCANNING');
+  summary.dataset.state=state;
+  const rows=[
+    ['FYERS',readiness.checks?.fyers],
+    ['F&O MASTER',readiness.checks?.fnoMaster],
+    ['TOP GAINERS',readiness.checks?.topGainers],
+    ['10 STRATEGIES',readiness.checks?.strategies],
+    ['ENTRY ENGINE',readiness.checks?.entry],
+    ['REST SAFETY',readiness.checks?.rest],
+    ['PAPER ONLY',readiness.checks?.paper]
+  ];
+  container.replaceChildren();
+  for(const [label,check] of rows) {
+    const item=document.createElement('div');
+    item.className='readiness-item';
+    const status=String(check?.status||'UNKNOWN');
+    const stateKey=status.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+    item.dataset.state=stateKey;
+    const heading=document.createElement('strong');heading.textContent=label;
+    const value=document.createElement('span');value.textContent=status.replaceAll('_',' ');
+    const detail=document.createElement('small');detail.textContent=String(check?.detail||'Status not reported');
+    item.append(heading,value,detail);container.append(item);
+  }
+  if(readiness.userAction==='FYERS_DAILY_2FA_LOGIN_REQUIRED') {
+    action.textContent='ACTION REQUIRED · FYERS daily 2FA login is required by the broker. Tap CONNECT FYERS; the app will then resume its own feed, scanner and Entry checks.';
+  } else {
+    action.textContent='TRADE EVIDENCE · '+String(readiness.tradeEvidenceStatus||'WAITING')+' · PAPER ONLY · REAL BROKER ORDERS DISABLED';
+  }
+}
+
 function tickStatusText(md, sessionOpen = isNseRegularSession(Date.now())) {
   if (!sessionOpen) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;
@@ -776,6 +818,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    renderWorkstationReadiness(s.workstationReadiness);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

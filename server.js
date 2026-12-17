@@ -1395,10 +1395,14 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     if (pin.status!=='SETUP_EVALUATION_SYMBOLS_PINNED') {
       return { retryable:true,retryAfterMs:10_000,status:'OPTION_FEED_PIN_PENDING',reason:pin.reason||'Independent option feed pin is not available yet' };
     }
+    // Option-chain REST work above may have waited in the shared queue.
+    // Start the socket-pin idle clock and REST follow-up reservation at the
+    // actual pin time, not the candidate-processing start time.
+    const pinRequestedAtMs=Date.now();
     pending.pinActive=true;
-    pending.pinRequestedAtMs=now;
+    pending.pinRequestedAtMs=pinRequestedAtMs;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
-    const reservation = reserveAutonomousEntryFollowupSlot(key,now,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
+    const reservation = reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));

@@ -584,3 +584,13 @@ test('official Top Gainers screener is enabled with rolling fallback retained',a
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|fnoTopGainersScreenerDisabledSessionDate/);
   assert.match(server,/market\.fno\.topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });
+
+test('Top Gainers screener logs guard reasons and schedules a bounded retry after REST pre-dispatch holds',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/let fnoTopGainersScreenerRetryTimer = null/);
+  assert.match(server,/const skipReasons=\[\]/);
+  assert.match(server,/official screener refresh skipped:/);
+  assert.match(server,/fnoTopGainersScreenerRetryTimer=setTimeout\(/);
+  assert.match(server,/scheduleFnoTopGainersScreenerRefresh\(Date\.now\(\)\)/);
+  assert.match(server,/fnoTopGainersScreenerRetryTimer\.unref\?\.\(\)/);
+});

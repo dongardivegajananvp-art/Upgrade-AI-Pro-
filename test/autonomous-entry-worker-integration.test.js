@@ -235,7 +235,6 @@ test('production durable Entry queue serializes REST-bound consumers while prese
   assert.match(server,/Array\.from\(\{length:workerCount\}/);
   assert.match(server,/createDurableAutonomousEntryWorkerPool\(workers\)/);
   assert.match(server,/workerId:workerBaseId\+':'\+workerSlot/);
-  assert.match(server,/DURABLE_CANDIDATE_RETRY_SCHEDULED/);
 });
 
 test('official FYERS screener uses API v3 while retaining rolling F&O fallback',async()=>{

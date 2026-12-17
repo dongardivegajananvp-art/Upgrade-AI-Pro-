@@ -207,8 +207,24 @@ test('F&O scanner reaches the exact guarded dispatch gate instead of early-retur
 
 test('durable Entry candidates allow bounded option-chain and paced-feed acquisition while revalidating before Entry',async()=>{
   const server=await read('../server.js');
-  assert.match(server,/timestamp-sourceCandleTime\*1000>=20\*60\*1000/);
-  assert.match(server,/now\/1000-\(currentCandleTime\+300\)>1200/);
+  assert.match(server,/timestamp-sourceCandleTime\*1000>=30\*60\*1000/);
+  assert.match(server,/now\/1000-\(currentCandleTime\+300\)>1800/);
   assert.match(server,/evaluateAutonomousCandidate\(pending,optionTick,evaluationAt\)/);
   assert.match(server,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
+});
+
+test('durable candidate after restart queues its underlying for priority scanner rediscovery',async()=>{
+  const server=await read('../server.js');
+  const start=server.indexOf('isCandidateRediscoveryReady:');
+  const end=server.indexOf('onCandidateNoLongerCurrent:',start);
+  const callback=server.slice(start,end);
+  assert.match(callback,/if\(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol\)/);
+  assert.match(callback,/fnoStrategyScanRetrySymbol=underlying/);
+  assert.match(callback,/fnoStrategyScanRetryAt=0/);
+});
+test('FYERS screener HTTP 404 disables repeat calls for the current NSE session and activates rolling fallback',async()=>{
+  const server=await read('../server.js');
+  assert.match(server,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
+  assert.match(server,/fnoTopGainersScreenerDisabledSessionDate===sessionDate\|\|fnoTopGainersScreenerRefreshBusy/);
+  assert.match(server,/topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });

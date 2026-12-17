@@ -48,12 +48,14 @@ export function buildWorkstationReadiness({
     topGainers:{
       status:screenerStatus==='FRESH'?(screenerExpected>0&&screenerTicks===screenerExpected?'READY':'WAITING_FOR_LIVE_TICKS')
         :screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'?'NO_MATCH_IN_TOP500'
-        :screenerStatus,
+        :screenerStatus==='FALLBACK_ACTIVE'?'ROLLING_FALLBACK_PARTIAL':screenerStatus,
       detail:screenerStatus==='FRESH'
         ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks; '+(Number(fno.topGainerScreenerMatchedCount)||0)+' F&O matches among '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock rows (max 500)'
         : screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'
           ? 'No positive F&O symbols appeared in '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock screener rows; this is not proof across all 218 stocks'
-          : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
+          : screenerStatus==='FALLBACK_ACTIVE'
+            ? (Array.isArray(fno.observedTopGainers)?fno.observedTopGainers.length:0)+' rolling same-session F&O rows; observed '+(Number(fno.observedCount)||0)+'/218; partial and non-simultaneous because FYERS screener endpoint returned HTTP 404'
+            : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{
       status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'

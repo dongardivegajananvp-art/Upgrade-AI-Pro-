@@ -893,11 +893,17 @@ export async function getFyersTopGainersScreener(source = 'fno-top-gainers-scree
       const config = await fyersGet(DATA_BASE, '/screeners/config', {}, REST_PRIORITY.INTERACTIVE, source);
       const screeners = config?.data?.screeners_standard;
       const topGainers = Array.isArray(screeners) ? screeners.find(row => row?.id === 'top_gainers') : null;
-      if (!topGainers || !Array.isArray(topGainers.supported_params) ||
-          !topGainers.supported_params.includes('universe') ||
-          !topGainers.supported_params.includes('fields') ||
-          !topGainers.supported_params.includes('order_by')) {
-        throw new Error('FYERS Standard Screeners configuration does not verify the Top Gainers equity screener');
+      const supported=Array.isArray(topGainers?.supported_params)?topGainers.supported_params:[];
+      const universeIds=Array.isArray(config?.data?.universes)?config.data.universes.map(row=>String(row?.id||'')):[];
+      const equityUniverses=Array.isArray(config?.data?.universe_groups?.equity)?config.data.universe_groups.equity.map(row=>String(row?.id||row)):[];
+      const equityColumns=Array.isArray(config?.data?.column_groups?.equity)?config.data.column_groups.equity.map(row=>String(row?.id||row)):[];
+      const requiredFields=['t0_close_ltp','t0_per_change','t0_volume'];
+      if (!topGainers || topGainers.universe_group!=='equity' || topGainers.column_group!=='equity' ||
+          !supported.includes('universe') || !supported.includes('fields') ||
+          !supported.includes('order_by') || !supported.includes('order') || !supported.includes('timeframe') ||
+          !topGainers.allowed_timeframes?.includes('t0') || !universeIds.includes('cs001') ||
+          !equityUniverses.includes('cs001') || !requiredFields.every(field=>equityColumns.includes(field))) {
+        throw new Error('FYERS config did not verify the all-stocks Top Gainers screener, universe, timeframe and fields');
       }
       return config;
     }).catch(error => {

@@ -804,7 +804,8 @@ test('standalone workstation bootstrap loads official stock search and reports j
 test('Top Gainers shows verified same-session last observations when no fresh tick is available', () => {
   assert.match(marketSocket, /observedTopGainers: rolling\.observations\.map/);
   assert.match(sessionSnapshot, /const observed = Array\.isArray\(fno\.observedTopGainers\)/);
-  assert.match(sessionSnapshot, /if \(observed\.length\) return \{ mode: 'LAST_OBSERVED', items: observed \}/);
+  assert.match(sessionSnapshot, /if\(inSession && observed\.length\)/);
+  assert.match(sessionSnapshot, /FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS/);
   assert.match(app, /FYERS TICKS AGED · LAST OBSERVED TOP 5 · NOT LIVE/);
   assert.match(app, /NOT LIVE OR ACTIONABLE/);
 });
@@ -817,9 +818,9 @@ test('chart snapshots accept NSE stock symbols only and reject removed index ins
 });
 
 test('Top Gainers ranks the rolling same-session F&O observation list and persists it safely', () => {
-  assert.match(sessionSnapshot, /if \(inSession && observed\.length === 5\) return \{ mode: 'ROLLING', items: observed \}/);
+  assert.match(sessionSnapshot, /mode:observed\.length===5\?'ROLLING':'ROLLING_PARTIAL'/);
   assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
-  assert.match(app, /ROLLING NSE F&O TOP 5/);
+  assert.match(app, /ROLLING F&O FALLBACK/);
   assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
   assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
 });

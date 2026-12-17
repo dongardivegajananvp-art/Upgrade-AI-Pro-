@@ -58,7 +58,7 @@ test('closed trade without verified quantity is not counted as zero realized P&L
   assert.equal(summary.complete,false);
 });
 
-test('only trades entered in the requested NSE session contribute to summary',()=>
+test('only trades entered in the requested NSE session contribute to summary',()=>{
   const today=openTrade('today');
   const yesterday=openTrade('yesterday','2026-12-13T04:00:00.000Z');
   const summary=calculatePaperJournalSessionSummary([today,yesterday],[],sessionDate);

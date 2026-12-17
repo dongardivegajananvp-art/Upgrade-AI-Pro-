@@ -24,6 +24,7 @@ export function buildWorkstationReadiness({
   const screenerStatus=String(fno.topGainerScreenerStatus||'WAITING');
   const screenerFresh=screenerStatus==='FRESH'||screenerStatus==='NO_POSITIVE_FNO_GAINERS';
   const screenerTicks=Number(fno.topGainerScreenerFreshTickCount)||0;
+  const screenerExpected=Array.isArray(fno.screenedTopGainers)?fno.screenedTopGainers.length:0;
   const workerState=String(autonomousEntry.status||'NOT_STARTED');
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true;
   const checks={
@@ -40,11 +41,11 @@ export function buildWorkstationReadiness({
       detail:universeCount+'/218 official NSE F&O underlyings mapped'
     },
     topGainers:{
-      status:screenerStatus==='FRESH'?(screenerTicks===5?'READY':'WAITING_FOR_LIVE_TICKS')
+      status:screenerStatus==='FRESH'?(screenerExpected>0&&screenerTicks===screenerExpected?'READY':'WAITING_FOR_LIVE_TICKS')
         :screenerStatus==='NO_POSITIVE_FNO_GAINERS'?'NO_POSITIVE_GAINERS'
         :screenerStatus,
       detail:screenerStatus==='FRESH'
-        ? screenerTicks+'/5 screener-ranked symbols have fresh WebSocket ticks'
+        ? screenerTicks+'/'+screenerExpected+' screener-ranked symbols have fresh WebSocket ticks'
         : screenerStatus==='NO_POSITIVE_FNO_GAINERS'
           ? 'No positive-gaining stocks in the official F&O universe'
           : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
@@ -88,7 +89,7 @@ export function buildWorkstationReadiness({
   if(checks.fyers.status==='DISCONNECTED') hardFailures.push('FYERS_WEBSOCKET_DISCONNECTED');
   if(checks.fnoMaster.status!=='READY') hardFailures.push('FNO_MASTER_NOT_READY');
   if(!screenerFresh) hardFailures.push('TOP_GAINERS_NOT_FRESH');
-  else if(screenerStatus==='FRESH'&&screenerTicks<5) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
+  else if(screenerStatus==='FRESH'&&screenerExpected>0&&screenerTicks<screenerExpected) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
   if(checks.strategies.status!=='READY') hardFailures.push('TEN_STRATEGY_SCAN_NOT_VERIFIED');
   if(!workerReady) hardFailures.push('AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');

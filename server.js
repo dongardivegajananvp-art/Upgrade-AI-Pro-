@@ -54,7 +54,7 @@ import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compacti
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
 import { getEntryCandleBoundaryRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
-import { normalizeFnoTopGainersScreenerResponse, isFnoTopGainersScreenerFresh, FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS } from './src/fno-top-gainers-screener.js';
+import { normalizeFnoTopGainersScreenerResponse, isFnoTopGainersScreenerFresh, getFnoTopGainersScreenerRetryDecision, FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS } from './src/fno-top-gainers-screener.js';
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
 const fyersAuthSessionStoreConfiguration = createFyersAuthSessionStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });

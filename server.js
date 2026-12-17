@@ -1300,7 +1300,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     // A pinned strategy whose direction no longer matches its verified CE/PE
     // contract is invalidated, not a transient feed wait. Retrying it only
     // consumes REST capacity and keeps an obsolete option pin alive.
-    const directionMismatch = /Selected option side does not match the confirmed underlying direction/i.test(retryReason);
+    const directionMismatch = /Selected option side does not match (?:any|the) confirmed underlying (?:strategy )?direction/i.test(retryReason);
     const retryable = !directionMismatch && result.status === 'DATA_UNAVAILABLE_NO_TRADE' &&
       /tick|stale|cooldown|rate limit|recovery probe|history|unavailable|option|bullish|session-aligned/i.test(retryReason);
     // A bearish/incomplete option candle cannot become valid again on every

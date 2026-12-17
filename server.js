@@ -70,6 +70,8 @@ let fnoTopGainersScreenerNextRefreshAt = 0;
 let fnoTopGainersScreenerLastError = null;
 let fnoTopGainersScreenerCallCount = 0;
 let fnoTopGainersScreenerPinsExpired = false;
+// FYERS Standard Screeners endpoint returned HTTP 404 in production; keep the verified rolling F&O feed as the supported alternative until the provider endpoint contract is confirmed.
+const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = false;
 let fnoTopGainersScreenerSessionDate = '';
 let fnoTopGainersScreenerDisabledSessionDate = '';
 const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.store
@@ -1506,7 +1508,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
       now-lastSameSessionSnapshot<FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS
       ?lastSameSessionSnapshot+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS:0;
   }
-  if(!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
+  if(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED||!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
      fnoTopGainersScreenerDisabledSessionDate===sessionDate||fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||
      fnoTopGainersScreenerCallCount>=42) return;
   fnoTopGainersScreenerRefreshBusy=true;
@@ -1634,7 +1636,7 @@ function getSessionMarketData() {
       fnoTopGainersScreenerPinsExpired=true;
     }
     market.fno.screenedTopGainers=[];
-    const screenerDisabledForSession=fnoTopGainersScreenerDisabledSessionDate===getNseSessionDate(now);
+    const screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED||fnoTopGainersScreenerDisabledSessionDate===getNseSessionDate(now);
     market.fno.topGainerScreenerStatus=screenerDisabledForSession?'FALLBACK_ACTIVE'
       :fnoTopGainersScreenerLastError?'ERROR':fnoTopGainersScreenerSnapshot?'STALE':'WAITING';
     market.fno.topGainerScreenerSource=fnoTopGainersScreenerSnapshot?.source||null;

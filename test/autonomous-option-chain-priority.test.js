@@ -17,7 +17,7 @@ test('autonomous option-chain discovery uses the reserved official option-chain 
 test('autonomous underlying and option completed-candle verification use reserved Entry REST priority', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.ok(
-    server.includes("return getFiveMinuteEntryHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)"),
+    server.includes("getFiveMinuteEntryHistory(pending.underlying,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2)") && server.includes('pending.underlyingHistoryWarmupPromise=refreshPromise.then'),
     'underlying Entry candle verification must use the reserved ENTRY priority'
   );
   assert.ok(
@@ -48,7 +48,7 @@ test('autonomous Entry reuses prewarmed underlying history while awaiting exact-
     'exact-option Entry history must reuse the prewarm promise'
   );
   assert.ok(
-    evaluator.includes("return getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)"),
+    evaluator.includes("getFiveMinuteEntryHistory(pending.contract.symbol,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1)") && evaluator.includes('pending.optionHistoryWarmupPromise=refreshPromise.then'),
     'a failed or stale option prewarm must fall back to a new bounded Entry-priority history request'
   );
   assert.ok(

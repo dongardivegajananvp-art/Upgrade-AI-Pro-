@@ -1080,7 +1080,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   const view = resolveTopGainersView(fno, snapshot, now);
   const top = view.items;
   const status = document.querySelector('#movers-status');
-  if (view.mode === 'ROLLING') {
+  if (view.mode === 'SCREENER') {
+    const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
+    status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
+  } else if (view.mode === 'SCREENER_EMPTY') {
+    status.textContent='FYERS SCREENER VERIFIED · NO POSITIVE F&O GAINERS · NO PRIORITY SYMBOLS';
+  } else if (view.mode === 'ROLLING') {
     status.textContent = 'ROLLING NSE F&O TOP 5 · ' + (fno.observedCount ?? view.items.length) + '/' + fno.universeCount + ' OBSERVED · NON-SIMULTANEOUS · NOT ACTIONABLE';
   } else if (view.mode === 'LIVE') {
     const coverageText = (fno.observedCount ?? 0) + '/' + fno.universeCount + ' OBSERVED';
@@ -1106,7 +1111,9 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   if (!top.length) {
     const note = document.createElement('div');
     note.className = 'empty-inline';
-    note.textContent = view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
+    note.textContent = view.mode === 'SCREENER_EMPTY'
+      ? 'FYERS verified the current all-stock Top Gainers screener, but no positive-gaining symbols intersect the official 218-stock NSE F&O universe. No fallback ranking or sample prices are shown.'
+      : view.mode === 'MARKET_CLOSED_NO_SNAPSHOT'
       ? 'No verified Top 5 snapshot was saved during the last session. No sample gainers are shown.'
       : fno.status === 'SYMBOL_MASTER_NOT_LOADED'
         ? 'Official FYERS NSE F&O symbol master is not loaded. No sample gainers are shown.'
@@ -1126,11 +1133,19 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     button.className = 'mover-card';
     const pct = Number(item.changePercent);
     const direction = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
-    const cardState = view.mode === 'LIVE' && item.fresh ? direction : 'stale';
+    const itemLiveFresh=(view.mode === 'LIVE' || view.mode === 'SCREENER') && item.fresh === true;
+    const cardState = itemLiveFresh ? direction : 'stale';
     button.dataset.state = cardState;
     button.dataset.direction = direction;
     button.dataset.rank = String(index + 1);
-    button.title = view.mode === 'LIVE' && item.fresh ? 'Fresh FYERS exchange tick · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '%' : (view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE' : (view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE' : (view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE' : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE')));
+    button.title = itemLiveFresh
+      ? 'Fresh FYERS WebSocket tick for screener-ranked F&O stock · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
+      : view.mode === 'SCREENER'
+        ? 'Official FYERS screener rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
+        : view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE'
+        : view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE'
+        : view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE'
+        : 'LAST OBSERVED SNAPSHOT · NOT LIVE OR ACTIONABLE';
     button.addEventListener('click', () => selectUserSymbol(item.symbol, item.price));
     const name = document.createElement('strong');
     name.className = 'mover-name';
@@ -1144,8 +1159,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     change.dataset.direction = direction;
     const freshness = document.createElement('span');
     freshness.className = 'mover-freshness';
-    freshness.dataset.state = view.mode === 'LIVE' && item.fresh ? 'fresh' : 'stale';
-    freshness.textContent = view.mode === 'LIVE' && item.fresh ? 'FRESH FYERS TICK' : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE' : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE' : view.mode === 'LAST_SESSION' ? 'LAST SESSION · NOT LIVE' : 'LAST OBSERVED · NOT LIVE';
+    freshness.dataset.state = itemLiveFresh ? 'fresh' : 'stale';
+    freshness.textContent = itemLiveFresh ? 'FRESH FYERS TICK'
+      : view.mode === 'SCREENER' ? 'SCREENER RANK · WAITING LIVE TICK'
+      : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE'
+      : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE'
+      : view.mode === 'LAST_SESSION' ? 'LAST SESSION · NOT LIVE' : 'LAST OBSERVED · NOT LIVE';
     button.append(name, price, change, freshness);
     container.append(button);
   });

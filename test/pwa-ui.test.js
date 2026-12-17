@@ -526,7 +526,8 @@ test('autonomous Entry worker uses bounded fresh 5m history for underlying and e
   const start = server.indexOf('async function evaluateAutonomousCandidate(');
   assert.ok(start >= 0, 'autonomous Entry evaluator is present');
   const flow = server.slice(start, start + 12000);
-  assert.match(flow, /getFiveMinuteEntryHistory\(pending\.underlying,now,REST_PRIORITY\.ENTRY,'autonomous-entry-underlying-5m',2\)/);
+  assert.match(flow, /pending\.underlyingHistoryWarmupPromise[\s\S]*?getFiveMinuteEntryHistoryFreshness\(warmedHistory\.candles,warmupCheckedAt,2\)\.ok/);
+  assert.match(flow, /return getFiveMinuteEntryHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-underlying-5m',2\)/);
   assert.match(flow, /getFiveMinuteEntryHistory\(pending\.contract\.symbol,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-option-5m',1\)/);
   assert.doesNotMatch(flow, /getFiveMinuteHistory\(pending\.(?:underlying|contract\.symbol)/);
 });

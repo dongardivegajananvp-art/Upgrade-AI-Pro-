@@ -209,6 +209,6 @@ test('durable Entry candidates allow bounded option-chain and paced-feed acquisi
   const server=await read('../server.js');
   assert.match(server,/timestamp-sourceCandleTime\*1000>=20\*60\*1000/);
   assert.match(server,/now\/1000-\(currentCandleTime\+300\)>1200/);
-  assert.match(server,/evaluateAutonomousCandidate\(pending,optionTick,Date\.now\(\)\)/);
+  assert.match(server,/evaluateAutonomousCandidate\(pending,optionTick,evaluationAt\)/);
   assert.match(server,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
 });

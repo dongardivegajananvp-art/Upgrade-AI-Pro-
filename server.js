@@ -1046,6 +1046,40 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     }));
 }
 
+function startAutonomousEntryUnderlyingHistoryWarmup(pending) {
+  if (!pending || pending.underlyingHistoryWarmupPromise) return pending?.underlyingHistoryWarmupPromise || null;
+  const startedAt=Date.now();
+  // Start the underlying's reserved Entry-history read as soon as its exact
+  // option subscription has been sent. The option tick can take time to arrive;
+  // warming this one history in parallel removes that REST wait from the
+  // critical path. getFiveMinuteEntryHistory reuses a still-fresh shared/cache
+  // payload and revalidates again at evaluation time, so stale data is never
+  // promoted to an actionable setup.
+  pending.underlyingHistoryWarmupStartedAtMs=startedAt;
+  pending.underlyingHistoryWarmupPromise=getFiveMinuteEntryHistory(
+    pending.underlying,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2
+  ).then(history=>{
+    pending.underlyingHistoryWarmupReadyAtMs=Date.now();
+    console.info('[AUTONOMOUS_ENTRY] underlying 5-minute history prewarmed while exact option feed is pending:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      candleTime:history.lastCompletedCandleTime||null,
+      ageSeconds:history.ageSeconds??null,
+      elapsedMs:pending.underlyingHistoryWarmupReadyAtMs-startedAt,
+      source:history.source||null
+    }));
+    return history;
+  }).catch(error=>{
+    pending.underlyingHistoryWarmupError=String(error?.message||error).slice(0,180);
+    console.warn('[AUTONOMOUS_ENTRY] underlying history prewarm did not produce a fresh completed candle; normal verified refresh remains enabled:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      reason:pending.underlyingHistoryWarmupError,
+      elapsedMs:Date.now()-startedAt
+    }));
+    return null;
+  });
+  return pending.underlyingHistoryWarmupPromise;
+}
+
 function releaseAutonomousCandidate(key) {
   const pending = autonomousEntryPending.get(key);
   if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);
@@ -1280,6 +1314,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       pendingAtStart.pinSentAtMs=null;
     }
     pendingAtStart.pinSubscriptionSent=subscriptionSent;
+    if (subscriptionSent) startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);
     const feedLastFreshAtMs=Number(feedState.lastFreshOptionTickAtMs)||0;
     if(feedLastFreshAtMs>0) pendingAtStart.lastFreshOptionTickAtMs=Math.max(Number(pendingAtStart.lastFreshOptionTickAtMs)||0,feedLastFreshAtMs);
     const observedOptionTick=getMarketTick(pendingAtStart.contract.symbol,now);

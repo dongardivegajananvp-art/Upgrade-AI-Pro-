@@ -14,3 +14,18 @@ export function isStaleCompletedEntryCandleError(error) {
   const reason=typeof error==='string'?error:String(error?.message||'');
   return reason.includes('Latest completed FYERS Entry 5-minute candle is stale or out of sequence');
 }
+
+export function getEntryCandleRetryDelayMs(error, now = Date.now()) {
+  const reason=typeof error==='string'?error:String(error?.message||'');
+  const match=/last candle=(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z)/.exec(reason);
+  const candleTime=match?Date.parse(match[1]):NaN;
+  const timestamp=Number(now);
+  if(Number.isFinite(candleTime)&&Number.isFinite(timestamp)&&timestamp>0) {
+    const expectedLastCompleted=(Math.floor(timestamp/300_000)*300_000)-300_000;
+    // The queued request was built before a 5-minute boundary and returned
+    // history missing a candle that is already complete now. Retry promptly
+    // with a fresh range instead of sleeping until the next 5-minute boundary.
+    if(candleTime<expectedLastCompleted) return 2_000;
+  }
+  return getEntryCandleBoundaryRetryDelayMs(now);
+}

@@ -40,6 +40,41 @@ test('current fresh rolling Top 5 takes precedence during the NSE session', () =
   assert.equal(view.items[0].fresh, true);
 });
 
+test('official FYERS screener-ranked F&O Top 5 takes precedence over partial 20-symbol rolling observations',()=>{
+  const screened=snapshot.items.map((item,index)=>({...item,fresh:index<2,screenerRank:index+1}));
+  const view=resolveTopGainersView({
+    topGainerScreenerStatus:'FRESH',
+    topGainerScreenerSource:'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
+    topGainerScreenerUpdatedAt:exchangeTime*1000,
+    topGainerScreenerAgeSeconds:2,
+    topGainerScreenerMatchedCount:31,
+    topGainerScreenerFreshTickCount:2,
+    screenedTopGainers:screened,
+    maxObservationAgeSeconds:3600,
+    observedCount:20,
+    universeCount:218,
+    observedTopGainers:snapshot.items.map(item=>({...item,ageSeconds:5})),
+    topGainers:[]
+  },null,marketOpen);
+  assert.equal(view.mode,'SCREENER');
+  assert.equal(view.items.length,5);
+  assert.equal(view.freshTickCount,2);
+  assert.equal(view.matchedCount,31);
+  assert.equal(view.items[0].fresh,true);
+  assert.equal(view.items.every(item=>item.actionable===false),true);
+});
+
+test('verified screener empty result suppresses fallback rolling gainers instead of showing a misleading Top 5',()=>{
+  const view=resolveTopGainersView({
+    topGainerScreenerStatus:'NO_POSITIVE_FNO_GAINERS',
+    screenedTopGainers:[],
+    maxObservationAgeSeconds:3600,
+    observedTopGainers:snapshot.items.map(item=>({...item,ageSeconds:5}))
+  },null,marketOpen);
+  assert.equal(view.mode,'SCREENER_EMPTY');
+  assert.deepEqual(view.items,[]);
+});
+
 test('durable snapshot rejects non-NSE and malformed rows without inventing replacements', () => {
   const normalized = normalizeTopGainersSnapshot({ ...snapshot, items: [
     { ...snapshot.items[0], symbol: 'NSE:NIFTY50-INDEX' },

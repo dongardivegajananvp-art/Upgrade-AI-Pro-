@@ -861,7 +861,7 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(html,/id="option-setup-levels"/);
   assert.match(app,/function renderOptionSetupLevels\(\)/);
   assert.match(app,/FIXED TRADE LEVELS · SAME VALUES AS CHART/);
-  assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*RR 1:/);
+  assert.match(app,/ENTRY ₹'.*SL ₹'.*TARGET ₹'.*formatPaperRiskReward\(money\)/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\);[\s\S]*?renderChartViewport\(true\);[\s\S]*?fetch\('\/api\/evaluate-setup'/);
   assert.match(app,/restoreChartSetupLevelsForSelection\(\); renderChartViewport\(true\);[\s\S]*?WAITING_FOR_OPTION_BREAKOUT/);
   assert.match(app,/const matchingUnderlying=activeSetups\.filter\(row=>row\?\.status==='ACTIVE'&&row\.underlying===selectedSymbol\)/);

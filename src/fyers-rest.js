@@ -1069,14 +1069,89 @@ export function getRestDiagnostics(now = Date.now()) {
   };
 }
 
-// Scanner cache accessors expose only FYERS history already fetched through the
-// shared 12-second REST scheduler; they never trigger extra upstream requests.
-export function getCachedResearchHistories() {
+// Build a completed 15-minute OHLCV context from three consecutive, official
+// FYERS 5-minute candles. This is a timeframe aggregation, not a synthetic price
+// series: any missing/misaligned source candle invalidates that 15-minute bucket.
+export function deriveFifteenMinuteCandlesFromFiveMinute(candles, now = Date.now(), minimumCandles = 21) {
+  if (!Array.isArray(candles) || !candles.length) return null;
+  const required = Math.max(1, Math.floor(Number(minimumCandles) || 21));
+  const groups = new Map();
+  const seen = new Set();
+  for (const candle of candles) {
+    const time = Number(candle?.time);
+    const values = ['open','high','low','close','volume'].map(key => Number(candle?.[key]));
+    if (candle?.completed !== true || candle?.source !== 'FYERS_HISTORY' ||
+        !Number.isFinite(time) || time <= 0 || time % 300 !== 0 ||
+        !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0],values[3],values[2]) ||
+        values[2] > Math.min(values[0],values[3]) || values[3] <= 0 || values[4] < 0 || seen.has(time) ||
+        (candle?.volumeVerified === false)) return null;
+    seen.add(time);
+    const ist = new Date((time + 19800) * 1000);
+    const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    if (minute < 555 || minute >= 930 || ((minute - 555) % 5) !== 0) return null;
+    const bucket = Math.floor(time / 900) * 900;
+    const bucketIst = new Date((bucket + 19800) * 1000);
+    const bucketMinute = bucketIst.getUTCHours() * 60 + bucketIst.getUTCMinutes();
+    if (bucketMinute < 555 || bucketMinute >= 930 || ((bucketMinute - 555) % 15) !== 0) continue;
+    if (!groups.has(bucket)) groups.set(bucket, []);
+    groups.get(bucket).push(candle);
+  }
+  const aggregated = [];
+  for (const [time, rows] of groups) {
+    rows.sort((a,b) => Number(a.time)-Number(b.time));
+    if (rows.length !== 3 || rows.some((row,index) => Number(row.time) !== time + index*300)) continue;
+    const day = istDateFromEpochSeconds(time);
+    if (rows.some(row => istDateFromEpochSeconds(Number(row.time)) !== day)) continue;
+    aggregated.push({
+      time,
+      open:Number(rows[0].open),
+      high:Math.max(...rows.map(row=>Number(row.high))),
+      low:Math.min(...rows.map(row=>Number(row.low))),
+      close:Number(rows[2].close),
+      volume:rows.reduce((sum,row)=>sum+Number(row.volume),0),
+      completed:true,
+      volumeVerified:true,
+      source:'FYERS_DERIVED_15M_FROM_VERIFIED_5M',
+      sourceCandleTimes:rows.map(row=>Number(row.time))
+    });
+  }
+  aggregated.sort((a,b)=>a.time-b.time);
+  if (aggregated.length < required) return null;
+  const last = aggregated.at(-1);
+  const ageSeconds = Number(now)/1000 - (Number(last.time)+900);
+  if (!Number.isFinite(ageSeconds) || ageSeconds < -3 || ageSeconds > 1800) return null;
   return {
-    fiveMinute: new Map([...fiveMinuteCache].map(([symbol, entry]) => [symbol, entry.value])),
-    daily: new Map([...dailyCache].map(([symbol, entry]) => [symbol, entry.value])),
-    fifteenMinute: new Map([...fifteenMinuteCache].map(([symbol, entry]) => [symbol, entry.value]))
+    resolution:'15',
+    candles:aggregated,
+    count:aggregated.length,
+    lastCompletedCandleTime:last.time,
+    ageSeconds:Math.max(0,Math.floor(ageSeconds)),
+    source:'FYERS_DERIVED_15M_FROM_VERIFIED_5M',
+    derivedFrom:'FYERS_VERIFIED_5M_HISTORY',
+    minimumCandles:required,
+    volumeVerified:true
   };
+}
+
+// Scanner cache accessors expose only FYERS history already fetched through the
+// shared REST scheduler; they never trigger extra upstream requests. A verified
+// 5m cache can also supply 15m trend context without a second FYERS REST call.
+export function getCachedResearchHistories(now = Date.now()) {
+  const fiveMinute = new Map([...fiveMinuteCache].map(([symbol, entry]) => [symbol, entry.value]));
+  const daily = new Map([...dailyCache].map(([symbol, entry]) => [symbol, entry.value]));
+  const fifteenMinute = new Map([...fifteenMinuteCache].map(([symbol, entry]) => [symbol, entry.value]));
+  for (const [symbol, entry] of fiveMinuteCache) {
+    if (entry.sessionDate !== istDate(now) || !Array.isArray(entry.value?.candles)) continue;
+    const derived = deriveFifteenMinuteCandlesFromFiveMinute(entry.value.candles, now, 21);
+    if (!derived) continue;
+    const official = fifteenMinute.get(symbol);
+    const officialLast = Number(official?.candles?.at(-1)?.time);
+    const officialAge = Number(now)/1000 - (officialLast + 900);
+    const officialReady = Array.isArray(official?.candles) && official.candles.length >= 21 &&
+      Number.isFinite(officialAge) && officialAge >= -3 && officialAge <= 1800;
+    if (!officialReady) fifteenMinute.set(symbol, {symbol,sessionDate:entry.sessionDate,...derived});
+  }
+  return { fiveMinute, daily, fifteenMinute };
 }
 
 

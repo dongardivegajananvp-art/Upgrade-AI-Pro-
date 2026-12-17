@@ -50,6 +50,7 @@ import { createPaperJournal } from './src/paper-trading-journal.js';
 import { createUpstashPaperJournalStore } from './src/paper-trading-journal-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
+import { createDurableAutonomousEntryWorkerPool } from './src/autonomous-entry-worker-pool.js';
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
@@ -1438,7 +1439,9 @@ function startAutonomousEntryWorker() {
     const queueConfig=createAutonomousEntryQueueStoreFromEnv(process.env,{sessionDate:getNseSessionDate(),leaseMs:300_000});
     if (!queueConfig.configured || !queueConfig.store) throw new Error(queueConfig.reason||'Durable Autonomous Entry queue storage is unavailable');
     durableWorkerStartedAtMs=Date.now();
-    durableAutonomousEntryWorker=createDurableAutonomousEntryWorker({
+    const workerCount=3;
+    const workerBaseId='upgrade-ai-pro:'+process.pid+':'+randomUUID();
+    const workers=Array.from({length:workerCount},(_,workerSlot)=>createDurableAutonomousEntryWorker({
       store:queueConfig.store,
       getCandidates:getAutonomousEntryCandidates,
       processCandidate:processAutonomousEntryCandidate,
@@ -1463,9 +1466,11 @@ function startAutonomousEntryWorker() {
         if(key) releaseAutonomousCandidate(key);
         console.info('[AUTONOMOUS_ENTRY] stale durable candidate local state released:',JSON.stringify({key,orders:'DISABLED'}));
       },
-      workerId:'upgrade-ai-pro:'+process.pid+':'+randomUUID(),
-      onEvent:event=>console.info('[AUTONOMOUS_ENTRY_DURABLE_WORKER]',JSON.stringify(event))
-    });
+      workerId:workerBaseId+':'+workerSlot,
+      onEvent:event=>console.info('[AUTONOMOUS_ENTRY_DURABLE_WORKER]',JSON.stringify({...event,workerSlot}))
+    }));
+    durableAutonomousEntryWorker=createDurableAutonomousEntryWorkerPool(workers);
+    console.info('[AUTONOMOUS_ENTRY] durable worker pool started:',JSON.stringify({workerCount,orders:'DISABLED'}));
     return durableAutonomousEntryWorker.start();
   }
   if (autonomousEntryWorker) return autonomousEntryWorker.snapshot();

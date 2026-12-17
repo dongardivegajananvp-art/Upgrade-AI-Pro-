@@ -204,7 +204,8 @@ test('F&O scanner reaches the exact guarded dispatch gate instead of early-retur
   assert.ok(start>=0&&end>start,'F&O scanner poll loop is present');
   assert.match(scanner,/if \(restGate\.cooldownActive\)/);
   assert.doesNotMatch(scanner,/restGate\.cooldownActive \|\| restGate\.recoveryProbeRequired/);
-  assert.match(scanner,/getRestDispatchReadiness\(REST_PRIORITY\.SCANNER,'\/history',Date\.now\(\),'fno-scanner-5m'\)/);
+  assert.match(scanner,/const scannerHistoryPriority=freshTopGainers\.includes\(symbol\)\s*\? REST_PRIORITY\.TOP5_SCANNER : REST_PRIORITY\.SCANNER/);
+  assert.match(scanner,/getRestDispatchReadiness\(scannerHistoryPriority,'\/history',Date\.now\(\),scannerHistorySource\)/);
 });
 
 test('durable Entry candidates allow bounded option-chain and paced-feed acquisition while revalidating before Entry',async()=>{

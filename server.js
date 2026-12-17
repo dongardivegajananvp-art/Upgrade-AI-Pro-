@@ -1469,6 +1469,51 @@ function publishDurableEntryCandidates() {
   }
 }
 
+function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
+  const sessionDate=getNseSessionDate(now);
+  if(fnoTopGainersScreenerSessionDate!==sessionDate) {
+    fnoTopGainersScreenerSessionDate=sessionDate;
+    fnoTopGainersScreenerCallCount=0;
+    fnoTopGainersScreenerNextRefreshAt=0;
+  }
+  if(!isNseRegularSession(now)||!isFnoMasterCurrent()||!getAuthStatus().tokenStored||
+     fnoTopGainersScreenerRefreshBusy||now<fnoTopGainersScreenerNextRefreshAt||
+     fnoTopGainersScreenerCallCount>=42) return;
+  fnoTopGainersScreenerRefreshBusy=true;
+  fnoTopGainersScreenerNextRefreshAt=now+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
+  fnoTopGainersScreenerCallCount+=1;
+  void (async()=>{
+    const universe=getFnoUniverseSnapshot().universe||[];
+    const officialSymbols=universe.map(item=>item.symbol);
+    if(officialSymbols.length!==218) throw new Error('Official F&O master is not the expected 218-stock universe');
+    const payload=await getFyersTopGainersScreener('fno-top-gainers-screener');
+    const normalized=normalizeFnoTopGainersScreenerResponse(payload,officialSymbols,Date.now());
+    if(!['FRESH','NO_POSITIVE_FNO_GAINERS'].includes(normalized.status)) {
+      throw new Error(normalized.reason||'FYERS Standard Top Gainers screener was not verified');
+    }
+    fnoTopGainersScreenerSnapshot=normalized;
+    fnoTopGainersScreenerLastError=null;
+    const pinResult=setFnoTopGainerPrioritySymbols(normalized.items.map(item=>item.symbol));
+    console.info('[FNO_TOP_GAINERS] official Standard Screener refreshed:',JSON.stringify({
+      source:normalized.source,status:normalized.status,sessionDate,
+      officialFnoUniverse:normalized.universeCount,matchedFnoGainers:normalized.matchedFnoCount,
+      pinnedSymbols:pinResult.pinnedSymbols,fetchTime:new Date(normalized.fetchedAt).toISOString(),
+      lastUpdateTime:new Date(normalized.lastUpdateTime).toISOString(),
+      refreshIntervalMs:FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS,
+      standardDailyCallCap:50,localSessionCallCount:fnoTopGainersScreenerCallCount,
+      actionable:false
+    }));
+  })().catch(error=>{
+    fnoTopGainersScreenerLastError=String(error?.message||error).slice(0,180);
+    fnoTopGainersScreenerNextRefreshAt=Date.now()+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS;
+    console.warn('[FNO_TOP_GAINERS] official screener refresh failed; old ranking will expire and will not remain actionable:',JSON.stringify({
+      reason:fnoTopGainersScreenerLastError,
+      nextRetryAt:new Date(fnoTopGainersScreenerNextRefreshAt).toISOString(),
+      localSessionCallCount:fnoTopGainersScreenerCallCount
+    }));
+  }).finally(()=>{fnoTopGainersScreenerRefreshBusy=false;});
+}
+
 function persistVerifiedFnoTopGainers(market, now = Date.now()) {
   const store = fnoTopGainersStoreConfiguration.store;
   if (!store || fnoTopGainersSnapshotPersistBusy || !isNseRegularSession(now) || !isFnoMasterCurrent()) return;

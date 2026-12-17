@@ -212,3 +212,19 @@ test('durable Entry candidates allow bounded option-chain and paced-feed acquisi
   assert.match(server,/evaluateAutonomousCandidate\(pending,optionTick,evaluationAt\)/);
   assert.match(server,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
 });
+
+test('durable candidate after restart queues its underlying for priority scanner rediscovery',async()=>{
+  const server=await read('../server.js');
+  const start=server.indexOf('isCandidateRediscoveryReady:');
+  const end=server.indexOf('onCandidateNoLongerCurrent:',start);
+  const callback=server.slice(start,end);
+  assert.match(callback,/if\(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol\)/);
+  assert.match(callback,/fnoStrategyScanRetrySymbol=underlying/);
+  assert.match(callback,/fnoStrategyScanRetryAt=0/);
+});
+test('FYERS screener HTTP 404 disables repeat calls for the current NSE session and activates rolling fallback',async()=>{
+  const server=await read('../server.js');
+  assert.match(server,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
+  assert.match(server,/fnoTopGainersScreenerDisabledSessionDate===sessionDate\|\|fnoTopGainersScreenerRefreshBusy/);
+  assert.match(server,/topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
+});

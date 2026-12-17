@@ -10,6 +10,7 @@ export function buildWorkstationReadiness({
   autonomousEntry = {},
   rest = {},
   paperJournalStatus = 'UNKNOWN',
+  activeSetupLedgerStatus = 'UNKNOWN',
   brokerOrderIntegration = false
 } = {}) {
   const fno=market.fno||{};
@@ -72,6 +73,12 @@ export function buildWorkstationReadiness({
       lastClaimAt:autonomousEntry.lastClaimAt||null,
       queueDepth:Number.isFinite(Number(autonomousEntry.queueDepth))?Number(autonomousEntry.queueDepth):null
     },
+    activeSetups:{
+      status:activeSetupLedgerStatus==='DURABLE_LEDGER_READY'?'READY':String(activeSetupLedgerStatus||'UNKNOWN'),
+      detail:activeSetupLedgerStatus==='DURABLE_LEDGER_READY'
+        ? 'Durable active-setup ledger restored; option pins and lifecycle are server-managed'
+        : 'Active setup durability is not verified; autonomous Entry must remain paused'
+    },
     rest:{
       status:rest.cooldownActive?'COOLDOWN'
         :rest.recoveryProbeRequired?'RECOVERY_REQUIRED'
@@ -96,6 +103,7 @@ export function buildWorkstationReadiness({
   else if(screenerStatus==='FRESH'&&screenerExpected>0&&screenerTicks<screenerExpected) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
   if(!scannerRunning) hardFailures.push('FNO_SCANNER_NOT_RUNNING');
   if(checks.strategies.status!=='READY') hardFailures.push('TEN_STRATEGY_SCAN_NOT_VERIFIED');
+  if(activeSetupLedgerStatus!=='DURABLE_LEDGER_READY') hardFailures.push('ACTIVE_SETUP_LEDGER_NOT_READY');
   if(!workerReady) hardFailures.push(workerProcessingStale?'AUTONOMOUS_ENTRY_PROCESSING_STALE':'AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');
   if(brokerOrderIntegration) hardFailures.push('BROKER_ORDER_ROUTING_ENABLED');

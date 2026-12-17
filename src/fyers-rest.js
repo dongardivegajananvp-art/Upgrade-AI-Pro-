@@ -373,6 +373,7 @@ async function drainRestQueue() {
         }
       }
       try {
+        if(job.urlFactory) job.url=job.urlFactory();
         const response = await fetch(job.url, { ...job.options, signal: AbortSignal.timeout(12000) });
         requestRecord.status = response.status;
         requestRecord.durationMs = Date.now() - requestStartedAt;
@@ -518,7 +519,7 @@ async function drainRestQueue() {
     if (restQueue.length && !isRestCooldownActive(Date.now(), cooldownUntil)) void drainRestQueue();
   }
 }
-function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
+function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED', urlFactory = null) {
   return new Promise((resolve, reject) => {
     const normalizedPriority = Number(priority) || 0;
     const requestMethod=String(options?.method||'GET').toUpperCase();
@@ -544,7 +545,7 @@ function scheduledFetch(url, options, priority = 0, source = 'UNCLASSIFIED') {
       inFlight.waiters.push({ resolve, reject });
       return;
     }
-    const job = { url, options, priority: normalizedPriority, source:String(source || 'UNCLASSIFIED'), sequence: ++restQueueSequence, enqueuedAt:Date.now(), maxQueueAgeMs:getRestQueueMaxAgeMs(normalizedPriority, source), coalesceKey, waiters:[], resolve, reject };
+    const job = { url, urlFactory:typeof urlFactory==='function'?urlFactory:null, options, priority: normalizedPriority, source:String(source || 'UNCLASSIFIED'), sequence: ++restQueueSequence, enqueuedAt:Date.now(), maxQueueAgeMs:getRestQueueMaxAgeMs(normalizedPriority, source), coalesceKey, waiters:[], resolve, reject };
     const admission = admitRestJob(restQueue, job, MAX_REST_QUEUE_SIZE);
     if (!admission.accepted) {
       reject(new Error('FYERS REST queue is full; request was rejected before upstream submission'));
@@ -564,8 +565,11 @@ async function fyersGet(base, path, params = {}, priority = 0, source = 'UNCLASS
   const appId = process.env.FYERS_APP_ID?.trim();
   if (!token || !appId) throw new Error('FYERS authentication is not active in this server process');
   if (Date.now() < cooldownUntil) throw new Error('FYERS REST cooldown active; no upstream request was sent');
-  const url = buildFyersUrl(base, path, params);
-  return scheduledFetch(url, { method: 'GET', headers: { Authorization: `${appId}:${token}`, Accept: 'application/json' } }, priority, source);
+  const paramsFactory=typeof params==='function'?params:null;
+  const initialParams=paramsFactory?paramsFactory():params;
+  const url = buildFyersUrl(base, path, initialParams);
+  const urlFactory=paramsFactory?()=>buildFyersUrl(base,path,paramsFactory()):null;
+  return scheduledFetch(url, { method: 'GET', headers: { Authorization: `${appId}:${token}`, Accept: 'application/json' } }, priority, source, urlFactory);
 }
 
 export function buildFyersUrl(base, path, params = {}) {
@@ -788,10 +792,16 @@ export async function getFiveMinuteEntryHistory(symbol, now = Date.now(), priori
         fiveMinuteEntryCache.set(symbol, { savedAt:now, sessionDate:istDate(now), validUntil:getFiveMinuteEntryCacheValidUntil(value.candles, now), value });
         return value;
     }
-    const range = getFiveMinuteEntryHistoryRange(now);
-    const body = await fyersGet(DATA_BASE, '/history', {
-      symbol, resolution:'5', date_format:'0',
-      range_from:String(range.from), range_to:String(range.to)
+    // Build the bounded range again at actual upstream dispatch time. A request
+    // may wait behind the shared 60-second pacing and rolling-window governor;
+    // using its enqueue-time range would return a stale completed candle.
+    let range=getFiveMinuteEntryHistoryRange(Date.now());
+    const body = await fyersGet(DATA_BASE, '/history', () => {
+      range=getFiveMinuteEntryHistoryRange(Date.now());
+      return {
+        symbol, resolution:'5', date_format:'0',
+        range_from:String(range.from), range_to:String(range.to)
+      };
     }, priority, source);
     if (body.s !== 'ok' || !Array.isArray(body.candles)) {
       throw new Error('FYERS did not return verified current-session Entry 5-minute history');

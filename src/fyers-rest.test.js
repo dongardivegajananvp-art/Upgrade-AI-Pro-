@@ -584,3 +584,25 @@ test('official Top Gainers screener is enabled with rolling fallback retained',a
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|fnoTopGainersScreenerDisabledSessionDate/);
   assert.match(server,/market\.fno\.topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });
+
+test('Top Gainers screener logs guard reasons and schedules a bounded retry after REST pre-dispatch holds',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/let fnoTopGainersScreenerRetryTimer = null/);
+  assert.match(server,/const skipReasons=\[\]/);
+  assert.match(server,/official screener refresh skipped:/);
+  assert.match(server,/fnoTopGainersScreenerRetryTimer=setTimeout\(/);
+  assert.match(server,/scheduleFnoTopGainersScreenerRefresh\(Date\.now\(\)\)/);
+  assert.match(server,/fnoTopGainersScreenerRetryTimer\.unref\?\.\(\)/);
+});
+
+test('queued Entry history requests refresh their range at actual REST dispatch time',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  assert.match(source,/function scheduledFetch\(url, options, priority = 0, source = 'UNCLASSIFIED', urlFactory = null\)/);
+  assert.match(source,/if\(job\.urlFactory\) job\.url=job\.urlFactory\(\)/);
+  assert.match(source,/const paramsFactory=typeof params==='function'\?params:null/);
+  const start=source.indexOf('export async function getFiveMinuteEntryHistory');
+  const end=source.indexOf('export function normalizeFifteenMinuteCandles',start);
+  const entryHistory=source.slice(start,end);
+  assert.match(entryHistory,/getFiveMinuteEntryHistoryRange\(Date\.now\(\)\)/);
+  assert.match(entryHistory,/fyersGet\(DATA_BASE, '\/history', \(\) =>/);
+});

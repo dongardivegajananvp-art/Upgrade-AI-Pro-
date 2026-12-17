@@ -1106,7 +1106,26 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     // shared slot before the exact-option history had even entered the queue.
     let underlyingHistoryPromise, optionHistoryPromise;
     try {
-      underlyingHistoryPromise = getFiveMinuteEntryHistory(pending.underlying,now,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+      underlyingHistoryPromise = (async()=>{
+        const warmedHistory = pending.underlyingHistoryWarmupPromise
+          ? await pending.underlyingHistoryWarmupPromise
+          : null;
+        const warmupCheckedAt = Date.now();
+        if (warmedHistory?.candles && getFiveMinuteEntryHistoryFreshness(warmedHistory.candles,warmupCheckedAt,2).ok) {
+          console.info('[AUTONOMOUS_ENTRY] consuming prewarmed underlying 5-minute history:',JSON.stringify({
+            underlying:pending.underlying,contract:pending.contract.symbol,
+            elapsedSinceWarmupMs:pending.underlyingHistoryWarmupStartedAtMs
+              ? warmupCheckedAt-pending.underlyingHistoryWarmupStartedAtMs : null,
+            candleTime:warmedHistory.lastCompletedCandleTime||null,
+            source:warmedHistory.source||null
+          }));
+          return warmedHistory;
+        }
+        // If the prewarm failed or aged out while waiting for the exact option
+        // tick, obtain a new bounded Entry-priority history. Freshness is never
+        // bypassed and the final evaluation-time guard below still applies.
+        return getFiveMinuteEntryHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
+      })();
       optionHistoryPromise = getFiveMinuteEntryHistory(pending.contract.symbol,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
     } finally {
       const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');

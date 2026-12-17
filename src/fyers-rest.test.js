@@ -565,3 +565,22 @@ test('Entry history still waits for the next boundary when the latest completed 
   const error='Latest completed FYERS Entry 5-minute candle is stale or out of sequence; last candle=2026-12-17T05:25:00.000Z; ageSeconds=120';
   assert.equal(getEntryCandleRetryDelayMs(error,now),190_000);
 });
+
+test('FYERS Standard Screeners use the documented API v3 host, not the market-data host',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  assert.match(source,/const API_BASE = 'https:\/\/api-t1\.fyers\.in\/api\/v3'/);
+  const start=source.indexOf('export async function getFyersTopGainersScreener');
+  const end=source.indexOf('export function normalizeDailyCandles',start);
+  const block=source.slice(start,end);
+  assert.ok(start>=0&&end>start);
+  assert.match(block,/fyersGet\(API_BASE, '\/screeners\/config'/);
+  assert.match(block,/fyersGet\(API_BASE, '\/screeners\/standard'/);
+  assert.doesNotMatch(block,/fyersGet\(DATA_BASE, '\/screeners\//);
+});
+
+test('official Top Gainers screener is enabled with rolling fallback retained',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
+  assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|fnoTopGainersScreenerDisabledSessionDate/);
+  assert.match(server,/market\.fno\.topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
+});

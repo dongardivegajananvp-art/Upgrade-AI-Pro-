@@ -6,6 +6,7 @@ import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
 
 const DATA_BASE = 'https://api-t1.fyers.in/data';
+const API_BASE = 'https://api-t1.fyers.in/api/v3';
 // Production received Cloudflare 1015 after two sequential calls 12 seconds apart.
 // Use one guarded dispatch per minute; this is an app safety limit, not a provider quota claim.
 const MIN_REST_GAP_MS = 60_000;
@@ -890,7 +891,7 @@ let fnoTopGainersScreenerConfigPromise = null;
 export async function getFyersTopGainersScreener(source = 'fno-top-gainers-screener') {
   if (!fnoTopGainersScreenerConfigPromise) {
     fnoTopGainersScreenerConfigPromise = runHistoryRequestOnce('screeners-config', async () => {
-      const config = await fyersGet(DATA_BASE, '/screeners/config', {}, REST_PRIORITY.WARMUP, source);
+      const config = await fyersGet(API_BASE, '/screeners/config', {}, REST_PRIORITY.WARMUP, source);
       const screeners = config?.data?.screeners_standard;
       const topGainers = Array.isArray(screeners) ? screeners.find(row => row?.id === 'top_gainers') : null;
       const supported=Array.isArray(topGainers?.supported_params)?topGainers.supported_params:[];
@@ -913,7 +914,7 @@ export async function getFyersTopGainersScreener(source = 'fno-top-gainers-scree
   }
   await fnoTopGainersScreenerConfigPromise;
   return runHistoryRequestOnce('screeners-standard:top_gainers:cs001', () =>
-    fyersGet(DATA_BASE, '/screeners/standard', {
+    fyersGet(API_BASE, '/screeners/standard', {
       screener_id:'top_gainers',
       universe:'cs001',
       fields:'t0_close_ltp,t0_per_change,t0_volume',

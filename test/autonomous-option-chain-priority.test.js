@@ -62,6 +62,13 @@ test('autonomous Entry reuses prewarmed underlying history while awaiting exact-
 });
 
 
+
+test('autonomous Entry terminally rejects an option side that mismatches the confirmed strategy direction', async () => {
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(server.includes('const directionMismatch = /Selected option side does not match (?:any|the) confirmed underlying (?:strategy )?direction/i.test(retryReason);'), 'the actual strategy-side mismatch reason must be recognized as terminal');
+  assert.ok(server.includes('if (result.status===\'SETUP_CONFIRMED\' || !result.retryable) releaseAutonomousCandidate(key);'), 'a non-retryable mismatch must release its exact option pin and candidate');
+});
+
 test('autonomous exact-option Entry history is prewarmed alongside underlying history and consumed only when fresh', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
   assert.ok(server.includes('function startAutonomousEntryOptionHistoryWarmup(pending)'), 'exact-option history warmup helper must exist');

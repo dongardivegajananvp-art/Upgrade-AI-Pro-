@@ -9,7 +9,7 @@ const readyInput=()=>({
   market:{
     socketStatus:'CONNECTED',
     fnoTickCoverage:{fresh:20},
-    fno:{universeCount:218,topGainerScreenerStatus:'FRESH',topGainerScreenerFreshTickCount:5},
+    fno:{universeCount:218,topGainerScreenerStatus:'FRESH',topGainerScreenerFreshTickCount:5,screenedTopGainers:Array.from({length:5},(_,i)=>({symbol:'NSE:ABC'+i+'-EQ'}))},
     selectedUnderlying:{fresh:true},
     selectedOption:{fresh:true,symbol:'NSE:ABC26DECC100CE'},
     optionSubscription:{symbol:'NSE:ABC26DECC100CE'}

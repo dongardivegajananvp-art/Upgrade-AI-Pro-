@@ -49,27 +49,47 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
       matchedCount:Number(fno.topGainerScreenerMatchedCount)||screened.length,
       freshTickCount:Number(fno.topGainerScreenerFreshTickCount)||0};
   }
+
+  // Primary screener unavailable/empty? Fall back to actual same-session FYERS
+  // WebSocket observations across the rotating official F&O universe. This is
+  // explicitly a rolling, non-simultaneous ranking, never a synthetic quote or
+  // an actionable signal. Show 1-4 valid rows as PARTIAL instead of hiding them.
+  const maxAge = Number(fno.maxObservationAgeSeconds);
+  const today = new Date(Number(now) + 19_800_000).toISOString().slice(0, 10);
+  const observed = Array.isArray(fno.observedTopGainers) && Number.isFinite(maxAge) && maxAge > 0
+    ? fno.observedTopGainers.filter(item => {
+      const exchangeTime=Number(item?.exchangeTime);
+      return item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
+        Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+        item.changePercent !== null && item.changePercent !== undefined &&
+        !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
+        Number.isFinite(Number(item.changePercent)) &&
+        Number.isFinite(exchangeTime) && exchangeTime > 0 &&
+        new Date((exchangeTime + 19800) * 1000).toISOString().slice(0, 10) === today &&
+        Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
+        Number(item.ageSeconds) <= maxAge;
+    }).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent) ||
+      Number(b.exchangeTime)-Number(a.exchangeTime)).slice(0,5)
+      .map((item,index)=>({...item,rank:index+1,fresh:item.fresh===true,actionable:false}))
+    : [];
+  if(inSession && observed.length) {
+    return {
+      mode:observed.length===5?'ROLLING':'ROLLING_PARTIAL',
+      items:observed,
+      source:'FYERS_VERIFIED_ROLLING_SESSION_OBSERVATIONS',
+      observedCount:Number(fno.observedCount)||observed.length,
+      universeCount:Number(fno.universeCount)||0,
+      freshCount:observed.filter(item=>item.fresh).length,
+      coverageComplete:fno.coverageComplete===true,
+      rankingScope:'SAME_SESSION_OBSERVED_FNO_SUBSET',
+      nonSimultaneous:true
+    };
+  }
+
   if(inSession && fno.topGainerScreenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS') {
     return {mode:'SCREENER_EMPTY',items:[],source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
       updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0};
   }
-  const maxAge = Number(fno.maxObservationAgeSeconds);
-  const observed = Array.isArray(fno.observedTopGainers) && Number.isFinite(maxAge) && maxAge > 0
-    ? fno.observedTopGainers.slice(0, 5).filter(item =>
-      item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
-      Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
-      item.changePercent !== null && item.changePercent !== undefined &&
-      !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
-      Number.isFinite(Number(item.changePercent)) &&
-      Number.isFinite(Number(item.exchangeTime)) && Number(item.exchangeTime) > 0 &&
-      Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
-      Number(item.ageSeconds) <= maxAge
-    ).map(item => ({ ...item, fresh: item.fresh === true, actionable: false }))
-    : [];
-  // Rank the rolling same-session observations, not only the currently subscribed
-  // 20-symbol socket slice. A card remains non-actionable; Entry independently
-  // requires a newly verified live tick and completed candles.
-  if (inSession && observed.length === 5) return { mode: 'ROLLING', items: observed };
   const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
   const validLive = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
     live.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
@@ -80,9 +100,8 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
       Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
       Number(item.ageSeconds) <= maxAge);
   if (inSession && fno.status === 'ROTATING_LIVE_COVERAGE' && validLive) {
-    return { mode: 'LIVE', items: live };
+    return { mode: 'LIVE', items: live.map((item,index)=>({...item,rank:index+1,actionable:false})) };
   }
-  if (observed.length) return { mode: 'LAST_OBSERVED', items: observed };
   if (durable) return { mode: inSession ? 'LAST_OBSERVED' : 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   const cached = normalizeTopGainersSnapshot(snapshot);
   if (cached) return { mode: inSession ? 'LAST_OBSERVED' : 'LAST_SESSION', items: cached.items, savedAt: cached.savedAt, sessionDate: cached.sessionDate, source: cached.source };

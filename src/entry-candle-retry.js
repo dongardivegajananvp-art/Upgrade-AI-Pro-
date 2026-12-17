@@ -17,7 +17,7 @@ export function isStaleCompletedEntryCandleError(error) {
 
 export function getEntryCandleRetryDelayMs(error, now = Date.now()) {
   const reason=typeof error==='string'?error:String(error?.message||'');
-  const match=/last candle=(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z)/.exec(reason);
+  const match=/last candle=(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/.exec(reason);
   const candleTime=match?Date.parse(match[1]):NaN;
   const timestamp=Number(now);
   if(Number.isFinite(candleTime)&&Number.isFinite(timestamp)&&timestamp>0) {

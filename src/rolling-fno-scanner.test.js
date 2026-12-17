@@ -37,8 +37,8 @@ test('full-pass estimate includes guarded four-per-five-minute REST budget and p
   assert.equal(FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, 5);
   assert.equal(FNO_ROTATION_TRANSITION_OPERATIONS, 10);
   assert.equal(FNO_ROTATION_ACTIVATION_DELAY_MS, 450_000);
-  assert.equal(getFnoFullCycleMinutes(218, 1), 409.5);
-  assert.equal(getFnoFullCycleMinutes(218, 2), 409.5);
+  assert.equal(getFnoFullCycleMinutes(218, 1), 415);
+  assert.equal(getFnoFullCycleMinutes(218, 2), 415);
   assert.equal(getFnoFullCycleMinutes(0, 1), null);
 });
 

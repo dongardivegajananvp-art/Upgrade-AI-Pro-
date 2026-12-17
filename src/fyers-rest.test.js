@@ -73,6 +73,8 @@ test('15m aggregation fails closed on an incomplete 5m group, unverified source,
   const gapResult=deriveFifteenMinuteCandlesFromFiveMinute(withGap,now,21);
   assert.ok(gapResult);
   assert.equal(gapResult.candles.some(row=>row.time===first),false);
+  const recentGap=rows.filter(row=>row.time!==first+61*300);
+  assert.equal(deriveFifteenMinuteCandlesFromFiveMinute(recentGap,now,21),null);
   const unverified=rows.map(row=>({...row}));
   unverified[0]={...unverified[0],source:'FYERS_WS_OBSERVED_TICKS'};
   assert.equal(deriveFifteenMinuteCandlesFromFiveMinute(unverified,now,21),null);

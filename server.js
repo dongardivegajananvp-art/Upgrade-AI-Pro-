@@ -1328,9 +1328,9 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   // than one candle. A candle rollover is not itself a terminal failure:
   // evaluateAutonomousCandidate fetches fresh 5m history and reruns the same
   // strategy before any Entry can be retained.
-  if (now/1000-(currentCandleTime+300)>900) {
+  if (now/1000-(currentCandleTime+300)>1200) {
     releaseAutonomousCandidate(key);
-    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 15-minute bounded acquisition window' };
+    return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 20-minute bounded acquisition window' };
   }
   if (!isNseSignalWindow(now)) return { status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST' };
   // Stock option-chain work is admitted on the stock's own fresh exchange tick.
@@ -1447,7 +1447,7 @@ function startAutonomousEntryWorker() {
         const sourceCandleTime=Number(row.sourceCandleTime);
         const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
         const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
-        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=15*60*1000;
+        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=20*60*1000;
         return scannerRevalidated||candidateExpired;
       },
       onCandidateNoLongerCurrent:row=>{

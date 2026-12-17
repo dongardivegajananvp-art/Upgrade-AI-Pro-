@@ -264,6 +264,7 @@ function renderWorkstationReadiness(readiness) {
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
     ['ENTRY ENGINE',readiness.checks?.entry],
+    ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
     ['PAPER ONLY',readiness.checks?.paper]
   ];

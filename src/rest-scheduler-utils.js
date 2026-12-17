@@ -380,7 +380,10 @@ export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), m
 // contract is pinned and waiting for its first fresh exchange tick. This aligns the
 // reservation with the actual Entry-history enqueue point, not the earlier chain response.
 export function getActiveAutonomousEntryFollowupReservationWaitMs(reservations = [], now = Date.now(), priority = REST_PRIORITY.SCANNER) {
-  if (Number(priority) >= REST_PRIORITY.CHART) return 0;
+  // Only the reserved Entry-history lane may consume the held slot. Other
+  // high-priority work (Option Chain, Top Gainers, Top 5 scan, and Chart) waits
+  // until both Entry histories have been enqueued.
+  if (Number(priority) >= REST_PRIORITY.ENTRY) return 0;
   const current = Number(now);
   const active = (Array.isArray(reservations) ? reservations : [])
     .map(item => Number(item?.expiresAtMs))

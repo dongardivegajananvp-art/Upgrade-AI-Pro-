@@ -1329,7 +1329,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   // than one candle. A candle rollover is not itself a terminal failure:
   // evaluateAutonomousCandidate fetches fresh 5m history and reruns the same
   // strategy before any Entry can be retained.
-  if (now/1000-(currentCandleTime+300)>1200) {
+  if (now/1000-(currentCandleTime+300)>1800) {
     releaseAutonomousCandidate(key);
     return { status:'CANDIDATE_CANDLE_STALE',reason:'Candidate setup candle exceeded the 20-minute bounded acquisition window' };
   }
@@ -1449,7 +1449,7 @@ function startAutonomousEntryWorker() {
         const sourceCandleTime=Number(row.sourceCandleTime);
         const latestCandleTime=Number(scan?.lastCompletedCandleTime||0);
         const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
-        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=20*60*1000;
+        const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=30*60*1000;
         const underlying=String(row.underlying||'');
         if(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol) {
           fnoStrategyScanRetrySymbol=underlying;

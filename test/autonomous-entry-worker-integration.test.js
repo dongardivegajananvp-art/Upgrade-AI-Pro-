@@ -237,9 +237,9 @@ test('production durable Entry queue uses three independent consumers so a queue
   assert.match(server,/workerId:workerBaseId\+':'\+workerSlot/);
 });
 
-test('official FYERS screener 404 is replaced by permanent same-session rolling F&O fallback without repeated REST calls',async()=>{
+test('official FYERS screener uses API v3 while retaining rolling F&O fallback',async()=>{
   const server=await read('../server.js');
-  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = false/);
+  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
   assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|!isNseRegularSession\(now\)/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|/);
 });

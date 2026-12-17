@@ -229,12 +229,13 @@ test('FYERS screener HTTP 404 disables repeat calls for the current NSE session 
   assert.match(server,/topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });
 
-test('production durable Entry queue uses three independent consumers so a queued candidate cannot block every other setup',async()=>{
+test('production durable Entry queue serializes REST-bound consumers while preserving independent queued candidates',async()=>{
   const server=await read('../server.js');
-  assert.match(server,/const workerCount=3/);
+  assert.match(server,/const workerCount=1/);
   assert.match(server,/Array\.from\(\{length:workerCount\}/);
   assert.match(server,/createDurableAutonomousEntryWorkerPool\(workers\)/);
   assert.match(server,/workerId:workerBaseId\+':'\+workerSlot/);
+  assert.match(server,/DURABLE_CANDIDATE_RETRY_SCHEDULED/);
 });
 
 test('official FYERS screener uses API v3 while retaining rolling F&O fallback',async()=>{

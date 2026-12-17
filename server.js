@@ -253,6 +253,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
+  lastStrategyTotalCount:0, lastStrategyEvaluatedCount:0, lastStrategyBlockedCount:0, lastStrategyNotEvaluatedCount:0,
   lastSymbol:null, lastStatus:null, lastReason:null, lastScanAt:null,
   warmupSymbol:null, warmupStatus:'IDLE', warmupQueueDepth:0,
   warmupCompletedCount:0, warmupRejectedCount:0, warmupRetryCount:0,
@@ -584,7 +585,12 @@ function startFnoStrategyScanner() {
         researchEnabled:false,now:Date.now()
       });
       fnoStrategyScanStats.scannedCount++;
-      const successfulStrategyChecks=(research.strategyLedger||[]).filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
+      const strategyRows=Array.isArray(research.strategyLedger)?research.strategyLedger:[];
+      const successfulStrategyChecks=strategyRows.filter(row=>row.status==='DETECTED'||row.status==='REJECTED').length;
+      fnoStrategyScanStats.lastStrategyTotalCount=strategyRows.length;
+      fnoStrategyScanStats.lastStrategyEvaluatedCount=successfulStrategyChecks;
+      fnoStrategyScanStats.lastStrategyBlockedCount=strategyRows.filter(row=>row.status==='BLOCKED').length;
+      fnoStrategyScanStats.lastStrategyNotEvaluatedCount=strategyRows.filter(row=>['NOT_EVALUATED','MISSING'].includes(row.status)).length;
       if(successfulStrategyChecks>0){
         fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;
         if(isRotatingSliceSymbol) fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;

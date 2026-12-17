@@ -36,6 +36,9 @@ let lastError = null;
 let universe = [];
 let activeFnoSymbols = [];
 let pinnedTopGainerSymbols = [];
+// When a verified all-stock screener snapshot is available, its official F&O
+// intersection is the pin source. Null preserves the legacy rolling fallback.
+let externalTopGainerSymbols = null;
 let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
@@ -713,10 +716,12 @@ function applyFnoRotation(advance = false) {
   if (canSyncSocketSubscriptions()) {
     try {
       const leaderboard=buildRollingFnoLeaderboard({universe,ticks,now:Date.now(),slotCount:MAX_UNDERLYING_SLOTS,rotationIntervalMs:ROTATION_INTERVAL_MS,limit:5});
-      const nextPinned=getFreshTopGainerSymbols(leaderboard,FNO_TOP_GAINER_PIN_COUNT);
-      // Pin only currently fresh leaders. Older observations remain visible in
-      // coverage diagnostics but must not hold scarce socket slots or delay
-      // replacement by newly moving symbols.
+      const nextPinned=externalTopGainerSymbols===null
+        ? getFreshTopGainerSymbols(leaderboard,FNO_TOP_GAINER_PIN_COUNT)
+        : externalTopGainerSymbols.filter(symbol=>universe.some(item=>item.symbol===symbol)).slice(0,FNO_TOP_GAINER_PIN_COUNT);
+      // A verified FYERS Standard Screener can identify leaders outside the
+      // rotating 20-stock observation slice. Their own WebSocket ticks must be
+      // fresh before they become scanner-priority candidates.
       pinnedTopGainerSymbols=nextPinned;
       syncSocketSubscriptions([...new Set([
         ...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
@@ -1232,13 +1237,36 @@ export function startMarketSocket() {
     return { status: socketStatus, reason: lastError };
   }
 }
+export function setFnoTopGainerPrioritySymbols(symbols) {
+  externalTopGainerSymbols=Array.isArray(symbols)
+    ? [...new Set(symbols.map(value=>String(value||'').trim().toUpperCase())
+      .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)&&universe.some(item=>item.symbol===symbol)))]
+      .slice(0,FNO_TOP_GAINER_PIN_COUNT)
+    : null;
+  pinnedTopGainerSymbols=externalTopGainerSymbols===null
+    ? pinnedTopGainerSymbols
+    : externalTopGainerSymbols;
+  if(socket && socketStatus==='CONNECTED' && socketTransportConnected) {
+    syncSocketSubscriptions([...new Set([
+      ...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
+      ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
+    ].filter(Boolean))],'fno-screener-top-gainer-pins');
+  }
+  return {source:externalTopGainerSymbols===null?'ROLLING_FRESH_TICKS':'FYERS_STANDARD_SCREENERS',
+    pinnedSymbols:[...pinnedTopGainerSymbols]};
+}
+
 export function getMarketTick(symbol, now = Date.now()) {
   const tick=typeof symbol==='string'?ticks.get(symbol)||null:null;
   return tick?{...tick,fresh:isFresh(tick,now)}:null;
 }
 export function getMarketData(now = Date.now()) {
   const rolling = buildRollingFnoLeaderboard({ universe, ticks, now, slotCount: MAX_UNDERLYING_SLOTS, rotationIntervalMs: ROTATION_INTERVAL_MS });
-  const topGainers = rolling.topGainers;
+  const pinnedFresh = pinnedTopGainerSymbols.map(symbol=>ticks.get(symbol)||null)
+    .filter(tick=>tick&&isFresh(tick,now)&&Number.isFinite(Number(tick.changePercent)))
+    .map(tick=>({...tick,fresh:true,ageSeconds:Math.max(0,Math.floor((now-Number(tick.receivedAt))/1000))}))
+    .sort((a,b)=>Number(b.changePercent)-Number(a.changePercent));
+  const topGainers = externalTopGainerSymbols===null ? rolling.topGainers : pinnedFresh;
   const optionTick = selectedOptionSymbol ? ticks.get(selectedOptionSymbol) || null : null;
   const activeFnoTicks = activeFnoSymbols.map(symbol => ({ symbol, tick: ticks.get(symbol) || null }));
   const activeCandleSnapshots=activeFnoSymbols.map(symbol=>fnoWebsocketCandles.snapshot(symbol));

@@ -24,7 +24,7 @@ export function buildRuntimeMonitorReport({
   }
   if (!masterCurrent) add('FNO_MASTER_NOT_CURRENT','WARNING','Current-session official NSE F&O master is not ready','WAIT_FOR_OFFICIAL_MASTER');
   const topGainerStatus=String(market.fno?.topGainerScreenerStatus||'WAITING');
-  if(!['FRESH','NO_POSITIVE_FNO_GAINERS'].includes(topGainerStatus)) {
+  if(!['FRESH','NO_FNO_MATCHES_IN_RETURNED_ROWS'].includes(topGainerStatus)) {
     add('FNO_TOP_GAINERS_SCREENER_NOT_READY','WARNING',
       'Official F&O Top Gainers screener status is '+topGainerStatus,
       'REFRESH_OFFICIAL_FNO_TOP_GAINERS');

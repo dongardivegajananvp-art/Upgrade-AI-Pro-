@@ -1503,7 +1503,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     if(officialSymbols.length!==218) throw new Error('Official F&O master is not the expected 218-stock universe');
     const payload=await getFyersTopGainersScreener('fno-top-gainers-screener');
     const normalized=normalizeFnoTopGainersScreenerResponse(payload,officialSymbols,Date.now());
-    if(!['FRESH','NO_POSITIVE_FNO_GAINERS'].includes(normalized.status)) {
+    if(!['FRESH','NO_FNO_MATCHES_IN_RETURNED_ROWS'].includes(normalized.status)) {
       throw new Error(normalized.reason||'FYERS Standard Top Gainers screener was not verified');
     }
     fnoTopGainersScreenerSnapshot=normalized;

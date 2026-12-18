@@ -122,3 +122,8 @@ The old statement that the autonomous worker rejects every candidate when any se
 **Current source evidence:** `server.js` checks duplicate active setups by exact `contract` identity before retention; `test/autonomous-entry-worker-integration.test.js` asserts that an existing setup on the same underlying must not block a different option contract. The current P1 acceptance matrix also records that independent contracts may coexist and that there is no fixed daily or simultaneous-entry cap.
 
 This reconciliation is documentation-only. It does not change Entry logic, risk limits, subscriptions, orders, or production configuration.
+
+
+### User policy decision — 2026-12-18
+
+The user has explicitly rejected an aggregate INR risk/loss cap for paper trading. Do not configure, connect, or enforce `UPGRADE_MAX_AGGREGATE_OPEN_RISK_INR` in the production Paper Trade / Entry path. Paper-trade profit is uncapped; ₹2,000 is not an auto-exit, profit lock, or admission threshold. Keep per-setup Entry, SL, and Target behavior, exact-contract duplicate protection, socket-capacity protection, fresh-data checks, and the existing manual Paper BUY confirmation. Do not introduce a daily trade count cap. The isolated portfolio-risk calculator/store remain unused by production Entry unless the user later changes this policy. This policy does not authorize real broker orders; broker order placement stays disabled.

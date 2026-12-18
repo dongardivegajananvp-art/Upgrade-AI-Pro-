@@ -118,3 +118,38 @@ export function calculatePsarOverlay(rows, step = 0.02, maximum = 0.2) {
   }
   return { status: 'COMPLETE', step: Number(step), maximum: Number(maximum), values };
 }
+
+
+export function calculateStandardPivotOverlay(rows) {
+  const error = validate(rows);
+  if (error) return { status: 'UNAVAILABLE', reason: error, values: [] };
+  const sessionKeyFor = value => {
+    const timestamp = Number(value);
+    const date = new Date(timestamp > 1e12 ? timestamp : timestamp * 1000);
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(date);
+  };
+  const sessions = new Map();
+  for (const row of rows) {
+    const key = sessionKeyFor(row.time);
+    const session = sessions.get(key) || { high: -Infinity, low: Infinity, close: null };
+    session.high = Math.max(session.high, Number(row.high));
+    session.low = Math.min(session.low, Number(row.low));
+    session.close = Number(row.close);
+    sessions.set(key, session);
+  }
+  const keys = [...sessions.keys()];
+  const pivotsBySession = new Map();
+  for (let i = 1; i < keys.length; i += 1) {
+    const prior = sessions.get(keys[i - 1]);
+    const pivot = (prior.high + prior.low + prior.close) / 3;
+    const range = prior.high - prior.low;
+    pivotsBySession.set(keys[i], {
+      pivot, r1: 2 * pivot - prior.low, s1: 2 * pivot - prior.high,
+      r2: pivot + range, s2: pivot - range
+    });
+  }
+  const values = rows.map(row => pivotsBySession.get(sessionKeyFor(row.time)) || null);
+  return { status: keys.length >= 2 ? 'COMPLETE' : 'WARMING_UP', method: 'STANDARD', values };
+}

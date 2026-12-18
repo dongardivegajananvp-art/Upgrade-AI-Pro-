@@ -81,7 +81,7 @@ test('option candle body colour never blocks a live premium breakout; exact opti
   assert.doesNotMatch(evaluator, /latest completed option 5-minute candle must close bullish/);
   assert.match(evaluator, /WAITING_FOR_OPTION_BREAKOUT/);
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
-  assert.match(processor, /else result\\.feedPinned = true/,
+  assert.match(processor, /else result\.feedPinned = true/,
     'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 
@@ -96,7 +96,7 @@ test('autonomous Entry keeps the exact option pin while waiting for a live premi
   assert.ok(triggerReset >= 0, 'old breakout trigger is cleared after a non-breakout evaluation');
   assert.doesNotMatch(evaluator, /waitingForNextOptionCandle|WAITING_FOR_OPTION_CANDLE_CONFIRMATION/,
     'option candle body colour no longer creates a separate five-minute rejection state');
-  assert.match(processor, /else result\\.feedPinned = true/,
+  assert.match(processor, /else result\.feedPinned = true/,
     'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 

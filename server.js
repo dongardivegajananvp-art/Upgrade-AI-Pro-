@@ -1032,6 +1032,71 @@ function normalizeActiveSetup(input) {
     exitPrice:null,closedAt:null};
 }
 
+
+async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDateAtStart}) {
+  if (setup?.status !== 'SETUP_CONFIRMED') return {ok:true,retained:false};
+  const now=Date.now();
+  if (getNseSessionDate(now)!==sessionDateAtStart || !isNseSignalWindow(now)) {
+    return {ok:false,status:'OUTSIDE_NSE_SESSION_NO_TRADE',reason:'NSE session closed or rolled over before the confirmed chart setup could be retained'};
+  }
+  const verified=getVerifiedOptionContract(contract?.symbol);
+  const expectedUnderlying=String(underlying||'').replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
+  if (!verified || verified.symbol!==contract?.symbol || verified.underlying!==expectedUnderlying ||
+      !['CE','PE'].includes(verified.side) || !(Number(verified.lotSize)>0) || !(Number(verified.tickSize)>0)) {
+    return {ok:false,status:'OFFICIAL_OPTION_CONTRACT_NOT_VERIFIED',reason:'Confirmed chart setup no longer matches the current official NSE option contract'};
+  }
+  const underlyingTick=getMarketTick(underlying,now);
+  const optionTick=getMarketTick(verified.symbol,now);
+  if (!isFreshFnoTick(underlyingTick,now) || !isFreshFnoTick(optionTick,now) || optionTick.symbol!==verified.symbol) {
+    return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Underlying or exact option tick became stale before the confirmed chart setup could be retained'};
+  }
+  const existing=[...activeSetupLedger.values()].find(row=>row.status==='ACTIVE'&&row.contract===verified.symbol);
+  if (existing) return {ok:true,retained:true,existing:true,row:existing};
+  const retained=normalizeActiveSetup({
+    id:verified.symbol+'|'+String(setup.optionCandleTime||setup.confirmedAt||Math.floor(now/1000)),
+    underlying,contract:verified.symbol,strategy:setup.strategy,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,
+    entryAt:new Date(now).toISOString(),setupCandleTime:setup.underlyingCandleTime
+  });
+  if (!retained) return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Confirmed chart setup failed official contract or minimum 1:2 risk-plan validation'};
+  const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
+  if (durableConfigured) {
+    if (activeSetupLedgerController?.state().status!=='READY' || activeSetupLedgerDurabilityStatus!=='DURABLE_LEDGER_READY') {
+      return {ok:false,status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is not ready; confirmed chart setup was not exposed as paper-enterable'};
+    }
+    const persisted=await enqueueDurableLedgerMutation(current=>{
+      const duplicate=current.some(row=>row.status==='ACTIVE'&&row.contract===verified.symbol);
+      return duplicate?current:[...current,serializeActiveSetupForDurableLedger(retained)];
+    },'SETUP_CREATED',next=>{
+      const commitAt=Date.now();
+      if (getNseSessionDate(commitAt)!==sessionDateAtStart || !isNseSignalWindow(commitAt)) {
+        return {status:'NSE_SESSION_CLOSED',reason:'NSE session closed or rolled over before durable chart setup commit'};
+      }
+      return setActiveTradeOptionSymbols([...new Set(next.filter(row=>row.status==='ACTIVE').map(row=>row.contract))]);
+    });
+    if (!persisted.ok) {
+      activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
+      return {ok:false,status:'DURABLE_LEDGER_WRITE_FAILED_NO_TRADE',reason:persisted.reason||'Confirmed chart setup could not be durably retained'};
+    }
+  } else {
+    const activeContracts=[...new Set([...activeSetupLedger.values()].filter(row=>row.status==='ACTIVE').map(row=>row.contract).concat(retained.contract))];
+    const subscription=setActiveTradeOptionSymbols(activeContracts);
+    if (subscription.status!=='ACTIVE_TRADE_OPTIONS_PINNED') {
+      return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:subscription.reason||'Exact option feed could not be pinned; confirmed chart setup was not retained'};
+    }
+    activeSetupLedger.set(retained.id,retained);
+    updateActiveSetupLifecycle(getMarketData());
+  }
+  const stored=[...activeSetupLedger.values()].find(row=>row.status==='ACTIVE'&&row.contract===verified.symbol);
+  if (!stored) return {ok:false,status:'DURABLE_LEDGER_WRITE_FAILED_NO_TRADE',reason:'Confirmed chart setup commit did not publish an active server-ledger row'};
+  console.info('[SETUP_EVAL] confirmed chart setup durably retained:',JSON.stringify({
+    id:stored.id,underlying:stored.underlying,contract:stored.contract,strategy:stored.strategy,
+    entry:stored.entry,stopLoss:stored.stopLoss,target:stored.target,rr:stored.rr,
+    source:'SERVER_VERIFIED_CHART_EVALUATION',paperBuy:'MANUAL_USER_CLICK_ONLY',broker:'NONE'
+  }));
+  return {ok:true,retained:true,row:stored};
+}
+
 function getAutonomousEntryCandidates(now = Date.now()) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
@@ -2600,6 +2665,7 @@ const server = http.createServer(async (req,res) => {
     try {
       if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,200,{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Current IST session official FYERS NSE F&O master is not verified'});
       const body = await readJson(req);
+      const evaluationSessionDate=getNseSessionDate(Date.now());
       // Refresh lifecycle from the latest official option ticks before deciding
       // whether an active slot is still occupied by a position that has exited.
       const market = getSessionMarketData();
@@ -2702,6 +2768,13 @@ const server = http.createServer(async (req,res) => {
         });
       } finally {
         releaseSetupEvaluationSymbols(flightKey);
+      }
+      if (setup?.status==='SETUP_CONFIRMED') {
+        const retained=await retainVerifiedEvaluatedSetup({
+          underlying:body.underlying,contract,setup,sessionDateAtStart:evaluationSessionDate
+        });
+        if (!retained.ok) return send(res,200,{status:retained.status||'DATA_UNAVAILABLE_NO_TRADE',reason:retained.reason||'Confirmed chart setup could not be retained'});
+        setup={...setup,serverRetainedSetup:{id:retained.row.id,status:retained.row.status}};
       }
       return send(res,200,setup);
     } catch (error) {

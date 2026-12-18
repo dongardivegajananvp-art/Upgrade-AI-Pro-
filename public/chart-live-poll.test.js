@@ -32,3 +32,13 @@ test('5m legacy snapshot remains compatible while 3m never borrows a 5m candle',
   assert.equal(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
   assert.equal(getLiveCandleForInterval({liveCandle:legacy},'3m'),null);
 });
+
+test('live candle timestamps are snapped to the active interval bucket without changing OHLCV',()=>{
+  const source={time:1800000127,open:100,high:103,low:99,close:102,volume:44};
+  const five=getLiveCandleForInterval({liveCandles:{'5m':source}},'5m');
+  assert.equal(five.time,Math.floor(source.time/300)*300);
+  assert.deepEqual({...five,time:source.time},source);
+  const three=getLiveCandleForInterval({liveCandles:{'3m':source}},'3m');
+  assert.equal(three.time,Math.floor(source.time/180)*180);
+  assert.equal(source.time,1800000127,'source snapshot remains immutable');
+});

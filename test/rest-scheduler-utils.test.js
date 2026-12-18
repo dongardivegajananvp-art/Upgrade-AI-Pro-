@@ -16,6 +16,27 @@ test('queued REST work waits only for the minimum pacing deadline', () => {
   assert.equal(getRestWaitMs(10000, 5000), 0);
 });
 
+test('stock F&O scanner outranks optional research/context while all interactive and Entry work stays ahead', () => {
+  assert.ok(REST_PRIORITY.SCANNER > REST_PRIORITY.RESEARCH);
+  assert.ok(REST_PRIORITY.SCANNER > REST_PRIORITY.CONTEXT);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.INTERACTIVE);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.SETUP_MONITOR);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.CHART);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.TOP5_SCANNER);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.OPTION_CHAIN);
+  assert.ok(REST_PRIORITY.SCANNER < REST_PRIORITY.ENTRY);
+  const jobs=[
+    {id:'context',priority:REST_PRIORITY.CONTEXT,sequence:1},
+    {id:'research',priority:REST_PRIORITY.RESEARCH,sequence:2},
+    {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:3},
+    {id:'interactive',priority:REST_PRIORITY.INTERACTIVE,sequence:4},
+    {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:5}
+  ];
+  assert.deepEqual(sortRestQueue(jobs).map(job=>job.id),['entry','interactive','scanner','research','context']);
+  assert.equal(isRestBackgroundPriority(REST_PRIORITY.SCANNER),true,
+    'scanner remains inside the existing non-reserved background REST budget');
+});
+
 test('active autonomous Entry reservation protects the follow-up slot until fresh option tick or bounded expiry', () => {
   const now=Date.parse('2026-12-15T05:00:20Z');
   const reservations=[{key:'ABC|EMA',startedAtMs:now-60_000,expiresAtMs:now+180_000}];

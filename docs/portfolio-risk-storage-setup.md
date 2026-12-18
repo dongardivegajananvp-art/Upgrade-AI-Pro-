@@ -50,3 +50,8 @@ The caller must provide the current NSE session date in `YYYY-MM-DD` format when
 - No production Entry-flow integration.
 - No artificial per-underlying concurrency cap; aggregate INR risk and exact-contract deduplication remain mandatory.
 - No merge or deployment.
+
+
+## Superseding paper-trading policy — 2026-12-18
+
+The user has rejected an aggregate loss/risk cap for paper trading. Therefore this isolated adapter must remain disconnected from the production Entry and Paper BUY path. Do not set `UPGRADE_MAX_AGGREGATE_OPEN_RISK_INR`, provision a new Redis database for this feature, or enforce a ₹1,500/₹2,000 threshold. Paper-trade profit remains uncapped; ₹2,000 is not an auto-exit or profit lock. Existing per-trade Entry/SL/Target validation, fresh-data NO-TRADE protection, duplicate-contract checks, socket-capacity checks, and manual Paper BUY confirmation remain in force. Real broker orders remain disabled. Revisit only if the user explicitly changes this policy.

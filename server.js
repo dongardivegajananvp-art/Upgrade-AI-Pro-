@@ -498,8 +498,16 @@ function startFnoStrategyScanner() {
       ? REST_PRIORITY.TOP5_SCANNER : REST_PRIORITY.SCANNER;
     const scannerHistorySource=freshTopGainers.includes(symbol)
       ? 'fno-top5-scanner-5m' : 'fno-scanner-5m';
-    const dispatchGate=scannerCooldownFallback
-      ? {ready:true,blockers:[],waitMs:0}
+    // Reuse only same-session, immediately-current FYERS history already in
+    // the shared cache. A fresh exchange tick is mandatory; cached bars are
+    // revalidated again after the history/queue boundary before evaluation.
+    const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol);
+    const cachedScanReadiness=getCooldownCachedScanReadiness({
+      history:cachedBeforeScan,tick:scanTick,now:Date.now()
+    });
+    const scannerCachedHistoryUsed=cachedScanReadiness.ok===true;
+    const dispatchGate=scannerCachedHistoryUsed
+      ? {ready:true,blockers:[],waitMs:0,source:'VERIFIED_CURRENT_SESSION_CACHE'}
       : getRestDispatchReadiness(scannerHistoryPriority,'/history',Date.now(),scannerHistorySource);
     if(!dispatchGate.ready) {
       fnoStrategyScanRetrySymbol=symbol;
@@ -562,12 +570,11 @@ function startFnoStrategyScanner() {
       else fnoScansSinceTopGainerPriority=Math.min(
         FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1,fnoScansSinceTopGainerPriority+1
       );
-      const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol);
-      if (scannerCooldownFallback) {
+      if (scannerCachedHistoryUsed) {
         const cacheGate=getCooldownCachedScanReadiness({history:cachedBeforeScan,tick:scanTick,now:Date.now()});
-        if (!cacheGate.ok) throw new Error('FYERS REST cooldown cached-candle fallback BLOCKED: '+cacheGate.reason);
+        if (!cacheGate.ok) throw new Error('FYERS verified cached-candle scan BLOCKED before evaluation: '+cacheGate.reason);
       }
-      const history=scannerCooldownFallback
+      const history=scannerCachedHistoryUsed
         ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
         : await getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource);
       if(isRotatingSliceSymbol) {
@@ -581,9 +588,9 @@ function startFnoStrategyScanner() {
       if(!isFreshFnoTick(scanTick,Date.now())) {
         throw new Error('Fresh FYERS underlying/futures tick is required after history wait; scan result discarded');
       }
-      if (scannerCooldownFallback) {
+      if (scannerCachedHistoryUsed) {
         const cacheGate=getCooldownCachedScanReadiness({history,tick:scanTick,now:Date.now()});
-        if (!cacheGate.ok) throw new Error('FYERS REST cooldown cached-candle fallback BLOCKED after tick recheck: '+cacheGate.reason);
+        if (!cacheGate.ok) throw new Error('FYERS verified cached-candle scan BLOCKED after tick recheck: '+cacheGate.reason);
       }
       const websocketObservation=latest.websocketCandles?.get(symbol)||null;
       const tick=scanTick;
@@ -622,8 +629,8 @@ function startFnoStrategyScanner() {
         tickFresh:Boolean(tick&&tickAgeMs>=0&&tickAgeMs<=10000&&Date.now()/1000-Number(tick.exchangeTime)>=-3&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000>=0&&Number(tick.receivedAt)-Number(tick.exchangeTime)*1000<=5000),
         tickExchangeTime:tick?.exchangeTime||null,tickReceivedAt:tick?.receivedAt||null,
         candleCount:history.candles.length,lastCompletedCandleTime:history.candles.at(-1)?.time||null,
-        source:scannerCooldownFallback?'FYERS_VERIFIED_CACHED_5M_COOLDOWN_FALLBACK':history.source||'FYERS_HISTORY',
-        cacheFallback:Boolean(scannerCooldownFallback),strategyLedger:research.strategyLedger||[],
+        source:scannerCachedHistoryUsed?'FYERS_VERIFIED_CACHED_5M_SCANNER':history.source||'FYERS_HISTORY',
+        cacheFallback:Boolean(scannerCachedHistoryUsed),strategyLedger:research.strategyLedger||[],
         websocketObservation:{status:websocketObservation?.status||'NO_OBSERVATIONS',completedCount:websocketObservation?.completedCandles?.length||0,contiguousCompletedCount:websocketObservation?.contiguousCompletedCount||0,volumeVerified:Boolean(websocketObservation?.volumeVerified),actionable:Boolean(websocketObservation?.actionable)}
       });
       // The verified 5m cache can supply exact 15m OHLCV aggregates. Only

@@ -5,7 +5,7 @@ import {
   getActiveAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
-  getSocketRateLimitBackoffMs, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
+  getSocketRateLimitBackoffMs, getSocketRateLimitCooldownState, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
   isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
@@ -125,6 +125,15 @@ test('WebSocket 1015 backoff grows exponentially and remains bounded', () => {
   assert.equal(getSocketRateLimitBackoffMs(2), 30*60*1000);
   assert.equal(getSocketRateLimitBackoffMs(3), 60*60*1000);
   assert.equal(getSocketRateLimitBackoffMs(99), 60*60*1000);
+});
+
+test('duplicate WebSocket 1015 events do not extend or exponentially multiply an active cooldown', () => {
+  const first=getSocketRateLimitCooldownState({now:1_000,cooldownUntil:0,attempt:0});
+  assert.deepEqual(first,{attempt:1,cooldownUntil:901_000,backoffMs:900_000,alreadyCoolingDown:false});
+  const duplicate=getSocketRateLimitCooldownState({now:2_000,cooldownUntil:first.cooldownUntil,attempt:first.attempt});
+  assert.deepEqual(duplicate,{attempt:1,cooldownUntil:901_000,backoffMs:899_000,alreadyCoolingDown:true});
+  const afterExpiry=getSocketRateLimitCooldownState({now:901_000,cooldownUntil:first.cooldownUntil,attempt:first.attempt});
+  assert.deepEqual(afterExpiry,{attempt:2,cooldownUntil:2_701_000,backoffMs:1_800_000,alreadyCoolingDown:false});
 });
 
 test('socket recovery cannot clear backoff before transport and all subscription batches are ready', () => {

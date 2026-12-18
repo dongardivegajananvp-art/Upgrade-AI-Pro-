@@ -51,7 +51,7 @@ test('warmup without fresh 5m/tick context records Strategy 3 as BLOCKED, never 
   const flow = server.slice(warmup, complete);
   assert.match(flow, /status:'BLOCKED'/);
   assert.match(flow, /21 contiguous completed 15m candles/);
-  assert.match(flow, /BLOCKED_NO_CONTIGUOUS_15M_CONTEXT/);
+  assert.match(server, /warmupStatus=derivedContextReady[\s\S]*?BLOCKED_NO_CONTIGUOUS_15M_CONTEXT/);
 });
 
 test('failed durable writes back off and pause new history dispatch until retry is due', () => {

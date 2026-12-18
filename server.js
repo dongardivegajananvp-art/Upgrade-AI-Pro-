@@ -374,9 +374,14 @@ function startFnoStrategyScanner() {
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
     const activeMovers=active.filter(isFreshDailyMover);
+    // The active slice may contain fewer qualifying movers than its 20 observed
+    // symbols. Progress is derived from completed mover records, not slice size,
+    // and is recalculated as the live +/-3% pool changes during the session.
+    fnoStrategyScanCursor=getFnoScanCursorFromLedger(activeMovers,fnoSymbolScanLedger);
+    fnoStrategyScanStats.sliceScannedCount=fnoStrategyScanCursor;
     const scanCandidates=buildFnoScanCandidates(activeMovers,freshTopGainers,retrySymbols);
     const priorityCandidates=buildFnoScanCandidates([],freshTopGainers,retrySymbols);
-    const scanLimit=active.length;
+    const scanLimit=activeMovers.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
     // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(retrySymbols.length &&

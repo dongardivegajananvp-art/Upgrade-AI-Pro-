@@ -31,7 +31,7 @@ test('durable worker yields before waiting on a different candidate option chain
   const optionChainAt=processor.indexOf('getFyersOptionChain(candidate.symbol');
   assert.ok(yieldAt>=0&&optionChainAt>yieldAt);
   assert.match(processor,/WAITING_FOR_RESERVED_ENTRY_FOLLOWUP/);
-  assert.match(processor,/retryAfterMs:5_000/);
+  assert.match(processor,/retryAfterMs:15_000/);
   assert.match(server,/pending\.followupReservationUntilMs=reservation\.reserved\?Number\(reservation\.expiresAtMs\)\|\|0:0/);
   assert.match(server,/pending\.followupReservationUntilMs=0/);
 });

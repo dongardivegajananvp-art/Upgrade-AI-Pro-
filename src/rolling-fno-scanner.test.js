@@ -377,7 +377,9 @@ test('restart makes interrupted and retry-queued symbols eligible without waitin
 
 test('scanner restores cursor from durable slice results and only advances after durable attempt gate',async()=>{
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(active,fnoSymbolScanLedger\)/);
+  assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(activeMovers,fnoSymbolScanLedger\)/);
+  assert.match(server,/const scanLimit=activeMovers\.length/);
+  assert.match(server,/const activeMovers=active\.filter\(isFreshDailyMover\)/);
   const persist=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
   const fresh=server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))',persist);
   const advance=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',fresh);

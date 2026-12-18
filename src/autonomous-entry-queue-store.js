@@ -56,7 +56,11 @@ for _, row in pairs(state.items or {}) do
     row.lastReason = 'LEASE_EXPIRED_RECLAIMED'
   end
   if row.status == 'PENDING' and tonumber(row.nextAttemptAt or 0) <= now then
-    if not selected or tonumber(row.discoveredAt) < tonumber(selected.discoveredAt) then
+    local rowLastAttempt = tonumber(row.lastAttemptAt or 0)
+    local selectedLastAttempt = selected and tonumber(selected.lastAttemptAt or 0) or nil
+    if not selected
+      or rowLastAttempt < selectedLastAttempt
+      or (rowLastAttempt == selectedLastAttempt and tonumber(row.discoveredAt) < tonumber(selected.discoveredAt)) then
       selected = row
     end
   end
@@ -64,6 +68,7 @@ end
 if selected then
   selected.status = 'LEASED'
   selected.attempts = tonumber(selected.attempts or 0) + 1
+  selected.lastAttemptAt = now
   selected.leaseOwner = owner
   selected.leaseUntil = now + leaseMs
 end

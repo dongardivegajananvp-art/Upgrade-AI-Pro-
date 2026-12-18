@@ -349,14 +349,14 @@ test('background REST scheduling rotates fairly across scanner and research clas
 });
 
 
-test('aged user-selected chart history gets dispatch before background scanner but never preempts Entry or option-chain', () => {
+test('aged stock scanner gets dispatch before generic chart but never preempts Entry or option-chain', () => {
   const now = Date.UTC(2026, 10, 23, 5, 0, 0);
   const scanner = {id:'stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:1,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS};
   const chart = {id:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-60_000};
   const research = {id:'research',priority:REST_PRIORITY.RESEARCH,sequence:3,enqueuedAt:now-90_000};
   const jobs = [chart,research,scanner];
-  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, () => true)].id,'chart',
-    'a user-selected chart waiting 15s must be promoted ahead of aged background scans');
+  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, () => true)].id,'stock-scan',
+    'a stock scan waiting 30s must get the next eligible slot ahead of a generic chart');
 
   const entry = {id:'entry',priority:REST_PRIORITY.ENTRY,sequence:4,enqueuedAt:now-5_000};
   assert.equal(jobs.concat(entry)[findFairRestQueueIndex(jobs.concat(entry), [], now, () => true)].id,'entry');
@@ -368,7 +368,7 @@ test('aged user-selected chart history gets dispatch before background scanner b
   const freshScanner = {...scanner,enqueuedAt:now-REST_SCANNER_AGING_PROMOTION_MS};
   const freshJobs = [freshChart,research,freshScanner];
   assert.equal(freshJobs[findFairRestQueueIndex(freshJobs, [], now, () => true)].id,'stock-scan',
-    'chart aging promotion must not bypass its 15-second wait threshold');
+    'an aged stock scan must still get priority while the chart has not reached its aging threshold');
 });
 
 test('interactive REST jobs keep priority over fair background classes', () => {

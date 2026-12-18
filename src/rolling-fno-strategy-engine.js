@@ -55,7 +55,9 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     if (!Array.isArray(five?.candles) || five.candles.length === 0) {
       evaluations.push({ symbol, name:item.name || item.underlying || symbol,
         status:'DATA_UNAVAILABLE_NO_TRADE', reason:'Completed 5-minute candle history is missing; detailed strategy scan blocked',
-        changePercent:Number(changePercent), strategyLedger:[], researchRanking:[],
+        changePercent:Number(changePercent),
+        moverSide:Number(changePercent) >= FNO_MOVER_THRESHOLD_PERCENT ? 'BULLISH_POOL' : 'BEARISH_POOL',
+        strategyLedger:[], researchRanking:[],
         exchangeTime:tick?.exchangeTime || null, fresh:true });
       continue;
     }

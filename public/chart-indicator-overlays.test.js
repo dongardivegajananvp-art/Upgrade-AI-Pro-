@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
+import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay, calculateStandardPivotOverlay } from './chart-indicator-overlays.js';
 
 const candles = values => values.map((close, index) => ({
   time: 1000 + index * 300, open: close - 0.5, high: close + 1,
@@ -53,4 +53,33 @@ test('PSAR overlay emits finite values and rejects invalid parameters', () => {
   assert.equal(result.status, 'COMPLETE');
   assert.ok(result.values.slice(1).every(Number.isFinite));
   assert.throws(() => calculatePsarOverlay(candles([10, 11, 12]), 0), RangeError);
+});
+
+
+test('SMA 200 requires 200 completed candles before drawing', () => {
+  const short = calculateSmaOverlay(candles(Array.from({length:199}, (_,i)=>100+i)), 200);
+  assert.equal(short.status, 'WARMING_UP');
+  assert.ok(short.values.every(value => value === null));
+  const full = calculateSmaOverlay(candles(Array.from({length:200}, (_,i)=>100+i)), 200);
+  assert.equal(full.status, 'COMPLETE');
+  assert.equal(full.values[199], 199.5);
+});
+
+test('standard pivots use the prior completed NSE session OHLC', () => {
+  const rows = [
+    {time:Date.parse('2026-12-17T04:00:00Z'),open:100,high:110,low:90,close:105},
+    {time:Date.parse('2026-12-17T04:05:00Z'),open:105,high:112,low:98,close:108},
+    {time:Date.parse('2026-12-18T04:00:00Z'),open:108,high:115,low:104,close:111}
+  ];
+  const result = calculateStandardPivotOverlay(rows);
+  assert.equal(result.status, 'COMPLETE');
+  assert.equal(result.values[0], null);
+  const p = (112 + 90 + 108) / 3;
+  assert.deepEqual(result.values[2], {pivot:p,r1:2*p-90,s1:2*p-112,r2:p+22,s2:p-22});
+});
+
+test('standard pivots stay unavailable until a previous session exists', () => {
+  const result = calculateStandardPivotOverlay(candles([10,11,12]));
+  assert.equal(result.status, 'WARMING_UP');
+  assert.ok(result.values.every(value => value === null));
 });

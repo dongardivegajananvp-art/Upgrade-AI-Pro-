@@ -3,7 +3,7 @@ import { createEntryAlertTracker } from './entry-alerts.js';
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
 import { resolveSelectedFeedRecoveryPlan } from './selected-feed-recovery.js';
-import { calculateEmaOverlay, calculateBollingerOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay } from './chart-indicator-overlays.js';
+import { calculateEmaOverlay, calculateSmaOverlay, calculateVwapOverlay, calculatePsarOverlay, calculateStandardPivotOverlay } from './chart-indicator-overlays.js';
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
@@ -201,7 +201,7 @@ let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
 let chartSetupLevels = null;
-const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwap: false, psar: false, bollinger: false, ...(workstationState?.indicators || {}) };
+const chartIndicatorVisibility = { ema20: false, ema50: false, sma20: false, vwap: false, psar: false, sma200: false, pivots: false, ...(workstationState?.indicators || {}) };
 let chartZoom = workstationState?.chartZoom || 1;
 let chartPan = workstationState?.chartPan || 0;
 let chartPriceZoom = workstationState?.chartPriceZoom || 1;
@@ -1874,6 +1874,10 @@ function renderChartViewportNow() {
     const result = calculateSmaOverlay(overlayRows, 20);
     if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#f4a261', 2, '3 3');
   }
+  if (chartIndicatorVisibility.sma200) {
+    const result = calculateSmaOverlay(overlayRows, 200);
+    if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#e9c46a', 2.2, '8 4');
+  }
   if (chartIndicatorVisibility.vwap) {
     const result = calculateVwapOverlay(overlayRows);
     if (result.status === 'COMPLETE') drawIndicatorLine(result.values, '#4cc9f0', 2.2);
@@ -1895,12 +1899,17 @@ function renderChartViewportNow() {
       }
     }
   }
-  if (chartIndicatorVisibility.bollinger) {
-    const result = calculateBollingerOverlay(overlayRows, 20, 2);
+  if (chartIndicatorVisibility.pivots) {
+    const result = calculateStandardPivotOverlay(overlayRows);
     if (result.status === 'COMPLETE') {
-      drawIndicatorLine(result.values.map(value => value?.upper ?? null), '#62d6c7', 1.8, '6 4');
-      drawIndicatorLine(result.values.map(value => value?.middle ?? null), '#62d6c7', 1.5, '2 4');
-      drawIndicatorLine(result.values.map(value => value?.lower ?? null), '#62d6c7', 1.8, '6 4');
+      const levels = [
+        ['pivot', '#f4a261', '4 3', 2.2],
+        ['r1', '#43d9a3', '6 3', 1.7], ['r2', '#43d9a3', '2 4', 1.5],
+        ['s1', '#ff7b86', '6 3', 1.7], ['s2', '#ff7b86', '2 4', 1.5]
+      ];
+      for (const [key, color, dash, width] of levels) {
+        drawIndicatorLine(result.values.map(value => value?.[key] ?? null), color, width, dash);
+      }
     }
   }
   // These levels are option-premium prices, not underlying-share prices.
@@ -2635,9 +2644,10 @@ const chartIndicatorInputs = [
   ['chart-indicator-ema20', 'ema20'],
   ['chart-indicator-ema50', 'ema50'],
   ['chart-indicator-sma20', 'sma20'],
+  ['chart-indicator-sma200', 'sma200'],
   ['chart-indicator-vwap', 'vwap'],
   ['chart-indicator-psar', 'psar'],
-  ['chart-indicator-bollinger', 'bollinger']
+  ['chart-indicator-pivots', 'pivots']
 ];
 for (const [id, key] of chartIndicatorInputs) {
   const input = document.getElementById(id);

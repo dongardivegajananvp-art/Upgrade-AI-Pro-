@@ -15,7 +15,7 @@ import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremar
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
 import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY, REST_FIVE_MINUTE_REQUEST_LIMIT } from './src/rest-scheduler-utils.js';
-import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersTopGainersScreener, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
+import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, deriveFifteenMinuteCandlesFromFiveMinute, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersTopGainersScreener, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
@@ -376,10 +376,9 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.warmupSymbol=warmupSymbol;
       fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT';
       try {
-        await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21);
-        // Re-evaluate Strategy 3 against the exact cached 5m scan and newly
-        // verified 15m context. Persist the revised per-strategy outcome so
-        // coverage does not remain falsely BLOCKED/MISSING after warmup.
+        // The scanner already owns a verified ten-session 5m history. Derive
+        // 15m OHLCV only from three contiguous official 5m candles per bucket;
+        // never spend a second upstream REST slot on a duplicate 15m warmup.
         const cached=getCachedResearchHistories();
         const fiveMinute=cached.fiveMinute.get(warmupSymbol);
         const fifteenMinute=cached.fifteenMinute.get(warmupSymbol);
@@ -411,7 +410,7 @@ function startFnoStrategyScanner() {
           const previousRows=Array.isArray(existing.strategyLedger)?existing.strategyLedger:[];
           const mergedRows=previousRows.filter(row=>row.strategy!=='FIFTEEN_MIN_TREND_5M_PULLBACK');
           mergedRows.push({strategy:'FIFTEEN_MIN_TREND_5M_PULLBACK',status:'BLOCKED',
-            reason:'Verified 15m warmup completed but fresh 5m/underlying context was unavailable for re-evaluation'});
+            reason:'Verified 5m history could not form 21 contiguous completed 15m candles or the underlying tick was not fresh'});
           fnoSymbolScanLedger.set(warmupSymbol,{...existing,strategyLedger:mergedRows,
             strategy3WarmupStatus:'BLOCKED',strategy3WarmupAt:new Date().toISOString()});
           await persistFnoSymbolScanLedger(warmupSymbol);
@@ -419,11 +418,18 @@ function startFnoStrategyScanner() {
         if (!fnoResearchWarmupQueue.complete(warmupSymbol)) {
           throw new Error('Research warmup queue completion state was not registered');
         }
-        fnoStrategyScanStats.warmupStatus='VERIFIED_15M_CONTEXT_CACHED';
+        const finalWarmupRow=fnoSymbolScanLedger.get(warmupSymbol);
+        const derivedContextReady=Boolean(fifteenMinute?.candles?.length && existing &&
+          isFreshFnoTick(warmupTick,Date.now()) && finalWarmupRow?.strategy3WarmupStatus &&
+          !['BLOCKED','NOT_EVALUATED'].includes(finalWarmupRow.strategy3WarmupStatus));
+        fnoStrategyScanStats.warmupStatus=derivedContextReady
+          ? 'VERIFIED_15M_CONTEXT_DERIVED' : 'BLOCKED_NO_CONTIGUOUS_15M_CONTEXT';
         fnoStrategyScanStats.warmupLastCompletedSymbol=warmupSymbol;
-        fnoStrategyScanStats.warmupLastFailure=null;
+        fnoStrategyScanStats.warmupLastFailure=derivedContextReady?null:
+          'Verified 5m history did not yield 21 contiguous completed 15m candles with a fresh underlying tick';
         fnoStrategyScanStats.warmupLastRetryAt=null;
-        fnoStrategyScanStats.warmupCompletedCount++;
+        if(derivedContextReady) fnoStrategyScanStats.warmupCompletedCount++;
+        else fnoStrategyScanStats.warmupRejectedCount++;
       } catch(error) {
         const retry=fnoResearchWarmupQueue.fail(warmupSymbol);
         fnoStrategyScanStats.warmupStatus=retry.retry?'RETRY_QUEUED':'BLOCKED';
@@ -2274,7 +2280,13 @@ const server = http.createServer(async (req,res) => {
             reason:'Optional 15-minute research warmup deferred until a fresh official FYERS underlying tick is available',
             tradeEligible:false});
         }
-        const fifteenMinute = await getFifteenMinuteHistory(symbol,researchNow,REST_PRIORITY.CONTEXT,'research-context-15m');
+        // Share/coalesce the same verified 5m history used by the selected
+        // chart and scanner, then aggregate only exact contiguous 5m bars.
+        const fiveMinute=await getFiveMinuteHistory(symbol,researchNow,REST_PRIORITY.CONTEXT,'research-context-5m');
+        const fifteenMinute=deriveFifteenMinuteCandlesFromFiveMinute(fiveMinute.candles,Date.now(),21);
+        if(!fifteenMinute) return send(res,503,{status:'RESEARCH_CONTEXT_WAITING_FOR_CONTIGUOUS_5M',
+          symbol,reason:'21 contiguous completed 15m candles cannot be derived from verified 5m history; no synthetic context was created',
+          tradeEligible:false});
         return send(res,200,{status:'RESEARCH_CONTEXT_WARM',symbol,timeframes:{fifteenMinute:{count:fifteenMinute.count,source:fifteenMinute.source,lastCompletedCandleTime:fifteenMinute.lastCompletedCandleTime,ageSeconds:fifteenMinute.ageSeconds}},researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'});
       }
       if (url.pathname === '/api/research/historical-universe') {

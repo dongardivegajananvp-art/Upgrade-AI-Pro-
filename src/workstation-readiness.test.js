@@ -109,3 +109,13 @@ test('ten-strategy readiness exposes the precise scanner wait reason and uncount
   assert.match(result.checks.strategies.detail,/WAITING_FOR_REST_BUDGET/);
   assert.match(result.checks.strategies.detail,/RECOVERY_PROBE_REQUIRED/);
 });
+
+test('missing or restoring Paper Journal blocks a false READY state',()=>{
+  for(const status of ['PAPER_JOURNAL_STORAGE_NOT_CONFIGURED','PAPER_JOURNAL_RESTORE_PENDING','PAPER_JOURNAL_UNAVAILABLE']){
+    const input=readyInput();
+    input.paperJournalStatus=status;
+    const result=buildWorkstationReadiness(input);
+    assert.equal(result.status,'DEGRADED');
+    assert.ok(result.blockers.includes('PAPER_JOURNAL_NOT_READY'));
+  }
+});

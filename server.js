@@ -49,6 +49,7 @@ import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-s
 import { createPaperJournal } from './src/paper-trading-journal.js';
 import { createUpstashPaperJournalStore } from './src/paper-trading-journal-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
+import { findReservedEntryFollowupOwner } from './src/autonomous-entry-followup-priority.js';
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
 import { createDurableAutonomousEntryWorkerPool } from './src/autonomous-entry-worker-pool.js';
 import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compaction.js';
@@ -1281,6 +1282,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
       })();
     } finally {
       const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');
+      pending.followupReservationUntilMs=0;
       if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; both REST Entry histories enqueued:',JSON.stringify({
         key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
       }));
@@ -1463,6 +1465,16 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const now = Date.now();
   const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
+  const reservedFollowupOwner=findReservedEntryFollowupOwner(autonomousEntryPending.entries(),key,now);
+  if(reservedFollowupOwner) {
+    console.info('[AUTONOMOUS_ENTRY] durable worker yielding to reserved Entry follow-up:',JSON.stringify({
+      candidateKey:key,reservedKey:reservedFollowupOwner.key,
+      reservedContract:reservedFollowupOwner.pending.contract?.symbol||null,
+      reservedUntil:new Date(reservedFollowupOwner.pending.followupReservationUntilMs).toISOString()
+    }));
+    return {retryable:true,retryAfterMs:5_000,status:'WAITING_FOR_RESERVED_ENTRY_FOLLOWUP',
+      reason:'Another verified option candidate owns the reserved Entry-history slot; worker yields so that candidate can enqueue both Entry histories first'};
+  }
   if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {
     const feedState=getSetupEvaluationPinFeedState(pendingAtStart.pinKey);
     const subscriptionSent=feedState.sent===true;
@@ -1601,6 +1613,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     pending.pinRequestedAtMs=pinRequestedAtMs;
     pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
     const reservation = reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs,AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
+    pending.followupReservationUntilMs=reservation.reserved?Number(reservation.expiresAtMs)||0:0;
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));

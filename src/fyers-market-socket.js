@@ -4,7 +4,7 @@ import { isFreshFnoTick, selectFyersExchangeTime } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_TOP_GAINER_PIN_COUNT, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
-import { getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { getSocketRateLimitCooldownState, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
@@ -1124,12 +1124,23 @@ export function startMarketSocket() {
       lastError = safeError(error || 'FYERS data socket error');
       socketStatus = /1015|too many requests|rate.?limit/i.test(lastError) ? 'RATE_LIMITED' : 'ERROR';
       if (socketStatus === 'RATE_LIMITED') {
-        // FYERS 1015 is emitted for a subscription request; the existing tick
-        // stream can remain connected. Do not wait for a reconnect that may never
-        // occur: arm a bounded retry timer on this live transport as well.
-        socketRateLimitAttempt += 1;
-        const backoffMs = getSocketRateLimitBackoffMs(socketRateLimitAttempt);
-        socketRateLimitUntil = Date.now() + backoffMs;
+        // FYERS/SDK may emit duplicate 1015 errors for the same rejected control
+        // operation. Count one cooldown per expired hold, not per emitted event;
+        // otherwise a single burst can jump 15m -> 30m -> 60m and starve the feed.
+        const cooldown = getSocketRateLimitCooldownState({
+          now:Date.now(),cooldownUntil:socketRateLimitUntil,attempt:socketRateLimitAttempt
+        });
+        if (cooldown.alreadyCoolingDown) {
+          console.warn('[FYERS_DATA] duplicate 1015 ignored inside active cooldown:',JSON.stringify({
+            attempt:socketRateLimitAttempt,remainingMs:cooldown.backoffMs,
+            retryAt:new Date(socketRateLimitUntil).toISOString()
+          }));
+          return;
+        }
+        // One bounded recovery timer owns the transport while the provider hold is active.
+        socketRateLimitAttempt = cooldown.attempt;
+        const backoffMs = cooldown.backoffMs;
+        socketRateLimitUntil = cooldown.cooldownUntil;
         void persistSharedSocketRateLimitState().catch(error => {
           sharedSocketRateLimitPersistenceError = safeError(error);
           console.error('[FYERS_DATA] shared WebSocket 1015 cooldown persistence failed:', sharedSocketRateLimitPersistenceError);

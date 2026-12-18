@@ -265,3 +265,25 @@ integration('Redis-backed REST shim: the production adapter HTTP contract execut
   assert.equal(localStore.sessionDate, '2026-12-03');
   cleanup(keyPrefix + ':2026-12-03', 'ABC|EMA|LONG|REST');
 });
+
+
+integration('Redis Lua integration: retrying candidates rotate fairly instead of starving newer stock candidates', async () => {
+  const key = 'upgrade-ai-pro:test:queue:fairness:' + process.pid;
+  redis('DEL', key);
+  try {
+    evalLua(ENQUEUE_SCRIPT, key, candidate('OLD|EMA|LONG|FAIR', 1_000), 10);
+    evalLua(ENQUEUE_SCRIPT, key, candidate('NEW|EMA|LONG|FAIR', 2_000), 10);
+    const first = evalLua(CLAIM_SCRIPT, key, 10_000, 5_000, 'fair-worker');
+    assert.equal(first.item.candidateKey, 'OLD|EMA|LONG|FAIR');
+    const firstRetry = evalLua(FINISH_SCRIPT, key, first.item.candidateKey, 'fair-worker', 'retry', 11_000, 'WAITING_FOR_OPTION_BREAKOUT', 0);
+    assert.equal(firstRetry.ok, true);
+    const second = evalLua(CLAIM_SCRIPT, key, 11_000, 5_000, 'fair-worker');
+    assert.equal(second.item.candidateKey, 'NEW|EMA|LONG|FAIR', 'never-attempted stock candidate gets its first evaluation before an old retry');
+    const secondRetry = evalLua(FINISH_SCRIPT, key, second.item.candidateKey, 'fair-worker', 'retry', 12_000, 'WAITING_FOR_OPTION_BREAKOUT', 0);
+    assert.equal(secondRetry.ok, true);
+    const third = evalLua(CLAIM_SCRIPT, key, 12_000, 5_000, 'fair-worker');
+    assert.equal(third.item.candidateKey, 'OLD|EMA|LONG|FAIR', 'least-recently-attempted candidate rotates back first');
+  } finally {
+    cleanup(key, 'OLD|EMA|LONG|FAIR', 'NEW|EMA|LONG|FAIR');
+  }
+});

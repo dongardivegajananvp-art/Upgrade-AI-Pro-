@@ -86,7 +86,8 @@ test('shared FYERS REST cooldown hold retries after its deadline without consumi
   const cooldownUntil=now+28*60_000;
   for(const message of [
     'FYERS REST cooldown active; queued request was not sent upstream',
-    'Shared FYERS REST cooldown active; queued request was not sent upstream'
+    'Shared FYERS REST cooldown active; queued request was not sent upstream',
+    'FYERS REST cooldown active; no upstream request was sent'
   ]) {
     const decision=getFnoTopGainersScreenerRetryDecision(new Error(message),{cooldownActive:true,cooldownUntil},now);
     assert.equal(decision.preDispatchHold,true);

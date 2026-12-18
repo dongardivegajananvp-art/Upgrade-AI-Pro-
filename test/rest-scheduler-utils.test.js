@@ -278,10 +278,13 @@ test('aged charts never preempt Entry or official option-chain verification', ()
   ];
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'entry');
   assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,job=>job.id!=='entry')].id,'option-chain');
-  // Once no Entry/option-chain request is eligible, an aged chart still gets
-  // the next slot ahead of lower-priority research and scanner work.
-  const background=[jobs[2],{id:'research',priority:REST_PRIORITY.RESEARCH,sequence:4,enqueuedAt:now-30000},{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:5,enqueuedAt:now-40000}];
-  assert.equal(background[findFairRestQueueIndex(background,[],now,()=>true)].id,'chart');
+  // A stock scan waiting 30s now gets the next shared slot before a generic chart;
+  // this prevents scanner starvation while preserving Entry and option-chain priority.
+  const background=[jobs[2],{id:'research',priority:REST_PRIORITY.RESEARCH,sequence:4,enqueuedAt:now-30000},{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:5,enqueuedAt:now-40000,source:'fno-scanner-5m'}];
+  assert.equal(background[findFairRestQueueIndex(background,[],now,()=>true)].id,'scanner');
+  // A chart still wins before the scanner reaches its 30s aging threshold.
+  const youngScanner=[jobs[2],{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:5,enqueuedAt:now-20000,source:'fno-scanner-5m'}];
+  assert.equal(youngScanner[findFairRestQueueIndex(youngScanner,[],now,()=>true)].id,'chart');
 });
 
 test('selected chart outranks background autonomous setup monitoring while manual Entry and option-chain keep priority', () => {

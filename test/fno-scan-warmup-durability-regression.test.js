@@ -17,7 +17,8 @@ test('failed durable coverage writes remain queued and retry before another symb
 
 test('Strategy 3 requests its documented 21-bar 15m minimum without weakening the default research minimum', async () => {
   const rest = await readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8');
-  assert.match(server, /getFifteenMinuteHistory\(warmupSymbol,Date\.now\(\),REST_PRIORITY\.WARMUP,'scanner-warmup-15m',21\)/);
+  assert.doesNotMatch(server, /getFifteenMinuteHistory\(warmupSymbol/);
+  assert.match(server, /deriveFifteenMinuteCandlesFromFiveMinute\(fiveMinute\.candles,Date\.now\(\),21\)/);
   assert.match(server, /getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m',21\)/);
   assert.match(server, /getFifteenMinuteHistory\(body\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'setup-underlying-entry-15m',21\)/);
   assert.match(rest, /minimumCandles = 50/);
@@ -28,7 +29,7 @@ test('Strategy 3 requests its documented 21-bar 15m minimum without weakening th
 });
 
 test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy ledger', () => {
-  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21)");
+  const warmup = server.indexOf("const cached=getCachedResearchHistories();");
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   assert.ok(warmup >= 0 && complete > warmup);
   const flow = server.slice(warmup, complete);
@@ -46,7 +47,8 @@ test('warmup without fresh 5m/tick context records Strategy 3 as BLOCKED, never 
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   const flow = server.slice(warmup, complete);
   assert.match(flow, /status:'BLOCKED'/);
-  assert.match(flow, /fresh 5m\/underlying context was unavailable for re-evaluation/);
+  assert.match(flow, /21 contiguous completed 15m candles/);
+  assert.match(flow, /BLOCKED_NO_CONTIGUOUS_15M_CONTEXT/);
 });
 
 test('failed durable writes back off and pause new history dispatch until retry is due', () => {

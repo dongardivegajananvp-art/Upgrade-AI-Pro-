@@ -9,7 +9,9 @@ test('detailed scan pool includes every fresh +/-3% mover without a maximum cap'
     symbol:item.symbol, price:100, changePercent:index % 2 ? -3.25 : 3.1,
     receivedAt:now, exchangeTime:now / 1000
   }]));
-  const result = evaluateRollingFnoUniverse({ universe:symbols, ticks, now });
+  const candles = Array.from({length:50},(_,index)=>({time:Math.floor(now/1000)-15_000+(index*300),open:100+index,high:102+index,low:99+index,close:101+index,volume:100+index}));
+  const fiveMinute = new Map(symbols.map(item=>[item.symbol,{candles}]));
+  const result = evaluateRollingFnoUniverse({ universe:symbols, ticks, fiveMinute, now });
   assert.equal(FNO_MOVER_THRESHOLD_PERCENT, 3);
   assert.equal(result.universeCount, 65);
   assert.equal(result.moverCount, 65);

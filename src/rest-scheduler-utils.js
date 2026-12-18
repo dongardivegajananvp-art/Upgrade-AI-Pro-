@@ -3,7 +3,7 @@ export const REST_RECOVERY_REQUIRED_ON_START = true;
 // five-minute window. Keep two internal slots of headroom below that observed edge.
 export const REST_FIVE_MINUTE_REQUEST_LIMIT = 4;
 
-export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, TOP_GAINERS:85, TOP5_SCANNER:82, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, RESEARCH:40, CONTEXT:30, SCANNER:10, WARMUP:-20 });
+export const REST_PRIORITY = Object.freeze({ ENTRY:100, OPTION_CHAIN:90, TOP_GAINERS:85, TOP5_SCANNER:82, CHART:80, SETUP_MONITOR:70, INTERACTIVE:60, SCANNER:50, RESEARCH:40, CONTEXT:30, WARMUP:-20 });
 
 /**
  * Keep only the newest user-selected underlying chart request in the pending

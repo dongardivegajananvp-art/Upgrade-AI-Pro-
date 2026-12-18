@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, hasLiveChartCandleChanged, isFreshSelectedChartTick } from './chart-live-poll.js';
+import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleCountdown, getLiveCandleForInterval, hasLiveChartCandleChanged, isFreshSelectedChartTick } from './chart-live-poll.js';
 
 test('live chart snapshot polling is one second and requires the selected fresh FYERS tick',()=>{
   assert.equal(CHART_LIVE_POLL_INTERVAL_MS,1000);
@@ -41,4 +41,15 @@ test('live candle timestamps are snapped to the active interval bucket without c
   const three=getLiveCandleForInterval({liveCandles:{'3m':source}},'3m');
   assert.equal(three.time,Math.floor(source.time/180)*180);
   assert.equal(source.time,1800000127,'source snapshot remains immutable');
+});
+
+
+test('5-minute live candle countdown is exchange-bucket anchored and counts down each second',()=>{
+  const start=Date.UTC(2026,11,18,9,15,0)/1000;
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000,300),{remainingSeconds:300,text:'5:00'});
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000+1000,300),{remainingSeconds:299,text:'4:59'});
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000+299000,300),{remainingSeconds:1,text:'0:01'});
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000+300000,300),{remainingSeconds:0,text:'0:00'});
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000+301000,300),{remainingSeconds:0,text:'0:00'});
+  assert.equal(getLiveCandleCountdown(null,start*1000,300),null);
 });

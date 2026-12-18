@@ -234,6 +234,13 @@ export function isFyersHistoryPath(path) {
   return value === '/history' || value.endsWith('/history');
 }
 
+// Both rolling stock scans and official Top-5 scans may join the bounded REST queue.
+// The queue drain still applies Entry/option-chain priority, pacing, cooldown and every rolling budget.
+export function canAdmitRestHistoryToPriorityQueue(priority, path) {
+  const value=Number(priority);
+  return (value===REST_PRIORITY.SCANNER || value===REST_PRIORITY.TOP5_SCANNER) && isFyersHistoryPath(path);
+}
+
 // Cloudflare 1015 was observed on /data/history at 11 requests in one minute.
 // Keep this endpoint below that observed edge threshold with a conservative
 // rolling-window ceiling; this is an application guard, not FYERS' published plan limit.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
+  getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, canAdmitRestHistoryToPriorityQueue, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
   getActiveAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
@@ -386,6 +386,14 @@ test('identical pending FYERS REST requests are discoverable for coalescing', ()
   assert.equal(findRestQueueDuplicate(jobs,jobs[0].coalesceKey),0);
   assert.equal(findRestQueueDuplicate(jobs,'GET:https://api-t1.fyers.in/data/history'),-1);
   assert.equal(findRestQueueDuplicate(jobs,''),-1);
+});
+
+test('both rolling and Top-5 stock scanners may join the bounded REST priority queue', () => {
+  assert.equal(canAdmitRestHistoryToPriorityQueue(REST_PRIORITY.SCANNER,'/history'),true);
+  assert.equal(canAdmitRestHistoryToPriorityQueue(REST_PRIORITY.TOP5_SCANNER,'/data/history'),true);
+  assert.equal(canAdmitRestHistoryToPriorityQueue(REST_PRIORITY.TOP_GAINERS,'/data/history'),false);
+  assert.equal(canAdmitRestHistoryToPriorityQueue(REST_PRIORITY.CHART,'/data/history'),false);
+  assert.equal(canAdmitRestHistoryToPriorityQueue(REST_PRIORITY.TOP5_SCANNER,'/quotes'),false);
 });
 
 test('scanner may join the bounded priority queue without bypassing REST cooldown or rate budgets', () => {

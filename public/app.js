@@ -854,7 +854,7 @@ async function refresh() {
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
       ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
     const reportedSessionDate=String(s.marketClock?.sessionDate||'');
-    serverNseSessionDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
+    serverNseSessionDate=/^\d{4}-\d{2}-\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
     const reportedServerNow=Number(s.marketClock?.serverNow);
     if(Number.isFinite(reportedServerNow)&&reportedServerNow>0){serverClockOffsetMs=reportedServerNow-Date.now();serverClockOffsetKnown=true;}
     const statusFeed=document.querySelector('#feed');

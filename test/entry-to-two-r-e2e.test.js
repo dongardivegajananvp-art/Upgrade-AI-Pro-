@@ -48,7 +48,7 @@ test('real strategy-to-option E2E confirms Entry, structural SL, target and at l
   assert.equal(result.status, 'SETUP_CONFIRMED');
   assert.equal(result.strategy, 'TOP_GAINER_MOMENTUM_BREAKOUT');
   assert.equal(result.contract, contract.symbol);
-  assert.equal(result.optionConfirmation, 'ONE_COMPLETED_BULLISH_5M_CANDLE_PLUS_LIVE_BREAKOUT');
+  assert.equal(result.optionConfirmation, 'ONE_COMPLETED_5M_CANDLE_PLUS_LIVE_PREMIUM_BREAKOUT');
   assert.ok(result.optionCandleTime < Math.floor(optionTick.exchangeTime / 300) * 300);
   assert.ok(result.stopLoss < result.entry);
   assert.ok(result.target > result.entry);
@@ -58,7 +58,7 @@ test('real strategy-to-option E2E confirms Entry, structural SL, target and at l
   assert.equal(result.target, 16.25);
 });
 
-test('E2E fails closed when exact option identity, live quote, or completed option candle is invalid', () => {
+test('E2E fails closed for invalid option identity/quote/history but accepts a live breakout after a bearish candle', () => {
   const wrongContract = evaluate({
     contract: { ...contract, underlying: 'XYZ' }
   });
@@ -80,7 +80,12 @@ test('E2E fails closed when exact option identity, live quote, or completed opti
   const bearishOptionCandle = evaluate({
     optionCandles: [candle(now / 1000 - 300, 11.5, 12, 10, 10.5)]
   });
-  assert.equal(bearishOptionCandle.status, 'DATA_UNAVAILABLE_NO_TRADE');
+  assert.equal(bearishOptionCandle.status, 'SETUP_CONFIRMED', JSON.stringify(bearishOptionCandle));
+  assert.equal(bearishOptionCandle.optionSide, 'CE');
+  assert.equal(bearishOptionCandle.entry, 12.05);
+  assert.equal(bearishOptionCandle.stopLoss, 9.95);
+  assert.equal(bearishOptionCandle.target, 16.25);
+  assert.ok(bearishOptionCandle.rr >= 2);
 });
 
 test('canonical final Entry gates independently require fresh underlying and option ticks plus verified 2R risk', () => {

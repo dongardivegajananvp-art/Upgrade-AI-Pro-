@@ -307,7 +307,7 @@ test('PE entry supports a bearish underlying when live premium breaks a bearish 
     underlyingCandles,
     underlyingTick:{symbol:'NSE:ABC-EQ',price:139.8,exchangeTime:now/1000,receivedAt:now},
     optionCandles,
-    optionTick:{symbol:contract.symbol,price:106.05,exchangeTime:now/1000,receivedAt:now},
+    optionTick:{symbol:contract.symbol,price:106.55,exchangeTime:now/1000,receivedAt:now},
     contract,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now,requiredStrategy:'EMA20_EMA50_TREND'
   });
   assert.equal(result.status,'SETUP_CONFIRMED');

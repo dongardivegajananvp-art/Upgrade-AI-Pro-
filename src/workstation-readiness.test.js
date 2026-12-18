@@ -16,7 +16,7 @@ const readyInput=()=>({
   },
   masterCurrent:true,
   scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
-    lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0},
+    lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:218}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
   paperJournalStatus:'PAPER_JOURNAL_READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
@@ -118,4 +118,13 @@ test('missing or restoring Paper Journal blocks a false READY state',()=>{
     assert.equal(result.status,'DEGRADED');
     assert.ok(result.blockers.includes('PAPER_JOURNAL_NOT_READY'));
   }
+});
+
+test('one fully evaluated symbol cannot make the whole 218-stock scanner READY',()=>{
+  const input=readyInput();
+  input.scanner.coverageSummary.tenStrategyEvaluatedCount=217;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.equal(result.checks.strategies.status,'PARTIAL');
+  assert.equal(result.checks.strategies.fullUniverseCoverage,'217/218');
 });

@@ -24,3 +24,22 @@ export function hasLiveChartCandleChanged(previous, next) {
     Number(previous[key]) !== Number(next[key])
   );
 }
+
+
+// Remaining time is anchored to the exchange candle's actual opening timestamp,
+// not the browser's timer start. Ceil keeps a fresh candle at 5:00 and advances
+// to 4:59 after one elapsed second; a missed/stale candle never rolls forward.
+export function getLiveCandleCountdown(candleStartSeconds, nowMs = Date.now(), intervalSeconds = 300) {
+  const start = Number(candleStartSeconds);
+  const now = Number(nowMs);
+  const interval = Math.max(1, Math.floor(Number(intervalSeconds) || 300));
+  if (!Number.isFinite(start) || start <= 0 || !Number.isFinite(now) || now < 0) return null;
+  const remainingMs = Math.max(0, start * 1000 + interval * 1000 - now);
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = Math.floor(remainingSeconds / 60);
+  const seconds = remainingSeconds % 60;
+  return {
+    remainingSeconds,
+    text: String(minutes).padStart(1, '0') + ':' + String(seconds).padStart(2, '0')
+  };
+}

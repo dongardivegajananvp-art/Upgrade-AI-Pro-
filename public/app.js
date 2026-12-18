@@ -1650,6 +1650,7 @@ function renderLiveCandleSummary(tick) {
   for (const [label, value] of fields) {
     const item = document.createElement('div');
     item.className = 'live-candle-metric';
+    if (label === 'CANDLE CLOSE IN') item.dataset.metric = 'countdown';
     const name = document.createElement('small');
     name.textContent = label;
     const number = document.createElement('b');

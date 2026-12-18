@@ -94,3 +94,18 @@ test('market closed and broker order routing are always reported distinctly',()=
   assert.ok(result.blockers.includes('NSE_MARKET_CLOSED'));
   assert.ok(result.blockers.includes('BROKER_ORDER_ROUTING_ENABLED'));
 });
+
+test('ten-strategy readiness exposes the precise scanner wait reason and uncounted strategies',()=>{
+  const input=readyInput();
+  input.scanner.status='WAITING_FOR_REST_BUDGET';
+  input.scanner.lastStrategyTotalCount=10;
+  input.scanner.lastStrategyEvaluatedCount=6;
+  input.scanner.lastStrategyBlockedCount=2;
+  input.scanner.lastStrategyNotEvaluatedCount=2;
+  input.scanner.lastReason='Scanner request held by REST safety gate: COOLDOWN_ACTIVE,RECOVERY_PROBE_REQUIRED';
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.strategies.status,'PARTIAL');
+  assert.match(result.checks.strategies.detail,/6\/10 evaluated, 2 blocked, 2 not evaluated/);
+  assert.match(result.checks.strategies.detail,/WAITING_FOR_REST_BUDGET/);
+  assert.match(result.checks.strategies.detail,/RECOVERY_PROBE_REQUIRED/);
+});

@@ -521,7 +521,9 @@ test('live setup loads 15m trend context only when the verified 5m pullback pref
   assert.doesNotMatch(flow, /Promise\.all\(/, 'entry history reads are not queued as a burst');
   assert.match(flow, /REST_PRIORITY\.ENTRY/, 'entry reads retain ENTRY priority');
   assert.match(server, /needsFifteenMinuteTrendPullbackHistory\(history\.candles,scanTick\.exchangeTime\)/);
-  assert.match(server, /scanner-warmup-15m/);
+  assert.match(server, /const fifteenMinute=cached\.fifteenMinute\.get\(warmupSymbol\)/,
+    'scanner warmup reuses the 15m context derived from verified 5m history');
+  assert.doesNotMatch(server, /getFifteenMinuteHistory\(warmupSymbol/);
 });
 
 test('autonomous Entry worker uses bounded fresh 5m history for underlying and exact option', () => {

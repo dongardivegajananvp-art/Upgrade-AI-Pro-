@@ -61,8 +61,8 @@ export function buildWorkstationReadiness({
       status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'
         :strategyFresh&&strategyTotal===10?'PARTIAL':'WAITING',
       detail:scanner.lastSymbol
-        ? scanner.lastSymbol+': '+strategyEvaluated+'/10 evaluated, '+strategyBlocked+' blocked · scanner '+String(scanner.status||'UNKNOWN')
-        : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN'),
+        ? scanner.lastSymbol+': '+strategyEvaluated+'/'+(strategyTotal||10)+' evaluated, '+strategyBlocked+' blocked, '+(Number(scanner.lastStrategyNotEvaluatedCount)||0)+' not evaluated · '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):'')
+        : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):''),
       lastScanAt:scanner.lastScanAt||null,
       ageMs:strategyAgeMs
     },

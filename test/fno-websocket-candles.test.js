@@ -91,3 +91,24 @@ test('session rollover breaks candle continuity and never bridges the overnight 
   assert.equal(snapshot.contiguousCompletedCount,2);
   assert.equal(snapshot.actionable,false);
 });
+
+
+test('exact NSE option symbols are observed without claiming Entry actionability',()=>{
+  const builder=createFnoWebsocketCandleBuilder();
+  const option='NSE:RELIANCE26DEC1500CE';
+  assert.equal(builder.ingest(option,tick(base+10,42.5)).accepted,true);
+  builder.ingest(option,tick(base+310,43.1));
+  const snapshot=builder.snapshot(option);
+  assert.equal(snapshot.instrumentType,'OPTION');
+  assert.equal(snapshot.completedCandles.length,1);
+  assert.equal(snapshot.completedCandles[0].completed,true);
+  assert.equal(snapshot.actionable,false);
+  assert.equal(snapshot.volumeVerified,false);
+  assert.match(snapshot.reason,/Diagnostic only/);
+});
+
+test('index and non-NSE symbols remain excluded from the F&O observation builder',()=>{
+  const builder=createFnoWebsocketCandleBuilder();
+  assert.equal(builder.ingest('NSE:NIFTY-INDEX',tick(base+10,100)).reason,'INVALID_OR_OFF_SESSION_TICK');
+  assert.equal(builder.ingest('MCX:CRUDEOIL26DEC',tick(base+10,100)).reason,'INVALID_OR_OFF_SESSION_TICK');
+});

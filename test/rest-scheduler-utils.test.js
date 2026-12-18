@@ -241,18 +241,18 @@ test('history endpoint keeps two shared slots while background history remains s
 
 test('background REST queue selects the least-served scanner and research class', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
-  const jobs=[{id:'research',priority:40,sequence:1},{id:'scanner',priority:10,sequence:2}];
-  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'research');
-  const recent=[{at:new Date(now-30000).toISOString(),priority:40}];
+  const jobs=[{id:'research',priority:REST_PRIORITY.RESEARCH,sequence:1},{id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:2}];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'scanner');
+  const recent=[{at:new Date(now-30000).toISOString(),priority:REST_PRIORITY.RESEARCH}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,recent,now,()=>true)].id,'scanner');
-  const allServed=[...recent,{at:new Date(now-10000).toISOString(),priority:10}];
+  const allServed=[...recent,{at:new Date(now-10000).toISOString(),priority:REST_PRIORITY.SCANNER}];
   assert.equal(jobs[findFairRestQueueIndex(jobs,allServed,now,()=>true)].id,'research');
 });
 
 test('interactive Entry and Chart work retain priority over fair background classes', () => {
   const now=Date.UTC(2026,10,23,5,0,0);
   const jobs=[
-    {id:'scanner',priority:10,sequence:1},
+    {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:1},
     {id:'chart',priority:80,sequence:2},
     {id:'entry',priority:100,sequence:3}
   ];
@@ -376,7 +376,7 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(20),120000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
-  assert.equal(getRestQueueMaxAgeMs(10),90000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER),90000);
   assert.equal(isRestQueueExpired(1000,90000,getRestQueueMaxAgeMs(10)),false,
     'scanner survives an 89s wait while the next background slot becomes available');
   assert.equal(isRestQueueExpired(1000,91000,getRestQueueMaxAgeMs(10)),true,

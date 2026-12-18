@@ -45,3 +45,15 @@ test('native 3-minute chart timeframe survives workstation preference restore',(
   const state=normalizeWorkstationState({version:1,symbol:'NSE:RELIANCE-EQ',chartInterval:'3m'});
   assert.equal(state.chartInterval,'3m');
 });
+
+
+test('workstation preferences restore SMA 200 and standard pivots instead of Bollinger', () => {
+  const state = normalizeWorkstationState({
+    version:1, symbol:'NSE:RELIANCE-EQ',
+    indicators:{sma20:true,sma200:true,pivots:true,bollinger:true}
+  });
+  assert.equal(state.indicators.sma20,true);
+  assert.equal(state.indicators.sma200,true);
+  assert.equal(state.indicators.pivots,true);
+  assert.equal(Object.hasOwn(state.indicators,'bollinger'),false);
+});

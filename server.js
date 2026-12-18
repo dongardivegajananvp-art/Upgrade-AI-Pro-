@@ -1472,7 +1472,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       reservedContract:reservedFollowupOwner.pending.contract?.symbol||null,
       reservedUntil:new Date(reservedFollowupOwner.pending.followupReservationUntilMs).toISOString()
     }));
-    return {retryable:true,retryAfterMs:5_000,status:'WAITING_FOR_RESERVED_ENTRY_FOLLOWUP',
+    return {retryable:true,retryAfterMs:15_000,status:'WAITING_FOR_RESERVED_ENTRY_FOLLOWUP',
       reason:'Another verified option candidate owns the reserved Entry-history slot; worker yields so that candidate can enqueue both Entry histories first'};
   }
   if (pendingAtStart?.pinActive && pendingAtStart.contract?.symbol) {

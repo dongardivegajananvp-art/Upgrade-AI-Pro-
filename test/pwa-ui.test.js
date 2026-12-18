@@ -941,3 +941,15 @@ test('setup evaluation response exposes the verified option lot size to the acti
   assert.match(server, /contractDetails:\{side:contract\.side,strike:contract\.strike,expiry:contract\.expiry,lotSize:contract\.lotSize\}/);
   assert.match(app, /lotSize:Number\(setup\.contractDetails\?\.lotSize\)\|\|null/);
 });
+
+ 
+test('System Readiness View/Hide collapses only detail rows and persists the user preference',()=>{
+  assert.match(html,/id="readiness-toggle"/);
+  assert.match(html,/aria-controls="readiness-checks readiness-action"/);
+  assert.match(app,/const readinessDetailsHiddenKey='upgrade-ai-pro:readiness-details-hidden:v1'/);
+  assert.match(app,/checks\.hidden=readinessDetailsHidden/);
+  assert.match(app,/action\.hidden=readinessDetailsHidden/);
+  assert.match(app,/readinessToggle\.addEventListener\('click'/);
+  assert.match(app,/readinessDetailsHidden\?'VIEW DETAILS':'HIDE DETAILS'/);
+  assert.match(css,/\.readiness-toggle/);
+});

@@ -9,7 +9,7 @@ import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
 import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
 import { getChartCandleGaps } from './chart-candle-gaps.js';
-import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
+import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleCountdown, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 function readWorkstationState() {
@@ -1636,7 +1636,9 @@ function renderLiveCandleSummary(tick) {
   if (!chartLiveCandle || chartLiveCandle.time <= 0) return;
   const c = chartLiveCandle;
   const time = new Date((Number(c.time) + 19800) * 1000).toISOString().slice(0,16).replace('T',' ');
+  const countdown = getLiveCandleCountdown(c.time, Date.now(), liveIntervalSeconds);
   const fields = [
+    ['CANDLE CLOSE IN', countdown?.text || '—'],
     ['TIME', time + '–' + new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16) + ' IST'],
     ['LIVE PRICE', fresh ? '₹' + showNumber(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
@@ -1648,6 +1650,7 @@ function renderLiveCandleSummary(tick) {
   for (const [label, value] of fields) {
     const item = document.createElement('div');
     item.className = 'live-candle-metric';
+    if (label === 'CANDLE CLOSE IN') item.dataset.metric = 'countdown';
     const name = document.createElement('small');
     name.textContent = label;
     const number = document.createElement('b');

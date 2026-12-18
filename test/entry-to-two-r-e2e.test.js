@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chooseDirectionalOption } from '../src/option-selection.js';
 import { evaluateNineStrategies } from '../src/strategy-engine.js';
 import { assessFeed, buildRiskPlan, canAdvanceSetup } from '../src/safety.js';
+import { createPaperJournal } from '../src/paper-trading-journal.js';
 
 const now = Date.parse('2026-12-07T04:35:00.000Z'); // 10:05 IST
 const candle = (time, open, high, low, close) => ({ time, open, high, low, close, volume: 1000 });
@@ -106,4 +107,35 @@ test('canonical final Entry gates independently require fresh underlying and opt
   });
   assert.equal(staleUnderlying.status, 'DATA_UNAVAILABLE_NO_TRADE');
   assert.equal(assessFeed(optionTick, now).status, 'FRESH');
+});
+
+
+test('verified 2R Entry can be recorded idempotently in the durable Paper Journal from a fresh option quote',async()=>{
+  const result=evaluate();
+  assert.equal(result.status,'SETUP_CONFIRMED');
+  const quote={...optionTick,price:12.05,fresh:true};
+  const setup={id:'setup-e2e-1',underlying:'NSE:ABC-EQ',contract:contract.symbol,sessionDate:'2026-12-07',
+    strategy:result.strategy,optionSide:'CE',strike:100,expiry:contract.expiry,lotSize:contract.lotSize,
+    entry:result.entry,stopLoss:result.stopLoss,target:result.target,rr:result.rr};
+  let stored={revision:0,trades:[]};
+  const store={
+    async load(){return structuredClone(stored);},
+    async replace({expectedRevision,trades}){
+      if(expectedRevision!==stored.revision)return {ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT'};
+      stored={revision:stored.revision+1,trades:structuredClone(trades)};
+      return {ok:true,...structuredClone(stored)};
+    }
+  };
+  const journal=createPaperJournal({store});
+  await journal.restore();
+  const opened=await journal.openFromFreshQuote(setup,quote,{now});
+  assert.equal(opened.created,true);
+  assert.equal(opened.trade.contract,contract.symbol);
+  assert.equal(opened.trade.entryPrice,12.05);
+  assert.equal(opened.trade.quantity,contract.lotSize);
+  assert.equal(opened.trade.broker,'NONE');
+  assert.equal(opened.journal.trades.length,1);
+  const duplicate=await journal.openFromFreshQuote(setup,quote,{now});
+  assert.equal(duplicate.created,false);
+  assert.equal(duplicate.journal.trades.length,1);
 });

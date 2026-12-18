@@ -68,7 +68,7 @@ export function isFnoTopGainersScreenerFresh(snapshot, now = Date.now()) {
 
 export function getFnoTopGainersScreenerRetryDecision(error, rest = {}, now = Date.now()) {
   const message=String(error?.message||error||'');
-  const cooldownHold=/(?:Shared )?FYERS REST cooldown active; (?:queued request was )?not sent upstream/.test(message);
+  const cooldownHold=/(?:Shared )?FYERS REST cooldown active; (?:queued request was not sent upstream|no upstream request was sent)/.test(message);
   const preDispatchHold=cooldownHold||/held before upstream submission|queued request expired before upstream submission|stale work was discarded|REST recovery probe required|FIVE_MINUTE_WINDOW_BUDGET_WAIT|MIN_GAP_WAIT/.test(message);
   if(!preDispatchHold) return {preDispatchHold:false,retryDelayMs:10*60*1000};
   // A cooldown rejection is local: the request never reached FYERS and must not

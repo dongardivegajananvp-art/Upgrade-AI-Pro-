@@ -1083,6 +1083,19 @@ export function startMarketSocket() {
         return;
       }
       const isFirstConnection = !socketHasConnected;
+      // A 1015 close clears the rejected subscription queue and the flush flag.
+      // Once the provider hold expires, this controlled reconnect rebuilds the
+      // entire desired subscription set. Re-arm cooldown completion here so the
+      // final paced batch clears the expired shared hold and resets its attempt;
+      // otherwise every later 1015 escalates from a stale, never-cleared attempt.
+      if (subscriptions.length > 0 && socketRateLimitUntil > 0 && Date.now() >= socketRateLimitUntil) {
+        resetRateLimitAfterSubscriptionFlush = true;
+        console.info('[FYERS_DATA] expired 1015 recovery armed for reconnect subscription flush:', JSON.stringify({
+          subscriptionCount:subscriptions.length,
+          attempt:socketRateLimitAttempt,
+          cooldownUntil:new Date(socketRateLimitUntil).toISOString()
+        }));
+      }
       try {
         // SDK auto-reconnect is disabled; this callback runs only after an app-controlled
         // connect attempt. The local set records requests, not exchange-confirmed symbols.

@@ -484,8 +484,10 @@ test('research context warms fresh 15m history without requesting daily candles'
   const flow = server.slice(start, end);
   assert.match(flow, /getMarketTick\(symbol,researchNow\)/);
   assert.match(flow, /!researchTick\?\.fresh \|\| researchTick\.symbol !== symbol/);
-  assert.ok(flow.indexOf('getMarketTick(symbol,researchNow)') < flow.indexOf('getFifteenMinuteHistory'));
-  assert.match(flow, /getFifteenMinuteHistory/);
+  assert.ok(flow.indexOf('getMarketTick(symbol,researchNow)') < flow.indexOf('getFiveMinuteHistory'));
+  assert.match(flow, /getFiveMinuteHistory\(symbol,researchNow,REST_PRIORITY\.CONTEXT,'research-context-5m'\)/);
+  assert.match(flow, /deriveFifteenMinuteCandlesFromFiveMinute\(fiveMinute\.candles,Date\.now\(\),21\)/);
+  assert.doesNotMatch(flow, /getFifteenMinuteHistory/);
   assert.doesNotMatch(flow, /getDailyHistory/);
   assert.match(flow, /researchContext:'15M_TREND_5M_PULLBACK_STRATEGY_CONTEXT'/);
 });

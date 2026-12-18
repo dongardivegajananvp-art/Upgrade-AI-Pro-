@@ -13,6 +13,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   const evaluations = [];
   const candidates = [];
   let moverCount = 0;
+  let detailedScanCount = 0;
   let skippedOutsideThresholdCount = 0;
   let missingChangePercentCount = 0;
   let staleMoverCount = 0;
@@ -51,6 +52,14 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     const five = fiveMinute.get(symbol) || null;
     const dailyHistory = daily.get(symbol) || null;
     const fifteen = fifteenMinute.get(symbol) || null;
+    if (!Array.isArray(five?.candles) || five.candles.length === 0) {
+      evaluations.push({ symbol, name:item.name || item.underlying || symbol,
+        status:'DATA_UNAVAILABLE_NO_TRADE', reason:'Completed 5-minute candle history is missing; detailed strategy scan blocked',
+        changePercent:Number(changePercent), strategyLedger:[], researchRanking:[],
+        exchangeTime:tick?.exchangeTime || null, fresh:true });
+      continue;
+    }
+    detailedScanCount++;
     const result = detectNineStrategySetup({
       underlyingCandles: five?.candles || [], underlyingTick: tick,
       dailyCandles: dailyHistory?.candles || [], fifteenMinuteCandles: fifteen?.candles || [],
@@ -115,7 +124,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     skippedOutsideThresholdCount,
     missingChangePercentCount,
     staleMoverCount,
-    evaluatedCount: moverCount,
+    evaluatedCount: detailedScanCount,
     blockedCount: evaluations.filter(row => row.status === 'DATA_UNAVAILABLE_NO_TRADE').length,
     candidateCount: candidates.length,
     coverageMode: 'LIVE_MOVER_POOL_NO_MAX_LIMIT',

@@ -39,7 +39,7 @@ footer{color:#7890ae}
 .live-candle-state[data-state="fresh"]{color:#38e0a0}
 .live-candle-metric{min-width:76px;display:grid;align-content:center;gap:4px;padding:2px 8px}
 .live-candle-metric small{color:#8fa9c7;font-size:9px;letter-spacing:.1em}
-.live-candle-metric b{color:#f2f7ff;font-size:13px;font-variant-numeric:tabular-nums}
+.live-candle-metric b{color:#f2f7ff;font-size:13px;font-variant-numeric:tabular-nums}.live-candle-metric[data-metric="countdown"] b{color:#7bd8ff;font-size:16px;letter-spacing:.04em}
 @media(max-width:700px){.live-candle-summary{gap:5px;padding:8px}.live-candle-summary>strong{width:100%;border-right:0;border-bottom:1px solid #31506b;padding:0 0 7px}.live-candle-state{padding:3px 0;width:100%}.live-candle-metric{min-width:calc(25% - 5px);padding:4px 3px}.live-candle-metric b{font-size:12px}}
 .research-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .research-card{min-width:0;padding:12px;border:1px solid #29415f;border-radius:9px;background:linear-gradient(145deg,#12243a,#0a1728);display:grid;gap:8px}

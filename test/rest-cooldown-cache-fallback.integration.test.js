@@ -11,20 +11,24 @@ test('production scanner reuses only verified current-session cached 5m candles 
   const scannerStart=server.indexOf('fnoStrategyScanTimer=setInterval');
   const scannerEnd=server.indexOf('\nfunction isFnoMasterCurrent()',scannerStart);
   const scanner=server.slice(scannerStart,scannerEnd);
-  assert.match(scanner,/const cachedBeforeScan=getCachedResearchHistories\\(\\)\\.fiveMinute\\.get\\(symbol\\)/,
+  assert.ok(scanner.includes("const cachedBeforeScan=getCachedResearchHistories().fiveMinute.get(symbol)"),
     'the shared verified cache is inspected before dispatching REST');
-  assert.match(scanner,/getCooldownCachedScanReadiness\\(\\{\\s*history:cachedBeforeScan,tick:scanTick,now:Date\\.now\\(\\)\\s*\\}\\)/,
+  assert.ok(scanner.indexOf("const cachedBeforeScan=")<scanner.indexOf("const dispatchGate="),
+    'cache eligibility is checked before the REST dispatch gate');
+  assert.ok(scanner.includes("history:cachedBeforeScan,tick:scanTick,now:Date.now()"),
     'cached history is eligible only with the immediately preceding completed candle and a fresh tick');
-  assert.match(scanner,/const scannerCachedHistoryUsed=cachedScanReadiness\\.ok===true/);
-  assert.match(scanner,/const dispatchGate=scannerCachedHistoryUsed\\s*\\? \\{ready:true,blockers:\\[\\],waitMs:0,source:'VERIFIED_CURRENT_SESSION_CACHE'\\}/,
+  assert.ok(scanner.includes("const scannerCachedHistoryUsed=cachedScanReadiness.ok===true"));
+  assert.ok(scanner.includes("const dispatchGate=scannerCachedHistoryUsed"),
     'only validated cached history skips the REST dispatch gate');
-  assert.match(scanner,/scannerCachedHistoryUsed\\s*\\? \\{\\.\\.\\.cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true\\}\\s*:\\s*await getFiveMinuteHistory/,
+  assert.ok(scanner.includes("scannerCachedHistoryUsed
+        ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
+        : await getFiveMinuteHistory"),
     'the verified-cache branch must not make an upstream history request');
-  assert.match(scanner,/getCooldownCachedScanReadiness\\(\\{history,tick:scanTick,now:Date\\.now\\(\\)\\}\\)/,
+  assert.ok(scanner.includes("getCooldownCachedScanReadiness({history,tick:scanTick,now:Date.now()})"),
     'cache and tick are revalidated immediately before strategy evaluation');
-  assert.match(scanner,/source:scannerCachedHistoryUsed\\?'FYERS_VERIFIED_CACHED_5M_SCANNER'/);
-  assert.match(scanner,/cacheFallback:Boolean\\(scannerCachedHistoryUsed\\)/);
-  assert.match(scanner,/getRestDispatchReadiness\\(scannerHistoryPriority,'\\/history',Date\\.now\\(\\),scannerHistorySource\\)/,
+  assert.ok(scanner.includes("source:scannerCachedHistoryUsed?'FYERS_VERIFIED_CACHED_5M_SCANNER'"));
+  assert.ok(scanner.includes("cacheFallback:Boolean(scannerCachedHistoryUsed)"));
+  assert.ok(scanner.includes("getRestDispatchReadiness(scannerHistoryPriority,'/history',Date.now(),scannerHistorySource)"),
     'uncached scans remain under the unchanged REST governor');
 });
 

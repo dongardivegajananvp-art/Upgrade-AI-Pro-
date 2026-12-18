@@ -178,12 +178,13 @@ This section supersedes any earlier status statements above that conflict with t
 - The ten strategy detectors are evaluated independently. The common evaluator does not impose a global volume or buying/selling-pressure gate. The stronger body/close-location/1.25x relative-volume confirmation is scoped only to `OPENING_RANGE_BREAKOUT`.
 - Opening-range levels are formed from the opening session candles; the strategy can continue to detect later completed-candle breakouts/retests through the 15:30 session close. The 09:15–09:30 period defines the range, not the only time allowed for an entry.
 
-### Scanner coverage calculation correction
-The corrected `getFnoFullCycleMinutes(218, 1)` estimate is **306 ideal minutes**:
+### Scanner coverage calculation — superseded source/test model
+The current source and regression test for `getFnoFullCycleMinutes(218, 1)` return **415 minutes**, not the historical 306-minute estimate previously recorded here:
 - 11 socket slices (10 full 20-symbol slices plus an 18-symbol final slice; the final slice does not wrap and rescan the first two symbols).
-- 28-minute full-slice dwell: a rotation may replace 20 slice symbols plus five pinned Top Gainers. Five 90-second unsubscribe batches delay the first new subscribe batch by 7.5 minutes; the 20 one-per-minute history scans then complete while the remaining subscribe batches arrive.
-- The final 18-symbol slice needs 7.5 minutes of subscription activation plus 18 scans (25.5 minutes, rounded to 26).
-The previous 20-minute dwell did not leave enough scan time after paced rotation activation. This is an ideal source-level model; selected-option/setup pins, provider cooldowns, retries, stale ticks and missed windows can extend it. Full 218-symbol live coverage remains unproven until the production ledger records all 218 symbols with all ten strategies evaluated.
+- Each full slice is modeled as 38 minutes: 8 minutes rounded subscription activation (five 90-second unsubscribe batches) plus 30 minutes for 25 guarded history requests under the four-requests-per-five-minute budget.
+- The final 18-symbol slice is modeled as 35 minutes: 8 minutes rounded activation plus 27 minutes for 23 history requests (18 rotating symbols plus five Top-Gainer priority requests).
+- Total: 10 × 38 + 35 = 415 minutes. This exceeds the 375-minute 09:15–15:30 regular NSE session by 40 minutes.
+This is an ideal source-level model; selected-option/setup pins, provider cooldowns, retries, stale ticks and missed windows can extend it further. Full 218-symbol live coverage remains unproven until the production ledger records all 218 symbols with all ten strategies evaluated. Do not relax FYERS REST safety limits to force the cycle into one session; the scanner scheduling design still needs a safe throughput improvement.
 
 ### Current archive access boundary
 - The seven-part 659,996,819-byte archive in `NEW UPGRADE AI/New folder (3)` was reconstructed and integrity-tested; the nested `1129_Spider_Setup.zip` extraction is verified.

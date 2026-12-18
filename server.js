@@ -386,7 +386,10 @@ function startFnoStrategyScanner() {
     // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
     const retryPendingActive=Boolean(retrySymbols.length &&
       isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
-    const shouldWarmup=!scannerCooldownFallback && !retryPendingActive && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
+    const normalSymbol=getNextFreshFnoScanSymbol(activeMovers,snapshot.ticks,fnoSymbolScanLedger,Date.now());
+    const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
+    const priorityPending=Boolean(prioritySymbol);
+    const shouldWarmup=!scannerCooldownFallback && !retryPendingActive && !priorityPending && fnoResearchWarmupQueue.size>0 && fnoResearchWarmupQueue.hasReady() && fnoStrategyScanCursor>=scanLimit;
     if (shouldWarmup) {
       const warmupSymbol=fnoResearchWarmupQueue.take();
       fnoStrategyScanStats.warmupQueueDepth=fnoResearchWarmupQueue.size;
@@ -467,7 +470,7 @@ function startFnoStrategyScanner() {
       publishDurableEntryCandidates();
       return;
     }
-    if (isFnoScanSliceComplete(fnoStrategyScanCursor,scanLimit,retryPendingActive)) {
+    if (isFnoScanSliceComplete(fnoStrategyScanCursor,scanLimit,retryPendingActive,priorityPending)) {
       fnoStrategyScanStats.status='SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION';
       fnoStrategyScanStats.lastReason='All history-scan slots for the active WebSocket slice are consumed; waiting for the next official 20-symbol rotation';
       return;
@@ -477,8 +480,6 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Global scanner cadence: one new underlying history scan every '+Math.round(FNO_SCAN_MIN_INTERVAL_MS/1000)+' seconds';
       return;
     }
-    const normalSymbol=getNextFreshFnoScanSymbol(activeMovers,snapshot.ticks,fnoSymbolScanLedger,Date.now());
-    const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const retryCandidate=retryPendingActive;
     const canUseTopGainerPriority=prioritySymbol &&
       (fnoScansSinceTopGainerPriority>=FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1 ||

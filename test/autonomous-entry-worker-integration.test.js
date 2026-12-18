@@ -75,17 +75,14 @@ test('autonomous and manual Entry revalidate completed 5m history at final evalu
   assert.ok(setupRoute.indexOf('optionFreshness')<setupRoute.indexOf('evaluateNineStrategies('));
 });
 
-test('bearish option-candle confirmation waits for the next exchange 5-minute boundary without releasing its pin', async () => {
+test('option candle body colour never blocks a live premium breakout; exact option pin stays active while waiting', async () => {
   const server = await read('../server.js');
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.match(evaluator, /waitingForNextOptionCandle/);
-  assert.match(evaluator, /WAITING_FOR_OPTION_CANDLE_CONFIRMATION/);
-  assert.match(evaluator, /Math\.floor\(optionExchangeTime \/ 300\) \+ 1/);
-  assert.match(evaluator, /nextOptionCandleAtMs - now \+ 2_000/);
-  assert.match(evaluator, /latest completed option 5-minute candle must close bullish/);
+  assert.doesNotMatch(evaluator, /latest completed option 5-minute candle must close bullish/);
+  assert.match(evaluator, /WAITING_FOR_OPTION_BREAKOUT/);
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
-  assert.match(processor, /else result\.feedPinned = true/,
-    'a retryable candle wait must keep the exact verified option feed pin active');
+  assert.match(processor, /else result\\.feedPinned = true/,
+    'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 
 

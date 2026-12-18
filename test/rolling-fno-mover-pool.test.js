@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateRollingFnoUniverse, FNO_MOVER_THRESHOLD_PERCENT } from '../src/rolling-fno-strategy-engine.js';
+
+test('detailed scan pool includes every fresh +/-3% mover without a maximum cap', () => {
+  const now = Date.now();
+  const symbols = Array.from({ length: 65 }, (_, index) => ({ symbol: `NSE:STOCK${index}-EQ` }));
+  const ticks = new Map(symbols.map((item, index) => [item.symbol, {
+    symbol:item.symbol, price:100, changePercent:index % 2 ? -3.25 : 3.1,
+    receivedAt:now, exchangeTime:now / 1000
+  }]));
+  const result = evaluateRollingFnoUniverse({ universe:symbols, ticks, now });
+  assert.equal(FNO_MOVER_THRESHOLD_PERCENT, 3);
+  assert.equal(result.universeCount, 65);
+  assert.equal(result.moverCount, 65);
+  assert.equal(result.evaluatedCount, 65);
+  assert.equal(result.bullishMoverCount, 33);
+  assert.equal(result.bearishMoverCount, 32);
+  assert.equal(result.skippedOutsideThresholdCount, 0);
+  assert.equal(result.coverageMode, 'LIVE_MOVER_POOL_NO_MAX_LIMIT');
+});
+
+test('stocks inside +/-3% are excluded and stale/missing change data fail closed', () => {
+  const now = Date.now();
+  const universe = ['PLUS299','MINUS299','PLUS3','MINUS3','STALE','MISSING'].map(symbol => ({symbol}));
+  const ticks = new Map([
+    ['PLUS299',{price:100,changePercent:2.99,receivedAt:now,exchangeTime:now/1000}],
+    ['MINUS299',{price:100,changePercent:-2.99,receivedAt:now,exchangeTime:now/1000}],
+    ['PLUS3',{price:100,changePercent:3,receivedAt:now,exchangeTime:now/1000}],
+    ['MINUS3',{price:100,changePercent:-3,receivedAt:now,exchangeTime:now/1000}],
+    ['STALE',{price:100,changePercent:4,receivedAt:now-20_000,exchangeTime:now/1000-20}],
+    ['MISSING',{price:100,changePercent:null,receivedAt:now,exchangeTime:now/1000}]
+  ]);
+  const result = evaluateRollingFnoUniverse({universe,ticks,now});
+  assert.equal(result.moverCount,2);
+  assert.equal(result.skippedOutsideThresholdCount,2);
+  assert.equal(result.staleMoverCount,1);
+  assert.equal(result.missingChangePercentCount,1);
+  assert.equal(result.evaluations.find(row=>row.symbol==='PLUS3').moverSide,'BULLISH_POOL');
+  assert.equal(result.evaluations.find(row=>row.symbol==='MINUS3').moverSide,'BEARISH_POOL');
+  assert.equal(result.evaluations.find(row=>row.symbol==='STALE').status,'DATA_UNAVAILABLE_NO_TRADE');
+});

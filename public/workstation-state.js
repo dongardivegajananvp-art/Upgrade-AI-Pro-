@@ -1,4 +1,4 @@
-const INDICATOR_KEYS = ['ema20','ema50','sma20','vwap','psar','bollinger'];
+const INDICATOR_KEYS = ['ema20','ema50','sma20','sma200','vwap','psar','pivots'];
 const VALID_INTERVALS = new Set(['3m','5m','15m','1d']);
 const finite = value => Number.isFinite(Number(value));
 const clamp = (value,min,max) => Math.max(min,Math.min(max,Number(value)));

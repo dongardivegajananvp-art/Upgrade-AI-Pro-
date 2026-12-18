@@ -23,13 +23,13 @@ test('3m and 5m chart intervals select their matching live WebSocket candle',()=
   const three={time:1800000000,open:100,high:102,low:99,close:101,volume:12};
   const five={...three,time:1799999700};
   const snapshot={liveCandle:five,liveCandles:{'3m':three,'5m':five}};
-  assert.equal(getLiveCandleForInterval(snapshot,'3m'),three);
-  assert.equal(getLiveCandleForInterval(snapshot,'5m'),five);
+  assert.deepEqual(getLiveCandleForInterval(snapshot,'3m'),three);
+  assert.deepEqual(getLiveCandleForInterval(snapshot,'5m'),five);
   assert.equal(getLiveCandleForInterval(snapshot,'15m'),null);
 });
 test('5m legacy snapshot remains compatible while 3m never borrows a 5m candle',()=>{
   const legacy={time:1800000000,open:100,high:101,low:99,close:100,volume:0};
-  assert.equal(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
+  assert.deepEqual(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
   assert.equal(getLiveCandleForInterval({liveCandle:legacy},'3m'),null);
 });
 

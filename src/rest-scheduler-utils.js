@@ -156,6 +156,20 @@ export function getSocketRateLimitBackoffMs(attempt, baseMs = 15 * 60_000, maxMs
   return Math.min(cap, base * (2 ** Math.min(n - 1, 20)));
 }
 
+// A burst of duplicate 1015 events for one rejected SDK operation must not
+// multiply the cooldown. Escalate only after the existing hold has elapsed.
+export function getSocketRateLimitCooldownState({ now = Date.now(), cooldownUntil = 0, attempt = 0 } = {}) {
+  const current = Number(now);
+  const until = Number(cooldownUntil);
+  const previousAttempt = Math.max(0, Math.floor(Number(attempt) || 0));
+  if (Number.isFinite(until) && until > current) {
+    return { attempt:previousAttempt, cooldownUntil:until, backoffMs:until-current, alreadyCoolingDown:true };
+  }
+  const nextAttempt = previousAttempt + 1;
+  const backoffMs = getSocketRateLimitBackoffMs(nextAttempt);
+  return { attempt:nextAttempt, cooldownUntil:current+backoffMs, backoffMs, alreadyCoolingDown:false };
+}
+
 export function canCompleteSocketRateLimitRecovery({ recoveryPending, pendingCount, socketConnected, now, cooldownUntil } = {}) {
   return Boolean(recoveryPending) && Number(pendingCount) === 0 &&
     Boolean(socketConnected) && Number(now) >= Number(cooldownUntil);

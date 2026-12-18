@@ -293,6 +293,25 @@ test('a silent FYERS connect attempt times out instead of remaining CONNECTING f
   assert.equal(shouldRetrySocketConnectAttempt({transportConnected:false,socketStatus:'CONNECTED',startedAt:1_000,now:30_000,timeoutMs:20_000}),false);
 });
 
+test('controlled reconnect re-arms 1015 cooldown clearing until all restored subscriptions flush', async () => {
+  const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
+  const connectStart = socketSource.indexOf("socket.on('connect'");
+  const connectEnd = socketSource.indexOf("\n    });", connectStart);
+  assert.ok(connectStart >= 0 && connectEnd > connectStart, 'socket connect handler must be present');
+  const handler = socketSource.slice(connectStart, connectEnd);
+  const expiredRecovery = handler.indexOf('resetRateLimitAfterSubscriptionFlush = true');
+  const reconcile = handler.indexOf('syncSocketSubscriptions(subscriptions');
+  assert.ok(expiredRecovery >= 0 && reconcile > expiredRecovery,
+    'an expired 1015 hold must be marked for clearing before reconnect subscription reconciliation');
+  assert.match(handler, /subscriptions\.length > 0 && socketRateLimitUntil > 0 && Date\.now\(\) >= socketRateLimitUntil/);
+  const flushStart = socketSource.indexOf('function scheduleSubscriptionFlush');
+  const flushEnd = socketSource.indexOf('\nfunction ', flushStart + 1);
+  const flush = socketSource.slice(flushStart, flushEnd);
+  assert.match(flush, /canCompleteSocketRateLimitRecovery\(/);
+  assert.match(flush, /socketRateLimitAttempt = 0/);
+  assert.match(flush, /persistSharedSocketRateLimitState\(\)/);
+});
+
 test('initial and 1015 reconnect attempts both arm a watchdog and clear it on connect or close', async () => {
   const socketSource = await readFile(new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8');
   assert.ok(socketSource.includes('function scheduleSocketConnectAttemptTimeout'));

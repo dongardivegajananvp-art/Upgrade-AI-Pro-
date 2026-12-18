@@ -23,12 +23,22 @@ test('3m and 5m chart intervals select their matching live WebSocket candle',()=
   const three={time:1800000000,open:100,high:102,low:99,close:101,volume:12};
   const five={...three,time:1799999700};
   const snapshot={liveCandle:five,liveCandles:{'3m':three,'5m':five}};
-  assert.equal(getLiveCandleForInterval(snapshot,'3m'),three);
-  assert.equal(getLiveCandleForInterval(snapshot,'5m'),five);
+  assert.deepEqual(getLiveCandleForInterval(snapshot,'3m'),three);
+  assert.deepEqual(getLiveCandleForInterval(snapshot,'5m'),five);
   assert.equal(getLiveCandleForInterval(snapshot,'15m'),null);
 });
 test('5m legacy snapshot remains compatible while 3m never borrows a 5m candle',()=>{
   const legacy={time:1800000000,open:100,high:101,low:99,close:100,volume:0};
-  assert.equal(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
+  assert.deepEqual(getLiveCandleForInterval({liveCandle:legacy},'5m'),legacy);
   assert.equal(getLiveCandleForInterval({liveCandle:legacy},'3m'),null);
+});
+
+test('live candle timestamps are snapped to the active interval bucket without changing OHLCV',()=>{
+  const source={time:1800000127,open:100,high:103,low:99,close:102,volume:44};
+  const five=getLiveCandleForInterval({liveCandles:{'5m':source}},'5m');
+  assert.equal(five.time,Math.floor(source.time/300)*300);
+  assert.deepEqual({...five,time:source.time},source);
+  const three=getLiveCandleForInterval({liveCandles:{'3m':source}},'3m');
+  assert.equal(three.time,Math.floor(source.time/180)*180);
+  assert.equal(source.time,1800000127,'source snapshot remains immutable');
 });

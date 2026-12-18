@@ -280,7 +280,7 @@ test('confirmed option entry returns Entry/SL/Target/RR and the single confirmat
     underlyingCandles,
     underlyingTick:{symbol:'NSE:ABC-EQ',price:149.8,exchangeTime:now/1000,receivedAt:now},
     optionCandles,
-    optionTick:{symbol:contract.symbol,price:106.55,exchangeTime:now/1000,receivedAt:now},
+    optionTick:{symbol:contract.symbol,price:106.05,exchangeTime:now/1000,receivedAt:now},
     contract,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now
   });
   assert.equal(result.status,'SETUP_CONFIRMED');

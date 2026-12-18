@@ -175,7 +175,7 @@ test('fresh never-scanned symbol takes priority over a due previously scanned sy
 
 test('server scanner consults retry-pending state before declaring the slice complete', async()=>{
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(server,/isFnoScanSliceComplete\(fnoStrategyScanCursor,scanLimit,retryPendingActive,Boolean\(prioritySymbol\)\)/);
+  assert.match(server,/isFnoScanSliceComplete\(fnoStrategyScanCursor,scanLimit,retryPendingActive,priorityPending\)/);
 });
 
 test('retryable final symbol keeps the active slice open until its retry succeeds or is discarded',()=>{

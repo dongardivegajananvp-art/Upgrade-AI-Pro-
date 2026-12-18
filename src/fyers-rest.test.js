@@ -252,7 +252,7 @@ test('REST priority keeps entry verification ahead of chart, research, scanner a
     { id:'chart', priority:REST_PRIORITY.CHART, sequence:4 },
     { id:'entry', priority:REST_PRIORITY.ENTRY, sequence:5 }
   ];
-  assert.deepEqual(sortRestQueue(jobs).map(job=>job.id), ['entry','chart','research','scanner','warmup']);
+  assert.deepEqual(sortRestQueue(jobs).map(job=>job.id), ['entry','chart','scanner','research','warmup']);
 });
 
 
@@ -341,7 +341,7 @@ test('background REST scheduling rotates fairly across scanner and research clas
     {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:2}
   ];
   const eligible = () => true;
-  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, eligible)].id, 'research');
+  assert.equal(jobs[findFairRestQueueIndex(jobs, [], now, eligible)].id, 'scanner');
   const recent = [{at:new Date(now-30_000).toISOString(),priority:REST_PRIORITY.RESEARCH}];
   assert.equal(jobs[findFairRestQueueIndex(jobs, recent, now, eligible)].id, 'scanner');
   const withScanner = [...recent,{at:new Date(now-10_000).toISOString(),priority:REST_PRIORITY.SCANNER}];
@@ -461,7 +461,7 @@ test('REST dispatch durably records rolling budget before sending and fails clos
 
 test('rolling REST request timestamps restore across process state and discard expired entries',()=>{
   const now=Date.UTC(2026,11,16,6,30,0);
-  const recent={at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:10};
+  const recent={at:new Date(now-60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER};
   const expired={at:new Date(now-6*60_000).toISOString(),path:'/history',source:'expired-request',priority:10};
   restoreRestSafetyState({recentRequests:[expired,recent]},now);
   const restored=getRestSafetyState(now).recentRequests;

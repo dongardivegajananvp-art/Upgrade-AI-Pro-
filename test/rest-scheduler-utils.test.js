@@ -377,9 +377,9 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
   assert.equal(getRestQueueMaxAgeMs(30),120000);
   assert.equal(getRestQueueMaxAgeMs(40),120000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER),90000);
-  assert.equal(isRestQueueExpired(1000,90000,getRestQueueMaxAgeMs(10)),false,
+  assert.equal(isRestQueueExpired(1000,90000,getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER)),false,
     'scanner survives an 89s wait while the next background slot becomes available');
-  assert.equal(isRestQueueExpired(1000,91000,getRestQueueMaxAgeMs(10)),true,
+  assert.equal(isRestQueueExpired(1000,91000,getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER)),true,
     'scanner work still expires at its bounded 90s deadline');
   assert.equal(getRestQueueMaxAgeMs(-20),120000);
   assert.equal(isRestQueueExpired(1000,76000,180000),false);

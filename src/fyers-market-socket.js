@@ -615,7 +615,8 @@ function accept(item) {
   // Track last fresh exact-option tick immediately at receipt. The Entry worker
   // may not run again until after this tick ages beyond the actionable window.
   recordFreshOptionTickForPins(setupEvaluationPins, symbol, receivedAt, isFresh(tick, receivedAt));
-  if (universe.some(item => item.symbol === symbol)) fnoWebsocketCandles.ingest(symbol,tick);
+  const optionObservationSymbols = new Set([selectedOptionSymbol,...activeTradeOptionSymbols,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean));
+  if (universe.some(item => item.symbol === symbol) || optionObservationSymbols.has(symbol)) fnoWebsocketCandles.ingest(symbol,tick);
   if (isSocketTickTelemetrySymbol({
     symbol,
     universeSymbols:universe.map(item=>item.symbol),
@@ -1274,6 +1275,9 @@ export function getMarketData(now = Date.now()) {
   const activeFnoTicks = activeFnoSymbols.map(symbol => ({ symbol, tick: ticks.get(symbol) || null }));
   const activeCandleSnapshots=activeFnoSymbols.map(symbol=>fnoWebsocketCandles.snapshot(symbol));
   const websocketCandleCoverage={activeSymbols:activeFnoSymbols.length,withObservations:activeCandleSnapshots.filter(item=>item.completedCandles.length||item.liveCandle).length,withCompletedBars:activeCandleSnapshots.filter(item=>item.completedCandles.length>0).length,contiguousBars:activeCandleSnapshots.reduce((sum,item)=>sum+item.contiguousCompletedCount,0),actionable:false,volumeVerified:false};
+  const optionObservationSymbols=[...new Set([selectedOptionSymbol,...activeTradeOptionSymbols,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean))];
+  const optionCandleSnapshots=optionObservationSymbols.map(symbol=>fnoWebsocketCandles.snapshot(symbol));
+  const optionWebsocketCandleCoverage={pinnedOptionCount:optionObservationSymbols.length,withObservations:optionCandleSnapshots.filter(item=>item.completedCandles.length||item.liveCandle).length,withCompletedBars:optionCandleSnapshots.filter(item=>item.completedCandles.length>0).length,actionable:false,volumeVerified:false,source:'FYERS_WS_OPTION_OBSERVATIONS_DIAGNOSTIC_ONLY'};
   const fnoTickCoverage = {
     activeSymbols: activeFnoSymbols.length,
     pinnedTopGainerSymbols:[...pinnedTopGainerSymbols],
@@ -1296,7 +1300,7 @@ export function getMarketData(now = Date.now()) {
     }))
   };
   return {
-    socketStatus, lastError, fnoTickCoverage,
+    socketStatus, lastError, fnoTickCoverage, optionWebsocketCandleCoverage,
     subscriptionDiagnostics: buildSocketSubscriptionDiagnostics({ desired:desiredSocketSubscriptions(), sentToSdk:[...socketSdkRequestedSymbols], pending:[...pendingUnsubscriptionSymbols, ...pendingSubscriptionSymbols] }),
     subscriptionFirstTickDiagnostics: subscriptionFirstTickTracker.snapshot(),
     socketRateLimit: { attempt: socketRateLimitAttempt, retryAt: socketRateLimitUntil > now ? new Date(socketRateLimitUntil).toISOString() : null, backoffActive: now < socketRateLimitUntil },

@@ -4,6 +4,9 @@
 function istDayKey(epochSeconds) {
   return new Date((Number(epochSeconds) + 19800) * 1000).toISOString().slice(0,10);
 }
+function isSupportedNseInstrument(symbol) {
+  return typeof symbol === 'string' && /^NSE:[A-Z0-9&._-]{1,48}$/.test(symbol) && !/-INDEX$/.test(symbol);
+}
 function inNseRegularSession(epochSeconds) {
   const d=new Date((Number(epochSeconds)+19800)*1000);
   const minute=d.getUTCHours()*60+d.getUTCMinutes();
@@ -13,7 +16,7 @@ export function createFnoWebsocketCandleBuilder({maxSymbols=300,maxCandlesPerSym
   const states=new Map();
   function ingest(symbol,tick) {
     const exchangeTime=Number(tick?.exchangeTime),price=Number(tick?.price);
-    if(!/^NSE:[A-Z0-9&._-]+-EQ$/.test(String(symbol||''))||!Number.isFinite(exchangeTime)||exchangeTime<=0||
+    if(!isSupportedNseInstrument(String(symbol||''))||!Number.isFinite(exchangeTime)||exchangeTime<=0||
        !Number.isFinite(price)||price<=0||!inNseRegularSession(exchangeTime)) return {accepted:false,reason:'INVALID_OR_OFF_SESSION_TICK'};
     const bucket=Math.floor(exchangeTime/300)*300,day=istDayKey(exchangeTime);
     let state=states.get(symbol);
@@ -51,10 +54,10 @@ export function createFnoWebsocketCandleBuilder({maxSymbols=300,maxCandlesPerSym
       if(i===state.completed.length-1){contiguous=1;continue;}
       if(state.completed[i+1].time-state.completed[i].time===300&&state.completed[i+1].sessionDate===state.completed[i].sessionDate)contiguous++;else break;
     }
-    return {symbol,status:state.completed.length?'OBSERVED':'BUILDING_FIRST_CANDLE',
+    return {symbol,instrumentType:/(?:CE|PE)$/.test(symbol)?'OPTION':'UNDERLYING_OR_OTHER',status:state.completed.length?'OBSERVED':'BUILDING_FIRST_CANDLE',
       completedCandles:state.completed.map(row=>({...row})),liveCandle:state.current?{...state.current}:null,
       contiguousCompletedCount:contiguous,lastExchangeTime:state.lastExchangeTime,lastSeenAt:state.lastSeenAt,
-      volumeVerified:false,actionable:false,reason:'WebSocket observations are not a complete historical window and per-candle volume is not verified'};
+      volumeVerified:false,actionable:false,reason:'WebSocket observations are not a complete historical window; subscription continuity and per-candle volume are not verified. Diagnostic only; never use for Entry.'};
   }
   function remove(symbol){return states.delete(symbol);}
   return {ingest,snapshot,remove,size:()=>states.size};

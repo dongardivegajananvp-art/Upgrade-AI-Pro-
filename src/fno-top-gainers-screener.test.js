@@ -81,6 +81,19 @@ test('a future REST recovery retry deadline is respected but bounded',()=>{
   assert.equal(decision.retryDelayMs,60_000);
 });
 
+test('shared FYERS REST cooldown hold retries after its deadline without consuming a screener call',()=>{
+  const now=Date.UTC(2026,11,18,9,55);
+  const cooldownUntil=now+28*60_000;
+  for(const message of [
+    'FYERS REST cooldown active; queued request was not sent upstream',
+    'Shared FYERS REST cooldown active; queued request was not sent upstream'
+  ]) {
+    const decision=getFnoTopGainersScreenerRetryDecision(new Error(message),{cooldownActive:true,cooldownUntil},now);
+    assert.equal(decision.preDispatchHold,true);
+    assert.equal(decision.retryDelayMs,cooldownUntil-now+1_000);
+  }
+});
+
 test('an upstream screener failure keeps the normal ten-minute retry interval',()=>{
   const decision=getFnoTopGainersScreenerRetryDecision(new Error('FYERS screener HTTP 503'),{},Date.now());
   assert.equal(decision.preDispatchHold,false);

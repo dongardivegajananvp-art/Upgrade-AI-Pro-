@@ -419,8 +419,9 @@ function startFnoStrategyScanner() {
           throw new Error('Research warmup queue completion state was not registered');
         }
         const finalWarmupRow=fnoSymbolScanLedger.get(warmupSymbol);
-        const derivedContextReady=Boolean(finalWarmupRow?.strategy3WarmupStatus &&
-          finalWarmupRow.strategy3WarmupStatus!=='BLOCKED');
+        const derivedContextReady=Boolean(fifteenMinute?.candles?.length && existing &&
+          isFreshFnoTick(warmupTick,Date.now()) && finalWarmupRow?.strategy3WarmupStatus &&
+          !['BLOCKED','NOT_EVALUATED'].includes(finalWarmupRow.strategy3WarmupStatus));
         fnoStrategyScanStats.warmupStatus=derivedContextReady
           ? 'VERIFIED_15M_CONTEXT_DERIVED' : 'BLOCKED_NO_CONTIGUOUS_15M_CONTEXT';
         fnoStrategyScanStats.warmupLastCompletedSymbol=warmupSymbol;

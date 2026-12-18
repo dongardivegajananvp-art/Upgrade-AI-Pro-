@@ -18,7 +18,8 @@ test('failed durable coverage writes remain queued and retry before another symb
 test('Strategy 3 requests its documented 21-bar 15m minimum without weakening the default research minimum', async () => {
   const rest = await readFile(new URL('../src/fyers-rest.js', import.meta.url), 'utf8');
   assert.doesNotMatch(server, /getFifteenMinuteHistory\(warmupSymbol/);
-  assert.match(server, /deriveFifteenMinuteCandlesFromFiveMinute\(fiveMinute\.candles,Date\.now\(\),21\)/);
+  assert.match(server, /const fifteenMinute=cached\.fifteenMinute\.get\(warmupSymbol\)/);
+  assert.match(server, /getCachedResearchHistories\(\)/);
   assert.match(server, /getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m',21\)/);
   assert.match(server, /getFifteenMinuteHistory\(body\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'setup-underlying-entry-15m',21\)/);
   assert.match(rest, /minimumCandles = 50/);
@@ -29,7 +30,8 @@ test('Strategy 3 requests its documented 21-bar 15m minimum without weakening th
 });
 
 test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy ledger', () => {
-  const warmup = server.indexOf("const cached=getCachedResearchHistories();");
+  const warmupStart = server.indexOf("fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT'");
+  const warmup = server.indexOf("const cached=getCachedResearchHistories();", warmupStart);
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   assert.ok(warmup >= 0 && complete > warmup);
   const flow = server.slice(warmup, complete);
@@ -43,7 +45,8 @@ test('15m warmup re-evaluates only Strategy 3 in the durable per-symbol strategy
 });
 
 test('warmup without fresh 5m/tick context records Strategy 3 as BLOCKED, never DETECTED', () => {
-  const warmup = server.indexOf("await getFifteenMinuteHistory(warmupSymbol,Date.now(),REST_PRIORITY.WARMUP,'scanner-warmup-15m',21)");
+  const warmupStart = server.indexOf("fnoStrategyScanStats.warmupStatus='LOADING_VERIFIED_15M_CONTEXT'");
+  const warmup = server.indexOf("const cached=getCachedResearchHistories();", warmupStart);
   const complete = server.indexOf("fnoResearchWarmupQueue.complete(warmupSymbol)", warmup);
   const flow = server.slice(warmup, complete);
   assert.match(flow, /status:'BLOCKED'/);

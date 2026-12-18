@@ -75,32 +75,29 @@ test('autonomous and manual Entry revalidate completed 5m history at final evalu
   assert.ok(setupRoute.indexOf('optionFreshness')<setupRoute.indexOf('evaluateNineStrategies('));
 });
 
-test('bearish option-candle confirmation waits for the next exchange 5-minute boundary without releasing its pin', async () => {
+test('option candle body colour never blocks a live premium breakout; exact option pin stays active while waiting', async () => {
   const server = await read('../server.js');
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.match(evaluator, /waitingForNextOptionCandle/);
-  assert.match(evaluator, /WAITING_FOR_OPTION_CANDLE_CONFIRMATION/);
-  assert.match(evaluator, /Math\.floor\(optionExchangeTime \/ 300\) \+ 1/);
-  assert.match(evaluator, /nextOptionCandleAtMs - now \+ 2_000/);
-  assert.match(evaluator, /latest completed option 5-minute candle must close bullish/);
+  assert.doesNotMatch(evaluator, /latest completed option 5-minute candle must close bullish/);
+  assert.match(evaluator, /WAITING_FOR_OPTION_BREAKOUT/);
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   assert.match(processor, /else result\.feedPinned = true/,
-    'a retryable candle wait must keep the exact verified option feed pin active');
+    'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 
 
-test('bearish option-candle confirmation waits for the next five-minute candle without a one-second worker loop', async () => {
+test('autonomous Entry keeps the exact option pin while waiting for a live premium breakout', async () => {
   const server = await read('../server.js');
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
   const breakoutGuard = processor.indexOf("pending.lastResult==='WAITING_FOR_OPTION_BREAKOUT'");
   const triggerReset = evaluator.indexOf('pending.entryTriggerPrice = null');
-  const retrySchedule = evaluator.indexOf('waitingForNextOptionCandle?optionCandleRetryMs:5_000');
   assert.ok(breakoutGuard >= 0, 'one-second shortcut is restricted to a confirmed option breakout wait');
-  assert.ok(triggerReset >= 0, 'old breakout trigger is cleared after every non-breakout evaluation');
-  assert.ok(!processor.includes("pending.lastEvaluationAt && currentBucket===Number(pending.lastOptionBucket)"),
-    'same-bucket generic shortcut must not bypass a scheduled option-candle wait');
-  assert.ok(retrySchedule >= 0, 'the five-minute retry delay remains owned by the evaluator result');
+  assert.ok(triggerReset >= 0, 'old breakout trigger is cleared after a non-breakout evaluation');
+  assert.doesNotMatch(evaluator, /waitingForNextOptionCandle|WAITING_FOR_OPTION_CANDLE_CONFIRMATION/,
+    'option candle body colour no longer creates a separate five-minute rejection state');
+  assert.match(processor, /else result\.feedPinned = true/,
+    'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 
 test('stalled autonomous option-feed pins expire only after four minutes without fresh exchange ticks', async () => {

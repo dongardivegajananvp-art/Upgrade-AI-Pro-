@@ -1322,21 +1322,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     const directionMismatch = /Selected option side does not match (?:any|the) confirmed underlying (?:strategy )?direction/i.test(retryReason);
     const retryable = !directionMismatch && result.status === 'DATA_UNAVAILABLE_NO_TRADE' &&
       /tick|stale|cooldown|rate limit|recovery probe|history|unavailable|option|bullish|session-aligned/i.test(retryReason);
-    // A bearish/incomplete option candle cannot become valid again on every
-    // five-second worker tick. Keep the exact verified feed pin, but schedule
-    // the next evaluation just after the next 5-minute exchange-candle boundary
-    // so other queued candidates can use the serial verifier in the meantime.
-    const waitingForNextOptionCandle = retryable &&
-      /latest completed option 5-minute candle must close bullish/i.test(retryReason);
-    const optionExchangeTime = Number(optionTick?.exchangeTime);
-    const nextOptionCandleAtMs = Number.isFinite(optionExchangeTime) && optionExchangeTime > 0
-      ? (Math.floor(optionExchangeTime / 300) + 1) * 300_000 : 0;
-    const optionCandleRetryMs = nextOptionCandleAtMs > 0
-      ? Math.max(5_000,nextOptionCandleAtMs - now + 2_000) : 30_000;
     return {
       retryable,
-      retryAfterMs:retryable?(waitingForNextOptionCandle?optionCandleRetryMs:5_000):undefined,
-      status:waitingForNextOptionCandle?'WAITING_FOR_OPTION_CANDLE_CONFIRMATION':result.status,
+      retryAfterMs:retryable?5_000:undefined,
+      status:result.status,
       reason:retryReason||'No verified option Entry confirmation'
     };
   }

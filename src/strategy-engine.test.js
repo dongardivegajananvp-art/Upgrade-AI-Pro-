@@ -239,40 +239,30 @@ test('early option entry exposes exact tick-aligned trigger while waiting inside
   assert.equal(result.optionSide,'CE');
 });
 
-test('option entry requires one fresh completed bullish candle and a live premium break', () => {
+test('CE entry uses live premium breakout even when the completed option candle body is bearish', () => {
   const now=Date.parse('2026-11-19T08:00:00Z');
   const start=Date.parse('2026-11-19T03:45:00Z')/1000;
   const underlyingCandles=Array.from({length:50},(_,i)=>{
     const open=100+i,close=open+1.2;
     return {time:start+i*300,open,high:close+.1,low:open-.1,close,volume:i===49?2000:1000+i};
   });
-  const optionCandles=[
-    {time:start+49*300,open:105,high:106,low:104,close:105.5,volume:520}
-  ];
+  const bearishOptionCandle={time:start+49*300,open:106,high:106.5,low:102.5,close:103,volume:520};
   const contract={symbol:'NSE:ABC26NOV150CE',underlying:'ABC',side:'CE',tickSize:.05,expiry:Date.parse('2026-11-26T00:00:00Z')/1000,strike:150,lotSize:1,fyToken:'ABC-CE-150'};
-  const base={underlyingCandles,underlyingTick:{symbol:'NSE:ABC-EQ',price:149.8,exchangeTime:now/1000,receivedAt:now},
-    optionTick:{symbol:contract.symbol,price:105.5,exchangeTime:now/1000,receivedAt:now},
-    contract,optionCandles,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now};
-  const valid=evaluateNineStrategies(base);
-  assert.equal(valid.status,'WAITING_FOR_OPTION_BREAKOUT');
-  assert.equal(valid.entryTriggerPrice,106.05);
-  assert.ok(valid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
-    'waiting-for-breakout results must preserve evaluated strategy metadata');
-  const invalid=evaluateNineStrategies({...base,optionCandles:[
-    {...optionCandles[0],low:102.5,close:103,open:104}
-  ]});
-  assert.equal(invalid.status,'DATA_UNAVAILABLE_NO_TRADE');
-  assert.match(invalid.reason,/latest completed option 5-minute candle must close bullish/i);
-  assert.ok(Array.isArray(invalid.evaluatedStrategies),
-    'evaluated strategy metadata must remain available when the downstream option gate blocks Entry');
-  assert.ok(Array.isArray(invalid.blockedStrategies),
-    'blocked strategy metadata must remain available after downstream gating');
-  assert.ok(invalid.evaluatedStrategies.includes('EMA20_EMA50_TREND'),
-    'downstream option-gate failures must preserve the underlying strategy that actually evaluated');
-  assert.ok(invalid.strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&row.status==='REJECTED'),
-    'downstream option-gate failures must preserve the independently rejected 5m pullback result');
-  assert.equal(invalid.strategyLedger.length,10,
-    'all ten independent strategy outcomes must remain available after downstream gating');
+  const base={underlyingCandles,underlyingTick:{symbol:'NSE:ABC-EQ',price:159.8,exchangeTime:now/1000,receivedAt:now},
+    optionTick:{symbol:contract.symbol,price:106.5,exchangeTime:now/1000,receivedAt:now},
+    contract,optionCandles:[bearishOptionCandle],dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now};
+  const belowBreakout=evaluateNineStrategies({...base,optionTick:{...base.optionTick,price:106.5}});
+  assert.equal(belowBreakout.status,'WAITING_FOR_OPTION_BREAKOUT');
+  assert.equal(belowBreakout.entryTriggerPrice,106.55);
+  const crossedBreakout=evaluateNineStrategies({...base,optionTick:{...base.optionTick,price:106.55}});
+  assert.equal(crossedBreakout.status,'SETUP_CONFIRMED',JSON.stringify(crossedBreakout));
+  assert.equal(crossedBreakout.underlyingSide,'LONG');
+  assert.equal(crossedBreakout.optionSide,'CE');
+  assert.equal(crossedBreakout.entry,106.55);
+  assert.ok(crossedBreakout.rr>=2);
+  assert.ok(crossedBreakout.evaluatedStrategies.includes('EMA20_EMA50_TREND'));
+  assert.equal(crossedBreakout.optionConfirmation,'ONE_COMPLETED_5M_CANDLE_PLUS_LIVE_PREMIUM_BREAKOUT');
+  assert.equal(crossedBreakout.strategyLedger.length,10);
 });
 
 test('confirmed option entry returns Entry/SL/Target/RR and the single confirmation candle timestamp', () => {
@@ -298,11 +288,11 @@ test('confirmed option entry returns Entry/SL/Target/RR and the single confirmat
   assert.equal(result.entry,106.05);
   assert.equal(result.stopLoss,103.95);
   assert.equal(result.rr,2);
-  assert.equal(result.optionConfirmation,'ONE_COMPLETED_BULLISH_5M_CANDLE_PLUS_LIVE_BREAKOUT');
+  assert.equal(result.optionConfirmation,'ONE_COMPLETED_5M_CANDLE_PLUS_LIVE_PREMIUM_BREAKOUT');
   assertStaleOptionQuoteBlocks(underlyingCandles,'LONG','EMA20_EMA50_TREND');
 });
 
-test('confirmed PE entry supports a bearish underlying with one bullish option candle and 2R', () => {
+test('PE entry supports a bearish underlying when live premium breaks a bearish completed option candle', () => {
   const now=Date.parse('2026-11-19T08:00:00Z');
   const start=Date.parse('2026-11-19T03:45:00Z')/1000;
   const underlyingCandles=Array.from({length:50},(_,i)=>{
@@ -310,23 +300,23 @@ test('confirmed PE entry supports a bearish underlying with one bullish option c
     return {time:start+i*300,open,high:open+.1,low:close-.1,close,volume:i===49?2000:1000+i};
   });
   const optionCandles=[
-    {time:start+49*300,open:105,high:106,low:104,close:105.5,volume:520}
+    {time:start+49*300,open:106,high:106.5,low:102.5,close:103,volume:520}
   ];
   const contract={symbol:'NSE:ABC26NOV150PE',underlying:'ABC',side:'PE',tickSize:.05,expiry:Date.parse('2026-11-26T00:00:00Z')/1000,strike:150,lotSize:1,fyToken:'ABC-PE-150'};
   const result=evaluateNineStrategies({
     underlyingCandles,
     underlyingTick:{symbol:'NSE:ABC-EQ',price:139.8,exchangeTime:now/1000,receivedAt:now},
     optionCandles,
-    optionTick:{symbol:contract.symbol,price:106.05,exchangeTime:now/1000,receivedAt:now},
+    optionTick:{symbol:contract.symbol,price:106.55,exchangeTime:now/1000,receivedAt:now},
     contract,dailyCandles:[],fifteenMinuteCandles:[],researchEnabled:false,now,requiredStrategy:'EMA20_EMA50_TREND'
   });
   assert.equal(result.status,'SETUP_CONFIRMED');
   assert.equal(result.strategy,'EMA20_EMA50_TREND');
   assert.equal(result.underlyingSide,'SHORT');
   assert.equal(result.optionSide,'PE');
-  assert.equal(result.entry,106.05);
-  assert.equal(result.rr,2);
-  assert.equal(result.optionConfirmation,'ONE_COMPLETED_BULLISH_5M_CANDLE_PLUS_LIVE_BREAKOUT');
+  assert.equal(result.entry,106.55);
+  assert.ok(result.rr>=2);
+  assert.equal(result.optionConfirmation,'ONE_COMPLETED_5M_CANDLE_PLUS_LIVE_PREMIUM_BREAKOUT');
 });
 
 test('research-enabled entry remains blocked until fresh 15-minute and 5-minute context is complete', () => {

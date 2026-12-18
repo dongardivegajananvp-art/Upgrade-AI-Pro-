@@ -108,6 +108,7 @@ export function buildWorkstationReadiness({
   if(activeSetupLedgerStatus!=='DURABLE_LEDGER_READY') hardFailures.push('ACTIVE_SETUP_LEDGER_NOT_READY');
   if(!workerReady) hardFailures.push(workerProcessingStale?'AUTONOMOUS_ENTRY_PROCESSING_STALE':'AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');
+  if(checks.paper.status!=='READY') hardFailures.push('PAPER_JOURNAL_NOT_READY');
   if(brokerOrderIntegration) hardFailures.push('BROKER_ORDER_ROUTING_ENABLED');
   const systemStatus=!marketSessionOpen?'MARKET_CLOSED'
     :hardFailures.length?'DEGRADED':'READY';

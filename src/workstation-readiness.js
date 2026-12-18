@@ -32,6 +32,9 @@ export function buildWorkstationReadiness({
   const workerProcessingStale=autonomousEntry.busy===true&&processAgeMs>180_000;
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
   const scannerRunning=String(scanner.status||'')==='RUNNING';
+  const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;
+  const coverageTarget=Number(scanner.coverageSummary?.tenStrategyTarget)||universeCount;
+  const fullUniverseStrategyCoverage=universeCount===218&&coverageTarget===218&&coverageEvaluated>=218;
   const checks={
     fyers:{
       status:!authStatus.tokenStored?'LOGIN_REQUIRED'
@@ -58,11 +61,12 @@ export function buildWorkstationReadiness({
             : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{
-      status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10?'READY'
+      status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10&&fullUniverseStrategyCoverage?'READY'
         :strategyFresh&&strategyTotal===10?'PARTIAL':'WAITING',
       detail:scanner.lastSymbol
         ? scanner.lastSymbol+': '+strategyEvaluated+'/'+(strategyTotal||10)+' evaluated, '+strategyBlocked+' blocked, '+(Number(scanner.lastStrategyNotEvaluatedCount)||0)+' not evaluated · '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):'')
         : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):''),
+      fullUniverseCoverage:coverageEvaluated+'/'+(coverageTarget||218),
       lastScanAt:scanner.lastScanAt||null,
       ageMs:strategyAgeMs
     },

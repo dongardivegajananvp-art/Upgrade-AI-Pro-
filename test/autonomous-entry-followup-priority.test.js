@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { findReservedEntryFollowupOwner } from '../src/autonomous-entry-followup-priority.js';
+
+test('reserved Entry follow-up owner is selected ahead of other durable candidates',()=>{
+  const now=Date.parse('2026-12-18T07:35:00.000Z');
+  const owner={key:'DRREDDY|EMA',pinActive:true,followupReservationUntilMs:now+150_000,contract:{symbol:'NSE:DRREDDY26DEC1400CE'}};
+  const other={key:'SUNPHARMA|DAY_HIGH_LOW',pinActive:false,followupReservationUntilMs:0};
+  const selected=findReservedEntryFollowupOwner([[other.key,other],[owner.key,owner]],'SUNPHARMA|DAY_HIGH_LOW',now);
+  assert.equal(selected.key,owner.key);
+  assert.equal(selected.pending.contract.symbol,'NSE:DRREDDY26DEC1400CE');
+});
+
+test('reserved Entry follow-up never yields to itself, expired pins or unreserved pins',()=>{
+  const now=Date.now();
+  const active={pinActive:true,followupReservationUntilMs:now+10_000};
+  const expired={pinActive:true,followupReservationUntilMs:now-1};
+  const unreserved={pinActive:false,followupReservationUntilMs:now+10_000};
+  assert.equal(findReservedEntryFollowupOwner([['same',active]],'same',now),null);
+  assert.equal(findReservedEntryFollowupOwner([['expired',expired]],'other',now),null);
+  assert.equal(findReservedEntryFollowupOwner([['unreserved',unreserved]],'other',now),null);
+});
+
+test('durable worker yields before waiting on a different candidate option chain',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const start=server.indexOf('async function processAutonomousEntryCandidate');
+  const end=server.indexOf('function startAutonomousEntryWorker',start);
+  const processor=server.slice(start,end);
+  const yieldAt=processor.indexOf('findReservedEntryFollowupOwner');
+  const optionChainAt=processor.indexOf('getFyersOptionChain(candidate.symbol');
+  assert.ok(yieldAt>=0&&optionChainAt>yieldAt);
+  assert.match(processor,/WAITING_FOR_RESERVED_ENTRY_FOLLOWUP/);
+  assert.match(processor,/retryAfterMs:5_000/);
+  assert.match(server,/pending\.followupReservationUntilMs=reservation\.reserved\?Number\(reservation\.expiresAtMs\)\|\|0:0/);
+  assert.match(server,/pending\.followupReservationUntilMs=0/);
+});

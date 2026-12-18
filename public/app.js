@@ -12,6 +12,9 @@ import { getChartCandleGaps } from './chart-candle-gaps.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleCountdown, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
 const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
+let serverNseSessionDate = '';
+let serverClockOffsetMs = 0;
+let serverClockOffsetKnown = false;
 function readWorkstationState() {
   try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
   catch { return null; }
@@ -554,7 +557,8 @@ function renderPaperJournal(){
  const journal=paperJournalCache?.journal;
  if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
  const allTrades=Array.isArray(journal.trades)?journal.trades:[];
- const sessionDate=getNseSessionDate();
+ const sessionDate=serverNseSessionDate;
+ if(!sessionDate){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · SERVER NSE SESSION DATE UNAVAILABLE · WAITING FOR SERVER CLOCK';panel.append(wait);return;}
  const trades=filterPaperTradesForNseSession(allTrades,sessionDate);
  const summary=calculatePaperJournalSessionSummary(allTrades,activeSetups,sessionDate);
  const stats=document.createElement('div');
@@ -849,6 +853,10 @@ async function refresh() {
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
       ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
+    const reportedSessionDate=String(s.marketClock?.sessionDate||'');
+    serverNseSessionDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
+    const reportedServerNow=Number(s.marketClock?.serverNow);
+    if(Number.isFinite(reportedServerNow)&&reportedServerNow>0){serverClockOffsetMs=reportedServerNow-Date.now();serverClockOffsetKnown=true;}
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
@@ -1636,7 +1644,7 @@ function renderLiveCandleSummary(tick) {
   if (!chartLiveCandle || chartLiveCandle.time <= 0) return;
   const c = chartLiveCandle;
   const time = new Date((Number(c.time) + 19800) * 1000).toISOString().slice(0,16).replace('T',' ');
-  const countdown = getLiveCandleCountdown(c.time, Date.now(), liveIntervalSeconds);
+  const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? Date.now()+serverClockOffsetMs : NaN, liveIntervalSeconds);
   const fields = [
     ['CANDLE CLOSE IN', countdown?.text || '—'],
     ['TIME', time + '–' + new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16) + ' IST'],

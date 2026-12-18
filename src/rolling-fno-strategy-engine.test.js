@@ -9,7 +9,8 @@ test('evaluates every official universe symbol independently and reports missing
   assert.equal(result.evaluations.length,3);
   assert.equal(result.blockedCount,3);
   assert.ok(result.evaluations.every(row=>row.status==='DATA_UNAVAILABLE_NO_TRADE'));
-  assert.ok(result.evaluations.every(row=>row.strategyLedger.length===10));
+  assert.ok(result.evaluations.every(row=>row.strategyLedger.length===0));
+  assert.ok(result.evaluations.every(row=>row.reason==='Verified daily change percentage is missing'));
   assert.equal(result.top3.length,0);
 });
 
@@ -23,7 +24,7 @@ test('does not rank a symbol without fresh tick and verified multi-timeframe his
 });
 test('rolling candidate discovery rejects exchange-old ticks despite recent receipt and acceptable transport delay',()=>{
   const now=1_800_000_000_000,symbol='NSE:DELAYED-EQ';
-  const tick={symbol,price:100,receivedAt:now-8_000,exchangeTime:now/1000-12};
+  const tick={symbol,price:100,changePercent:4,receivedAt:now-8_000,exchangeTime:now/1000-12};
   const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),now});
   assert.equal(result.evaluations[0].fresh,false);
   assert.equal(result.candidateCount,0);
@@ -39,7 +40,7 @@ test('rolling scanner surfaces a fresh 5m price setup without daily/15m research
     const open=100+i,close=open+1;
     return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
   });
-  const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
+  const tick={symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now};
   const result=evaluateRollingFnoUniverse({
     universe:[{symbol}],ticks:new Map([[symbol,tick]]),
     fiveMinute:new Map([[symbol,{candles}]]),now
@@ -67,7 +68,7 @@ test('next opportunity queue prefers a fresh Top-5 gainer without inventing a qu
     return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
   });
   const symbols=['NSE:AAA-EQ','NSE:BBB-EQ'];
-  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,exchangeTime:now/1000-1,receivedAt:now}]));
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now}]));
   const history=new Map(symbols.map(symbol=>[symbol,{candles}]));
   const result=evaluateRollingFnoUniverse({
     universe:symbols.map(symbol=>({symbol})),ticks,fiveMinute:history,now,
@@ -82,7 +83,7 @@ test('rolling scanner passes cached daily history into Strategy 3 ledger',()=>{
  const now=Date.parse('2026-11-26T08:00:30Z'),symbol='NSE:AAA-EQ',start=Date.parse('2026-11-26T03:45:00Z')/1000;
  const five=Array.from({length:50},(_,i)=>{const c=100+i;return{time:start+i*300,open:c-.2,high:c+.5,low:c-.5,close:c,volume:1000};});
  const daily=Array.from({length:60},(_,i)=>{const c=100+i;return{time:Date.parse('2026-09-01T00:00:00Z')/1000+i*86400,open:c-.2,high:c+.5,low:c-.5,close:c,volume:1000};});
- const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
+ const tick={symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now};
  const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),fiveMinute:new Map([[symbol,{candles:five}]]),daily:new Map([[symbol,{candles:daily}]]),now});
  assert.ok(result.evaluations[0].strategyLedger.some(row=>row.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'));
 });
@@ -95,7 +96,7 @@ test('autonomous queue receives all fresh candidates while UI ranking remains To
     return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:i===49?150:100};
   });
   const symbols=['NSE:AAA-EQ','NSE:BBB-EQ','NSE:CCC-EQ','NSE:DDD-EQ'];
-  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,exchangeTime:now/1000-1,receivedAt:now}]));
+  const ticks=new Map(symbols.map(symbol=>[symbol,{symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now}]));
   const history=new Map(symbols.map(symbol=>[symbol,{candles}]));
   const result=evaluateRollingFnoUniverse({universe:symbols.map(symbol=>({symbol})),ticks,fiveMinute:history,now});
   assert.equal(result.candidateCount,8);
@@ -113,7 +114,7 @@ test('rolling candidates carry verified multi-timeframe quality and adaptive tar
  const session=day=>Array.from({length:25},(_,i)=>candle(epoch(day+'T03:45:00Z')+i*900,i));
  const fifteen=[...session('2026-11-18'),...session('2026-11-19'),...Array.from({length:6},(_,i)=>candle(epoch('2026-11-20T03:45:00Z')+i*900,i))];
  const symbol='NSE:AAA-EQ';
- const tick={symbol,price:200,exchangeTime:epoch('2026-11-20T05:25:00Z'),receivedAt:now};
+ const tick={symbol,price:200,changePercent:4.2,exchangeTime:epoch('2026-11-20T05:25:00Z'),receivedAt:now};
  const result=evaluateRollingFnoUniverse({
    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
    fiveMinute:new Map([[symbol,{candles:five}]]),
@@ -135,7 +136,7 @@ test('rolling scanner fans out every independently detected strategy while UI re
     const open=100+i,close=open+1;
     return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
   });
-  const tick={symbol,price:151,exchangeTime:now/1000-1,receivedAt:now};
+  const tick={symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now};
   const result=evaluateRollingFnoUniverse({
     universe:[{symbol}],ticks:new Map([[symbol,tick]]),
     fiveMinute:new Map([[symbol,{candles}]]),now,
@@ -159,7 +160,7 @@ test('rolling candidate identity uses the last completed candle, never the formi
   });
   const currentBucket=Math.floor((now/1000)/300)*300;
   assert.equal(candles.at(-1).time,currentBucket);
-  const tick={symbol,price:153,exchangeTime:now/1000-1,receivedAt:now};
+  const tick={symbol,price:153,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now};
   const result=evaluateRollingFnoUniverse({
     universe:[{symbol}],ticks:new Map([[symbol,tick]]),
     fiveMinute:new Map([[symbol,{candles}]]),now
@@ -177,7 +178,7 @@ test('deterministic 218-symbol engine simulation evaluates all valid symbols and
   });
   const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:SIM${String(i+1).padStart(3,'0')}-EQ`}));
   const ticks=new Map(universe.map((item,index)=>[item.symbol,{
-    symbol:item.symbol,price:151,exchangeTime:now/1000-(index===216?12:1),
+    symbol:item.symbol,price:151,changePercent:4.2,exchangeTime:now/1000-(index===216?12:1),
     receivedAt:now-(index===216?8_000:0)
   }]));
   const fiveMinute=new Map(universe.map(item=>[item.symbol,{candles}]));
@@ -192,7 +193,8 @@ test('deterministic 218-symbol engine simulation evaluates all valid symbols and
   assert.equal(result.top3.length,3);
   assert.equal(result.evaluations.find(row=>row.symbol===universe[216].symbol).fresh,false);
   assert.equal(result.evaluations.find(row=>row.symbol===universe[217].symbol).status,'DATA_UNAVAILABLE_NO_TRADE');
-  assert.ok(result.evaluations.filter(row=>row.fresh).every(row=>row.strategyLedger.length===10));
+  assert.ok(result.evaluations.filter(row=>row.fresh && row.status!=='DATA_UNAVAILABLE_NO_TRADE').every(row=>row.strategyLedger.length===10));
+  assert.equal(result.evaluations.find(row=>row.symbol===universe[217].symbol).moverSide,'BULLISH_POOL');
   assert.ok(result.candidates.every(row=>row.symbol!==universe[216].symbol&&row.symbol!==universe[217].symbol));
   assert.equal(new Set(result.candidates.map(row=>[row.symbol,row.strategy,row.side,row.lastCompletedCandleTime].join('|'))).size,432);
 });

@@ -1,6 +1,10 @@
 import { detectNineStrategySetup, analyzeSetupResearch } from './strategy-engine.js';
 import { isFreshFnoTick } from './fno-scan-gate.js';
 
+// Detailed candle/strategy work is reserved for fresh daily movers. There is
+// intentionally no candidate-count cap: every qualifying F&O underlying is kept.
+export const FNO_MOVER_THRESHOLD_PERCENT = 3;
+
 // Evaluate every official NSE F&O underlying independently from its own verified
 // FYERS tick and cached completed candles. Missing data is explicitly BLOCKED.
 export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), fiveMinute = new Map(), daily = new Map(), fifteenMinute = new Map(), now = Date.now(), topGainers = [], excludeSymbols = [] } = {}) {
@@ -8,13 +12,56 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   const excluded = new Set(excludeSymbols.map(value => String(value||'').trim()).filter(Boolean));
   const evaluations = [];
   const candidates = [];
+  let moverCount = 0;
+  let detailedScanCount = 0;
+  let skippedOutsideThresholdCount = 0;
+  let missingChangePercentCount = 0;
+  let staleMoverCount = 0;
   for (const item of universe) {
     const symbol = item?.symbol;
     if (!symbol) continue;
     const tick = ticks.get(symbol) || null;
+    const fresh = isFreshFnoTick(tick, now);
+    const changePercent = tick?.changePercent;
+    const hasChangePercent = changePercent !== null && changePercent !== undefined &&
+      !(typeof changePercent === 'string' && changePercent.trim() === '') && Number.isFinite(Number(changePercent));
+    if (!hasChangePercent) {
+      missingChangePercentCount++;
+      evaluations.push({ symbol, name:item.name || item.underlying || symbol,
+        status:'DATA_UNAVAILABLE_NO_TRADE', reason:'Verified daily change percentage is missing',
+        strategyLedger:[], researchRanking:[], exchangeTime:tick?.exchangeTime || null, fresh });
+      continue;
+    }
+    if (Math.abs(Number(changePercent)) < FNO_MOVER_THRESHOLD_PERCENT) {
+      skippedOutsideThresholdCount++;
+      evaluations.push({ symbol, name:item.name || item.underlying || symbol,
+        status:'OUTSIDE_MOVER_THRESHOLD', reason:'Daily change is inside the -3% to +3% exclusion band',
+        changePercent:Number(changePercent), strategyLedger:[], researchRanking:[],
+        exchangeTime:tick?.exchangeTime || null, fresh });
+      continue;
+    }
+    if (!fresh) {
+      staleMoverCount++;
+      evaluations.push({ symbol, name:item.name || item.underlying || symbol,
+        status:'DATA_UNAVAILABLE_NO_TRADE', reason:'Mover tick is stale; detailed strategy scan blocked',
+        changePercent:Number(changePercent), strategyLedger:[], researchRanking:[],
+        exchangeTime:tick?.exchangeTime || null, fresh:false });
+      continue;
+    }
+    moverCount++;
     const five = fiveMinute.get(symbol) || null;
     const dailyHistory = daily.get(symbol) || null;
     const fifteen = fifteenMinute.get(symbol) || null;
+    if (!Array.isArray(five?.candles) || five.candles.length === 0) {
+      evaluations.push({ symbol, name:item.name || item.underlying || symbol,
+        status:'DATA_UNAVAILABLE_NO_TRADE', reason:'Completed 5-minute candle history is missing; detailed strategy scan blocked',
+        changePercent:Number(changePercent),
+        moverSide:Number(changePercent) >= FNO_MOVER_THRESHOLD_PERCENT ? 'BULLISH_POOL' : 'BEARISH_POOL',
+        strategyLedger:[], researchRanking:[],
+        exchangeTime:tick?.exchangeTime || null, fresh:true });
+      continue;
+    }
+    detailedScanCount++;
     const result = detectNineStrategySetup({
       underlyingCandles: five?.candles || [], underlyingTick: tick,
       dailyCandles: dailyHistory?.candles || [], fifteenMinuteCandles: fifteen?.candles || [],
@@ -26,7 +73,9 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
       strategyLedger: result.strategyLedger || [],
       researchRanking: result.researchRanking || [],
       exchangeTime: tick?.exchangeTime || null,
-      fresh: isFreshFnoTick(tick, now)
+      fresh,
+      changePercent:Number(changePercent),
+      moverSide:Number(changePercent) >= FNO_MOVER_THRESHOLD_PERCENT ? 'BULLISH_POOL' : 'BEARISH_POOL'
     };
     evaluations.push(row);
     if (result.status === 'UNDERLYING_SETUP_CONFIRMED' && row.fresh && !excluded.has(symbol)) {
@@ -70,10 +119,17 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   return {
     status: candidates.length ? 'PRICE_SETUPS_AVAILABLE' : 'NO_PRICE_SETUP',
     universeCount: evaluations.length,
-    evaluatedCount: evaluations.filter(row => row.strategyLedger.some(entry => entry.status !== 'BLOCKED')).length,
+    moverThresholdPercent:FNO_MOVER_THRESHOLD_PERCENT,
+    moverCount,
+    bullishMoverCount:evaluations.filter(row => row.moverSide === 'BULLISH_POOL').length,
+    bearishMoverCount:evaluations.filter(row => row.moverSide === 'BEARISH_POOL').length,
+    skippedOutsideThresholdCount,
+    missingChangePercentCount,
+    staleMoverCount,
+    evaluatedCount: detailedScanCount,
     blockedCount: evaluations.filter(row => row.status === 'DATA_UNAVAILABLE_NO_TRADE').length,
     candidateCount: candidates.length,
-    coverageMode: 'ROLLING_FO_UNIVERSE_NOT_SIMULTANEOUS',
+    coverageMode: 'LIVE_MOVER_POOL_NO_MAX_LIMIT',
     // UI continues to render only Top 3; the autonomous server worker receives
     // the complete fresh candidate list so a display ranking cannot cap Entries.
     candidates: rankedCandidates,

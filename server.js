@@ -16,7 +16,7 @@ import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpi
 import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY, REST_FIVE_MINUTE_REQUEST_LIMIT } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, deriveFifteenMinuteCandlesFromFiveMinute, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersTopGainersScreener, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
-import { evaluateRollingFnoUniverse } from './src/rolling-fno-strategy-engine.js';
+import { evaluateRollingFnoUniverse, FNO_MOVER_THRESHOLD_PERCENT } from './src/rolling-fno-strategy-engine.js';
 import { createResearchWarmupQueue } from './src/research-warmup-queue.js';
 
 import { SCANNER_POLL_INTERVAL_MS, FNO_SCAN_MIN_INTERVAL_MS, shouldLogFnoScanDispatchWait, shouldLogFnoScannerHeartbeat, getScannerWorkDiagnostics } from './src/scanner-scheduler.js';
@@ -353,14 +353,28 @@ function startFnoStrategyScanner() {
     // Pinned Top-5 gainers stay subscribed for observation, but the rotating
     // 20-symbol slice owns the history-scan slots. This prevents pinned symbols
     // from displacing rotating names and starving full-universe coverage.
+    // Expensive per-symbol history/strategy scans are restricted to fresh daily
+    // movers. The rotating FYERS feed still observes the full official universe
+    // so symbols can enter/leave this pool as their live percentage changes.
+    const isFreshDailyMover=symbol=>{
+      const tick=snapshot.ticks.get(symbol)||null;
+      const changePercent=tick?.changePercent;
+      return isFreshFnoTick(tick,Date.now()) &&
+        changePercent!==null && changePercent!==undefined &&
+        !(typeof changePercent==='string'&&changePercent.trim()==='') &&
+        Number.isFinite(Number(changePercent)) &&
+        Math.abs(Number(changePercent))>=FNO_MOVER_THRESHOLD_PERCENT;
+    };
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
-      .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol))
+      .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
       .map(item=>item.symbol);
-    // A retry remains ahead of both queues even if its symbol has since left Top 5.
+    // A retry stays priority only while its own fresh tick remains in the mover pool.
     const retrySymbols=fnoStrategyScanRetrySymbol &&
-      (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol)
+      (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
+      isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const scanCandidates=buildFnoScanCandidates(active,freshTopGainers,retrySymbols);
+    const activeMovers=active.filter(isFreshDailyMover);
+    const scanCandidates=buildFnoScanCandidates(activeMovers,freshTopGainers,retrySymbols);
     const priorityCandidates=buildFnoScanCandidates([],freshTopGainers,retrySymbols);
     const scanLimit=active.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
@@ -458,7 +472,7 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='Global scanner cadence: one new underlying history scan every '+Math.round(FNO_SCAN_MIN_INTERVAL_MS/1000)+' seconds';
       return;
     }
-    const normalSymbol=getNextFreshFnoScanSymbol(active,snapshot.ticks,fnoSymbolScanLedger,Date.now());
+    const normalSymbol=getNextFreshFnoScanSymbol(activeMovers,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const retryCandidate=retryPendingActive;
     const canUseTopGainerPriority=prioritySymbol &&
@@ -542,7 +556,7 @@ function startFnoStrategyScanner() {
     fnoStrategyScanStats.workStartedAt=new Date(scanStartedAt).toISOString();
     fnoStrategyScanBusy=true;
     fnoSymbolScanLedger.set(symbol,{symbol,status:'SCANNING',sessionDate:getNseSessionDate(),attemptedAt:new Date(scanStartedAt).toISOString(),attemptCount:(fnoSymbolScanLedger.get(symbol)?.attemptCount||0)+1});
-    const isRotatingSliceSymbol=active.includes(symbol);
+    const isRotatingSliceSymbol=activeMovers.includes(symbol);
     const scanQueue=retryCandidate?'RETRY':freshTopGainers.includes(symbol)?'TOP5_PRIORITY':'ROTATING_218';
     const cursorSlotKey=activeSliceKey+'|'+symbol;
     let attemptPersisted=false;

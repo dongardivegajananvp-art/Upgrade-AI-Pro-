@@ -288,7 +288,7 @@ test('confirmed option entry returns Entry/SL/Target/RR and the single confirmat
   assert.equal(result.entry,106.05);
   assert.equal(result.stopLoss,103.95);
   assert.equal(result.rr,2);
-  assert.equal(result.optionConfirmation,'ONE_COMPLETED_BULLISH_5M_CANDLE_PLUS_LIVE_BREAKOUT');
+  assert.equal(result.optionConfirmation,'ONE_COMPLETED_5M_CANDLE_PLUS_LIVE_PREMIUM_BREAKOUT');
   assertStaleOptionQuoteBlocks(underlyingCandles,'LONG','EMA20_EMA50_TREND');
 });
 

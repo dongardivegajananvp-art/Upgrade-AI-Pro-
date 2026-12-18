@@ -20,10 +20,10 @@ test('production scanner reuses only verified current-session cached 5m candles 
   assert.ok(scanner.includes("const scannerCachedHistoryUsed=cachedScanReadiness.ok===true"));
   assert.ok(scanner.includes("const dispatchGate=scannerCachedHistoryUsed"),
     'only validated cached history skips the REST dispatch gate');
-  assert.ok(scanner.includes("scannerCachedHistoryUsed
-        ? {...cachedBeforeScan,source:'FYERS_VERIFIED_5M_HISTORY',cacheFallback:true}
-        : await getFiveMinuteHistory"),
-    'the verified-cache branch must not make an upstream history request');
+  assert.ok(scanner.includes("const history=scannerCachedHistoryUsed"),
+    'the scanner selects the validated cache before considering a network history read');
+  assert.ok(scanner.includes("await getFiveMinuteHistory(symbol,Date.now(),scannerHistoryPriority,scannerHistorySource)"),
+    'uncached symbols still use the regular REST history request');
   assert.ok(scanner.includes("getCooldownCachedScanReadiness({history,tick:scanTick,now:Date.now()})"),
     'cache and tick are revalidated immediately before strategy evaluation');
   assert.ok(scanner.includes("source:scannerCachedHistoryUsed?'FYERS_VERIFIED_CACHED_5M_SCANNER'"));

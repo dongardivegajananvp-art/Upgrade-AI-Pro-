@@ -9,7 +9,7 @@ const [worker,app]=await Promise.all([
 test('service worker uses a versioned shell cache and installs the complete app shell',()=>{
   assert.match(worker,/const CACHE='upgrade-ai-pro-shell-v\d+'/);
   assert.match(worker,/caches\.open\(CACHE\)\.then\(c=>c\.addAll\(FILES\)\)/);
-  for(const path of ['/','/style.css','/app.js','/manifest.webmanifest','/session-snapshot.js','/workstation-state.js','/feed-status.js'])assert.ok(worker.includes(path));
+  for(const path of ['/','/style.css','/app.js','/manifest.webmanifest','/session-snapshot.js','/workstation-state.js','/feed-status.js','/chart-live-poll.js','/chart-candle-gaps.js'])assert.ok(worker.includes(path));
 });
 
 test('service worker never caches API or cross-origin responses and uses network-first shell fetch',()=>{
@@ -36,4 +36,15 @@ test('paper journal is polled independently and broker account feeds are absent'
   assert.match(app,/fetch\('\/api\/paper-journal'/);
   assert.doesNotMatch(app,/getAccountFeedPath|getNextAccountFeed|refreshAccount/);
   assert.doesNotMatch(app,/\/api\/(?:positions|orderbook)/);
+});
+test('chart modules required by app are included in the versioned offline shell',()=>{
+  assert.ok(worker.includes('/chart-live-poll.js'));
+  assert.ok(worker.includes('/chart-candle-gaps.js'));
+});
+
+test('paper journal session date and live candle countdown use the server clock',()=>{
+  assert.match(app,/serverNseSessionDate=\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\//);
+  assert.match(app,/const sessionDate=serverNseSessionDate/);
+  assert.match(app,/serverClockOffsetMs=reportedServerNow-Date\.now\(\)/);
+  assert.match(app,/getLiveCandleCountdown\(c\.time, serverClockOffsetKnown \? Date\.now\(\)\+serverClockOffsetMs : NaN/);
 });

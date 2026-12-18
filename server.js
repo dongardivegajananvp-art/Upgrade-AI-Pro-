@@ -2578,11 +2578,19 @@ const server = http.createServer(async (req,res) => {
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     const serverNow=Date.now();
     const scannerStatus={...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
+    const coverageAudit=buildFnoCoverageAudit({universe:getFnoUniverseSnapshot().universe||[],ledger:fnoSymbolScanLedger,now:serverNow});
+    const readinessScanner={...scannerStatus,coverageSummary:{
+      universeCount:coverageAudit.universeCount,
+      tenStrategyEvaluatedCount:coverageAudit.tenStrategyEvaluatedCount,
+      tenStrategyTarget:coverageAudit.tenStrategyTarget,
+      durabilityStatus:fnoScanCoverageDurabilityStatus,
+      sessionDate:coverageAudit.sessionDate
+    }};
     const entryStatus=durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'};
     const restStatus=getRestDiagnostics();
     const workstationReadiness=buildWorkstationReadiness({
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
-      masterCurrent:isFnoMasterCurrent(),scanner:scannerStatus,autonomousEntry:entryStatus,
+      masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     return send(res,200,{

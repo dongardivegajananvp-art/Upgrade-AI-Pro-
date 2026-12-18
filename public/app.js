@@ -288,6 +288,30 @@ function renderWorkstationReadiness(readiness) {
   }
 }
 
+// View/Hide changes presentation only. Readiness polling and background scanner/Entry checks continue.
+const readinessToggle=document.querySelector('#readiness-toggle');
+const readinessDetailsHiddenKey='upgrade-ai-pro:readiness-details-hidden:v1';
+let readinessDetailsHidden=false;
+try { readinessDetailsHidden=localStorage.getItem(readinessDetailsHiddenKey)==='true'; } catch {}
+function applyReadinessDetailsVisibility() {
+  const checks=document.querySelector('#readiness-checks');
+  const action=document.querySelector('#readiness-action');
+  if(checks)checks.hidden=readinessDetailsHidden;
+  if(action)action.hidden=readinessDetailsHidden;
+  if(readinessToggle) {
+    readinessToggle.textContent=readinessDetailsHidden?'VIEW DETAILS':'HIDE DETAILS';
+    readinessToggle.setAttribute('aria-expanded',String(!readinessDetailsHidden));
+  }
+}
+if(readinessToggle) {
+  readinessToggle.addEventListener('click',()=>{
+    readinessDetailsHidden=!readinessDetailsHidden;
+    try { localStorage.setItem(readinessDetailsHiddenKey,String(readinessDetailsHidden)); } catch {}
+    applyReadinessDetailsVisibility();
+  });
+  applyReadinessDetailsVisibility();
+}
+
 function tickStatusText(md, sessionOpen = isNseRegularSession(Date.now())) {
   if (!sessionOpen) return 'MARKET CLOSED · FYERS LAST PRICES · NOT LIVE';
   const fresh = Number(md.fno?.freshCount) || 0;

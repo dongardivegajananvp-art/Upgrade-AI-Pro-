@@ -392,3 +392,8 @@ header{min-width:0}
 .readiness-action{display:block;margin-top:9px;color:var(--muted,#9aa9bd);font-size:11px;line-height:1.45}
 #readiness-summary[data-state="ready"]{color:#58d39a}
 #readiness-summary[data-state="degraded"],#readiness-summary[data-state="market_closed"]{color:#e4b45c}
+
+.readiness-toggle{padding:6px 9px;border:1px solid #3b526f;border-radius:7px;background:#12213a;color:#c8dcf5;font:inherit;font-size:10px;font-weight:700;letter-spacing:.04em;cursor:pointer;white-space:nowrap}
+.readiness-toggle:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.workstation-readiness [hidden]{display:none!important}
+@media(max-width:700px){.readiness-toggle{padding:6px 7px;font-size:9px}.workstation-readiness .section-heading{gap:7px;flex-wrap:wrap}}

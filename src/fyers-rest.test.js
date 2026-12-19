@@ -682,11 +682,13 @@ test('integrated Layer 1 sweep completes before serial Layer 2 mover history und
 
   const start=Date.UTC(2026,11,19,4,0,0);
   const movers=Array.from({length:100},(_,index)=>'NSE:MOVER'+String(index+1).padStart(3,'0')+'-EQ');
-  const queue=Array.from({length:5},(_,index)=>({
-    id:'quote-'+index,kind:'quote',priority:REST_PRIORITY.SCANNER,
-    source:'fno-quote-sweep-batch',sequence:index+1,enqueuedAt:start,
+  // The production quote runner queues only its next batch; it does not place
+  // all five batches into the six-minute background queue at once.
+  const queue=[{
+    id:'quote-0',kind:'quote',priority:REST_PRIORITY.SCANNER,
+    source:'fno-quote-sweep-batch',sequence:1,enqueuedAt:start,
     maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep-batch')
-  }));
+  }];
   queue.push(
     {id:'chart',kind:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:6,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.CHART,'chart-history')},
     {id:'option',kind:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:7,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.OPTION_CHAIN,'option-chain')},
@@ -736,6 +738,14 @@ test('integrated Layer 1 sweep completes before serial Layer 2 mover history und
     if(job.kind==='history') {
       evaluated.push(job.symbol);
       moverCursor++;
+    }
+    if(job.kind==='quote' && dispatched.filter(row=>row.id.startsWith('quote-')&&row.status==='DISPATCHED').length<5) {
+      const nextQuote=dispatched.filter(row=>row.id.startsWith('quote-')&&row.status==='DISPATCHED').length;
+      queue.push({
+        id:'quote-'+nextQuote,kind:'quote',priority:REST_PRIORITY.SCANNER,
+        source:'fno-quote-sweep-batch',sequence:sequence++,enqueuedAt:now,
+        maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep-batch')
+      });
     }
     now+=1;
   }

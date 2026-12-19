@@ -42,13 +42,19 @@ test('real web-push builds a VAPID-authenticated encrypted request before localh
   let sendInvoked = false;
   let sentPayload = null;
   let sentOptions = null;
+  let transportError = null;
   const realWebPush = {
     setVapidDetails: webPush.setVapidDetails.bind(webPush),
     async sendNotification(sub, payload, options) {
       sendInvoked = true;
       sentPayload = JSON.parse(payload);
       sentOptions = options;
-      return webPush.sendNotification(sub, payload, options);
+      try {
+        return await webPush.sendNotification(sub, payload, options);
+      } catch (error) {
+        transportError = error;
+        throw error;
+      }
     }
   };
   const service = createEntryPushNotificationService({
@@ -65,6 +71,7 @@ test('real web-push builds a VAPID-authenticated encrypted request before localh
 
   const result = await service.dispatchPending();
   assert.equal(sendInvoked, true, 'real web-push transport must be invoked');
+  assert.equal(transportError?.code, 'ECONNREFUSED', 'the real HTTPS client must reach the closed localhost socket after request construction');
   assert.equal(sentPayload.title, 'UPGRADE AI PRO · ENTRY CONFIRMED');
   assert.match(sentPayload.body, /TEST26DEC100CE/);
   assert.deepEqual(sentOptions, { TTL: 300, urgency: 'high' });

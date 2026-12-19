@@ -33,6 +33,8 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(processor, /getVerifiedOptionContract\(/);
   assert.match(processor,/pending = \{ key,underlying:candidate\.symbol,contract,candidate,pinKey/,
     'the complete Layer 2 candidate object, including researchStatus and strategy identity, must survive option discovery into Layer 3');
+  assert.match(processor,/autonomousEntryPending\.set\(key,pending\);\s*startAutonomousEntryResearchWarmup\(pending\)/,
+    'optional multi-timeframe research should start immediately after exact option contract verification, before the option feed wait');
   assert.match(server,/pending\.candidate\.researchStatus==='COMPLETE'/,
     'Layer 3 must consume the retained Layer 2 research status rather than a reconstructed price-only candidate');
   assert.match(processor, /pinSetupEvaluationSymbols\(/);

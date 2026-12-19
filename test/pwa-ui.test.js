@@ -993,3 +993,13 @@ test('System Readiness View/Hide collapses only detail rows and persists the use
   assert.match(app,/readinessDetailsHidden\?'VIEW DETAILS':'HIDE DETAILS'/);
   assert.match(css,/\.readiness-toggle/);
 });
+
+test('active setup UI shows persisted Layer 3 research mode, targetR and fallback rationale',async()=>{
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes("research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')"));
+ assert.ok(app.includes('row.entryResearchMode'));
+ assert.ok(app.includes('row.targetRationale'));
+ assert.ok(app.includes('row.entryResearchFallbackReason'));
+ assert.ok(app.includes('card.append(title,status,levels,research,observed,paperAction,view)'));
+});
+

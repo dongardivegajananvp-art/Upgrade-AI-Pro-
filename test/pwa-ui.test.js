@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 test('readiness UI renders Layer 3 research mode and 2R fallback evidence from the Entry worker', async()=>{
  const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
- assert.ok(app.includes('renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry)'));
+ assert.ok(app.includes('renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry,s.fnoQuoteSweep)'));
  assert.ok(app.includes("['ENTRY RESEARCH',{"));
  assert.ok(app.includes('autonomousEntry?.lastDiagnostics?.entryResearchMode'));
 });
@@ -55,8 +55,15 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
 test('workstation readiness panel and official screener Top 5 status are visible without manual daily component checks',()=>{
   assert.match(html,/class="panel workstation-readiness"/);
   assert.match(html,/id="readiness-checks"/);
-  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?\)/);
-  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?\)/);
+  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?(?:,\s*quoteSweep\s*=\s*null)?\)/);
+  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?(?:\s*,\s*s\.fnoQuoteSweep)?\)/);
+  assert.match(app,/\['LAYER 1 QUOTE SWEEP',\{/);
+  assert.match(app,/\['WEBSOCKET ROTATION',readiness\.checks\?\.websocketRotation\]/);
+  assert.match(app,/\['LAYER 2 STRATEGY COVERAGE',\{/);
+
+  assert.match(app,/readiness\.checks\?\.layer1QuoteSweep\?\.status/);
+  assert.match(app,/quoteSweep\?\.activeSweep/);
+  assert.match(app,/No fresh COMPLETE quote sweep/);
   assert.match(app,/FYERS daily 2FA login is required by the broker/);
   assert.match(app,/view\.mode === 'SCREENER'/);
   assert.match(app,/LIVE TICKS/);

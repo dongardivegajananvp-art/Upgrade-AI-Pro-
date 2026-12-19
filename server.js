@@ -29,7 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
-import { getCompleteLayer1MoverSymbols } from './src/fno-mover-priority-queue.js';
+import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -416,8 +416,10 @@ function startFnoStrategyScanner() {
       const tick=snapshot.ticks.get(symbol)||null;
       if(!isFreshFnoTick(tick,Date.now()))return false;
       const changePercent=Number(tick.changePercent);
-      const signedMatch=(changePercent>=FNO_MOVER_THRESHOLD_PERCENT&&layer1BullishMovers.has(symbol))||
-        (changePercent<=-FNO_MOVER_THRESHOLD_PERCENT&&layer1BearishMovers.has(symbol));
+      const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
+        bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+        thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+      });
       if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
       fnoMoverDirectionMismatchAt.set(symbol,Date.now());
       return true;
@@ -491,8 +493,10 @@ function startFnoStrategyScanner() {
       const tick=snapshot.ticks.get(symbol)||null;
       const changePercent=Number(tick?.changePercent);
       const fresh=isFreshFnoTick(tick,Date.now());
-      const signedLayer1Match=(changePercent>=FNO_MOVER_THRESHOLD_PERCENT&&layer1BullishMovers.has(symbol))||
-        (changePercent<=-FNO_MOVER_THRESHOLD_PERCENT&&layer1BearishMovers.has(symbol));
+      const signedLayer1Match=matchesLayer1MoverDirection(symbol,changePercent,{
+        bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+        thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+      });
       if(fresh&&signedLayer1Match)fnoMoverDirectionMismatchAt.delete(symbol);
       else if(fresh)fnoMoverDirectionMismatchAt.set(symbol,Date.now());
       return fresh && Number.isFinite(changePercent) &&

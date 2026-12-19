@@ -134,6 +134,7 @@ const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunn
   getDispatchReadiness:()=>{
     const now=Date.now();
     if(!isNseSignalWindow(now))return {ready:false,status:'OUTSIDE_NSE_SIGNAL_WINDOW'};
+    if(!getAuthStatus().tokenStored)return {ready:false,status:'FYERS_LOGIN_REQUIRED'};
     if(!isFnoMasterCurrent())return {ready:false,status:'WAITING_FOR_OFFICIAL_FNO_MASTER'};
     if(!sharedFyersSafetyStateReady)return {ready:false,status:'WAITING_FOR_SHARED_SAFETY_STATE'};
     const rest=getRestDiagnostics();

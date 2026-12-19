@@ -9,7 +9,7 @@ export const LOAD_ACTIVE_SETUP_LEDGER_SCRIPT = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return cjson.encode({ok=true, revision=0, setups={}}) end
 local state = cjson.decode(raw)
-return cjson.encode({ok=true, revision=tonumber(state.revision or 0), setups=state.setups or {}})
+return cjson.encode({ok=true, revision=tonumber(state.revision or 0), setups=state.setups or {}, notificationEvents=state.notificationEvents or {}})
 `;
 
 export const REPLACE_ACTIVE_SETUP_LEDGER_SCRIPT = `
@@ -20,9 +20,39 @@ if tonumber(state.revision or 0) ~= expected then
   return cjson.encode({ok=false, reason='ACTIVE_SETUP_LEDGER_REVISION_CONFLICT', revision=tonumber(state.revision or 0)})
 end
 local nextState = cjson.decode(ARGV[2])
+nextState.notificationEvents = state.notificationEvents or {}
+if ARGV[3] == 'SETUP_CREATED' then
+  local previousIds = {}
+  for _, oldRow in ipairs(state.setups or {}) do
+    if oldRow.id then previousIds[oldRow.id] = true end
+  end
+  for _, newRow in ipairs(nextState.setups or {}) do
+    if newRow.status == 'ACTIVE' and newRow.id and not previousIds[newRow.id] and not nextState.notificationEvents[newRow.id] then
+      nextState.notificationEvents[newRow.id] = {
+        id=newRow.id, setup=newRow, status='PENDING', attempts=0,
+        createdAt=ARGV[4], nextAttemptAt=0, deliveredTo={}
+      }
+    end
+  end
+end
 nextState.revision = expected + 1
 redis.call('SET', KEYS[1], cjson.encode(nextState), 'EX', 604800)
-return cjson.encode({ok=true, revision=nextState.revision, setups=nextState.setups})
+return cjson.encode({ok=true, revision=nextState.revision, setups=nextState.setups, notificationEvents=nextState.notificationEvents})
+`;
+
+export const UPDATE_ACTIVE_SETUP_NOTIFICATION_EVENT_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return cjson.encode({ok=false, reason='ACTIVE_SETUP_LEDGER_NOT_FOUND'}) end
+local state = cjson.decode(raw)
+local events = state.notificationEvents or {}
+local event = events[ARGV[1]]
+if not event then return cjson.encode({ok=false, reason='NOTIFICATION_EVENT_NOT_FOUND'}) end
+local patch = cjson.decode(ARGV[2])
+for key, value in pairs(patch) do event[key] = value end
+events[ARGV[1]] = event
+state.notificationEvents = events
+redis.call('SET', KEYS[1], cjson.encode(state), 'EX', 604800)
+return cjson.encode({ok=true, event=event})
 `;
 
 function requiredText(value, field, max = 256) {
@@ -129,21 +159,37 @@ export function createUpstashActiveSetupLedgerStore({
       }
       return {
         revision: Number(result.revision),
-        setups: validateLedger(result.setups, session)
+        setups: validateLedger(result.setups, session),
+        notificationEvents: result.notificationEvents && typeof result.notificationEvents === 'object' ? result.notificationEvents : {}
       };
     },
-    async replace({ expectedRevision, setups } = {}) {
+    async replace({ expectedRevision, setups, reason = 'LIFECYCLE_TRANSITION', notificationCreatedAt = Date.now() } = {}) {
       const revision = Number(expectedRevision);
       if (!Number.isSafeInteger(revision) || revision < 0) throw new TypeError('expectedRevision must be a non-negative safe integer');
       const rows = validateLedger(setups, session);
       const result = await command(REPLACE_ACTIVE_SETUP_LEDGER_SCRIPT, [
-        revision, JSON.stringify({ sessionDate: session, setups: rows })
+        revision, JSON.stringify({ sessionDate: session, setups: rows }),
+        String(reason), new Date(Number(notificationCreatedAt)).toISOString()
       ]);
       if (!result.ok && result.reason === 'ACTIVE_SETUP_LEDGER_REVISION_CONFLICT') {
         return { ok: false, reason: result.reason, revision: Number(result.revision) };
       }
       if (!result.ok || Number(result.revision) !== revision + 1) throw new Error('Active setup ledger replace failed validation');
-      return { ok: true, revision: Number(result.revision), setups: rows };
+      return { ok: true, revision: Number(result.revision), setups: rows,
+        notificationEvents: result.notificationEvents && typeof result.notificationEvents === 'object' ? result.notificationEvents : {} };
+    },
+    async listNotificationEvents() {
+      const result = await command(LOAD_ACTIVE_SETUP_LEDGER_SCRIPT);
+      if (!result.ok) throw new Error('Active setup notification outbox load failed');
+      const source = result.notificationEvents && typeof result.notificationEvents === 'object' ? result.notificationEvents : {};
+      return Object.values(source).filter(event => event && typeof event === 'object' && event.id);
+    },
+    async updateNotificationEvent({ id, patch } = {}) {
+      const eventId = requiredText(id, 'notification event id', 512);
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new TypeError('Notification event patch must be an object');
+      const result = await command(UPDATE_ACTIVE_SETUP_NOTIFICATION_EVENT_SCRIPT, [eventId, JSON.stringify(patch)]);
+      if (!result.ok) return { ok: false, reason: result.reason || 'NOTIFICATION_EVENT_UPDATE_FAILED' };
+      return { ok: true, event: result.event };
     }
   });
 }

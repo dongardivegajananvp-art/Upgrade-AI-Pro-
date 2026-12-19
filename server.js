@@ -451,12 +451,10 @@ function startFnoStrategyScanner() {
       // Research warmups deliberately survive slice rotation and manual selection
       // changes; eligible candidates discovered in the previous slice are retained.
     }
-    // Pinned Top-5 gainers stay subscribed for observation, but the rotating
-    // 20-symbol slice owns the history-scan slots. This prevents pinned symbols
-    // from displacing rotating names and starving full-universe coverage.
-    // Expensive per-symbol history/strategy scans are restricted to fresh daily
-    // movers. The rotating FYERS feed still observes the full official universe
-    // so symbols can enter/leave this pool as their live percentage changes.
+    // Layer 1 COMPLETE-manifest movers own the paced history queue once their
+    // independent signed WebSocket tick is fresh. The ordinary 20-symbol rotation
+    // remains reserved in the socket projection for fair non-mover observation;
+    // Top-5 positive gainers are hints only and cannot bypass manifest membership.
     const layer1MoverSet=new Set(layer1MoverSymbols);
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;

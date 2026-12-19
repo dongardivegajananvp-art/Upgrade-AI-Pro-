@@ -86,7 +86,7 @@ test('Entry rechecks NSE session after async histories and immediately before se
   const evaluate = section('async function evaluateAutonomousCandidate(', 'async function processAutonomousEntryCandidate');
   const fifteenMinute = evaluate.indexOf('const needs15mContext=');
   const sessionGuard = evaluate.indexOf("getNseSessionDate(evaluationAt) !== sessionDateAtStart");
-  const strategyEval = evaluate.indexOf('const result = evaluateNineStrategies');
+  const strategyEval = evaluate.indexOf('let result=evaluateNineStrategies');
   const commitGate = evaluate.indexOf('const commitGateAt = Date.now()');
   const optionPin = evaluate.indexOf('const subscription = setActiveTradeOptionSymbols(activeContracts)');
   assert.ok(fifteenMinute >= 0 && sessionGuard > fifteenMinute && strategyEval > sessionGuard,

@@ -10,7 +10,7 @@ export function createEntryAlertTracker(initialRows = []) {
   }
 
   return Object.freeze({
-    observe(rows = []) {
+    observe(rows = [], { consume = true } = {}) {
       const active = validActiveRows(rows);
       if (!initialized) {
         for (const row of active) seen.add(String(row.id));
@@ -18,7 +18,7 @@ export function createEntryAlertTracker(initialRows = []) {
         return [];
       }
       const fresh = active.filter(row => !seen.has(String(row.id)));
-      for (const row of active) seen.add(String(row.id));
+      if (consume) for (const row of fresh) seen.add(String(row.id));
       return fresh;
     },
     mark(row) {

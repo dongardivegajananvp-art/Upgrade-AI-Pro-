@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols } from './fno-mover-priority-queue.js';
+import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection } from './fno-mover-priority-queue.js';
 
 const symbols = (prefix, count) => Array.from({length:count},(_,i)=>prefix+i);
 
@@ -52,4 +52,15 @@ test('PARTIAL, stale and missing manifests never create mover pins',()=>{
   assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:false,latestComplete:{moverSymbols:['NSE:ABC-EQ']}}),[]);
   assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:null}),[]);
   assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:{}}),[]);
+});
+
+test('requires fresh WebSocket change direction to match the signed Layer 1 mover',()=>{
+  const bullish=['NSE:AAA-EQ'],bearish=['NSE:BBB-EQ'];
+  const options={bullishSymbols:bullish,bearishSymbols:bearish,thresholdPercent:3};
+  assert.equal(matchesLayer1MoverDirection('NSE:AAA-EQ',3.1,options),true);
+  assert.equal(matchesLayer1MoverDirection('NSE:BBB-EQ',-3.1,options),true);
+  assert.equal(matchesLayer1MoverDirection('NSE:AAA-EQ',-3.1,options),false);
+  assert.equal(matchesLayer1MoverDirection('NSE:BBB-EQ',3.1,options),false);
+  assert.equal(matchesLayer1MoverDirection('NSE:AAA-EQ',2.99,options),false);
+  assert.equal(matchesLayer1MoverDirection('NSE:CCC-EQ',3.1,options),false);
 });

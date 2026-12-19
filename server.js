@@ -1813,6 +1813,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
+    startAutonomousEntryResearchWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,

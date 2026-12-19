@@ -56,6 +56,15 @@ redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX')
 redis.call('SET',KEYS[2],cjson.decode(ARGV[1]).sweepId,'EX',ARGV[2])
 return cjson.encode({ok=true,created=true})
 `;
+const CLEAR_ACTIVE_SWEEP_SCRIPT = `
+-- CLEAR_FNO_QUOTE_SWEEP_ACTIVE_POINTER_V1
+local active=redis.call('GET',KEYS[1])
+if active==ARGV[1] then
+  redis.call('DEL',KEYS[1])
+  return cjson.encode({ok=true,cleared=true})
+end
+return cjson.encode({ok=true,cleared=false})
+`;
 const SAVE_BATCH_SCRIPT = `
 -- SAVE_FNO_QUOTE_SWEEP_BATCH_V1
 local raw=redis.call('GET',KEYS[1])
@@ -222,6 +231,12 @@ export function createUpstashFnoQuoteSweepStore({
         index,JSON.stringify(requested),payload,ttl
       ]);
       return {saved:Boolean(result.saved),idempotent:Boolean(result.idempotent),batchIndex:index};
+    },
+    async clearActiveSweep({sweepId}={}) {
+      const id=String(sweepId||'').trim();
+      if(!SWEEP_ID_PATTERN.test(id))throw new TypeError('A valid sweepId is required');
+      const result=await script(CLEAR_ACTIVE_SWEEP_SCRIPT,[activeKey],[id]);
+      return {cleared:Boolean(result.cleared)};
     },
     async loadActiveSweep() {
       const active=await command(['GET',activeKey]);

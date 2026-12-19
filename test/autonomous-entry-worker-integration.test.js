@@ -41,8 +41,15 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
   assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
     'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
-  assert.match(evaluator,/getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50\)/,
-    'a Layer 2 COMPLETE research result must be recomputed from fresh 50-candle Layer 3 context');
+  const researchWarmup=server.slice(server.indexOf('function startAutonomousEntryResearchWarmup'),server.indexOf('function releaseAutonomousCandidate'));
+  assert.match(researchWarmup,/getFiveMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'/,
+    'Layer 3 research must prewarm a full fresh 5m history, not rely on the 2-candle Entry window');
+  assert.match(researchWarmup,/getFifteenMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50/,
+    'Layer 3 research must prewarm 50 completed 15m candles while the option feed is pending');
+  assert.match(evaluator,/pending\.researchWarmupResult/,
+    'the final Layer 3 evaluation may consume only an already completed research warmup');
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(fiveCandles,warmupCheckedAt,50\)/,
+    'the research 5m input must contain 50 verified current completed candles');
   assert.match(evaluator,/entryResearchMode='CONSERVATIVE_2R_FALLBACK'/,
     'unavailable fresh research must be explicitly downgraded to the conservative 2R path');
   assert.match(evaluator,/researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'/,

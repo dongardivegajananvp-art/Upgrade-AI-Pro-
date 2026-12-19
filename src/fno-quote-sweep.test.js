@@ -57,7 +57,7 @@ test('batch evaluator marks missing, duplicate and unexpected provider rows UNKN
 test('sweep snapshot is COMPLETE only with all expected batches and 218 valid rows',()=>{
  const batches=buildFnoQuoteBatches(universe);
  const results=batches.map(batch=>evaluateFnoQuoteBatch({
-   requestedSymbols:batch.symbols,
+   batchIndex:batch.batchIndex,requestedSymbols:batch.symbols,
    responseRows:batch.symbols.map((symbol,index)=>quote(symbol,index===0?3:index===1?-3:0)),
    now,sessionDate
  }));
@@ -77,7 +77,7 @@ test('sweep snapshot is COMPLETE only with all expected batches and 218 valid ro
 test('complete manifest is not published when one symbol is unknown despite five batch responses',()=>{
  const batches=buildFnoQuoteBatches(universe);
  const results=batches.map(batch=>evaluateFnoQuoteBatch({
-  requestedSymbols:batch.symbols,
+  batchIndex:batch.batchIndex,requestedSymbols:batch.symbols,
   responseRows:batch.symbols.filter(symbol=>symbol!==universe[0].symbol).map(symbol=>quote(symbol)),
   now,sessionDate
  }));
@@ -85,4 +85,31 @@ test('complete manifest is not published when one symbol is unknown despite five
  assert.equal(snapshot.status,'PARTIAL');
  assert.equal(snapshot.checkedCount,217);
  assert.equal(snapshot.unknownCount,1);
+});
+
+test('duplicate or misidentified batch indexes cannot publish a complete sweep',()=>{
+ const batches=buildFnoQuoteBatches(universe);
+ const results=batches.map(batch=>evaluateFnoQuoteBatch({
+  batchIndex:batch.batchIndex,requestedSymbols:batch.symbols,
+  responseRows:batch.symbols.map(symbol=>quote(symbol)),now,sessionDate
+ }));
+ const duplicate=[...results];duplicate[4]={...duplicate[4],batchIndex:3};
+ const snapshot=buildFnoQuoteSweepSnapshot({sweepId:'sweep-duplicate-batch',sessionDate,universe,batchResults:duplicate});
+ assert.equal(snapshot.status,'PARTIAL');
+ assert.equal(snapshot.checkedCount,200);
+});
+
+test('five repeated copies of one batch cannot masquerade as a full-universe sweep',()=>{
+ const first=buildFnoQuoteBatches(universe)[0];
+ const repeated=evaluateFnoQuoteBatch({
+  batchIndex:0,requestedSymbols:first.symbols,
+  responseRows:first.symbols.map(symbol=>quote(symbol)),now,sessionDate
+ });
+ const snapshot=buildFnoQuoteSweepSnapshot({sweepId:'sweep-replay',sessionDate,universe,batchResults:Array(5).fill(repeated)});
+ assert.equal(snapshot.status,'PARTIAL');
+ assert.equal(snapshot.checkedCount,50);
+});
+
+test('invalid calendar dates are rejected',()=>{
+ assert.throws(()=>buildFnoQuoteSweepSnapshot({sweepId:'bad-date',sessionDate:'2026-02-30',universe:[universe[0].symbol]}),/valid NSE sessionDate/);
 });

@@ -1375,12 +1375,35 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
-  // pullback/resume prefilter is present; other nine strategies use no extra history.
+  // Layer 2 research is a ranking/advisory snapshot, not an Entry authority.
+  // Recompute it from fresh Layer 3 histories when Layer 2 had COMPLETE research;
+  // if fresh research is unavailable, use the explicitly labelled conservative 2R
+  // rule-based fallback. Never reuse Layer 2 targetR/evidence as if still current.
+  const layer2ResearchWasComplete=pending.candidate.researchStatus==='COMPLETE';
   const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
   let fifteenMinuteCandles=[];
-  if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
+  let entryResearchMode=layer2ResearchWasComplete?'FRESH_LAYER3_REVALIDATION_PENDING':'CONSERVATIVE_2R_FALLBACK';
+  let entryResearchFallbackReason=layer2ResearchWasComplete?null:'Layer 2 research was not COMPLETE; do not reuse its targetR';
+  if(layer2ResearchWasComplete) {
+    try {
+      const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-research-revalidation',50);
+      fifteenMinuteCandles=history15m.candles||[];
+      entryResearchMode='FRESH_LAYER3_REVALIDATION';
+    } catch(error) {
+      entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+      entryResearchFallbackReason='Fresh Layer 3 50-candle 15m research unavailable: '+String(error?.message||error).slice(0,140);
+      // Strategy 3 still requires its own minimum 21-candle trend context.
+      if(needs15mContext) {
+        try {
+          const fallback15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-strategy-context',21);
+          fifteenMinuteCandles=fallback15m.candles||[];
+        } catch(contextError) {
+          entryResearchFallbackReason+='; Strategy 3 context unavailable: '+String(contextError?.message||contextError).slice(0,100);
+        }
+      }
+    }
+  } else if(needs15mContext) {
+    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-strategy-context',21);
     fifteenMinuteCandles=history15m.candles||[];
   }
   const evaluationAt = Date.now();
@@ -1404,12 +1427,29 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'FYERS data became stale while verified history was loading; no Entry was created' };
   }
-  const result = evaluateNineStrategies({
+  const evaluationInput={
     underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:[],fifteenMinuteCandles,
-    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
-  });
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),
+    requiredStrategy:pending.candidate.strategy,now:evaluationAt
+  };
+  let result=evaluateNineStrategies({...evaluationInput,researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'});
+  // If the fresh multi-timeframe research itself is unavailable, retry the same
+  // candidate through the minimum 2R rule-based path. All market, contract, tick,
+  // candle and premium-breakout gates remain identical and fail closed.
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION'&&result.status==='DATA_UNAVAILABLE_NO_TRADE'&&
+    /50 fresh, contiguous completed 15-minute candles|at least 50 verified completed 5-minute candles|latest 50 completed 5-minute candles/i.test(String(result.reason||''))) {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not meet its verified history requirements: '+String(result.reason||'research unavailable').slice(0,140);
+    result=evaluateNineStrategies({...evaluationInput,researchEnabled:false});
+  }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION_PENDING') {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not complete; conservative 2R rule-based plan selected';
+  }
+  result={...result,entryResearchMode,entryResearchFallbackReason,
+    layer2ResearchStatus:pending.candidate.researchStatus||'NOT_REPORTED'};
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
     underlying:pending.underlying,contract:pending.contract.symbol,
     candidateStrategy:pending.candidate.strategy,status:result.status,

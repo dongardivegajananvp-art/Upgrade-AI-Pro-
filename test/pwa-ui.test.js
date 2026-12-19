@@ -103,7 +103,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.match(serviceWorker, /addEventListener\('push'/);
   assert.match(serviceWorker, /addEventListener\('notificationclick'/);
   assert.match(server, /\/api\/entry-notifications\/subscription/);
-  assert.match(server, /notificationEvents/);
+  assert.match(server, /createEntryPushNotificationService/);\n  assert.match(server, /dispatchPending/);
   assert.match(serviceWorker, /paper-journal-view\.js/);
 });
 

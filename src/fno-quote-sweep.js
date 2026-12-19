@@ -62,7 +62,7 @@ export function normalizeFyersQuoteRow(row,expectedSymbol,{
   };
 }
 
-export function evaluateFnoQuoteBatch({requestedSymbols=[],responseRows=[],now=Date.now(),sessionDate,maxQuoteAgeMs=DEFAULT_MAX_QUOTE_AGE_MS}={}) {
+export function evaluateFnoQuoteBatch({batchIndex=null,requestedSymbols=[],responseRows=[],now=Date.now(),sessionDate,maxQuoteAgeMs=DEFAULT_MAX_QUOTE_AGE_MS}={}) {
   if(!Array.isArray(requestedSymbols)||!Array.isArray(responseRows))throw new TypeError('Requested symbols and FYERS response rows must be arrays');
   const requested=requestedSymbols.map(normalizeSymbol);
   if(new Set(requested).size!==requested.length)throw new Error('Quote batch contains duplicate requested symbols');
@@ -80,6 +80,8 @@ export function evaluateFnoQuoteBatch({requestedSymbols=[],responseRows=[],now=D
     return normalizeFyersQuoteRow(bySymbol.get(symbol),symbol,{now,sessionDate,maxQuoteAgeMs});
   });
   return {
+    batchIndex:Number.isInteger(batchIndex)?batchIndex:null,
+    requestedSymbols:requested,
     requestedCount:requested.length,
     validCount:records.filter(row=>row.status==='VALID').length,
     unknownCount:records.filter(row=>row.status==='UNKNOWN').length,
@@ -91,32 +93,50 @@ export function evaluateFnoQuoteBatch({requestedSymbols=[],responseRows=[],now=D
 
 export function buildFnoQuoteSweepSnapshot({sweepId,sessionDate,universe=[],batchResults=[],startedAt,completedAt}={}) {
   if(!String(sweepId||'').trim())throw new TypeError('A sweepId is required');
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(sessionDate||'')))throw new TypeError('A valid NSE sessionDate is required');
+  const date=String(sessionDate||'');
+  const parsedDate=new Date(date+'T00:00:00Z');
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date) {
+    throw new TypeError('A valid NSE sessionDate is required');
+  }
   const batches=buildFnoQuoteBatches(universe);
   const bySymbol=new Map();
-  for(const batch of batchResults) {
-    for(const record of Array.isArray(batch?.records)?batch.records:[]) {
-      if(!batches.some(item=>item.symbols.includes(record?.symbol)))continue;
-      if(bySymbol.has(record.symbol))continue;
+  const seenBatchIndexes=new Set();
+  let batchSetValid=Array.isArray(batchResults)&&batchResults.length===batches.length;
+  for(const batch of Array.isArray(batchResults)?batchResults:[]) {
+    const index=batch?.batchIndex;
+    if(!Number.isInteger(index)||index<0||index>=batches.length||seenBatchIndexes.has(index)) {
+      batchSetValid=false;
+      continue;
+    }
+    seenBatchIndexes.add(index);
+    const expected=batches[index].symbols;
+    if(!Array.isArray(batch.requestedSymbols)||batch.requestedSymbols.length!==expected.length||
+      batch.requestedSymbols.some((symbol,position)=>symbol!==expected[position])) batchSetValid=false;
+    for(const record of Array.isArray(batch.records)?batch.records:[]) {
+      if(!expected.includes(record?.symbol)||bySymbol.has(record.symbol)) {
+        batchSetValid=false;
+        continue;
+      }
       bySymbol.set(record.symbol,record);
     }
   }
+  if(seenBatchIndexes.size!==batches.length)batchSetValid=false;
   const records=universe.map(item=>{
     const symbol=normalizeSymbol(typeof item==='string'?item:item?.symbol);
     const row=bySymbol.get(symbol);
     return row?.status==='VALID'?row:{symbol,status:'UNKNOWN',reason:row?.reason||'BATCH_NOT_COMPLETED'};
   });
   const validCount=records.filter(row=>row.status==='VALID').length;
-  const complete=records.length===universe.length&&validCount===universe.length&&batchResults.length===batches.length;
+  const complete=batchSetValid&&records.length===universe.length&&validCount===universe.length;
   const bullish=records.filter(row=>row.status==='VALID'&&row.changePercent>=3);
   const bearish=records.filter(row=>row.status==='VALID'&&row.changePercent<=-3);
   return {
-    sweepId,sessionDate,status:complete?'COMPLETE':'PARTIAL',
+    sweepId,sessionDate:date,status:complete?'COMPLETE':'PARTIAL',
     startedAt:startedAt||null,completedAt:complete?(completedAt||null):null,
     universeCount:records.length,checkedCount:validCount,unknownCount:records.length-validCount,
     bullishCount:bullish.length,bearishCount:bearish.length,
     coveragePercent:records.length?Number((validCount/records.length*100).toFixed(2)):0,
     simultaneous:false,records,bullish,bearish,
-    batchCount:batchResults.length,expectedBatchCount:batches.length
+    batchCount:seenBatchIndexes.size,expectedBatchCount:batches.length
   };
 }

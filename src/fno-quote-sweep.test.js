@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildFnoQuoteBatches,normalizeFyersQuoteRow,evaluateFnoQuoteBatch,buildFnoQuoteSweepSnapshot} from './fno-quote-sweep.js';
+
+const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
+const now=Date.parse('2026-12-19T05:00:00.000Z');
+const sessionDate='2026-12-19';
+const quote=(symbol,chp=0,overrides={})=>({n:symbol,s:'ok',v:{lp:100,chp,tt:Math.floor(now/1000),...overrides}});
+
+test('builds exactly five ordered FYERS batches for 218 F&O symbols',()=>{
+ const batches=buildFnoQuoteBatches(universe);
+ assert.deepEqual(batches.map(row=>row.symbols.length),[50,50,50,50,18]);
+ assert.equal(new Set(batches.flatMap(row=>row.symbols)).size,218);
+ assert.equal(batches[4].symbols[17],universe[217].symbol);
+});
+
+test('rejects invalid universe, duplicate symbols and batch sizes above FYERS limit',()=>{
+ assert.throws(()=>buildFnoQuoteBatches([]),/non-empty/);
+ assert.throws(()=>buildFnoQuoteBatches([universe[0],universe[0]]),/duplicate/);
+ assert.throws(()=>buildFnoQuoteBatches(universe,{batchSize:51}),/between 1 and 50/);
+ assert.throws(()=>buildFnoQuoteBatches([{symbol:'NSE:NIFTY50-INDEX'}]),/valid NSE F&O/);
+});
+
+test('normalizes signed change and recognizes both +3% and -3% movers',()=>{
+ assert.equal(normalizeFyersQuoteRow(quote(universe[0].symbol,3),universe[0].symbol,{now,sessionDate}).direction,'BULLISH');
+ assert.equal(normalizeFyersQuoteRow(quote(universe[0].symbol,-3),universe[0].symbol,{now,sessionDate}).direction,'BEARISH');
+ assert.equal(normalizeFyersQuoteRow(quote(universe[0].symbol,2.99),universe[0].symbol,{now,sessionDate}).direction,'WITHIN_THRESHOLD');
+});
+
+test('fails closed for provider errors, symbol mismatch, invalid values and missing timestamp',()=>{
+ const symbol=universe[0].symbol;
+ assert.equal(normalizeFyersQuoteRow({...quote(symbol),s:'error'},symbol,{now,sessionDate}).reason,'PROVIDER_STATUS_NOT_OK');
+ assert.equal(normalizeFyersQuoteRow(quote(universe[1].symbol),symbol,{now,sessionDate}).reason,'SYMBOL_MISMATCH');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{lp:0}),symbol,{now,sessionDate}).reason,'INVALID_LTP');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{chp:'NaN'}),symbol,{now,sessionDate}).reason,'INVALID_CHANGE_PERCENT');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:null}),symbol,{now,sessionDate}).reason,'INVALID_EXCHANGE_TIMESTAMP');
+});
+
+test('rejects stale, future-skewed and wrong-session quotes',()=>{
+ const symbol=universe[0].symbol;
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:Math.floor((now-301000)/1000)}),symbol,{now,sessionDate}).reason,'STALE_EXCHANGE_TIMESTAMP');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:Math.floor((now+10000)/1000)}),symbol,{now,sessionDate}).reason,'FUTURE_EXCHANGE_TIMESTAMP');
+ const yesterday=Math.floor((now-86400000)/1000);
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:yesterday}),symbol,{now,sessionDate}).reason,'WRONG_NSE_SESSION_DATE');
+});
+
+test('batch evaluator marks missing, duplicate and unexpected provider rows UNKNOWN',()=>{
+ const a=universe[0].symbol,b=universe[1].symbol,c=universe[2].symbol;
+ const result=evaluateFnoQuoteBatch({requestedSymbols:[a,b,c],responseRows:[quote(a,3),quote(b),quote(b),quote('NSE:EXTRA-EQ')],now,sessionDate});
+ assert.equal(result.validCount,1);
+ assert.equal(result.unknownCount,2);
+ assert.equal(result.records[1].reason,'DUPLICATE_PROVIDER_ROW');
+ assert.equal(result.records[2].reason,'MISSING_ROW');
+ assert.deepEqual(result.unexpectedSymbols,['NSE:EXTRA-EQ']);
+});
+
+test('sweep snapshot is COMPLETE only with all expected batches and 218 valid rows',()=>{
+ const batches=buildFnoQuoteBatches(universe);
+ const results=batches.map(batch=>evaluateFnoQuoteBatch({
+   requestedSymbols:batch.symbols,
+   responseRows:batch.symbols.map((symbol,index)=>quote(symbol,index===0?3:index===1?-3:0)),
+   now,sessionDate
+ }));
+ const complete=buildFnoQuoteSweepSnapshot({sweepId:'sweep-1',sessionDate,universe,batchResults:results,startedAt:new Date(now).toISOString(),completedAt:new Date(now+1000).toISOString()});
+ assert.equal(complete.status,'COMPLETE');
+ assert.equal(complete.checkedCount,218);
+ assert.equal(complete.bullishCount,5);
+ assert.equal(complete.bearishCount,5);
+ assert.equal(complete.simultaneous,false);
+ const partial=buildFnoQuoteSweepSnapshot({sweepId:'sweep-2',sessionDate,universe,batchResults:results.slice(0,4)});
+ assert.equal(partial.status,'PARTIAL');
+ assert.equal(partial.checkedCount,200);
+ assert.equal(partial.unknownCount,18);
+ assert.equal(partial.completedAt,null);
+});
+
+test('complete manifest is not published when one symbol is unknown despite five batch responses',()=>{
+ const batches=buildFnoQuoteBatches(universe);
+ const results=batches.map(batch=>evaluateFnoQuoteBatch({
+  requestedSymbols:batch.symbols,
+  responseRows:batch.symbols.filter(symbol=>symbol!==universe[0].symbol).map(symbol=>quote(symbol)),
+  now,sessionDate
+ }));
+ const snapshot=buildFnoQuoteSweepSnapshot({sweepId:'sweep-missing',sessionDate,universe,batchResults:results});
+ assert.equal(snapshot.status,'PARTIAL');
+ assert.equal(snapshot.checkedCount,217);
+ assert.equal(snapshot.unknownCount,1);
+});

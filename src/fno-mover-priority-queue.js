@@ -46,3 +46,11 @@ export function allocateFnoMoverPrioritySubscriptions({
     overflowBase: reserved.length > cap
   };
 }
+
+export function getCompleteLayer1MoverSymbols(snapshot = {}) {
+  if (snapshot?.layer2Ready !== true || !snapshot.latestComplete ||
+      !Array.isArray(snapshot.latestComplete.moverSymbols)) return [];
+  return unique(snapshot.latestComplete.moverSymbols)
+    .map(symbol=>symbol.trim().toUpperCase())
+    .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol));
+}

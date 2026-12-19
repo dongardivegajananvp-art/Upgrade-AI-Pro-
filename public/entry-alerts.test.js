@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEntryAlertTracker } from './entry-alerts.js';
 
-test('first server snapshot is a baseline and does not replay old active entries', () => {
+test('first server snapshot surfaces unseen active setups once on a fresh device', () => {
   const tracker = createEntryAlertTracker();
   const old = { id: 'OLD', status: 'ACTIVE' };
-  assert.deepEqual(tracker.observe([old]), []);
+  assert.deepEqual(tracker.observe([old]).map(row => row.id), ['OLD']);
   assert.deepEqual(tracker.observe([old]), []);
 });
 

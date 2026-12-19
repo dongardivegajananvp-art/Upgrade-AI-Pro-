@@ -84,6 +84,16 @@ end
 if manifest.status~='COMPLETE' and manifest.status~='PARTIAL' then
   return cjson.encode({ok=false,reason='INVALID_MANIFEST_STATUS'})
 end
+local existingManifest=redis.call('GET',KEYS[2])
+if existingManifest then
+  if existingManifest==ARGV[1] then
+    local latestRaw=redis.call('GET',KEYS[3])
+    local latest=latestRaw and cjson.decode(latestRaw) or {}
+    return cjson.encode({ok=true,status=manifest.status,publishedLatest=latest.sweepId==meta.sweepId})
+  end
+  return cjson.encode({ok=false,reason='MANIFEST_CHECKPOINT_CONFLICT'})
+end
+if meta.status~='RUNNING' then return cjson.encode({ok=false,reason='SWEEP_NOT_RUNNING'}) end
 if manifest.status=='COMPLETE' then
   if tonumber(manifest.checkedCount)~=tonumber(meta.universeCount) or
      tonumber(manifest.unknownCount)~=0 or tonumber(manifest.batchCount)~=#meta.batches then
@@ -246,7 +256,7 @@ export function createUpstashFnoQuoteSweepStore({
       const raw=await command(['GET',latest.manifestKey]);
       if(raw===null||raw===undefined)throw new Error('Latest quote sweep pointer references a missing manifest');
       const manifest=parseStored(String(raw),'Latest quote sweep manifest');
-      if(manifest.status!=='COMPLETE'||manifest.sweepId!==latest.sweepId||manifest.sessionDate!==session) {
+      if(latest.manifestKey!==manifestKey(latest.sweepId)||manifest.status!=='COMPLETE'||manifest.sweepId!==latest.sweepId||manifest.sessionDate!==session) {
         throw new Error('Latest quote sweep manifest failed COMPLETE identity validation');
       }
       return {restored:true,manifest};

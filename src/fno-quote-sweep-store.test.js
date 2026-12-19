@@ -49,8 +49,11 @@ function fakeUpstash() {
         }
       } else if(script.includes('SAVE_FNO_QUOTE_SWEEP_MANIFEST_V1')) {
         const meta=JSON.parse(data.get(keys[0])||'null'),manifest=JSON.parse(args[0]);
+        const existingManifest=data.get(keys[1]);
         if(!meta)result=JSON.stringify({ok:false,reason:'SWEEP_NOT_FOUND'});
         else if(manifest.sweepId!==meta.sweepId||manifest.sessionDate!==meta.sessionDate)result=JSON.stringify({ok:false,reason:'MANIFEST_IDENTITY_MISMATCH'});
+        else if(existingManifest!==undefined)result=JSON.stringify(existingManifest===args[0]?{ok:true,status:manifest.status,publishedLatest:JSON.parse(data.get(keys[2])||'null')?.sweepId===meta.sweepId}:{ok:false,reason:'MANIFEST_CHECKPOINT_CONFLICT'});
+        else if(meta.status!=='RUNNING')result=JSON.stringify({ok:false,reason:'SWEEP_NOT_RUNNING'});
         else if(manifest.status==='COMPLETE'&&(manifest.checkedCount!==meta.universeCount||manifest.unknownCount!==0||manifest.batchCount!==meta.batches.length||meta.batches.some((_,i)=>!data.has(args[1]+':batch:'+i))))result=JSON.stringify({ok:false,reason:'INCOMPLETE_SWEEP_CANNOT_PUBLISH'});
         else {
           data.set(keys[1],args[0]);meta.status=manifest.status;meta.manifestKey=keys[1];meta.completedAt=manifest.completedAt;data.set(keys[0],JSON.stringify(meta));
@@ -160,4 +163,12 @@ test('malformed persisted metadata and missing latest manifests fail closed',asy
   const pointerKey='upgrade-ai-pro:fno-quote-sweep:v1:nse:'+base.sessionDate+':latest';
   redis.data.set(pointerKey,JSON.stringify({sweepId:'ghost',manifestKey:'missing'}));
   await assert.rejects(store.loadLatestComplete(),/references a missing manifest/);
+});
+
+test('a finalized PARTIAL manifest is immutable and cannot corrupt or later promote latest COMPLETE',async()=>{
+  const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  await store.startSweep({sweepId:'partial-immutable',universe,startedAtMs:1797656400000});
+  await store.saveManifest({sweepId:'partial-immutable',manifest:validManifest('partial-immutable','PARTIAL')});
+  await assert.rejects(store.saveManifest({sweepId:'partial-immutable',manifest:validManifest('partial-immutable','COMPLETE')}),/MANIFEST_CHECKPOINT_CONFLICT/);
+  assert.deepEqual(await store.loadLatestComplete(),{restored:false,manifest:null});
 });

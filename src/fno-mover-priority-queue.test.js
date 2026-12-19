@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection } from './fno-mover-priority-queue.js';
+import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols } from './fno-mover-priority-queue.js';
 
 const symbols = (prefix, count) => Array.from({length:count},(_,i)=>prefix+i);
 
@@ -63,4 +63,24 @@ test('requires fresh WebSocket change direction to match the signed Layer 1 move
   assert.equal(matchesLayer1MoverDirection('NSE:BBB-EQ',3.1,options),false);
   assert.equal(matchesLayer1MoverDirection('NSE:AAA-EQ',2.99,options),false);
   assert.equal(matchesLayer1MoverDirection('NSE:CCC-EQ',3.1,options),false);
+});
+
+test('keeps the current allocated mover batch stable until it is resolved',()=>{
+  const ordered=orderLayer1MoverPrioritySymbols({
+    moverSymbols:['A','B','C','D'],currentAllocatedSymbols:['B','A'],
+    currentAllocationResolved:false,scanLedger:new Map()
+  });
+  assert.deepEqual(ordered,['B','A','C','D']);
+});
+
+test('rotates unscanned movers first after the current allocated batch resolves',()=>{
+  const ledger=new Map([
+    ['A',{scannedAt:'2026-12-19T10:01:00.000Z',status:'NO_SETUP'}],
+    ['B',{scannedAt:'2026-12-19T10:02:00.000Z',status:'NO_SETUP'}]
+  ]);
+  const ordered=orderLayer1MoverPrioritySymbols({
+    moverSymbols:['A','B','C','D'],currentAllocatedSymbols:['A','B'],
+    currentAllocationResolved:true,scanLedger:ledger,retrySymbol:'D'
+  });
+  assert.deepEqual(ordered,['D','C','A','B']);
 });

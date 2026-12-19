@@ -122,7 +122,8 @@ function sessionFeedReady(now = Date.now()) {
 function buildSocketSubscriptionProjection({
   underlyingSymbol = selectedUnderlyingSymbol,
   optionSymbol = selectedOptionSymbol,
-  activeSymbols = activeFnoSymbols
+  activeSymbols = activeFnoSymbols,
+  rotationCursor = rotationIndex
 } = {}) {
   const criticalSymbols=buildCriticalSubscriptionPriority({
     activeTradeSymbols:activeTradeOptionSymbols,
@@ -136,7 +137,7 @@ function buildSocketSubscriptionProjection({
     activeSliceSymbols:activeSymbols,
     topGainerSymbols:pinnedTopGainerSymbols,
     moverSymbols:layer1MoverPrioritySymbols,
-    rotationCursor:0,
+    rotationCursor:Math.max(0,Math.floor(Number(rotationCursor)||0)),
     symbolCap:100
   });
   layer1MoverQueueDiagnostics={
@@ -783,7 +784,7 @@ function applyFnoRotation(advance = false) {
       // rotating 20-stock observation slice. Their own WebSocket ticks must be
       // fresh before they become scanner-priority candidates.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions(buildSocketSubscriptionProjection({activeSymbols:next}), advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
+      syncSocketSubscriptions(buildSocketSubscriptionProjection({activeSymbols:next,rotationCursor:nextIndex}), advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';

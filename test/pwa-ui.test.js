@@ -58,6 +58,9 @@ test('workstation readiness panel and official screener Top 5 status are visible
   assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?(?:,\s*quoteSweep\s*=\s*null)?\)/);
   assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?(?:\s*,\s*s\.fnoQuoteSweep)?\)/);
   assert.match(app,/\['LAYER 1 QUOTE SWEEP',\{/);
+  assert.match(app,/\['WEBSOCKET ROTATION',readiness\.checks\?\.websocketRotation\]/);
+  assert.match(app,/\['LAYER 2 STRATEGY COVERAGE',\{/);
+
   assert.match(app,/readiness\.checks\?\.layer1QuoteSweep\?\.status/);
   assert.match(app,/quoteSweep\?\.activeSweep/);
   assert.match(app,/No fresh COMPLETE quote sweep/);

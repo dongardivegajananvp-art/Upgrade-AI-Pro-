@@ -3151,7 +3151,7 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketBackoffActive:Boolean(market.socketRateLimit?.backoffActive),
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
-      scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      scannerTimerActive:Boolean(fnoStrategyScanTimer&&(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)),
       quoteSweepTimerActive:Boolean(fnoQuoteSweepTimer),
       quoteSweepStatus:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED'},
       scannerLastPollAt:fnoStrategyScanStats.lastPollAt,

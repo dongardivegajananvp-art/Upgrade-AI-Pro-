@@ -24,6 +24,8 @@ jobs:
         run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
       - name: Install Chromium and Firefox
         run: npx playwright install --with-deps chromium firefox
+      - name: Run durable Entry push storage, outbox, retry, and expiry unit tests
+        run: node --test src/entry-push-notifications.test.js
       - name: Verify real VAPID delivery against an isolated local HTTPS provider
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/test-push-key.pem -out /tmp/test-push-cert.pem -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"

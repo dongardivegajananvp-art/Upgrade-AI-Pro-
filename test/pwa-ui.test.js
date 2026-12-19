@@ -801,8 +801,7 @@ test('workstation keeps paper journal visible and offers stock list plus fresh-t
 test('anonymous workstation exposes only safe Top Gainers and verified NSE chart history', () => {
   const statusStart = server.indexOf("if (req.method === 'GET' && url.pathname === '/api/status')");
   const anonymousStart = server.indexOf('if (!hasFyersSession)', statusStart);
-  const anonymousEnd = server.indexOf('    }
-    await fnoTopGainersSnapshotRestorePromise;', anonymousStart);
+  const anonymousEnd = server.indexOf('    }\n    await fnoTopGainersSnapshotRestorePromise;'), anonymousStart);
   assert.ok(statusStart >= 0 && anonymousStart > statusStart && anonymousEnd > anonymousStart);
   const anonymous = server.slice(anonymousStart, anonymousEnd);
   assert.match(anonymous, /fno:publicMarket\.fno/);

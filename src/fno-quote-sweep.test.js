@@ -40,8 +40,9 @@ test('rejects stale, future-skewed and wrong-session quotes',()=>{
  const symbol=universe[0].symbol;
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:Math.floor((now-301000)/1000)}),symbol,{now,sessionDate}).reason,'STALE_EXCHANGE_TIMESTAMP');
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:Math.floor((now+10000)/1000)}),symbol,{now,sessionDate}).reason,'FUTURE_EXCHANGE_TIMESTAMP');
- const yesterday=Math.floor((now-86400000)/1000);
- assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:yesterday}),symbol,{now,sessionDate}).reason,'WRONG_NSE_SESSION_DATE');
+ const nearMidnightNow=Date.parse('2026-12-18T18:31:00.000Z');
+ const priorIstDate=Math.floor(Date.parse('2026-12-18T18:29:00.000Z')/1000);
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:priorIstDate}),symbol,{now:nearMidnightNow,sessionDate:'2026-12-19'}).reason,'WRONG_NSE_SESSION_DATE');
 });
 
 test('batch evaluator marks missing, duplicate and unexpected provider rows UNKNOWN',()=>{

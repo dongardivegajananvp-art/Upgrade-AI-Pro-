@@ -16,7 +16,7 @@ const readyInput=()=>({
   },
   masterCurrent:true,
   scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
-    lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:218}},
+    lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
   paperJournalStatus:'PAPER_JOURNAL_READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
@@ -73,7 +73,7 @@ test('scanner waits and a long-running Entry candidate prevent a false READY sta
   assert.equal(result.status,'DEGRADED');
   assert.ok(result.blockers.includes('FNO_SCANNER_NOT_RUNNING'));
   assert.ok(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'));
-  assert.equal(result.checks.entry.status,'PROCESSING_STALE');
+  assert.equal(result.checks.entry.status,'LEASE_HEARTBEAT_STALE');
 });
 
 test('no positive F&O gainers is a valid screened state and does not fabricate a Top 5',()=>{
@@ -120,11 +120,43 @@ test('missing or restoring Paper Journal blocks a false READY state',()=>{
   }
 });
 
-test('one fully evaluated symbol cannot make the whole 218-stock scanner READY',()=>{
+test('one fully evaluated symbol can be operationally READY while full-universe coverage remains visibly partial',()=>{
   const input=readyInput();
   input.scanner.coverageSummary.tenStrategyEvaluatedCount=217;
   const result=buildWorkstationReadiness(input);
-  assert.equal(result.status,'DEGRADED');
-  assert.equal(result.checks.strategies.status,'PARTIAL');
+  assert.equal(result.status,'READY');
+  assert.equal(result.checks.strategies.status,'READY');
+  assert.equal(result.checks.strategies.coverageStatus,'PARTIAL');
   assert.equal(result.checks.strategies.fullUniverseCoverage,'217/218');
+  assert.match(result.checks.strategies.coverageExplanation,/separate from full-universe coverage/);
+});
+
+test('durable candidate processing beyond 180 seconds stays ready while its lease heartbeat is healthy',()=>{
+  const input=readyInput();
+  input.autonomousEntry.status='PROCESSING';
+  input.autonomousEntry.busy=true;
+  input.autonomousEntry.lastProcessStartedAt=new Date(now-360_000).toISOString();
+  input.autonomousEntry.lastClaimAt=new Date(now-20_000).toISOString();
+  input.autonomousEntry.lastLeaseRenewedAt=new Date(now-20_000).toISOString();
+  input.autonomousEntry.leaseRenewalIntervalMs=20_000;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'READY');
+  assert.equal(result.checks.entry.status,'PROCESSING_LONG_LEASE_HEALTHY');
+  assert.equal(result.checks.entry.processingLong,true);
+  assert.equal(result.checks.entry.leaseHeartbeatAgeMs,20_000);
+  assert.equal(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'),false);
+});
+
+test('durable candidate with a missed lease-renewal window is blocked',()=>{
+  const input=readyInput();
+  input.autonomousEntry.status='PROCESSING';
+  input.autonomousEntry.busy=true;
+  input.autonomousEntry.lastProcessStartedAt=new Date(now-360_000).toISOString();
+  input.autonomousEntry.lastClaimAt=new Date(now-70_000).toISOString();
+  input.autonomousEntry.lastLeaseRenewedAt=new Date(now-70_000).toISOString();
+  input.autonomousEntry.leaseRenewalIntervalMs=20_000;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.status,'DEGRADED');
+  assert.equal(result.checks.entry.status,'LEASE_HEARTBEAT_STALE');
+  assert.ok(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'));
 });

@@ -29,12 +29,27 @@ export function buildWorkstationReadiness({
   const workerState=String(autonomousEntry.status||'NOT_STARTED');
   const processStartedAt=Date.parse(autonomousEntry.lastProcessStartedAt||'');
   const processAgeMs=Number.isFinite(processStartedAt)?Math.max(0,Number(now)-processStartedAt):0;
-  const workerProcessingStale=autonomousEntry.busy===true&&processAgeMs>180_000;
+  const leaseRenewalIntervalMs=Number(autonomousEntry.leaseRenewalIntervalMs);
+  const leaseHeartbeatAt=Date.parse(autonomousEntry.lastLeaseRenewedAt||autonomousEntry.lastClaimAt||'');
+  const leaseHeartbeatAgeMs=Number.isFinite(leaseHeartbeatAt)?Math.max(0,Number(now)-leaseHeartbeatAt):Infinity;
+  const leaseStaleAfterMs=Number.isFinite(leaseRenewalIntervalMs)&&leaseRenewalIntervalMs>0
+    ? Math.max(30_000,leaseRenewalIntervalMs*2+15_000) : 30_000;
+  // Durable candidate processing can exceed 180s while waiting for paced option
+  // feeds and REST. Its lease heartbeat, not processing duration, is liveness.
+  const workerProcessingStale=autonomousEntry.busy===true&&(
+    autonomousEntry.durable===true
+      ? leaseHeartbeatAgeMs>leaseStaleAfterMs
+      : processAgeMs>180_000
+  );
+  const workerProcessingLong=autonomousEntry.busy===true&&processAgeMs>180_000&&!workerProcessingStale;
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
   const scannerRunning=String(scanner.status||'')==='RUNNING';
   const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;
-  const coverageTarget=Number(scanner.coverageSummary?.tenStrategyTarget)||universeCount;
-  const fullUniverseStrategyCoverage=universeCount===218&&coverageTarget===218&&coverageEvaluated>=218;
+  const coverageUniverseCount=Number(scanner.coverageSummary?.universeCount)||universeCount;
+  const coverageStrategyTarget=Number(scanner.coverageSummary?.tenStrategyTarget)||10;
+  const fullUniverseStrategyCoverage=coverageUniverseCount===218&&coverageEvaluated>=218;
+  const coverageStatus=coverageUniverseCount>0?(fullUniverseStrategyCoverage?'COMPLETE':'PARTIAL'):'NOT_AVAILABLE';
+  const latestScanStrategiesReady=scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10;
   const checks={
     fyers:{
       status:!authStatus.tokenStored?'LOGIN_REQUIRED'
@@ -61,22 +76,39 @@ export function buildWorkstationReadiness({
             : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     strategies:{
-      status:scannerRunning&&strategyFresh&&strategyTotal===10&&strategyEvaluated===10&&fullUniverseStrategyCoverage?'READY'
+      status:latestScanStrategiesReady?'READY'
         :strategyFresh&&strategyTotal===10?'PARTIAL':'WAITING',
       detail:scanner.lastSymbol
-        ? scanner.lastSymbol+': '+strategyEvaluated+'/'+(strategyTotal||10)+' evaluated, '+strategyBlocked+' blocked, '+(Number(scanner.lastStrategyNotEvaluatedCount)||0)+' not evaluated · '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):'')
+        ? scanner.lastSymbol+': latest symbol '+strategyEvaluated+'/'+(strategyTotal||10)+' evaluated, '+strategyBlocked+' blocked, '+(Number(scanner.lastStrategyNotEvaluatedCount)||0)+' not evaluated · '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):'')
         : 'No completed strategy scan recorded yet · scanner '+String(scanner.status||'UNKNOWN')+(scanner.lastReason?' · '+String(scanner.lastReason).slice(0,180):''),
-      fullUniverseCoverage:coverageEvaluated+'/'+(coverageTarget||218),
+      coverageStatus,
+      fullUniverseCoverage:coverageEvaluated+'/'+(coverageUniverseCount||'unknown'),
+      strategiesPerSymbol:coverageStrategyTarget,
+      coverageExplanation:coverageStatus==='COMPLETE'
+        ? 'All '+coverageUniverseCount+' tracked F&O underlyings have ten-strategy coverage'
+        : coverageStatus==='PARTIAL'
+          ? 'Latest-symbol strategy readiness is separate from full-universe coverage; '+coverageEvaluated+'/'+coverageUniverseCount+' underlyings have ten-strategy coverage'
+          : 'Full-universe strategy coverage is not yet available',
       lastScanAt:scanner.lastScanAt||null,
       ageMs:strategyAgeMs
     },
     entry:{
-      status:workerProcessingStale?'PROCESSING_STALE':workerReady?'RUNNING':workerState,
-      detail:workerProcessingStale?'Current candidate exceeded the 180-second processing guard':workerReady
-        ? (autonomousEntry.busy?'Processing current candidate':'Durable worker waiting for verified candidates')
-        : autonomousEntry.lastReason||autonomousEntry.lastResult||'Entry worker is not ready',
+      status:workerProcessingStale?'LEASE_HEARTBEAT_STALE':workerReady?(workerProcessingLong?'PROCESSING_LONG_LEASE_HEALTHY':'RUNNING'):workerState,
+      detail:workerProcessingStale
+        ? 'Durable Entry lease heartbeat is older than its allowed renewal window'
+        : workerProcessingLong
+          ? 'Candidate processing has exceeded 180 seconds, but its durable lease heartbeat is healthy'
+          : workerReady
+            ? (autonomousEntry.busy?'Processing current candidate':'Durable worker waiting for verified candidates')
+            : autonomousEntry.lastReason||autonomousEntry.lastResult||'Entry worker is not ready',
+      processingAgeMs:processAgeMs,
+      processingLong:workerProcessingLong,
+      leaseHeartbeatAgeMs:Number.isFinite(leaseHeartbeatAgeMs)?leaseHeartbeatAgeMs:null,
+      leaseStaleAfterMs,
       lastResult:autonomousEntry.lastResult||null,
       lastClaimAt:autonomousEntry.lastClaimAt||null,
+      lastLeaseRenewedAt:autonomousEntry.lastLeaseRenewedAt||null,
+      leaseRenewalIntervalMs:Number.isFinite(leaseRenewalIntervalMs)?leaseRenewalIntervalMs:null,
       queueDepth:Number.isFinite(Number(autonomousEntry.queueDepth))?Number(autonomousEntry.queueDepth):null
     },
     activeSetups:{

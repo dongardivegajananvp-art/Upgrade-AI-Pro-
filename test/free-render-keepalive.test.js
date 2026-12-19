@@ -11,31 +11,36 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
   const authGate = server.indexOf("if (requiresFyersSession(url.pathname) && !hasFyersSession)");
   assert.ok(health >= 0 && authGate > health, 'health check must be handled before private API auth gate');
   const route = server.slice(health, authGate);
-  assert.match(route, /send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\)/);
+  assert.ok(route.includes("send(res,200,{status:'ok',service:'upgrade-ai-pro'})"));
   const detailedHealth = server.indexOf("url.pathname === '/health'");
   assert.ok(detailedHealth > authGate, 'detailed health route must remain behind the private-route auth gate');
   assert.equal(requiresFyersSession('/health'), true);
   assert.equal(requiresFyersSession('/healthz'), false);
-  const response = route.match(/return send\(res,200,\{status:'ok',service:'upgrade-ai-pro'\}\);/)?.[0] || '';
-  assert.ok(response, 'health endpoint must return the expected minimal response');
+  const response = "send(res,200,{status:'ok',service:'upgrade-ai-pro'})";
+  assert.ok(route.includes(response), 'health endpoint must return the expected minimal response');
   assert.doesNotMatch(response, /token|secret|account|marketData|activeSetup/i,
     'keepalive response must not expose broker or account state');
 });
 
 test('NSE-session keepalive uses only the minimal public liveness endpoint', async () => {
   const workflow = await read('../.github/workflows/live-workstation-keepalive.yml');
-  assert.match(workflow, /LIVE_URL\/healthz/);
-  assert.match(workflow, /cron: ["']?2-57\/5 3-10 \* \* 1-5["']?/);
-  assert.doesNotMatch(workflow, /LIVE_URL\/health["']/);
-  assert.match(workflow, /health\.status !== "ok"/);
-  assert.match(workflow, /health\.service !== "upgrade-ai-pro"/);
+  assert.ok(workflow.includes('LIVE_URL/healthz'));
+  assert.ok(workflow.includes('cron: "2-57/5 3-10 * * 1-5"'));
+  assert.ok(!workflow.includes('LIVE_URL/health"'));
+  assert.ok(workflow.includes('health.status !== "ok"'));
+  assert.ok(workflow.includes('health.service !== "upgrade-ai-pro"'));
   assert.doesNotMatch(workflow, /FYERS|token|secret|orders|trade/i);
 });
 
-test('Render Free keepalive runs on a ten-minute schedule without secrets or trading actions', async () => {
+test('Render Free keepalive uses bounded Retry-After-aware recovery without exposing secrets', async () => {
   const workflow = await read('../.github/workflows/render-free-keepalive.yml');
-  assert.match(workflow, /cron: ["']?3,13,23,33,43,53 \* \* \* \*["']?/);
-  assert.match(workflow, /https:\/\/upgrade-ai-pro\.onrender\.com\/healthz/);
-  assert.match(workflow, /workflow_dispatch:/);
+  assert.ok(workflow.includes('cron: "3,13,23,33,43,53 * * * *"'));
+  assert.ok(workflow.includes('https://upgrade-ai-pro.onrender.com/healthz'));
+  assert.ok(workflow.includes('workflow_dispatch:'));
+  assert.ok(workflow.includes('timeout-minutes: 5'));
+  assert.ok(workflow.includes('for attempt in 1 2 3'));
+  assert.ok(workflow.includes('Retry-After'));
+  assert.ok(workflow.includes('429|500|502|503|504|000'));
+  assert.ok(workflow.includes('health.status !== "ok"'));
   assert.doesNotMatch(workflow, /FYERS|token|secret|orders|trade/i);
 });

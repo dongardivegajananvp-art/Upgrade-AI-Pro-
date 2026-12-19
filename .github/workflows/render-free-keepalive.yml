@@ -16,15 +16,64 @@ concurrency:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - name: Wake and keep the Render web service active
         env:
           HEALTH_URL: https://upgrade-ai-pro.onrender.com/healthz
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error \
-            --connect-timeout 15 --max-time 45 \
-            --retry 2 --retry-delay 5 --retry-all-errors \
-            "$HEALTH_URL"
-          echo
+          for attempt in 1 2 3; do
+            headers=$(mktemp)
+            body=$(mktemp)
+            status=$(curl --silent --show-error \
+              --connect-timeout 15 --max-time 45 \
+              --dump-header "$headers" --output "$body" \
+              --write-out "%{http_code}" "$HEALTH_URL" || true)
+            status="${status:-000}"
+            if [ "$status" = "200" ]; then
+              cat "$body" | node --input-type=module -e '
+                let raw = "";
+                for await (const chunk of process.stdin) raw += chunk;
+                const health = JSON.parse(raw);
+                if (health.status !== "ok" || health.service !== "upgrade-ai-pro") {
+                  throw new Error("Render liveness endpoint returned an unexpected payload");
+                }
+                console.log(JSON.stringify({status:health.status,service:health.service}));
+              '
+              rm -f "$headers" "$body"
+              exit 0
+            fi
+            retry_after=$(grep -i '^Retry-After:' "$headers" | tail -n1 | cut -d: -f2- | xargs || true)
+            server_header=$(grep -i '^Server:' "$headers" | tail -n1 | cut -d: -f2- | xargs || true)
+            cf_ray=$(grep -i '^CF-Ray:' "$headers" | tail -n1 | cut -d: -f2- | xargs || true)
+            echo "Keepalive attempt ${attempt}/3 failed: HTTP ${status}; server=${server_header:-unknown}; cf-ray=${cf_ray:-none}; retry-after=${retry_after:-none}"
+            rm -f "$headers" "$body"
+            if [ "$attempt" -eq 3 ]; then
+              echo "Render health check did not recover after three bounded attempts."
+              exit 1
+            fi
+            case "$status" in
+              429|500|502|503|504|000) ;;
+              *)
+                echo "Non-retryable HTTP response; stopping without another request."
+                exit 1
+                ;;
+            esac
+            delay=0
+            if [[ "$retry_after" =~ ^[0-9]+$ ]]; then
+              delay=$retry_after
+            elif [ -n "$retry_after" ]; then
+              retry_epoch=$(date -u -d "$retry_after" +%s 2>/dev/null || true)
+              if [ -n "$retry_epoch" ]; then
+                delay=$((retry_epoch - $(date -u +%s)))
+              fi
+            fi
+            if [ "$delay" -le 0 ]; then delay=$((attempt * 20)); fi
+            if [ "$delay" -gt 60 ]; then
+              echo "Retry-After exceeds the 60-second in-job limit; defer to the next scheduled keepalive."
+              exit 1
+            fi
+            echo "Retrying after ${delay}s."
+            sleep "$delay"
+          done

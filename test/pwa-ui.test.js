@@ -1,3 +1,10 @@
+test('readiness UI renders Layer 3 research mode and 2R fallback evidence from the Entry worker', async()=>{
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes('renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry)'));
+ assert.ok(app.includes("['ENTRY RESEARCH',{"));
+ assert.ok(app.includes('autonomousEntry?.lastDiagnostics?.entryResearchMode'));
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

@@ -305,7 +305,7 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null) {
+function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null, quoteSweep = null) {
   const summary=document.querySelector('#readiness-summary');
   const container=document.querySelector('#readiness-checks');
   const action=document.querySelector('#readiness-action');
@@ -327,10 +327,17 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
   const rows=[
     ['SHARED SAFETY STATE',{status:safetyStatus,detail:safetyDetail}],
     ['FYERS',readiness.checks?.fyers],
+    ['WEBSOCKET ROTATION',readiness.checks?.websocketRotation],
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
-    ['218-STOCK COVERAGE',{
+    ['LAYER 1 QUOTE SWEEP',{
+      status:readiness.checks?.layer1QuoteSweep?.status||quoteSweep?.status||'NOT_CONFIGURED',
+      detail:readiness.checks?.layer1QuoteSweep?.detail||(quoteSweep?.activeSweep
+        ? 'Sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches checkpointed · Layer 2 waits for COMPLETE'
+        : 'No fresh COMPLETE quote sweep · PARTIAL/UNKNOWN cannot feed Layer 2')
+    }],
+    ['LAYER 2 STRATEGY COVERAGE',{
       status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',
       detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
     }],
@@ -928,7 +935,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
-    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry);
+    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry,s.fnoQuoteSweep);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

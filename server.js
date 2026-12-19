@@ -1386,7 +1386,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   let entryResearchFallbackReason=layer2ResearchWasComplete?null:'Layer 2 research was not COMPLETE; do not reuse its targetR';
   if(layer2ResearchWasComplete) {
     try {
-      const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-research-revalidation',50);
+      const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50);
       fifteenMinuteCandles=history15m.candles||[];
       entryResearchMode='FRESH_LAYER3_REVALIDATION';
     } catch(error) {
@@ -1395,7 +1395,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
       // Strategy 3 still requires its own minimum 21-candle trend context.
       if(needs15mContext) {
         try {
-          const fallback15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-strategy-context',21);
+          const fallback15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
           fifteenMinuteCandles=fallback15m.candles||[];
         } catch(contextError) {
           entryResearchFallbackReason+='; Strategy 3 context unavailable: '+String(contextError?.message||contextError).slice(0,100);
@@ -1403,7 +1403,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
       }
     }
   } else if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.ENTRY,'autonomous-entry-15m-strategy-context',21);
+    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
     fifteenMinuteCandles=history15m.candles||[];
   }
   const evaluationAt = Date.now();
@@ -1460,7 +1460,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
     stopLoss:Number.isFinite(Number(result.stopLoss))?result.stopLoss:null,
     target:Number.isFinite(Number(result.target))?result.target:null,
-    rr:Number.isFinite(Number(result.rr))?result.rr:null,orders:'DISABLED'
+    rr:Number.isFinite(Number(result.rr))?result.rr:null,targetR:result.targetR??null,
+    targetRationale:result.targetRationale||null,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,
+    layer2ResearchStatus:result.layer2ResearchStatus,orders:'DISABLED'
   }));
   const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;
   const cachedUnderlyingCandles = Array.isArray(underlyingHistory.candles) ? underlyingHistory.candles : [];

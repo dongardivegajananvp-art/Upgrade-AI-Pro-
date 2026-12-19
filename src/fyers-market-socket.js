@@ -17,8 +17,8 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
 // Keep the rolling F&O slice small and enforce the account-wide 100-symbol cap
-// across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
-// paper-position option feeds. NSE-only: no index subscriptions are allocated.
+// across critical Entry/setup feeds, the fair 20-stock slice, fresh Top Gainers,
+// selected chart feeds and the current Layer 1 mover-priority queue. NSE-only.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks share the guarded REST budget: at most four
 // requests per rolling five minutes, with a 60s minimum gap. A rotation may replace

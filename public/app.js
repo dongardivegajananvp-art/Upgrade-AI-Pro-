@@ -142,14 +142,14 @@ if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
   }
   entryAlertsEnabled=soundReady||notificationReady;
   if(entryAlertsEnabled) {
-    entryAlertButton.textContent='SETUP ALERTS ON';
+    entryAlertButton.textContent=notificationReady?'TAB ALERTS ON':'TAB SOUND ON';
     entryAlertButton.dataset.state='enabled';
     if(soundReady)playEntryAlertSound();
-    entryAlertButton.title=notificationReady?'Sound and Android/browser notifications enabled':'In-app sound enabled; browser notifications not granted';
+    entryAlertButton.title=notificationReady?'Sound and browser notifications are active while this workstation tab is running. Background push is not configured.':'In-tab sound is active; browser notification permission was not granted. Background push is not configured.';
   } else {
-    entryAlertButton.textContent='ENABLE ENTRY ALERTS';
+    entryAlertButton.textContent='ENABLE TAB ALERTS';
     entryAlertButton.dataset.state='blocked';
-    entryAlertButton.title='Allow notifications and audio in your browser to enable Entry alerts';
+    entryAlertButton.title='Allow notifications and audio for alerts while this workstation tab is running. Background push is not configured.';
   }
 });
 
@@ -267,6 +267,10 @@ function renderWorkstationReadiness(readiness) {
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
+    ['218-STOCK COVERAGE',{
+      status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',
+      detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
+    }],
     ['ENTRY ENGINE',readiness.checks?.entry],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
@@ -658,7 +662,7 @@ async function refreshUniverseScan() {
       const trend=document.createElement('small');
       trend.textContent=regime==='TRENDING_BULLISH'?'MARKET TREND: BULLISH':regime==='TRENDING_BEARISH'?'MARKET TREND: BEARISH':regime==='RANGE/NEUTRAL'?'MARKET TREND: SIDEWAYS':regime==='MIXED'?'MARKET TREND: MIXED':'MARKET TREND: NOT CONFIRMED';
       const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
-      const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
+      const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'RULE-BASED RESEARCH TARGET: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
       const reason=document.createElement('small');reason.textContent='Invalidation: '+(item.invalidation||'Not supplied');
       card.append(head,trend,evidence,target,reason);
       card.addEventListener('click',()=>void selectCandidateForEntry(item));
@@ -2345,7 +2349,7 @@ function renderResearchResults(setup) {
     head.append(name,score);
     const tf=document.createElement('p');tf.textContent='15m '+item.timeframes.fifteenMinute+' · 5m '+item.timeframes.fiveMinute;
     const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
-    const target=document.createElement('small');target.textContent='AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
+    const target=document.createElement('small');target.textContent='RULE-BASED RESEARCH TARGET: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
     const invalid=document.createElement('small');invalid.textContent='Invalidation: '+item.invalidation;
     card.append(head,tf,evidence,target,invalid);container.append(card);
   }

@@ -181,3 +181,29 @@ test('durable candidate with a missed lease-renewal window is blocked',()=>{
   assert.equal(result.checks.entry.status,'LEASE_HEARTBEAT_STALE');
   assert.ok(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'));
 });
+
+test('readiness reports Layer 1 mover allocation, pending, queued and first-fresh-tick counts',()=>{
+  const input=readyInput();
+  input.market.fno.layer1MoverQueue={
+    poolCount:100,bullishMoverCount:60,bearishMoverCount:40,
+    allocatedCount:65,subscribedCount:60,pendingCount:5,queuedCount:35,
+    firstFreshTickCount:45,symbolCap:100
+  };
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'OBSERVING_FRESH_MOVERS');
+  assert.equal(result.checks.layer1MoverQueue.poolCount,100);
+  assert.equal(result.checks.layer1MoverQueue.subscribedCount,60);
+  assert.equal(result.checks.layer1MoverQueue.pendingCount,5);
+  assert.equal(result.checks.layer1MoverQueue.queuedCount,35);
+  assert.equal(result.checks.layer1MoverQueue.firstFreshTickCount,45);
+  assert.match(result.checks.layer1MoverQueue.detail,/bull 60 \/ bear 40/);
+});
+
+test('mover queue readiness remains blocked until Layer 1 is COMPLETE',()=>{
+  const input=readyInput();
+  input.quoteSweep={status:'PARTIAL_UNKNOWN',layer2Ready:false};
+  input.market.fno.layer1MoverQueue={poolCount:50,subscribedCount:50,firstFreshTickCount:50};
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'WAITING_FOR_COMPLETE_SWEEP');
+  assert.match(result.checks.layer1MoverQueue.detail,/COMPLETE 218\/218/);
+});

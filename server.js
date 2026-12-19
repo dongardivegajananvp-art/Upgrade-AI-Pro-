@@ -1508,6 +1508,19 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION') {
+    const freshResearch5m=getFiveMinuteEntryHistoryFreshness(researchUnderlyingCandles,evaluationAt,50);
+    const research5mLast=Number(researchUnderlyingCandles.at(-1)?.time||0);
+    const entry5mLast=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+    const research15mLast=Number(fifteenMinuteCandles.at(-1)?.time||0);
+    const research15mAge=evaluationAt/1000-(research15mLast+900);
+    if(!freshResearch5m.ok||research5mLast!==entry5mLast||fifteenMinuteCandles.length<50||
+        !Number.isFinite(research15mAge)||research15mAge< -3||research15mAge>1800) {
+      entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+      entryResearchFallbackReason='Layer 3 research context expired before final Entry evaluation; conservative 2R plan selected';
+      researchUnderlyingCandles=underlyingHistory.candles;
+    }
+  }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
   if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
@@ -1515,7 +1528,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
       reason:'FYERS data became stale while verified history was loading; no Entry was created' };
   }
   const evaluationInput={
-    underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
+    underlyingCandles:researchUnderlyingCandles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:[],fifteenMinuteCandles,
     isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),
@@ -1529,6 +1542,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     /50 fresh, contiguous completed 15-minute candles|at least 50 verified completed 5-minute candles|latest 50 completed 5-minute candles/i.test(String(result.reason||''))) {
     entryResearchMode='CONSERVATIVE_2R_FALLBACK';
     entryResearchFallbackReason='Fresh Layer 3 research did not meet its verified history requirements: '+String(result.reason||'research unavailable').slice(0,140);
+    evaluationInput.underlyingCandles=underlyingHistory.candles;
     result=evaluateNineStrategies({...evaluationInput,researchEnabled:false});
   }
   if(entryResearchMode==='FRESH_LAYER3_REVALIDATION_PENDING') {

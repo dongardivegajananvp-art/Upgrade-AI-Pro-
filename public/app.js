@@ -327,6 +327,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
   const rows=[
     ['SHARED SAFETY STATE',{status:safetyStatus,detail:safetyDetail}],
     ['FYERS',readiness.checks?.fyers],
+    ['WEBSOCKET ROTATION',readiness.checks?.websocketRotation],
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
@@ -336,7 +337,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
         ? 'Sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches checkpointed · Layer 2 waits for COMPLETE'
         : 'No fresh COMPLETE quote sweep · PARTIAL/UNKNOWN cannot feed Layer 2')
     }],
-    ['218-STOCK COVERAGE',{
+    ['LAYER 2 STRATEGY COVERAGE',{
       status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',
       detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
     }],

@@ -133,9 +133,23 @@ export function createFnoQuoteSweepRunner({
           universe: restored.sweep.symbols, batchResults: restored.batchResults,
           startedAt: restored.sweep.startedAt, completedAt: isoNow(timestamp)
         });
-        await sessionStore.saveManifest({ sweepId: restored.sweep.sweepId, manifest: partial });
+        await sessionStore.saveManifest({ sweepId: restored.sweep.sweepId, manifest: {...partial,status:'PARTIAL',completedAt:isoNow(timestamp)} });
         activeSweep = null;
-        return null;
+        return {finalized:true,reason:'MASTER_CHANGED'};
+      }
+      const checkpointTimestamps=restored.batchResults.flatMap(batch=>(batch.records||[])
+        .filter(row=>row?.status==='VALID').map(row=>Number(row.receivedAtMs)));
+      const checkpointStale=checkpointTimestamps.some(receivedAtMs=>!Number.isFinite(receivedAtMs)||
+        receivedAtMs<=0||receivedAtMs>timestamp||timestamp-receivedAtMs>maxAgeMs);
+      if(checkpointStale) {
+        const partial=buildFnoQuoteSweepSnapshot({
+          sweepId:restored.sweep.sweepId,sessionDate:restored.sweep.sessionDate,
+          universe:restored.sweep.symbols,batchResults:restored.batchResults,
+          startedAt:restored.sweep.startedAt,completedAt:isoNow(timestamp)
+        });
+        await sessionStore.saveManifest({sweepId:restored.sweep.sweepId,manifest:{...partial,status:'PARTIAL',completedAt:isoNow(timestamp)}});
+        activeSweep=null;
+        return {finalized:true,reason:'STALE_BATCH_CHECKPOINT'};
       }
       activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
       return activeSweep;
@@ -172,7 +186,9 @@ export function createFnoQuoteSweepRunner({
           await refreshLatestComplete(sessionDate, sessionStore);
           const current = await loadOrCreateActiveSweep(universe, sessionDate, timestamp, sessionStore);
           if (!current) {
-            lastStatus = 'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED';
+            lastStatus = 'ACTIVE_SWEEP_UNAVAILABLE';
+          } else if(current.finalized) {
+            lastStatus=current.reason==='MASTER_CHANGED'?'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED':'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED';
           } else {
             const batches = buildFnoQuoteBatches(current.sweep.symbols, { batchSize: 50 });
             const completed = new Set(current.batchResults.map(batch => batch.batchIndex));

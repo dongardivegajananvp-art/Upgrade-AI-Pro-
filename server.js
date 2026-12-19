@@ -1229,6 +1229,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   const snapshot = getFnoUniverseSnapshot();
   if (!snapshot.universe.length) return [];
   const histories = getCachedResearchHistories();
+  const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
+  if(!quoteSweep)return [];
   const latestCandleTimes = new Map(snapshot.universe.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
@@ -1242,7 +1244,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     universe:snapshot.universe,ticks:snapshot.ticks,
     fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
     topGainers:market.fno?.topGainers||[],now,
-    excludeSymbols:cycle.excludedUnderlyings
+    excludeSymbols:cycle.excludedUnderlyings,
+    quoteSweep,requireQuoteSweep:true
   });
   return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({

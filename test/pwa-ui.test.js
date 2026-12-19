@@ -161,8 +161,7 @@ test('opening NSE candle extremes are protected from robust autoscale trimming',
 
 test('live-candle fast path cannot suppress viewport gestures or structural chart redraws', () => {
   const start = app.indexOf('function renderChartViewport(force=false)');
-  const end = app.indexOf('
-function renderOptionStrikes', start);
+  const end = app.indexOf('\nfunction renderOptionStrikes', start);
   assert.ok(start >= 0 && end > start, 'chart viewport renderer is present');
   const renderer = app.slice(start, end);
   assert.match(renderer, /if\(!force&&updateLiveCandleGraphics\(\)\)return;/);
@@ -203,8 +202,7 @@ test('directional and manual option-selection responses cannot overwrite a newer
 
 test('verified chart history is fetched even when live socket pinning is unavailable', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('
-function drawHistoryChart', start);
+  const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const selectionFlow = app.slice(start, end);
   const pinAttempt = selectionFlow.indexOf("fetch('/api/select-underlying'");
@@ -222,8 +220,7 @@ function drawHistoryChart', start);
 
 test('verified history chart survives option-chain and research failures', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('
-function drawHistoryChart', start);
+  const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const selectionFlow = app.slice(start, end);
   const chartRender = selectionFlow.indexOf('drawHistoryChart(data.candles)');
@@ -342,8 +339,7 @@ test('PWA offline shell caches the last-session snapshot module and bumps its ca
 
 test('restored cached chart never suppresses a fresh verified history request for the same symbol', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('
-function drawHistoryChart', start);
+  const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const flow = app.slice(start, end);
   assert.ok(flow.includes("if(symbol===selectedSymbol&&!chartRestoredFromCache&&chartViewMode==='UNDERLYING'&&chartCandles.length>0) return"));
@@ -356,8 +352,7 @@ function drawHistoryChart', start);
 
 test('restored chart remains visible while fresh verified FYERS history is requested', () => {
   const start = app.indexOf('async function selectSymbol(');
-  const end = app.indexOf('
-function drawHistoryChart', start);
+  const end = app.indexOf('\nfunction drawHistoryChart', start);
   assert.ok(start >= 0 && end > start, 'selectSymbol implementation is present');
   const flow = app.slice(start, end);
   assert.match(flow, /const cachedSelectionChart = readSymbolChartSnapshot\(symbol, chartInterval\)/);
@@ -378,8 +373,7 @@ function drawHistoryChart', start);
 
 test('stock chart removes the last live candle when its selected FYERS tick becomes stale', () => {
   const start = app.indexOf('async function refresh()');
-  const end = app.indexOf('
-function ', start + 1);
+  const end = app.indexOf('\nfunction ', start + 1);
   assert.ok(start >= 0 && end > start, 'refresh implementation is present');
   const flow = app.slice(start, end);
   assert.match(flow, /else if \(chartViewMode==='UNDERLYING'[\s\S]*?chartLiveCandle = null;[\s\S]*?STOCK HISTORY · LIVE FYERS TICK STALE · NO LIVE CANDLE/);
@@ -439,8 +433,7 @@ test('ten-session chart cache preserves up to 800 verified five-minute candles',
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
   const start = app.indexOf('async function refresh()');
-  const end = app.indexOf('
-function ', start + 1);
+  const end = app.indexOf('\nfunction ', start + 1);
   assert.ok(start >= 0 && end > start, 'refresh implementation is present');
   const flow = app.slice(start, end);
   const update = flow.indexOf('chartLiveCandle = underlyingTick.liveCandle || null');
@@ -566,8 +559,7 @@ test('autonomous Entry worker uses bounded fresh 5m history for underlying and e
 
 test('live ticks never replace the chart loading or history-error state when completed history is absent', () => {
   const start = app.indexOf('function renderChartViewportNow()');
-  const end = app.indexOf('
-function ', start + 10);
+  const end = app.indexOf('\nfunction ', start + 10);
   assert.ok(start >= 0 && end > start, 'chart renderer is present');
   const renderer = app.slice(start, end);
   const historyGuard = renderer.indexOf('if (!chartCandles.length) return;');
@@ -582,8 +574,7 @@ test('opportunity cycle automatically hands the next fresh price candidate to op
   assert.match(app,/resolveAvailableSetupSlots\(data\.availableSetupSlots\)/);
   assert.doesNotMatch(app,/Math\.max\(0,2-activeCount\)|ACTIVE '\+[^;]*\/2/);
   const retainStart=app.indexOf('function registerTriggeredSetup(');
-  const retainEnd=app.indexOf('
-async function viewActiveOptionChart',retainStart);
+  const retainEnd=app.indexOf('\nasync function viewActiveOptionChart',retainStart);
   const retainFlow=app.slice(retainStart,retainEnd);
   assert.match(retainFlow,/const duplicate=activeSetups\.find/);
   assert.match(retainFlow,/row\.status==='ACTIVE'&&row\.contract===contract/);
@@ -700,8 +691,7 @@ test('underlying chart automatically reconciles completed history without synthe
 
 test('a failed status poll is shown as a retrying status-check failure, not a false backend outage', () => {
   const start=app.indexOf('async function refresh()');
-  const end=app.indexOf('
-restorePersistedChart()',start);
+  const end=app.indexOf('\nrestorePersistedChart()',start);
   const flow=app.slice(start,end);
   assert.ok(start>=0&&end>start,'status refresh implementation is present');
   assert.match(flow,/STATUS CHECK FAILED · RETRYING/);

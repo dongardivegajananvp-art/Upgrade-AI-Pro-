@@ -382,7 +382,7 @@ test('scanner restores cursor from durable slice results and only advances after
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(activeMovers,fnoSymbolScanLedger\)/);
   assert.match(server,/const scanLimit=activeMovers\.length/);
-  assert.match(server,/const activeMovers=active\.filter\(isFreshDailyMover\)/);
+  assert.match(server,/const activeMovers=\[\.\.\.new Set\(layer1SubscribedMoverSymbols\.filter\(symbol=>layer1MoverSet\.has\(symbol\)&&isFreshDailyMover\(symbol\)\)\)\]/);
   const persist=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
   const fresh=server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))',persist);
   const advance=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',fresh);

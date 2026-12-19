@@ -141,6 +141,18 @@ test('real Chromium service worker displays an Entry push notification and handl
     await worker.evaluate(async targetUrl => {
       const items = await self.registration.getNotifications();
       if (!items.length) throw new Error('Entry notification disappeared before click');
+      // Synthetic events are not user gestures, so Chromium rejects focus().
+      // Keep the real Client.navigate() operation but neutralize focus only.
+      const originalMatchAll = self.clients.matchAll.bind(self.clients);
+      self.clients.matchAll = async options => (await originalMatchAll(options)).map(client =>
+        new Proxy(client, {
+          get(target, property) {
+            if (property === 'focus') return async () => {};
+            const value = Reflect.get(target, property, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          }
+        })
+      );
       // Chromium exposes no public automation API to click an OS notification.
       // Dispatch an ExtendableEvent with the same notification shape so the
       // production notificationclick listener and its waitUntil path execute.

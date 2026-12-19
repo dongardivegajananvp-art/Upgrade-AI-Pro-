@@ -16,6 +16,7 @@ export function buildWorkstationReadiness({
 } = {}) {
   const fno=market.fno||{};
   const freshTicks=Number(market.fnoTickCoverage?.fresh)||0;
+  const activeSymbolCount=Number.isFinite(Number(scanner.activeSymbolCount))?Math.max(0,Number(scanner.activeSymbolCount)):20;
   const universeCount=Number(fno.universeCount)||0;
   const strategyAgeMs=scanner.lastScanAt
     ? Math.max(0,Number(now)-Date.parse(scanner.lastScanAt)) : null;
@@ -65,7 +66,7 @@ export function buildWorkstationReadiness({
     },
     websocketRotation:{
       status:freshTicks>0?'OBSERVING':'WAITING_FOR_TICKS',
-      detail:freshTicks+' fresh WebSocket ticks in the active '+String(Number(scanner.activeSymbolCount)||20)+'-symbol slice · dwell '+(Number(scanner.rotationIntervalMs)>0?(Number(scanner.rotationIntervalMs)/60_000).toFixed(1)+' min':'NOT REPORTED')+' · rolling, not simultaneous'
+      detail:freshTicks+' fresh WebSocket ticks in the active '+String(activeSymbolCount)+'-symbol slice · dwell '+(Number(scanner.rotationIntervalMs)>0?(Number(scanner.rotationIntervalMs)/60_000).toFixed(1)+' min':'NOT REPORTED')+' · rolling, not simultaneous'
     },
     fnoMaster:{
       status:masterCurrent&&universeCount===218?'READY':'NOT_READY',

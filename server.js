@@ -24,6 +24,7 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { buildWorkstationReadiness } from './src/workstation-readiness.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
+import { createRetryingSharedSafetyRestore } from './src/shared-safety-state-restore.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
@@ -94,6 +95,30 @@ const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.stor
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
 let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
+let fyersAuthRuntimeRestorePromise = null;
+const sharedSafetyStateRestorer = fyersRestSafetyStoreConfiguration.store
+  ? createRetryingSharedSafetyRestore({
+      store:fyersRestSafetyStoreConfiguration.store,
+      applyState:sharedSafety => {
+        if (sharedSafety) {
+          restoreRestSafetyState(sharedSafety);
+          restoreSocketRateLimitState(sharedSafety);
+        }
+      },
+      onReady:() => {
+        sharedFyersSafetyStateReady=true;
+        console.info('[FYERS_DATA] shared REST/WebSocket safety state restored; guarded runtime startup may continue');
+        void restoreFyersAuthSessionAtStartup();
+      }
+    })
+  : null;
+function getSharedSafetyStateRestoreStatus() {
+  if (sharedSafetyStateRestorer) return sharedSafetyStateRestorer.snapshot();
+  return {
+    status:fyersRestSafetyStoreConfiguration.mode==='FAIL_CLOSED'?'CONFIGURATION_INVALID':'NOT_REQUIRED',
+    ready:sharedFyersSafetyStateReady,inFlight:false,attempts:0,retryAt:null,lastError:null
+  };
+}
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -1985,45 +2010,57 @@ async function persistFyersAccessSession(reason='oauth-callback') {
     return false;
   }
 }
+async function restoreFyersAuthSessionAtStartup() {
+  if (fyersAuthRuntimeRestorePromise) return fyersAuthRuntimeRestorePromise;
+  fyersAuthRuntimeRestorePromise=(async()=>{
+    // FYERS currently disables its refresh-token endpoint for this app's compliance context.
+    // Restore the still-valid encrypted access session from Upstash after Render restarts;
+    // the browser cookie remains a fallback. Never call the unsupported refresh endpoint.
+    if (fyersAuthSessionStoreConfiguration.store) {
+      try {
+        const encryptedSession=await fyersAuthSessionStoreConfiguration.store.read();
+        if (encryptedSession && restoreSessionCookie(encryptedSession,{
+          appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY
+        })) {
+          console.info('[FYERS_OAUTH] encrypted access session restored from durable store');
+          const market=ensureFyersMarketStarted();
+          console.info('[FYERS_OAUTH] market startup requested from durable access session:',JSON.stringify({status:market.status}));
+        } else {
+          console.info('[FYERS_OAUTH] no valid durable access session; waiting for browser cookie or official OAuth login');
+        }
+      } catch(error) {
+        console.error('[FYERS_OAUTH] durable access-session restore failed:',String(error?.message||error).slice(0,160));
+      }
+    } else {
+      console.warn('[FYERS_OAUTH] durable access-session store is unavailable; browser cookie fallback remains active:',fyersAuthSessionStoreConfiguration.mode);
+    }
+    console.info('[FYERS_OAUTH] startup ready; access session uses durable restore/browser cookie/OAuth; refresh-token API is not called');
+  })();
+  try {
+    return await fyersAuthRuntimeRestorePromise;
+  } finally {
+    fyersAuthRuntimeRestorePromise=null;
+  }
+}
+
 async function restoreFyersRuntimeAtStartup() {
   if (fyersRestSafetyStoreConfiguration.store) {
-    try {
-      const shared=await fyersRestSafetyStoreConfiguration.store.read();
-      if (shared) { restoreRestSafetyState(shared); restoreSocketRateLimitState(shared); }
-      sharedFyersSafetyStateReady=true;
-    } catch(error) {
+    const restoreStatus=await sharedSafetyStateRestorer.start();
+    if (!restoreStatus.ready) {
       sharedFyersSafetyStateReady=false;
-      console.error('[FYERS_DATA] startup cooldown restore failed; market socket remains held:',String(error?.message||error).slice(0,160));
+      console.warn('[FYERS_DATA] startup held until shared safety-state restore succeeds:',JSON.stringify({
+        status:restoreStatus.status,attempts:restoreStatus.attempts,retryAt:restoreStatus.retryAt,lastError:restoreStatus.lastError
+      }));
       return;
     }
   } else if (fyersRestSafetyStoreConfiguration.mode==='FAIL_CLOSED') {
     sharedFyersSafetyStateReady=false;
     console.error('[FYERS_DATA] startup held: shared cooldown store configuration is incomplete');
     return;
-  } else sharedFyersSafetyStateReady=true;
-
-  // FYERS currently disables its refresh-token endpoint for this app's compliance context.
-  // Restore the still-valid encrypted access session from Upstash after Render restarts;
-  // the browser cookie remains a fallback. Never call the unsupported refresh endpoint.
-  if (fyersAuthSessionStoreConfiguration.store) {
-    try {
-      const encryptedSession=await fyersAuthSessionStoreConfiguration.store.read();
-      if (encryptedSession && restoreSessionCookie(encryptedSession,{
-        appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY
-      })) {
-        console.info('[FYERS_OAUTH] encrypted access session restored from durable store');
-        const market=ensureFyersMarketStarted();
-        console.info('[FYERS_OAUTH] market startup requested from durable access session:',JSON.stringify({status:market.status}));
-      } else {
-        console.info('[FYERS_OAUTH] no valid durable access session; waiting for browser cookie or official OAuth login');
-      }
-    } catch(error) {
-      console.error('[FYERS_OAUTH] durable access-session restore failed:',String(error?.message||error).slice(0,160));
-    }
   } else {
-    console.warn('[FYERS_OAUTH] durable access-session store is unavailable; browser cookie fallback remains active:',fyersAuthSessionStoreConfiguration.mode);
+    sharedFyersSafetyStateReady=true;
   }
-  console.info('[FYERS_OAUTH] startup ready; access session uses durable restore/browser cookie/OAuth; refresh-token API is not called');
+  await restoreFyersAuthSessionAtStartup();
 }
 
 function ensureFyersMarketStarted() {
@@ -2622,6 +2659,7 @@ const server = http.createServer(async (req,res) => {
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(serverNow),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
+      sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
       monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
     });
   }
@@ -2684,7 +2722,7 @@ const server = http.createServer(async (req,res) => {
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness,
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness, sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),

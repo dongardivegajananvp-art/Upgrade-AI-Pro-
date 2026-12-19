@@ -58,6 +58,7 @@ test('real Chrome FCM Web Push delivers an Entry notification to the browser ser
       permissions: ['notifications'],
       browserContextId: browserContextIds[0]
     });
+    await context.grantPermissions(['notifications'], { origin });
     const page = await context.newPage();
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await page.evaluate(async () => {
@@ -65,16 +66,41 @@ test('real Chrome FCM Web Push delivers an Entry notification to the browser ser
       await navigator.serviceWorker.ready;
     });
 
-    const subscription = await page.evaluate(async publicKey => {
-      const registration = await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
-      if (existing) await existing.unsubscribe();
-      const created = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: new Uint8Array(publicKey)
+    const permissionState = await page.evaluate(async () => ({
+      notification: Notification.permission,
+      push: await (await navigator.serviceWorker.ready).pushManager.permissionState({ userVisibleOnly: true })
+    }));
+    t.diagnostic('Push permission state: ' + JSON.stringify(permissionState));
+    assert.equal(permissionState.notification, 'granted', 'notification permission must be granted');
+    assert.equal(permissionState.push, 'granted', 'browser Push API permission must be granted');
+    await page.evaluate(publicKey => {
+      const button = document.createElement('button');
+      button.id = 'subscribe-push';
+      button.textContent = 'Subscribe';
+      button.addEventListener('click', async () => {
+        try {
+          const registration = await navigator.serviceWorker.ready;
+          const existing = await registration.pushManager.getSubscription();
+          if (existing) await existing.unsubscribe();
+          const created = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: new Uint8Array(publicKey)
+          });
+          window.__pushSubscription = created.toJSON();
+        } catch (error) {
+          window.__pushSubscribeError = String(error?.stack || error);
+        }
       });
-      return created.toJSON();
+      document.body.append(button);
     }, [...vapidKeyBytes(vapid.publicKey)]);
+    await page.click('#subscribe-push');
+    await page.waitForFunction(() => window.__pushSubscription || window.__pushSubscribeError, { timeout: 30_000 });
+    const subscribeResult = await page.evaluate(() => ({
+      subscription: window.__pushSubscription || null,
+      error: window.__pushSubscribeError || null
+    }));
+    if (subscribeResult.error) throw new Error('PushManager.subscribe failed: ' + subscribeResult.error);
+    const subscription = subscribeResult.subscription;
     assert.match(subscription.endpoint, /^https:\/\//, 'browser must obtain an HTTPS push-service endpoint');
     assert.ok(subscription.keys?.p256dh && subscription.keys?.auth, 'browser push subscription must include encryption keys');
 

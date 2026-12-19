@@ -17,16 +17,19 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     const completedAt = Date.parse(quoteSweep?.completedAt || '');
     const rows = Array.isArray(quoteSweep?.records) ? quoteSweep.records : [];
     const expectedSymbols = universe.map(item => item?.symbol).filter(Boolean);
+    const expectedSet = new Set(expectedSymbols);
     const rowSymbols = rows.map(row => row?.symbol);
     const uniqueRows = new Set(rowSymbols);
     layer1SweepReady = quoteSweep?.status === 'COMPLETE' && quoteSweep.sessionDate === sessionDate &&
-      Number(quoteSweep.universeCount) === expectedSymbols.length && rows.length === expectedSymbols.length &&
-      uniqueRows.size === expectedSymbols.length && Number.isFinite(completedAt) && completedAt <= now &&
-      now - completedAt <= quoteSweepMaxAgeMs &&
-      rows.every(row => row?.status === 'VALID' && row.exchangeSessionDate === sessionDate &&
+      Number(quoteSweep.universeCount) === expectedSymbols.length &&
+      Number(quoteSweep.checkedCount) === expectedSymbols.length && Number(quoteSweep.unknownCount) === 0 &&
+      rows.length === expectedSymbols.length && uniqueRows.size === expectedSymbols.length &&
+      Number.isFinite(completedAt) && completedAt <= now && now - completedAt <= quoteSweepMaxAgeMs &&
+      rows.every(row => expectedSet.has(row?.symbol) && row?.status === 'VALID' && row.exchangeSessionDate === sessionDate &&
         row.timestampSemantics === 'FYERS_TT_SESSION_DATE_ONLY' && row.source === 'FYERS_QUOTES' &&
         Number.isFinite(Number(row.changePercent)) && Number.isFinite(Number(row.receivedAtMs)) &&
-        Number(row.receivedAtMs) <= now && now - Number(row.receivedAtMs) <= quoteSweepMaxAgeMs);
+        Number(row.receivedAtMs) > 0 && Number(row.receivedAtMs) <= now &&
+        now - Number(row.receivedAtMs) <= quoteSweepMaxAgeMs);
     if(layer1SweepReady) for(const row of rows) quoteRows.set(row.symbol,row);
   }
   const evaluations = [];

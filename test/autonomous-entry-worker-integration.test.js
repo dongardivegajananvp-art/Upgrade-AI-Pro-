@@ -35,14 +35,25 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(server, /evaluateNineStrategies\(/);
   assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.match(evaluator, /pending\.candidate\.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory\(underlyingHistory\.candles,underlyingTick\.exchangeTime\)/,
-    '15m history is fetched only when the 5m pullback prefilter is present');
-  assert.match(evaluator, /if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
-    'the strategy-specific 15m history fetch remains conditional and Entry-priority aware');
+  assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
+    'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
+  assert.match(evaluator,/getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-15m-research-revalidation',50\)/,
+    'a Layer 2 COMPLETE research result must be recomputed from fresh 50-candle Layer 3 context');
+  assert.match(evaluator,/entryResearchMode='CONSERVATIVE_2R_FALLBACK'/,
+    'unavailable fresh research must be explicitly downgraded to the conservative 2R path');
+  assert.match(evaluator,/researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'/,
+    'Layer 3 may use adaptive targetR only after fresh research revalidation');
+  assert.match(evaluator,/layer2ResearchStatus:pending\.candidate\.researchStatus\|\|'NOT_REPORTED'/,
+    'the source Layer 2 research status must remain visible in Entry diagnostics');
+  assert.match(evaluator,/if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
+    'Strategy 3 still receives its independent minimum 21-candle 15m context when needed');
   assert.match(evaluator, /fifteenMinuteCandles,/,
     'the evaluator receives the verified 15m trend context when required');
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
   assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
+  assert.match(evaluator,/targetR:result\.targetR\?\?null/,'Entry diagnostics must expose the actual applied target multiple');
+  assert.match(evaluator,/entryResearchFallbackReason:result\.entryResearchFallbackReason/,'fallback reason must be visible for audit');
+
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,
     'production logs must expose all evaluated strategies after downstream option gates');
   assert.match(server, /isFreshFnoTick\(/);

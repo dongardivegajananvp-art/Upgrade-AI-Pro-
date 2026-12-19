@@ -45,6 +45,8 @@ const FNO_FULL_SLICE_SCAN_COUNT = FNO_SOCKET_ROTATION_ADVANCE + FNO_TOP_GAINER_P
 export const FNO_SOCKET_ROTATION_INTERVAL_MS = FNO_ROTATION_ACTIVATION_DELAY_MS +
   getGuardedScanElapsedMinutes(FNO_FULL_SLICE_SCAN_COUNT) * 60_000;
 
+// Conservative upper-bound estimate: reserves up to ceil(sliceSize/4) off-slice Top-5 scans
+// in every slice. The ideal pass is faster when Top-5 symbols overlap their active slice.
 export function getFnoFullCycleMinutes(universeCount, scansPerMinute = FNO_SCAN_PER_SLICE) {
   const total = Math.max(0, Math.floor(Number(universeCount) || 0));
   if (!total) return null;

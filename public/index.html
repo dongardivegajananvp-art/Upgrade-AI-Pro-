@@ -9,7 +9,7 @@
 <body>
 <header>
   <div class="brand">UPGRADE AI PRO <span>LIVE WORKSTATION · NSE ONLY</span></div>
-  <div class="head-actions"><div id="feed" class="status">FYERS FEED · CHECKING STATUS</div><button id="entry-alert-enable" class="entry-alert-enable" type="button" data-state="off" title="Tap once to enable Entry sound and notifications">ENABLE ENTRY ALERTS</button><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
+  <div class="head-actions"><div id="feed" class="status">FYERS FEED · CHECKING STATUS</div><button id="entry-alert-enable" class="entry-alert-enable" type="button" data-state="off" title="Enable sound and browser notifications while this workstation tab is running. Background push is not configured.">ENABLE TAB ALERTS</button><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
 </header>
 <main>
 
@@ -55,9 +55,12 @@
     <div class="levels" id="setup-ledger"><span>ENTRY <b id="setup-entry">—</b></span><span>STOP LOSS <b id="setup-sl">—</b></span><span>TARGET <b id="setup-target">—</b></span><span>RR <b id="setup-rr">—</b></span><span id="setup-state">NO SETUP VERIFIED</span></div>
   </section>
 
-  <section class="panel research" hidden data-background-runner="ai-multi-timeframe-research">
-    <div class="section-heading"><h2>AI RESEARCH · MULTI-TIMEFRAME</h2><small id="research-status">WAITING FOR VERIFIED SETUP</small></div>
-    <div id="research-results" class="research-results"><div class="empty-inline">Research runs only after fresh underlying and option verification.</div></div>
+  <section class="panel research" data-background-runner="multi-timeframe-research">
+    <details id="multi-timeframe-research-details">
+      <summary class="section-heading"><h2>MULTI-TIMEFRAME RESEARCH · RULE-BASED</h2><small id="research-status">WAITING FOR VERIFIED SETUP</small></summary>
+      <p class="safety-note" id="research-mode-status">EXTERNAL GENERATIVE AI · NOT CONFIGURED · CURRENT OUTPUT IS DETERMINISTIC MARKET-DATA RESEARCH, NOT AN AI MODEL RECOMMENDATION.</p>
+      <div id="research-results" class="research-results"><div class="empty-inline">Research runs only after fresh underlying and option verification.</div></div>
+    </details>
   </section>
 
   <section class="panel research strategy-scan-panel" data-background-runner="full-nse-fno-ten-strategy-scan">

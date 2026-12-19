@@ -104,7 +104,7 @@ test('reports impossible critical feed allocation instead of silently admitting 
 
 test('distinguishes allocated, SDK-sent, pending and first-fresh movers',()=>{
   const allocation={
-    selectedMoverSymbols:symbols('MOVE',50),
+    subscribedSymbols:symbols('MOVE',50),
     queuedMoverSymbols:symbols('WAIT',20),
     moverPoolCount:70,moverQueuedCount:20,symbolCap:100
   };

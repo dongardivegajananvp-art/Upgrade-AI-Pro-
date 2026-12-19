@@ -60,7 +60,7 @@ function createMemoryStore() {
       return {saved:true,publishedLatest:manifest.status==='COMPLETE'};
     },
     async loadLatestComplete(){return latestComplete?{restored:true,manifest:structuredClone(latestComplete)}:{restored:false,manifest:null};},
-    _state(){return {sweeps,activeSweepId,latestComplete};}
+    _state(){return {sweeps,activeSweepId,latestComplete,setActiveSweepId(value){activeSweepId=value;}};}
   };
 }
 
@@ -144,7 +144,7 @@ test('an active sweep with expired batch receipts is finalized PARTIAL before mo
 
 test('orphaned active sweep pointer is compare-cleared so the next poll can start cleanly',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow};
-  store._state().activeSweepId='missing-sweep-record';
+  store._state().setActiveSweepId('missing-sweep-record');
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
   const restored=await runner.restore();
   assert.equal(restored.status,'ORPHAN_ACTIVE_POINTER_CLEARED');

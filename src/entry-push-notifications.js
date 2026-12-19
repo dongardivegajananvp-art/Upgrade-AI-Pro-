@@ -32,7 +32,16 @@ export function normalizePushSubscription(value) {
   if (!endpoint || endpoint.length > 2048 || !/^https:\/\//i.test(endpoint)) throw new TypeError('Push endpoint must be a valid HTTPS URL');
   let parsed;
   try { parsed = new URL(endpoint); } catch { throw new TypeError('Push endpoint URL is invalid'); }
-  if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) throw new TypeError('Push endpoint URL is not permitted');
+  const host=parsed.hostname.toLowerCase();
+  const trustedHost=host==='fcm.googleapis.com' ||
+    host.endsWith('.push.services.mozilla.com') ||
+    host.endsWith('.push.apple.com') ||
+    host.endsWith('.web.push.apple.com') ||
+    host.endsWith('.notify.windows.com') ||
+    host.endsWith('.push.samsung.com');
+  if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || !trustedHost) {
+    throw new TypeError('Push endpoint host is not an approved browser push service');
+  }
   if (!/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,100}$/.test(auth)) {
     throw new TypeError('Push encryption keys are missing or malformed');
   }
@@ -160,7 +169,7 @@ export function createEntryPushNotificationService({
           }
         }
         const currentSubscriptions = await subscriptionStore.list();
-        const complete = currentSubscriptions.every(row => Boolean(deliveredTo[row.id]));
+        const complete = currentSubscriptions.length > 0 && currentSubscriptions.every(row => Boolean(deliveredTo[row.id]));
         const attempts = Number(event.attempts || 0) + (retryNeeded ? 1 : 0);
         const status = complete ? 'DELIVERED' : attempts >= maxAttempts ? 'DEAD_LETTER' : 'PENDING';
         const nextAttemptAt = status === 'PENDING'

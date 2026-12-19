@@ -325,27 +325,6 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return agedRetainedOptionCharts[0].index;
   }
 
-  // Preserve interactive chart/Top-5 work, then finish an active Layer 1 quote
-  // sweep before alternating the scarce background lane with Layer 2 history.
-  // Five quote batches can then complete inside the 10-minute manifest freshness
-  // window without increasing the shared four-per-five-minute or 60s limits.
-  const urgentInteractive = eligible.filter(({ job }) =>
-    Number(job.priority || 0) >= REST_PRIORITY.CHART
-  );
-  if (urgentInteractive.length) {
-    urgentInteractive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return urgentInteractive[0].index;
-  }
-  const activeQuoteSweeps = eligible.filter(({ job }) =>
-    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
-    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep')
-  );
-  if (activeQuoteSweeps.length) {
-    activeQuoteSweeps.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return activeQuoteSweeps[0].index;
-  }
-
   // Once a stock scan has waited 30s, give it the next eligible shared slot
   // ahead of a generic chart refresh. This prevents the live F&O scanner from
   // starving behind repeatedly aged chart requests. Entry, official option-chain
@@ -374,6 +353,27 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedCharts[0].index;
   }
+  // Preserve interactive chart/Top-5 work, then finish an active Layer 1 quote
+  // sweep before alternating the scarce background lane with Layer 2 history.
+  // Five quote batches can then complete inside the 10-minute manifest freshness
+  // window without increasing the shared four-per-five-minute or 60s limits.
+  const urgentInteractive = eligible.filter(({ job }) =>
+    Number(job.priority || 0) >= REST_PRIORITY.CHART
+  );
+  if (urgentInteractive.length) {
+    urgentInteractive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return urgentInteractive[0].index;
+  }
+  const activeQuoteSweeps = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
+    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep')
+  );
+  if (activeQuoteSweeps.length) {
+    activeQuoteSweeps.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return activeQuoteSweeps[0].index;
+  }
+
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {
     interactive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||

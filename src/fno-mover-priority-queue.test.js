@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols } from './fno-mover-priority-queue.js';
+import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, buildLayer1MoverQueueDiagnostics } from './fno-mover-priority-queue.js';
 
 const symbols = (prefix, count) => Array.from({length:count},(_,i)=>prefix+i);
 
@@ -100,4 +100,24 @@ test('reports impossible critical feed allocation instead of silently admitting 
   assert.equal(result.overflowCritical,true);
   assert.equal(result.selectedMoverSymbols.length,0);
   assert.equal(result.moverQueuedCount,50);
+});
+
+test('distinguishes allocated, SDK-sent, pending and first-fresh movers',()=>{
+  const allocation={
+    selectedMoverSymbols:symbols('MOVE',50),
+    queuedMoverSymbols:symbols('WAIT',20),
+    moverPoolCount:70,moverQueuedCount:20,symbolCap:100
+  };
+  const result=buildLayer1MoverQueueDiagnostics({
+    allocation,
+    sdkRequestedSymbols:symbols('MOVE',42),
+    pendingSubscriptionSymbols:symbols('MOVE',10).slice(0,10),
+    pendingUnsubscriptionSymbols:['MOVE0','MOVE1'],
+    firstFreshTickSymbols:symbols('MOVE',30)
+  });
+  assert.equal(result.allocatedCount,50);
+  assert.equal(result.subscribedCount,40);
+  assert.equal(result.pendingCount,10);
+  assert.equal(result.firstFreshTickCount,28);
+  assert.equal(result.queuedMoverSymbols.length,20);
 });

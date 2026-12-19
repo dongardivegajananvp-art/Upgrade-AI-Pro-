@@ -1,3 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
 test('readiness UI renders Layer 3 research mode and 2R fallback evidence from the Entry worker', async()=>{
  const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
  assert.ok(app.includes('renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry)'));
@@ -5,9 +9,6 @@ test('readiness UI renders Layer 3 research mode and 2R fallback evidence from t
  assert.ok(app.includes('autonomousEntry?.lastDiagnostics?.entryResearchMode'));
 });
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 
 const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket, sessionSnapshot, bootstrap] = await Promise.all([
   readFile(new URL('../public/app.js', import.meta.url), 'utf8'),

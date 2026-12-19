@@ -29,6 +29,11 @@ function createMemoryStore() {
       return {created:true,sweepId,status:'RUNNING'};
     },
     async loadActiveSweep(){return {active:Boolean(activeSweepId),sweepId:activeSweepId};},
+    async clearActiveSweep({sweepId}) {
+      if(activeSweepId!==sweepId)return {cleared:false};
+      activeSweepId=null;
+      return {cleared:true};
+    },
     async loadSweep({sweepId}) {
       const value=sweeps.get(sweepId);
       return value?{restored:true,sweep:structuredClone(value.sweep),batchResults:structuredClone(value.batchResults)}:

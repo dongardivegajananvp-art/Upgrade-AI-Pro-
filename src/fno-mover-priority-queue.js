@@ -19,7 +19,8 @@ export function allocateFnoMoverPrioritySubscriptions({
   const critical = unique([...criticalSymbols, ...selectedSymbols]);
   const active = unique(activeSliceSymbols);
   const gainers = unique(topGainerSymbols);
-  const movers = unique(moverSymbols).filter(symbol => !critical.includes(symbol) && !active.includes(symbol));
+  const allMovers = unique(moverSymbols);
+  const movers = allMovers.filter(symbol => !critical.includes(symbol) && !active.includes(symbol) && !gainers.includes(symbol));
   const reserved = unique([...critical, ...active, ...gainers]);
   // Critical and normal rotation feeds are never displaced by the mover pool.
   const base = unique([...critical, ...active, ...gainers]).slice(0, cap);
@@ -35,7 +36,7 @@ export function allocateFnoMoverPrioritySubscriptions({
     desiredSymbols,
     selectedMoverSymbols: selectedMovers,
     queuedMoverSymbols: orderedMovers.filter(symbol => !selectedSet.has(symbol)),
-    moverPoolCount: movers.length + unique(moverSymbols).filter(symbol => critical.includes(symbol) || active.includes(symbol)).length,
+    moverPoolCount: allMovers.length,
     moverSubscribedCount: selectedMovers.length,
     moverQueuedCount: orderedMovers.length - selectedMovers.length,
     reservedCount: base.length,

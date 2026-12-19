@@ -148,7 +148,7 @@ export function createAutonomousEntryWorker({
       layer2ResearchStatus:result?.layer2ResearchStatus||item.candidate?.researchStatus||'NOT_REPORTED',
       entryResearchMode:result?.entryResearchMode||'NOT_REPORTED',
       entryResearchFallbackReason:result?.entryResearchFallbackReason||null,
-      targetR:Number.isFinite(Number(result?.targetR))?Number(result.targetR):null,
+      targetR:result?.targetR!==null&&result?.targetR!==undefined&&Number.isFinite(Number(result.targetR))?Number(result.targetR):null,
       targetRationale:result?.targetRationale||null
     };
     if (result?.retryable) {

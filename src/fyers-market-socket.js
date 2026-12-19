@@ -1392,6 +1392,8 @@ export function getMarketData(now = Date.now()) {
     subscriptionCount: desiredSocketSubscriptions(now).length,
     symbolLimit: 100,
     fno: {
+    fno: {
+      layer1MoverQueue:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
       status: !universe.length ? 'SYMBOL_MASTER_NOT_LOADED' : ['ERROR','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_UPDATE_ERROR','SUBSCRIPTION_LIMIT_BLOCKED','DISCONNECTED'].includes(socketStatus) ? 'SOCKET_ERROR' : topGainers.length ? 'ROTATING_LIVE_COVERAGE' : rolling.freshPriceTickCount > 0 && rolling.freshCount === 0 ? 'FRESH_TICKS_MISSING_CHANGE_PERCENT' : 'WAITING_FOR_FNO_TICKS',
       lastError, universeCount: universe.length, activeCount: activeFnoSymbols.length,
       observedCount: rolling.observedCount, freshCount: rolling.freshCount, freshPriceTickCount: rolling.freshPriceTickCount, freshWithoutChangePercentCount: rolling.freshWithoutChangePercentCount, coverageComplete: rolling.coverageComplete,

@@ -1707,7 +1707,6 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     if (subscriptionSent) {
       startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);
       startAutonomousEntryOptionHistoryWarmup(pendingAtStart);
-      startAutonomousEntryResearchWarmup(pendingAtStart);
     }
     const feedLastFreshAtMs=Number(feedState.lastFreshOptionTickAtMs)||0;
     if(feedLastFreshAtMs>0) pendingAtStart.lastFreshOptionTickAtMs=Math.max(Number(pendingAtStart.lastFreshOptionTickAtMs)||0,feedLastFreshAtMs);

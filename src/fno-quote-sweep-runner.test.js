@@ -174,6 +174,21 @@ test('REST governor not-ready state dispatches no quote request',async()=>{
   assert.equal(status.busy,false);
 });
 
+test('a sweep that becomes stale while its final quote request is in flight is finalized PARTIAL',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    if(calls.length===5)nowRef.value+=11*60_000;
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<4;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const final=await runner.runOneBatch();
+  assert.equal(calls.length,5);
+  assert.equal(final.status,'STALE_SWEEP_PARTIAL');
+  assert.equal(final.layer2Ready,false);
+  assert.equal(store._state().latestComplete,null);
+});
+
 test('latest COMPLETE quote sweep expires by session age and cannot qualify stale Layer 2 candidates',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow};
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});

@@ -365,9 +365,19 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return urgentInteractive[0].index;
   }
-  // Quote sweep and Layer 2 stock history share the single background lane.
-  // Let the existing five-minute class-fairness selector alternate them; forcing
-  // every quote batch first can let queued 5m history expire before it is dispatched.
+  // Finish the current Layer 1 quote manifest before Layer 2 history fanout.
+  // The strategy scanner derives its mover set only from a COMPLETE current-session
+  // manifest, so no Layer 2 stock-history jobs should be enqueued during this sweep.
+  // Entry/option-chain and aged critical work remain ahead; all REST budgets apply.
+  const activeQuoteSweeps = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
+    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep')
+  );
+  if (activeQuoteSweeps.length) {
+    activeQuoteSweeps.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return activeQuoteSweeps[0].index;
+  }
+
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {
     interactive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||

@@ -667,3 +667,27 @@ test('Entry, option-chain and interactive chart work remain ahead of the Layer 1
   const withoutOption = withoutEntry.filter(job=>job.id!=='option');
   assert.equal(withoutOption[findFairRestQueueIndex(withoutOption,[],now,()=>true)].id,'chart');
 });
+
+
+test('Layer 1 quote sweep shares the background lane fairly with Layer 2 stock history', () => {
+  const base = Date.UTC(2026, 11, 19, 4, 0, 0);
+  const quote = {id:'quote-batch',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep',sequence:1,enqueuedAt:base};
+  const history = {id:'layer2-history',priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:2,enqueuedAt:base};
+  const jobs = [quote,history];
+  const firstIndex = findFairRestQueueIndex(jobs, [], base, () => true);
+  assert.equal(jobs[firstIndex].id, 'quote-batch');
+
+  const afterQuote = [{at:new Date(base).toISOString(),path:'/quotes',source:'fno-quote-sweep',priority:REST_PRIORITY.SCANNER}];
+  const secondIndex = findFairRestQueueIndex(jobs, afterQuote, base+60_000, () => true);
+  assert.equal(jobs[secondIndex].id, 'layer2-history',
+    'a quote batch must not monopolize the background slot while Layer 2 history is waiting');
+
+  const afterBoth = [...afterQuote,{at:new Date(base+60_000).toISOString(),path:'/history',source:'fno-scanner-5m',priority:REST_PRIORITY.SCANNER}];
+  const thirdIndex = findFairRestQueueIndex(jobs, afterBoth, base+120_000, () => true);
+  assert.equal(jobs[thirdIndex].id, 'quote-batch',
+    'after both lanes receive service, the older-served quote lane may proceed again');
+
+  const entry = {id:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-option-history',sequence:3,enqueuedAt:base};
+  assert.equal([...jobs,entry][findFairRestQueueIndex([...jobs,entry], afterBoth, base+120_000, () => true)].id,'entry',
+    'Entry must continue to preempt both background lanes');
+});

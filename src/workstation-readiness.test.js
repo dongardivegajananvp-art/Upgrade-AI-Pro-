@@ -16,7 +16,7 @@ const readyInput=()=>({
   },
   masterCurrent:true,
   quoteSweep:{status:'COMPLETE',layer2Ready:true,latestComplete:{universeCount:218,checkedCount:218,bullishCount:12,bearishCount:8,ageMs:60_000}},
-  scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
+  scanner:{status:'RUNNING',rotationIntervalMs:1_200_000,activeSymbolCount:20,lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
@@ -30,6 +30,8 @@ test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5
   assert.equal(result.readyForScanning,true);
   assert.equal(result.tradeEvidenceStatus,'FRESH_UNDERLYING_AND_OPTION_TICKS');
   assert.equal(result.checks.layer1QuoteSweep.status,'READY');
+  assert.equal(result.checks.websocketRotation.status,'OBSERVING');
+  assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');
   assert.equal(result.checks.entry.status,'RUNNING');
   assert.equal(result.brokerOrders,'DISABLED');

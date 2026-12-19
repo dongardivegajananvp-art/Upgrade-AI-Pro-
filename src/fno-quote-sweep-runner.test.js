@@ -87,6 +87,7 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(status.layer2Ready,true);
   assert.equal(status.latestComplete.universeCount,218);
   assert.equal(status.latestComplete.checkedCount,218);
+  assert.equal(status.latestComplete.simultaneous,false);
   assert.equal(status.latestComplete.bullishCount,1);
   assert.equal(status.latestComplete.bearishCount,217);
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');

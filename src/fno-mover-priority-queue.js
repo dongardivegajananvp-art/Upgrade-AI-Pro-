@@ -83,7 +83,9 @@ export function orderLayer1MoverPrioritySymbols({
   const current=unique(currentAllocatedSymbols);
   if(current.length&&!currentAllocationResolved) {
     const currentSet=new Set(current);
-    return [...current.filter(symbol=>movers.includes(symbol)),...movers.filter(symbol=>!currentSet.has(symbol))];
+    const stable=[...current.filter(symbol=>movers.includes(symbol)),...movers.filter(symbol=>!currentSet.has(symbol))];
+    if(retrySymbol&&stable.includes(retrySymbol))return [retrySymbol,...stable.filter(symbol=>symbol!==retrySymbol)];
+    return stable;
   }
   const readScanAt=symbol=>{
     const row=scanLedger instanceof Map?scanLedger.get(symbol):null;

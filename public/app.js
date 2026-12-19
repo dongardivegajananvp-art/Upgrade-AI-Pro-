@@ -125,6 +125,28 @@ function showEntryAlertNotification(row) {
     try { new Notification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options); } catch {}
   }
 }
+const inAppEntryAlertIds=new Set();
+function showInAppEntryBanner(row) {
+  const banner=document.querySelector('#entry-alert-banner');
+  if(!banner||!row?.id||inAppEntryAlertIds.has(String(row.id)))return;
+  inAppEntryAlertIds.add(String(row.id));
+  const underlying=String(row.underlying||'NSE STOCK').replace(/^NSE:/,'').replace(/-EQ$/,'');
+  const heading=document.createElement('strong');
+  heading.textContent='ENTRY CONFIRMED · '+underlying+' · MANUAL BUY REQUIRED';
+  const detail=document.createElement('span');
+  detail.textContent=String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
+  const actions=document.createElement('div');
+  actions.className='entry-alert-actions';
+  const view=document.createElement('button');
+  view.type='button';view.textContent='VIEW EXACT OPTION';
+  view.addEventListener('click',()=>void viewActiveOptionChart(row));
+  const dismiss=document.createElement('button');
+  dismiss.type='button';dismiss.textContent='DISMISS';
+  dismiss.addEventListener('click',()=>{banner.hidden=true;});
+  actions.append(view,dismiss);
+  banner.replaceChildren(heading,detail,actions);
+  banner.hidden=false;
+}
 function notifyConfirmedEntry(row) {
   if(!entryAlertsEnabled)return;
   playEntryAlertSound();
@@ -402,7 +424,10 @@ function mergeActiveSetups(rows=[]) {
   saveActiveSetups();renderActiveSetups();
 }
 function applyServerActiveSetups(rows=[], durabilityStatus='') {
-  for(const row of entryAlertTracker.observe(rows,{consume:entryAlertsEnabled}))notifyConfirmedEntry(row);
+  for(const row of entryAlertTracker.observe(rows,{consume:entryAlertsEnabled})) {
+    showInAppEntryBanner(row);
+    if(entryAlertsEnabled)notifyConfirmedEntry(row);
+  }
   if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
@@ -434,6 +459,7 @@ function registerTriggeredSetup(setup,underlying,contract) {
   if(!(entry>0&&stopLoss>0&&stopLoss<entry&&target>entry&&risk>0&&reward/risk>=2))return {ok:false,reason:'Fixed Entry/SL/Target failed minimum 1:2 risk validation'};
   const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,lotSize:Number(setup.contractDetails?.lotSize)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};
   activeSetups.push(row);
+  showInAppEntryBanner(row);
   if(entryAlertsEnabled&&entryAlertTracker.mark(row))notifyConfirmedEntry(row);
   // After an entry is retained, let the independent scanner hand off the next
   // eligible underlying instead of remaining pinned to the just-triggered one.

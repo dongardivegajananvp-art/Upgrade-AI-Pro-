@@ -63,6 +63,10 @@ export function buildWorkstationReadiness({
         :market.socketStatus!=='CONNECTED'?'FYERS WebSocket is not connected'
         :freshTicks+' fresh ticks in the active F&O slice'
     },
+    websocketRotation:{
+      status:freshTicks>0?'OBSERVING':'WAITING_FOR_TICKS',
+      detail:freshTicks+' fresh WebSocket ticks in the active '+String(Number(scanner.activeSymbolCount)||20)+'-symbol slice · dwell '+(Number(scanner.rotationIntervalMs)>0?(Number(scanner.rotationIntervalMs)/60_000).toFixed(1)+' min':'NOT REPORTED')+' · rolling, not simultaneous'
+    },
     fnoMaster:{
       status:masterCurrent&&universeCount===218?'READY':'NOT_READY',
       detail:universeCount+'/218 official NSE F&O underlyings mapped'

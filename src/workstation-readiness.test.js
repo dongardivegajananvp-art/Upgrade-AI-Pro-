@@ -192,6 +192,7 @@ test('readiness reports Layer 1 mover allocation, pending, queued and first-fres
   const result=buildWorkstationReadiness(input);
   assert.equal(result.checks.layer1MoverQueue.status,'OBSERVING_FRESH_MOVERS');
   assert.equal(result.checks.layer1MoverQueue.poolCount,100);
+  assert.equal(result.checks.layer1MoverQueue.allocatedCount,65);
   assert.equal(result.checks.layer1MoverQueue.subscribedCount,60);
   assert.equal(result.checks.layer1MoverQueue.pendingCount,5);
   assert.equal(result.checks.layer1MoverQueue.queuedCount,35);

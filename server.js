@@ -851,7 +851,10 @@ function serializeActiveSetupForDurableLedger(setup) {
   return {
     id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
     strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,lotSize:setup.lotSize,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
+    entryAt:setup.entryAt,
     setupCandleTime:setup.setupCandleTime,status:setup.status,
     exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,
     closedAt:setup.status==='ACTIVE'?null:setup.closedAt
@@ -1099,9 +1102,17 @@ function normalizeActiveSetup(input) {
   const sessionDate=getNseSessionDate();
   if(getNseSessionDate(Date.parse(entryAt))!==sessionDate)return null;
   const id = String(input.id || (contractSymbol + '|' + entryAt));
+  const targetRValue=input.targetR===null||input.targetR===undefined?null:Number(input.targetR);
+  const targetR=Number.isFinite(targetRValue)&&targetRValue>0&&targetRValue<=10?targetRValue:null;
+  const entryResearchMode=['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'].includes(String(input.entryResearchMode||''))
+    ?String(input.entryResearchMode):'NOT_REPORTED';
+  const layer2ResearchStatus=String(input.layer2ResearchStatus||'NOT_REPORTED').slice(0,40);
+  const targetRationale=String(input.targetRationale||'').slice(0,240)||null;
+  const entryResearchFallbackReason=String(input.entryResearchFallbackReason||'').slice(0,240)||null;
   return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
-    entry,stopLoss,target,rr:riskPlan.rr,lotSize:Number(contract.lotSize),entryAt,
+    entry,stopLoss,target,rr:riskPlan.rr,targetR,targetRationale,entryResearchMode,entryResearchFallbackReason,layer2ResearchStatus,
+    lotSize:Number(contract.lotSize),entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};
@@ -1130,7 +1141,9 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
   const retained=normalizeActiveSetup({
     id:verified.symbol+'|'+String(setup.optionCandleTime||setup.confirmedAt||Math.floor(now/1000)),
     underlying,contract:verified.symbol,strategy:setup.strategy,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
     entryAt:new Date(now).toISOString(),setupCandleTime:setup.underlyingCandleTime
   });
   if (!retained) return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Confirmed chart setup failed official contract or minimum 1:2 risk-plan validation'};
@@ -1628,7 +1641,9 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
-    entry:result.entry,stopLoss:result.stopLoss,target:result.target,
+    entry:result.entry,stopLoss:result.stopLoss,target:result.target,targetR:result.targetR,
+    targetRationale:result.targetRationale,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,layer2ResearchStatus:result.layer2ResearchStatus,
     entryAt:new Date(evaluationAt).toISOString(),setupCandleTime:pending.candidate.lastCompletedCandleTime
   });
   if (!retained) return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Fixed Entry/SL/Target failed official contract or minimum 1:2 RR validation' };

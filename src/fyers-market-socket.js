@@ -41,6 +41,10 @@ let pinnedTopGainerSymbols = [];
 // intersection is the pin source. Null preserves the legacy rolling fallback.
 let externalTopGainerSymbols = null;
 let layer1MoverPrioritySymbols = [];
+let layer1MoverBullishCount = 0;
+let layer1MoverBearishCount = 0;
+let layer1MoverSweepId = null;
+let layer1MoverSessionDate = null;
 let layer1MoverQueueDiagnostics = null;
 let rotationIndex = 0;
 let rotationTimer = null;
@@ -142,7 +146,12 @@ function buildSocketSubscriptionProjection({
     reservedCount:allocation.reservedCount,
     symbolCap:allocation.symbolCap,
     overflowCritical:allocation.overflowCritical,
-    overflowBase:allocation.overflowBase
+    overflowBase:allocation.overflowBase,
+    firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>isFresh(ticks.get(symbol),Date.now())).length,
+    bullishMoverCount:layer1MoverBullishCount,
+    bearishMoverCount:layer1MoverBearishCount,
+    sweepId:layer1MoverSweepId,
+    sessionDate:layer1MoverSessionDate
   };
   return allocation.desiredSymbols;
 }
@@ -1289,6 +1298,10 @@ export function setLayer1MoverPrioritySymbols(symbols = [], metadata = {}) {
   const previous=layer1MoverPrioritySymbols;
   const changed=previous.length!==next.length||previous.some((symbol,index)=>symbol!==next[index]);
   layer1MoverPrioritySymbols=next;
+  layer1MoverBullishCount=Math.max(0,Math.floor(Number(metadata.bullishMoverCount)||0));
+  layer1MoverBearishCount=Math.max(0,Math.floor(Number(metadata.bearishMoverCount)||0));
+  layer1MoverSweepId=metadata.sweepId||null;
+  layer1MoverSessionDate=metadata.sessionDate||null;
   const desired=desiredSocketSubscriptions();
   if(desired.length>100) {
     layer1MoverPrioritySymbols=previous;
@@ -1414,7 +1427,7 @@ export function getFnoUniverseSnapshot() {
     websocketCandles: new Map(buildFnoCandleObservationSymbols([...activeFnoSymbols,...(layer1MoverQueueDiagnostics?.subscribedSymbols||[])],pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
     layer1MoverPrioritySymbols:[...layer1MoverPrioritySymbols],
-    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics,firstFreshTickCount:layer1MoverQueueDiagnostics.subscribedSymbols.filter(symbol=>isFresh(ticks.get(symbol),Date.now())).length}:null,
+    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
     rotationIndex,
     lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,

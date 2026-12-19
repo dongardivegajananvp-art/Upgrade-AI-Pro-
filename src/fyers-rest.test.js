@@ -672,7 +672,14 @@ test('Entry, option-chain and interactive chart work remain ahead of the Layer 1
 
 
 
-test('integrated Layer 1 quote sweep shares the real REST scheduler with serial mover scans and urgent UI work', () => {
+test('integrated Layer 1 sweep completes before serial Layer 2 mover history under shared REST limits', async () => {
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const gateAt=server.indexOf("if(layer1Sweep?.activeSweep)");
+  const snapshotAt=server.indexOf("const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;");
+  const layer2At=server.indexOf("setLayer1MoverPrioritySymbols(layer1MoverSymbols");
+  assert.ok(snapshotAt>=0&&gateAt>snapshotAt&&layer2At>gateAt,
+    'Layer 2 must be held while the current Layer 1 quote sweep is active');
+
   const start=Date.UTC(2026,11,19,4,0,0);
   const movers=Array.from({length:100},(_,index)=>'NSE:MOVER'+String(index+1).padStart(3,'0')+'-EQ');
   const queue=Array.from({length:5},(_,index)=>({
@@ -680,15 +687,22 @@ test('integrated Layer 1 quote sweep shares the real REST scheduler with serial 
     source:'fno-quote-sweep-batch',sequence:index+1,enqueuedAt:start,
     maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep-batch')
   }));
+  queue.push(
+    {id:'chart',kind:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:6,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.CHART,'chart-history')},
+    {id:'option',kind:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:7,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.OPTION_CHAIN,'option-chain')},
+    {id:'entry',kind:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-history',sequence:8,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'entry-history')}
+  );
   const recent=[];
   const dispatched=[];
   const evaluated=[];
   let now=start;
-  let nextMoverAt=start;
   let moverCursor=0;
-  let sequence=6;
-  const add=(job)=>queue.push({...job,sequence:sequence++,enqueuedAt:now,
-    maxQueueAgeMs:getRestQueueMaxAgeMs(job.priority,job.source)});
+  let sequence=9;
+  const addHistory=()=>queue.push({
+    id:'history-'+moverCursor,kind:'history',symbol:movers[moverCursor],
+    priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:sequence++,
+    enqueuedAt:now,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m')
+  });
   while((queue.length||moverCursor<movers.length)&&now-start<3*60*60_000) {
     for(let i=queue.length-1;i>=0;i--) {
       if(isRestQueueExpired(queue[i].enqueuedAt,now,queue[i].maxQueueAgeMs)) {
@@ -696,17 +710,8 @@ test('integrated Layer 1 quote sweep shares the real REST scheduler with serial 
         dispatched.push({id:expired.id,status:'EXPIRED',at:now});
       }
     }
-    if(moverCursor<movers.length&&now>=nextMoverAt&&
-       !queue.some(job=>job.kind==='history')) {
-      add({id:'history-'+moverCursor,kind:'history',symbol:movers[moverCursor],
-        priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m'});
-    }
-    if(moverCursor===1&&!queue.some(job=>job.id==='chart'))
-      add({id:'chart',kind:'chart',priority:REST_PRIORITY.CHART,source:'chart-history'});
-    if(moverCursor===2&&!queue.some(job=>job.id==='option'))
-      add({id:'option',kind:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain'});
-    if(moverCursor===3&&!queue.some(job=>job.id==='entry'))
-      add({id:'entry',kind:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-history'});
+    const quotePending=queue.some(job=>job.kind==='quote');
+    if(!quotePending&&moverCursor<movers.length&&!queue.some(job=>job.kind==='history')) addHistory();
     const waitFor=job=>Math.max(
       getRestRequestWindowWaitMs(recent,now,getRestTotalWindowLimit(job.priority),60_000),
       getRestFiveMinuteWindowWaitMs(recent,now,REST_FIVE_MINUTE_REQUEST_LIMIT),
@@ -731,7 +736,6 @@ test('integrated Layer 1 quote sweep shares the real REST scheduler with serial 
     if(job.kind==='history') {
       evaluated.push(job.symbol);
       moverCursor++;
-      nextMoverAt=now+60_000;
     }
     now+=1;
   }
@@ -750,8 +754,8 @@ test('integrated Layer 1 quote sweep shares the real REST scheduler with serial 
     const prior=recent.slice(0,index).filter(item=>at-Date.parse(item.at)<5*60_000);
     return prior.length<REST_FIVE_MINUTE_REQUEST_LIMIT;
   }),'the shared four-per-five-minute governor must remain intact');
-  assert.ok(dispatched.filter(row=>row.status==='EXPIRED').every(row=>!/^history-/.test(row.id)),
-    'serial scanner history must not be allowed to expire while waiting behind the Layer 1 manifest');
+  assert.ok(dispatched.every(row=>row.status!=='EXPIRED'),
+    'Layer 1 and urgent UI work must not expire while the manifest is assembled');
 });
 
 test('five Layer 1 quote batches fit inside the 10-minute manifest age under the unchanged REST limits', () => {

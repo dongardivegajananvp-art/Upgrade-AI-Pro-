@@ -154,6 +154,17 @@ test('orphaned active sweep pointer is compare-cleared so the next poll can star
   assert.equal(store._state().activeSweepId,'nse:test-sweep');
 });
 
+test('polling an orphan active pointer clears it without sending a quote request',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  store._state().setActiveSweepId('missing-sweep-record');
+  let calls=0;
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls++;return {d:providerRows(symbols)};}});
+  const status=await runner.runOneBatch();
+  assert.equal(status.status,'ORPHAN_ACTIVE_POINTER_CLEARED');
+  assert.equal(calls,0);
+  assert.equal(store._state().activeSweepId,null);
+});
+
 test('REST governor not-ready state dispatches no quote request',async()=>{
   let calls=0;
   const runner=createRunner({getQuotes:async()=>{calls++;return {d:[]};},getDispatchReadiness:()=>({ready:false,status:'REST_COOLDOWN_ACTIVE'})});

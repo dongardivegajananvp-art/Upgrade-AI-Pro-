@@ -25,6 +25,8 @@ import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { buildWorkstationReadiness } from './src/workstation-readiness.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 import { createRetryingSharedSafetyRestore } from './src/shared-safety-state-restore.js';
+import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js';
+import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
@@ -120,6 +122,28 @@ function getSharedSafetyStateRestoreStatus() {
   };
 }
 
+const fnoQuoteSweepStorageConfigured=Boolean(
+  String(process.env.UPSTASH_REDIS_REST_URL||'').trim() &&
+  String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim()
+);
+const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunner({
+  store:sessionDate=>createFnoQuoteSweepStoreFromEnv(process.env,{sessionDate}).store,
+  getQuotes:(symbols,source)=>getFyersQuotes(symbols,source,REST_PRIORITY.SCANNER),
+  getUniverse:()=>getFnoUniverseSnapshot().universe||[],
+  getSessionDate:timestamp=>getNseSessionDate(timestamp),
+  getDispatchReadiness:()=>{
+    const now=Date.now();
+    if(!isNseSignalWindow(now))return {ready:false,status:'OUTSIDE_NSE_SIGNAL_WINDOW'};
+    if(!isFnoMasterCurrent())return {ready:false,status:'WAITING_FOR_OFFICIAL_FNO_MASTER'};
+    if(!sharedFyersSafetyStateReady)return {ready:false,status:'WAITING_FOR_SHARED_SAFETY_STATE'};
+    const rest=getRestDiagnostics();
+    if(rest.cooldownActive)return {ready:false,status:'REST_COOLDOWN_ACTIVE'};
+    if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
+    return {ready:true,status:'READY'};
+  },
+  maxAgeMs:10*60_000
+}):null;
+
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const EXPECTED_REDIRECT_URI = 'https://upgrade-ai-pro.onrender.com/api/fyers/auth/callback';
@@ -171,6 +195,7 @@ let fnoUniverseRetryDate = null;
 let fnoUniverseLoadRetryAt = 0;
 let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
+let fnoQuoteSweepTimer = null;
 let activeSetupMonitorTimer = null;
 let fyersAccessSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
@@ -304,7 +329,28 @@ const fnoStrategyScanStats = {
 };
 let runtimeMonitor = null;
 
+function startFnoQuoteSweep() {
+  if(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)return;
+  void fnoQuoteSweepRunner.restore().then(status=>{
+    console.info('[FNO_QUOTE_SWEEP] durable state restored:',JSON.stringify(status));
+  }).catch(error=>{
+    console.warn('[FNO_QUOTE_SWEEP] durable restore pending retry:',String(error?.message||error).slice(0,160));
+  });
+  fnoQuoteSweepTimer=setInterval(()=>{
+    if(!isNseSignalWindow(Date.now())||!isFnoMasterCurrent()||!sharedFyersSafetyStateReady)return;
+    void fnoQuoteSweepRunner.runOneBatch().then(status=>{
+      if(['COMPLETE','PARTIAL_UNKNOWN','WAITING_OR_RETRYING','RESUMED_AFTER_RESTART'].includes(status.status)) {
+        console.info('[FNO_QUOTE_SWEEP] progress:',JSON.stringify(status));
+      }
+    }).catch(error=>{
+      console.warn('[FNO_QUOTE_SWEEP] poll failed safely:',String(error?.message||error).slice(0,160));
+    });
+  },SCANNER_POLL_INTERVAL_MS);
+  fnoQuoteSweepTimer.unref?.();
+}
+
 function startFnoStrategyScanner() {
+  startFnoQuoteSweep();
   if (fnoStrategyScanTimer) return;
   // Establish a startup heartbeat immediately; the first interval poll refreshes it.
   // This lets the supervisor distinguish a new timer from a timer that never fires.

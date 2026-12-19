@@ -119,6 +119,7 @@ export function buildLayer1MoverQueueDiagnostics({
     subscribedCount:subscribed.length,
     pendingCount:pending.length,
     firstFreshTickCount:subscribed.filter(symbol=>firstFresh.has(symbol)).length,
+    awaitingFirstFreshTickCount:subscribed.filter(symbol=>!firstFresh.has(symbol)).length,
     allocatedSymbols:allocated,
     subscribedSymbols:subscribed,
     pendingSymbols:pending

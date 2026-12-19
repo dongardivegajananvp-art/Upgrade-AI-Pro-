@@ -3149,6 +3149,8 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
       scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      quoteSweepTimerActive:Boolean(fnoQuoteSweepTimer),
+      quoteSweepStatus:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED'},
       scannerLastPollAt:fnoStrategyScanStats.lastPollAt,
       scannerHeartbeatStaleAfterMs:30_000,
       workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
@@ -3170,6 +3172,8 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('RESTART_FNO_SCANNER') && isFnoMasterCurrent()) {
       if (fnoStrategyScanTimer) clearInterval(fnoStrategyScanTimer);
       fnoStrategyScanTimer=null;
+      if (fnoQuoteSweepTimer) clearInterval(fnoQuoteSweepTimer);
+      fnoQuoteSweepTimer=null;
       fnoStrategyScanStats.status='RECOVERING_STALE_HEARTBEAT';
       startFnoStrategyScanner();
       console.warn('[RUNTIME_SUPERVISOR] stale F&O scanner heartbeat recovered:',JSON.stringify({

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { evaluateRollingFnoUniverse, FNO_MOVER_THRESHOLD_PERCENT } from '../src/rolling-fno-strategy-engine.js';
 
 test('detailed scan pool includes every fresh +/-3% mover without a maximum cap', () => {
@@ -41,4 +42,19 @@ test('stocks inside +/-3% are excluded and stale/missing change data fail closed
   assert.equal(result.evaluations.find(row=>row.symbol==='PLUS3').moverSide,'BULLISH_POOL');
   assert.equal(result.evaluations.find(row=>row.symbol==='MINUS3').moverSide,'BEARISH_POOL');
   assert.equal(result.evaluations.find(row=>row.symbol==='STALE').status,'WAITING_FOR_FRESH_WEBSOCKET_TICK');
+});
+
+
+test('socket mover allocation advances its queue cursor with the durable F&O rotation index',async()=>{
+  const source=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
+  assert.match(source,/rotationCursor = rotationIndex/);
+  assert.match(source,/rotationCursor:Math\.max\(0,Math\.floor\(Number\(rotationCursor\)\|\|0\)\)/);
+  assert.match(source,/buildSocketSubscriptionProjection\(\{activeSymbols:next,rotationCursor:nextIndex\}\)/);
+  const movers=Array.from({length:90},(_,index)=>'NSE:MOVER'+index+'-EQ');
+  const { allocateFnoMoverPrioritySubscriptions }=await import('../src/fno-mover-priority-queue.js');
+  const first=allocateFnoMoverPrioritySubscriptions({moverSymbols:movers,symbolCap:100,rotationCursor:0});
+  const next=allocateFnoMoverPrioritySubscriptions({moverSymbols:movers,symbolCap:100,rotationCursor:20});
+  assert.equal(first.selectedMoverSymbols.length,90);
+  assert.equal(next.selectedMoverSymbols.length,90);
+  assert.notDeepEqual(first.selectedMoverSymbols,next.selectedMoverSymbols);
 });

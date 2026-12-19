@@ -45,7 +45,7 @@ test('real Chromium service worker displays an Entry push notification and handl
   try {
     const address = server.address();
     const origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    browser = await chromium.launch({ headless: false, args: ['--no-sandbox'] });
     const context = await browser.newContext();
     // Browser.grantPermissions must target the non-default incognito context
     // created by Playwright; omitting browserContextId silently targets default.

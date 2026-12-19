@@ -34,6 +34,9 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
   assert.match(app, /coverageStatus/);
   assert.match(app, /TAB ALERTS ON/);
   assert.match(app, /BACKGROUND PUSH ON/);
+  assert.match(html, /id="entry-alert-banner"/);
+  assert.match(app, /showInAppEntryBanner/);
+  assert.match(app, /VIEW EXACT OPTION/);
   assert.match(app, /pushManager\.subscribe/);
   assert.match(app, /entryAlertTracker\.observe\(rows,\{consume:entryAlertsEnabled\}\)/);
   assert.match(css, /#multi-timeframe-research-details>summary::after/);

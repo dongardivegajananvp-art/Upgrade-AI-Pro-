@@ -331,6 +331,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
+    ['LAYER 1 MOVER QUEUE',readiness.checks?.layer1MoverQueue],
     ['LAYER 1 QUOTE SWEEP',{
       status:readiness.checks?.layer1QuoteSweep?.status||quoteSweep?.status||'NOT_CONFIGURED',
       detail:readiness.checks?.layer1QuoteSweep?.detail||(quoteSweep?.activeSweep

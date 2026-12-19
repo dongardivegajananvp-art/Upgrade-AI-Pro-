@@ -2953,12 +2953,20 @@ const server = http.createServer(async (req,res) => {
             ...safeLatestComplete
           })=>safeLatestComplete)(publicLatestComplete)}
         : publicQuoteSweepSnapshot;
+      const publicMarketForReadiness={...publicMarket,fno:{...publicMarket.fno,layer1MoverQueue:null}};
+      const publicReadiness=buildWorkstationReadiness({
+        now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarketForReadiness,
+        masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
+        quoteSweep:publicQuoteSweep,
+        rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
+      });
+      if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
         sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
-        fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+        fnoQuoteSweep:publicQuoteSweep,
         marketData:{
           socketStatus:publicMarket.socketStatus,
           fno:{...publicMarket.fno,layer1MoverQueue:null},
@@ -2968,12 +2976,7 @@ const server = http.createServer(async (req,res) => {
           optionSubscription:{status:'SESSION_REQUIRED'}
         },
         marketSession:'NSE 09:15-15:30 Asia/Kolkata',
-        workstationReadiness:buildWorkstationReadiness({
-          now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarket,
-          masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
-          quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
-          rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
-        }),
+        workstationReadiness:publicReadiness,
         marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
       });
     }

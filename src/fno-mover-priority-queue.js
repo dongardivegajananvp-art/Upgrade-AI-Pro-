@@ -98,3 +98,29 @@ export function orderLayer1MoverPrioritySymbols({
     return readScanAt(a)-readScanAt(b);
   });
 }
+
+export function buildLayer1MoverQueueDiagnostics({
+  allocation = {},
+  sdkRequestedSymbols = [],
+  pendingSubscriptionSymbols = [],
+  pendingUnsubscriptionSymbols = [],
+  firstFreshTickSymbols = []
+} = {}) {
+  const allocated=unique(allocation.selectedMoverSymbols);
+  const sdkSent=new Set(sdkRequestedSymbols);
+  const pendingSubscribe=new Set(pendingSubscriptionSymbols);
+  const pendingUnsubscribe=new Set(pendingUnsubscriptionSymbols);
+  const firstFresh=new Set(firstFreshTickSymbols);
+  const subscribed=allocated.filter(symbol=>sdkSent.has(symbol)&&!pendingUnsubscribe.has(symbol));
+  const pending=allocated.filter(symbol=>pendingSubscribe.has(symbol));
+  return {
+    ...allocation,
+    allocatedCount:allocated.length,
+    subscribedCount:subscribed.length,
+    pendingCount:pending.length,
+    firstFreshTickCount:subscribed.filter(symbol=>firstFresh.has(symbol)).length,
+    allocatedSymbols:allocated,
+    subscribedSymbols:subscribed,
+    pendingSymbols:pending
+  };
+}

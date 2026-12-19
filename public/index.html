@@ -9,7 +9,7 @@
 <body>
 <header>
   <div class="brand">UPGRADE AI PRO <span>LIVE WORKSTATION · NSE ONLY</span></div>
-  <div class="head-actions"><div id="feed" class="status">FYERS FEED · CHECKING STATUS</div><button id="entry-alert-enable" class="entry-alert-enable" type="button" data-state="off" title="Enable sound and browser notifications while this workstation tab is running. Background push is not configured.">ENABLE TAB ALERTS</button><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
+  <div class="head-actions"><div id="feed" class="status">FYERS FEED · CHECKING STATUS</div><button id="entry-alert-enable" class="entry-alert-enable" type="button" data-state="off" title="Enable in-app alerts and background push notifications for confirmed entries.">ENABLE ENTRY ALERTS</button><small id="entry-alert-status" aria-live="polite">ENTRY ALERTS · CHECKING</small><a class="connect" href="/api/fyers/login">CONNECT FYERS</a></div>
 </header>
 <main>
 
@@ -18,6 +18,8 @@
     <div id="readiness-checks" class="readiness-checks"><div class="empty-inline">The server is checking all critical workstation components. No trade is enabled by this panel.</div></div>
     <small id="readiness-action" class="readiness-action">Paper-only mode · real broker orders disabled.</small>
   </section>
+
+  <section class="panel entry-alert-banner" id="entry-alert-banner" aria-live="assertive" hidden></section>
 
   <section class="panel movers">
     <div class="section-heading"><h2>TOP F&amp;O GAINERS</h2><small id="movers-status">FYERS F&amp;O FEED PENDING</small></div>

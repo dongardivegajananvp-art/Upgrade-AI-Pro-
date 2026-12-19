@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEntryAlertTracker } from './entry-alerts.js';
 
-test('first server snapshot is a baseline and does not replay old active entries', () => {
+test('first server snapshot surfaces unseen active setups once on a fresh device', () => {
   const tracker = createEntryAlertTracker();
   const old = { id: 'OLD', status: 'ACTIVE' };
-  assert.deepEqual(tracker.observe([old]), []);
+  assert.deepEqual(tracker.observe([old]).map(row => row.id), ['OLD']);
   assert.deepEqual(tracker.observe([old]), []);
 });
 
@@ -33,4 +33,13 @@ test('inactive or terminal setups never generate Entry alerts', () => {
     { id: 'TARGET', status: 'TARGET_HIT' },
     { id: 'PENDING', status: 'PENDING' }
   ]), []);
+});
+
+test('disabled alerts leave a newly confirmed Entry pending until explicit opt-in',()=>{
+  const tracker=createEntryAlertTracker();
+  tracker.observe([]);
+  const fresh={id:'PENDING-OPT-IN',status:'ACTIVE'};
+  assert.deepEqual(tracker.observe([fresh],{consume:false}).map(row=>row.id),['PENDING-OPT-IN']);
+  assert.deepEqual(tracker.observe([fresh],{consume:true}).map(row=>row.id),['PENDING-OPT-IN']);
+  assert.deepEqual(tracker.observe([fresh]),[]);
 });

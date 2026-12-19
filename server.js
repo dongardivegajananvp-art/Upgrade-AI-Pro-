@@ -46,6 +46,7 @@ import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/option-feed-pin-timeout.js';
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
+import { createUpstashPushSubscriptionStore, createEntryPushNotificationService } from './src/entry-push-notifications.js';
 import { createPaperJournal } from './src/paper-trading-journal.js';
 import { createUpstashPaperJournalStore } from './src/paper-trading-journal-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
@@ -150,6 +151,8 @@ let fyersAccessSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
 let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
+let entryPushService = null;
+let entryPushServiceStatus = 'NOT_CONFIGURED';
 let paperJournal = null;
 let paperJournalStatus = 'PAPER_JOURNAL_NOT_INITIALIZED';
 let paperJournalRestorePromise = null;
@@ -176,6 +179,9 @@ function resetActiveSetupSessionIfNeeded(now=Date.now()) {
   durableAutonomousEntryWorker?.stop();
   durableAutonomousEntryWorker=null;
   durableWorkerStartedAtMs=0;
+  entryPushService?.stop();
+  entryPushService=null;
+  entryPushServiceStatus='NOT_CONFIGURED';
   activeSetupLedgerController=null;
   activeSetupLedgerRestorePromise=null;
   activeSetupLedgerRestoreRetryAt=0;
@@ -857,6 +863,7 @@ function applyDurableActiveSetupSnapshot(setups, meta={}) {
     }
   }
   lastPinnedActiveSetupContractsKey=contracts.join('|');
+  if (meta.reason === 'SETUP_CREATED' && entryPushService?.enabled) void entryPushService.dispatchPending();
 }
 function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   const run=durableLedgerMutationQueue.then(async()=>{
@@ -918,6 +925,27 @@ function initializeDurableActiveSetupLedger() {
   try {
     const sessionDate=getNseSessionDate();
     const store=createUpstashActiveSetupLedgerStore({url,token,sessionDate});
+    const vapidPublicKey=String(process.env.VAPID_PUBLIC_KEY||'').trim();
+    const vapidPrivateKey=String(process.env.VAPID_PRIVATE_KEY||'').trim();
+    const vapidSubject=String(process.env.VAPID_SUBJECT||'').trim();
+    if (vapidPublicKey && vapidPrivateKey && vapidSubject && !entryPushService) {
+      try {
+        const subscriptionStore=createUpstashPushSubscriptionStore({
+          url,token,encryptionSecret:process.env.FYERS_SECRET_KEY
+        });
+        entryPushService=createEntryPushNotificationService({
+          ledgerStore:store,subscriptionStore,
+          publicKey:vapidPublicKey,privateKey:vapidPrivateKey,subject:vapidSubject
+        });
+        entryPushServiceStatus='CONFIGURED';
+      } catch(error) {
+        entryPushService=null;
+        entryPushServiceStatus='CONFIGURATION_ERROR';
+        console.error('[ENTRY_PUSH] initialization failed; in-app tab alerts remain available:',String(error?.message||error).slice(0,160));
+      }
+    } else if (!vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
+      entryPushServiceStatus='VAPID_KEYS_NOT_CONFIGURED';
+    }
     activeSetupLedgerController=createActiveSetupLedgerController({
       store,validateSetup:validateDurableActiveSetup,
       pinContracts:contracts=>setActiveTradeOptionSymbols(contracts),
@@ -927,6 +955,7 @@ function initializeDurableActiveSetupLedger() {
     activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_RESTORE_PENDING';
     activeSetupLedgerRestorePromise=activeSetupLedgerController.restore().then(result=>{
       activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_READY';
+      entryPushService?.start();
       activeSetupLedgerRestoreAttempt=0;
       activeSetupLedgerRestoreRetryAt=0;
       activeSetupLedgerRestoreRetryable=false;
@@ -2199,6 +2228,47 @@ const server = http.createServer(async (req,res) => {
   // caller's own cryptographically valid FYERS session cookie.
   if (requiresFyersSession(url.pathname) && !hasFyersSession) {
     return send(res,401,{status:'AUTHENTICATION_REQUIRED',reason:'A valid Upgrade AI Pro FYERS session is required for this endpoint'});
+  }
+  if (req.method === 'GET' && url.pathname === '/api/entry-notifications/config') {
+    return send(res,200,{
+      enabled:Boolean(entryPushService?.enabled),
+      publicKey:entryPushService?.publicKey||null,
+      status:entryPushServiceStatus,
+      delivery:'BACKGROUND_WEB_PUSH',
+      sms:false
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/entry-notifications/status') {
+    try {
+      const status=entryPushService?await entryPushService.status():{
+        enabled:false,subscriptionCount:0,pendingCount:0,deliveredCount:0,deadLetterCount:0
+      };
+      return send(res,200,{...status,configuration:entryPushServiceStatus,sms:false});
+    } catch(error) {
+      return send(res,503,{status:'ENTRY_NOTIFICATION_STATUS_UNAVAILABLE',reason:String(error?.message||error).slice(0,140)});
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/entry-notifications/subscription') {
+    try {
+      if (!entryPushService?.enabled) return send(res,503,{status:'BACKGROUND_PUSH_NOT_CONFIGURED',configuration:entryPushServiceStatus});
+      const body=await readJson(req,8192);
+      const result=await entryPushService.register(body.subscription||body);
+      return send(res,200,{...result,sms:false});
+    } catch(error) {
+      const message=String(error?.message||error);
+      const invalid=/must be|invalid|malformed|HTTPS|keys are/i.test(message);
+      return send(res,invalid?400:503,{status:'PUSH_SUBSCRIPTION_REJECTED',reason:message.slice(0,160)});
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/entry-notifications/unsubscribe') {
+    try {
+      if (!entryPushService) return send(res,200,{status:'PUSH_NOT_CONFIGURED'});
+      const body=await readJson(req,4096);
+      const result=await entryPushService.unregister(body.endpoint);
+      return send(res,200,result);
+    } catch(error) {
+      return send(res,400,{status:'PUSH_UNSUBSCRIBE_REJECTED',reason:String(error?.message||error).slice(0,140)});
+    }
   }
   if (req.method === 'GET' && url.pathname === '/api/fno/search') {
     if (!(await waitForCurrentFnoMaster({ loadPromise:fnoUniverseLoadPromise, isCurrent:isFnoMasterCurrent }))) return send(res,503,{status:'SYMBOL_MASTER_NOT_LOADED',results:[],reason:'Current-session official FYERS NSE F&O master is not verified'});

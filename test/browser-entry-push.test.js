@@ -48,6 +48,15 @@ test('real Chromium service worker displays an Entry push notification and handl
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const context = await browser.newContext({ permissions: ['notifications'] });
     const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('ServiceWorker.enable');
+    let registrationId = null;
+    cdp.on('ServiceWorker.workerRegistrationUpdated', event => {
+      const registration = event.registrations.find(item =>
+        item.scopeURL === origin + '/' && !item.isDeleted
+      );
+      if (registration) registrationId = registration.registrationId;
+    });
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await page.evaluate(async () => {
       await navigator.serviceWorker.register('/sw.js');
@@ -67,9 +76,15 @@ test('real Chromium service worker displays an Entry push notification and handl
       body: 'MANUAL BUY REQUIRED · RELIANCE · ENTRY ₹100 · SL ₹95 · TARGET ₹110',
       url: '/?from=push'
     };
-    await worker.evaluate(value => {
-      self.dispatchEvent(new PushEvent('push', { data: JSON.stringify(value) }));
-    }, payload);
+    for (let attempt = 0; attempt < 50 && !registrationId; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(registrationId, 'the browser must register the service worker with CDP');
+    await cdp.send('ServiceWorker.deliverPushMessage', {
+      origin,
+      registrationId,
+      data: JSON.stringify(payload)
+    });
 
     let notifications = [];
     for (let attempt = 0; attempt < 50 && !notifications.length; attempt++) {

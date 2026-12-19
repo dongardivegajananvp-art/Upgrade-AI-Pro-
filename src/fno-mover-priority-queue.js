@@ -70,3 +70,29 @@ export function matchesLayer1MoverDirection(symbol, changePercent, {
   if(change<=-threshold)return new Set(bearishSymbols).has(symbol);
   return false;
 }
+
+export function orderLayer1MoverPrioritySymbols({
+  moverSymbols = [],
+  currentAllocatedSymbols = [],
+  currentAllocationResolved = false,
+  retrySymbol = null,
+  scanLedger = new Map(),
+  mismatchAt = new Map()
+} = {}) {
+  const movers=unique(moverSymbols);
+  const current=unique(currentAllocatedSymbols);
+  if(current.length&&!currentAllocationResolved) {
+    const currentSet=new Set(current);
+    return [...current.filter(symbol=>movers.includes(symbol)),...movers.filter(symbol=>!currentSet.has(symbol))];
+  }
+  const readScanAt=symbol=>{
+    const row=scanLedger instanceof Map?scanLedger.get(symbol):null;
+    const stamp=Date.parse(row?.scannedAt||'');
+    return Number.isFinite(stamp)?stamp:(mismatchAt instanceof Map?Number(mismatchAt.get(symbol))||0:0);
+  };
+  return movers.sort((a,b)=>{
+    if(a===retrySymbol)return -1;
+    if(b===retrySymbol)return 1;
+    return readScanAt(a)-readScanAt(b);
+  });
+}

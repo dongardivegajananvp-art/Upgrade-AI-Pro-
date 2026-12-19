@@ -55,8 +55,11 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
 test('workstation readiness panel and official screener Top 5 status are visible without manual daily component checks',()=>{
   assert.match(html,/class="panel workstation-readiness"/);
   assert.match(html,/id="readiness-checks"/);
-  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?\)/);
-  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?\)/);
+  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?(?:,\s*quoteSweep\s*=\s*null)?\)/);
+  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?(?:\s*,\s*s\.fnoQuoteSweep)?\)/);
+  assert.match(app,/\['LAYER 1 QUOTE SWEEP',\{/);
+  assert.match(app,/quoteSweep\?\.latestComplete/);
+  assert.match(app,/No fresh COMPLETE quote sweep/);
   assert.match(app,/FYERS daily 2FA login is required by the broker/);
   assert.match(app,/view\.mode === 'SCREENER'/);
   assert.match(app,/LIVE TICKS/);

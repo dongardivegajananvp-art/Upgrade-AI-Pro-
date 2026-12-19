@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import {
+  buildFnoQuoteBatches,
+  evaluateFnoQuoteBatch,
+  buildFnoQuoteSweepSnapshot
+} from './fno-quote-sweep.js';
+
+const DEFAULT_MAX_AGE_MS = 10 * 60_000;
+
+function normalizeUniverse(universe) {
+  if (!Array.isArray(universe)) return [];
+  return universe.map(item => String(typeof item === 'string' ? item : item?.symbol || '').trim().toUpperCase()).filter(Boolean);
+}
+
+function extractQuoteRows(response) {
+  if (Array.isArray(response?.d)) return response.d;
+  if (Array.isArray(response?.data?.d)) return response.data.d;
+  if (Array.isArray(response?.data)) return response.data;
+  return [];
+}
+
+function isoNow(timestamp) {
+  return new Date(timestamp).toISOString();
+}
+
+export function createFnoQuoteSweepRunner({
+  store,
+  getQuotes,
+  getUniverse,
+  getSessionDate,
+  getDispatchReadiness = () => ({ ready: true }),
+  now = Date.now,
+  idFactory = () => 'nse-' + randomUUID(),
+  maxAgeMs = DEFAULT_MAX_AGE_MS
+} = {}) {
+  if (!store || typeof store.startSweep !== 'function' || typeof store.loadActiveSweep !== 'function' ||
+      typeof store.loadSweep !== 'function' || typeof store.saveBatch !== 'function' ||
+      typeof store.saveManifest !== 'function' || typeof store.loadLatestComplete !== 'function') {
+    throw new TypeError('A durable F&O quote sweep store is required');
+  }
+  if (typeof getQuotes !== 'function' || typeof getUniverse !== 'function' || typeof getSessionDate !== 'function') {
+    throw new TypeError('Quote, universe and session providers are required');
+  }
+
+  let busy = false;
+  let lastError = null;
+  let lastAttemptAt = null;
+  let lastBatchAt = null;
+  let activeSweep = null;
+  let latestComplete = null;
+  let lastStatus = 'NOT_STARTED';
+
+  async function refreshLatestComplete(sessionDate) {
+    const restored = await store.loadLatestComplete();
+    const manifest = restored?.manifest;
+    if (!restored?.restored || manifest?.status !== 'COMPLETE' || manifest.sessionDate !== sessionDate) {
+      latestComplete = null;
+      return null;
+    }
+    latestComplete = manifest;
+    return manifest;
+  }
+
+  function latestCompleteForLayer2(timestamp = now()) {
+    const sessionDate = getSessionDate(timestamp);
+    const manifest = latestComplete;
+    if (!manifest || manifest.status !== 'COMPLETE' || manifest.sessionDate !== sessionDate) return null;
+    const completedAt = Date.parse(manifest.completedAt || '');
+    if (!Number.isFinite(completedAt) || completedAt > timestamp || timestamp - completedAt > maxAgeMs) return null;
+    if (!Array.isArray(manifest.records) || manifest.records.length !== manifest.universeCount ||
+        manifest.records.some(row => row?.status !== 'VALID' || !Number.isFinite(Number(row.receivedAtMs)) ||
+          timestamp - Number(row.receivedAtMs) < 0 || timestamp - Number(row.receivedAtMs) > maxAgeMs)) return null;
+    return manifest;
+  }
+
+  function snapshot(timestamp = now()) {
+    const complete = latestCompleteForLayer2(timestamp);
+    return {
+      status: busy ? 'RUNNING' : lastStatus,
+      busy,
+      lastError,
+      lastAttemptAt,
+      lastBatchAt,
+      activeSweep: activeSweep ? {
+        sweepId: activeSweep.sweep.sweepId,
+        status: activeSweep.sweep.status,
+        expectedBatchCount: activeSweep.sweep.expectedBatchCount,
+        completedBatchCount: activeSweep.batchResults.length,
+        remainingBatchCount: Math.max(0, activeSweep.sweep.expectedBatchCount - activeSweep.batchResults.length)
+      } : null,
+      latestComplete: complete ? {
+        sweepId: complete.sweepId,
+        completedAt: complete.completedAt,
+        universeCount: complete.universeCount,
+        checkedCount: complete.checkedCount,
+        bullishCount: complete.bullishCount,
+        bearishCount: complete.bearishCount,
+        coveragePercent: complete.coveragePercent,
+        ageMs: timestamp - Date.parse(complete.completedAt)
+      } : null,
+      layer2Ready: Boolean(complete)
+    };
+  }
+
+  async function loadOrCreateActiveSweep(universe, sessionDate, timestamp) {
+    const pointer = await store.loadActiveSweep();
+    if (pointer.active) {
+      const restored = await store.loadSweep({ sweepId: pointer.sweepId });
+      if (!restored.restored || restored.sweep.status !== 'RUNNING') {
+        throw new Error('Active F&O quote sweep could not be restored as RUNNING');
+      }
+      const savedSymbols = normalizeUniverse(restored.sweep.symbols);
+      if (JSON.stringify(savedSymbols) !== JSON.stringify(universe)) {
+        const partial = buildFnoQuoteSweepSnapshot({
+          sweepId: restored.sweep.sweepId, sessionDate: restored.sweep.sessionDate,
+          universe: restored.sweep.symbols, batchResults: restored.batchResults,
+          startedAt: restored.sweep.startedAt, completedAt: isoNow(timestamp)
+        });
+        await store.saveManifest({ sweepId: restored.sweep.sweepId, manifest: partial });
+        activeSweep = null;
+        return null;
+      }
+      activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+      return activeSweep;
+    }
+
+    const sweepId = String(idFactory()).trim();
+    const startedAt = isoNow(timestamp);
+    await store.startSweep({ sweepId, universe, startedAt, startedAtMs: timestamp, batchSize: 50 });
+    const restored = await store.loadSweep({ sweepId });
+    if (!restored.restored || restored.sweep.status !== 'RUNNING') {
+      throw new Error('New F&O quote sweep could not be restored after creation');
+    }
+    activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+    return activeSweep;
+  }
+
+  async function runOneBatch() {
+    if (busy) return snapshot();
+    busy = true;
+    lastAttemptAt = isoNow(now());
+    try {
+      const timestamp = now();
+      const sessionDate = getSessionDate(timestamp);
+      const readiness = getDispatchReadiness();
+      if (!readiness?.ready) {
+        lastStatus = readiness?.status || 'WAITING_FOR_REST_GOVERNOR';
+        return snapshot(timestamp);
+      }
+      const universe = normalizeUniverse(getUniverse());
+      if (!universe.length) {
+        lastStatus = 'WAITING_FOR_OFFICIAL_FNO_MASTER';
+        return snapshot(timestamp);
+      }
+      await refreshLatestComplete(sessionDate);
+      const current = await loadOrCreateActiveSweep(universe, sessionDate, timestamp);
+      if (!current) {
+        lastStatus = 'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED';
+        return snapshot(timestamp);
+      }
+
+      const batches = buildFnoQuoteBatches(current.sweep.symbols, { batchSize: 50 });
+      const completed = new Set(current.batchResults.map(batch => batch.batchIndex));
+      const nextBatch = batches.find(batch => !completed.has(batch.batchIndex));
+      if (nextBatch) {
+        const response = await getQuotes(nextBatch.symbols, 'fno-quote-sweep');
+        const batchResult = evaluateFnoQuoteBatch({
+          batchIndex: nextBatch.batchIndex,
+          requestedSymbols: nextBatch.symbols,
+          responseRows: extractQuoteRows(response),
+          now: now(),
+          sessionDate
+        });
+        await store.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
+        current.batchResults = [...current.batchResults.filter(row => row.batchIndex !== batchResult.batchIndex), batchResult]
+          .sort((a, b) => a.batchIndex - b.batchIndex);
+        lastBatchAt = isoNow(now());
+      }
+
+      if (current.batchResults.length === batches.length) {
+        const manifest = buildFnoQuoteSweepSnapshot({
+          sweepId: current.sweep.sweepId, sessionDate,
+          universe: current.sweep.symbols, batchResults: current.batchResults,
+          startedAt: current.sweep.startedAt, completedAt: isoNow(now())
+        });
+        await store.saveManifest({ sweepId: current.sweep.sweepId, manifest });
+        activeSweep = null;
+        if (manifest.status === 'COMPLETE') {
+          latestComplete = manifest;
+          lastStatus = 'COMPLETE';
+        } else {
+          lastStatus = 'PARTIAL_UNKNOWN';
+        }
+      } else {
+        lastStatus = 'RUNNING';
+      }
+      lastError = null;
+      return snapshot(now());
+    } catch (error) {
+      lastError = String(error?.message || error).slice(0, 180);
+      lastStatus = 'WAITING_OR_RETRYING';
+      return snapshot(now());
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function restore() {
+    const sessionDate = getSessionDate(now());
+    await refreshLatestComplete(sessionDate);
+    const pointer = await store.loadActiveSweep();
+    if (pointer.active) {
+      const restored = await store.loadSweep({ sweepId: pointer.sweepId });
+      if (!restored.restored || restored.sweep.status !== 'RUNNING') {
+        throw new Error('Active F&O quote sweep restore failed validation');
+      }
+      activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+      lastStatus = 'RESUMED_AFTER_RESTART';
+    } else {
+      lastStatus = latestComplete ? 'COMPLETE' : 'WAITING_FOR_FIRST_COMPLETE_SWEEP';
+    }
+    return snapshot();
+  }
+
+  return Object.freeze({
+    restore,
+    runOneBatch,
+    snapshot,
+    getLatestComplete: latestCompleteForLayer2
+  });
+}

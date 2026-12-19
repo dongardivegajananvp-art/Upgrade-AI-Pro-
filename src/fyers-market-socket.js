@@ -118,7 +118,6 @@ function buildSocketSubscriptionProjection({
   optionSymbol = selectedOptionSymbol,
   activeSymbols = activeFnoSymbols
 } = {}) {
-  const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
   const criticalSymbols=buildCriticalSubscriptionPriority({
     activeTradeSymbols:activeTradeOptionSymbols,
     setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession()),
@@ -1288,13 +1287,14 @@ export function setLayer1MoverPrioritySymbols(symbols = [], metadata = {}) {
     .map(value=>String(value||'').trim().toUpperCase())
     .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)&&universe.some(item=>item.symbol===symbol)))];
   const previous=layer1MoverPrioritySymbols;
+  const changed=previous.length!==next.length||previous.some((symbol,index)=>symbol!==next[index]);
   layer1MoverPrioritySymbols=next;
   const desired=desiredSocketSubscriptions();
   if(desired.length>100) {
     layer1MoverPrioritySymbols=previous;
     return {status:'CAPACITY_REJECTED',reason:'Mover priority allocation exceeded FYERS Standard 100-symbol cap'};
   }
-  if(canSyncSocketSubscriptions()) syncSocketSubscriptions(desired,'layer1-complete-mover-priority-pool');
+  if(changed&&canSyncSocketSubscriptions()) syncSocketSubscriptions(desired,'layer1-complete-mover-priority-pool');
   return {
     status:'MOVER_PRIORITY_POOL_UPDATED',
     sessionDate:metadata.sessionDate||null,
@@ -1411,10 +1411,10 @@ export function getFnoUniverseSnapshot() {
   return {
     universe: universe.map(item => ({ ...item })),
     ticks: new Map(universe.map(item => [item.symbol, ticks.get(item.symbol)]).filter(([, tick]) => Boolean(tick))),
-    websocketCandles: new Map(buildFnoCandleObservationSymbols(activeFnoSymbols,pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
+    websocketCandles: new Map(buildFnoCandleObservationSymbols([...activeFnoSymbols,...(layer1MoverQueueDiagnostics?.subscribedSymbols||[])],pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
     layer1MoverPrioritySymbols:[...layer1MoverPrioritySymbols],
-    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
+    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics,firstFreshTickCount:layer1MoverQueueDiagnostics.subscribedSymbols.filter(symbol=>isFresh(ticks.get(symbol),Date.now())).length}:null,
     rotationIndex,
     lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,

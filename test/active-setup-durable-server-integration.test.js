@@ -115,3 +115,15 @@ test('active setup durable rows retain the official option lot size for rupee ri
   assert.match(serializer, /lotSize:setup\.lotSize/);
   assert.match(normalizer, /lotSize:Number\(contract\.lotSize\)/);
 });
+
+test('active setup durable rows retain Layer3 target multiple and research provenance',async()=>{
+  const server=await read('../server.js');
+  const serializer=section('function serializeActiveSetupForDurableLedger(setup)','function validateDurableActiveSetup');
+  const normalizer=section('function normalizeActiveSetup(input)','async function retainVerifiedEvaluatedSetup');
+  assert.match(serializer,/targetR:setup\.targetR/);
+  assert.match(serializer,/entryResearchMode:setup\.entryResearchMode/);
+  assert.match(serializer,/entryResearchFallbackReason:setup\.entryResearchFallbackReason/);
+  assert.match(normalizer,/targetRValue=input\.targetR/);
+  assert.match(normalizer,/entryResearchMode=\['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'\]/);
+});
+

@@ -50,7 +50,10 @@ if existing then
   if existing==ARGV[1] then return cjson.encode({ok=true,created=false,idempotent=true}) end
   return cjson.encode({ok=false,reason='SWEEP_ID_ALREADY_EXISTS'})
 end
+local active=redis.call('GET',KEYS[2])
+if active then return cjson.encode({ok=false,reason='ACTIVE_SWEEP_EXISTS',activeSweepId=active}) end
 redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX')
+redis.call('SET',KEYS[2],cjson.decode(ARGV[1]).sweepId,'EX',ARGV[2])
 return cjson.encode({ok=true,created=true})
 `;
 const SAVE_BATCH_SCRIPT = `
@@ -130,6 +133,8 @@ meta.status=manifest.status
 meta.manifestKey=KEYS[2]
 meta.completedAt=manifest.completedAt
 redis.call('SET',KEYS[1],cjson.encode(meta),'EX',ARGV[3])
+local activeSweepId=redis.call('GET',KEYS[4])
+if activeSweepId==meta.sweepId then redis.call('DEL',KEYS[4]) end
 local published=false
 if manifest.status=='COMPLETE' then
   local latestRaw=redis.call('GET',KEYS[3])
@@ -183,6 +188,7 @@ export function createUpstashFnoQuoteSweepStore({
   const batchKey=(id,index)=>sweepKey(id)+':batch:'+index;
   const manifestKey=id=>sweepKey(id)+':manifest';
   const latestKey=sessionKey+':latest';
+  const activeKey=sessionKey+':active';
 
   return Object.freeze({
     sessionDate:session,
@@ -199,7 +205,7 @@ export function createUpstashFnoQuoteSweepStore({
         universeHash:createHash('sha256').update(JSON.stringify(symbols)).digest('hex'),
         symbols,batches,expectedBatchCount:batches.length
       };
-      const result=await script(CREATE_SWEEP_SCRIPT,[sweepKey(id)],[json(metadata,'Sweep metadata'),ttl]);
+      const result=await script(CREATE_SWEEP_SCRIPT,[sweepKey(id),activeKey],[json(metadata,'Sweep metadata'),ttl]);
       return {created:Boolean(result.created),idempotent:Boolean(result.idempotent),sweepId:id,status:'RUNNING',batchCount:batches.length};
     },
     async saveBatch({sweepId,batchResult}={}) {
@@ -216,6 +222,13 @@ export function createUpstashFnoQuoteSweepStore({
         index,JSON.stringify(requested),payload,ttl
       ]);
       return {saved:Boolean(result.saved),idempotent:Boolean(result.idempotent),batchIndex:index};
+    },
+    async loadActiveSweep() {
+      const active=await command(['GET',activeKey]);
+      const sweepId=String(active||'').trim();
+      if(!sweepId)return {active:false,sweepId:null};
+      if(!SWEEP_ID_PATTERN.test(sweepId))throw new Error('Persisted active F&O quote sweep pointer is invalid');
+      return {active:true,sweepId};
     },
     async loadSweep({sweepId}={}) {
       const id=String(sweepId||'').trim();
@@ -257,7 +270,7 @@ export function createUpstashFnoQuoteSweepStore({
       if(manifest.status!=='COMPLETE'&&manifest.status!=='PARTIAL')throw new TypeError('Manifest status must be COMPLETE or PARTIAL');
       const payload=json(manifest,'Quote sweep manifest');
       if(payload.length>MAX_MANIFEST_BYTES)throw new RangeError('Quote sweep manifest exceeds the 512 KiB safety limit');
-      const result=await script(SAVE_MANIFEST_SCRIPT,[sweepKey(id),manifestKey(id),latestKey],[
+      const result=await script(SAVE_MANIFEST_SCRIPT,[sweepKey(id),manifestKey(id),latestKey,activeKey],[
         payload,sweepKey(id),ttl
       ]);
       return {saved:true,status:result.status,sweepId:id,publishedLatest:Boolean(result.publishedLatest)};

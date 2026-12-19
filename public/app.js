@@ -305,7 +305,7 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function renderWorkstationReadiness(readiness, sharedSafetyRestore = null) {
+function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null) {
   const summary=document.querySelector('#readiness-summary');
   const container=document.querySelector('#readiness-checks');
   const action=document.querySelector('#readiness-action');
@@ -335,6 +335,12 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null) {
       detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
     }],
     ['ENTRY ENGINE',readiness.checks?.entry],
+    ['ENTRY RESEARCH',{
+      status:autonomousEntry?.lastDiagnostics?.entryResearchMode||'WAITING',
+      detail:autonomousEntry?.lastDiagnostics
+        ? 'STRATEGY '+String(autonomousEntry.lastDiagnostics.strategy||'—')+' · LAYER 2 '+String(autonomousEntry.lastDiagnostics.layer2ResearchStatus||'NOT_REPORTED')+' · TARGET '+(autonomousEntry.lastDiagnostics.targetR===null?'—':String(autonomousEntry.lastDiagnostics.targetR)+'R')+' · '+String(autonomousEntry.lastDiagnostics.entryResearchFallbackReason||autonomousEntry.lastDiagnostics.targetRationale||'Fresh research status reported')
+        : 'No Layer 3 research evaluation has been reported by the Entry worker yet'
+    }],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
     ['PAPER ONLY',readiness.checks?.paper]
@@ -922,7 +928,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
-    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore);
+    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

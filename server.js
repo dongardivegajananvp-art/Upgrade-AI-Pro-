@@ -29,6 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
+import { getCompleteLayer1MoverSymbols } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -394,9 +395,7 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
-    const layer1MoverSymbols=layer1Sweep?.layer2Ready===true
-      ? [...(layer1Sweep.latestComplete?.moverSymbols||[])]
-      : [];
+    const layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
     // Prioritize symbols with the oldest/no completed scan first. This lets each
     // completed mover release a slot for the next queued mover without exceeding
     // the 100-symbol provider cap or changing FYERS control-operation pacing.

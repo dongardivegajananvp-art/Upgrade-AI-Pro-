@@ -48,10 +48,22 @@ export function createFnoQuoteSweepRunner({
   let lastBatchAt = null;
   let activeSweep = null;
   let latestComplete = null;
+  let activeSessionDate = null;
   let lastStatus = 'NOT_STARTED';
 
-  async function refreshLatestComplete(sessionDate) {
-    const restored = await store.loadLatestComplete();
+  function storeForSession(sessionDate) {
+    const selected = typeof store === 'function' ? store(sessionDate) : store;
+    if (!selected) throw new Error('Durable F&O quote sweep storage is not configured');
+    if (activeSessionDate !== sessionDate) {
+      activeSessionDate = sessionDate;
+      activeSweep = null;
+      latestComplete = null;
+    }
+    return selected;
+  }
+
+  async function refreshLatestComplete(sessionDate, sessionStore = storeForSession(sessionDate)) {
+    const restored = await sessionStore.loadLatestComplete();
     const manifest = restored?.manifest;
     if (!restored?.restored || manifest?.status !== 'COMPLETE' || manifest.sessionDate !== sessionDate) {
       latestComplete = null;
@@ -76,7 +88,7 @@ export function createFnoQuoteSweepRunner({
   function snapshot(timestamp = now()) {
     const complete = latestCompleteForLayer2(timestamp);
     return {
-      status: busy ? 'RUNNING' : lastStatus,
+      status: lastStatus,
       busy,
       lastError,
       lastAttemptAt,
@@ -102,10 +114,10 @@ export function createFnoQuoteSweepRunner({
     };
   }
 
-  async function loadOrCreateActiveSweep(universe, sessionDate, timestamp) {
-    const pointer = await store.loadActiveSweep();
+  async function loadOrCreateActiveSweep(universe, sessionDate, timestamp, sessionStore = storeForSession(sessionDate)) {
+    const pointer = await sessionStore.loadActiveSweep();
     if (pointer.active) {
-      const restored = await store.loadSweep({ sweepId: pointer.sweepId });
+      const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
       if (!restored.restored || restored.sweep.status !== 'RUNNING') {
         throw new Error('Active F&O quote sweep could not be restored as RUNNING');
       }
@@ -116,7 +128,7 @@ export function createFnoQuoteSweepRunner({
           universe: restored.sweep.symbols, batchResults: restored.batchResults,
           startedAt: restored.sweep.startedAt, completedAt: isoNow(timestamp)
         });
-        await store.saveManifest({ sweepId: restored.sweep.sweepId, manifest: partial });
+        await sessionStore.saveManifest({ sweepId: restored.sweep.sweepId, manifest: partial });
         activeSweep = null;
         return null;
       }
@@ -126,8 +138,8 @@ export function createFnoQuoteSweepRunner({
 
     const sweepId = String(idFactory()).trim();
     const startedAt = isoNow(timestamp);
-    await store.startSweep({ sweepId, universe, startedAt, startedAtMs: timestamp, batchSize: 50 });
-    const restored = await store.loadSweep({ sweepId });
+    await sessionStore.startSweep({ sweepId, universe, startedAt, startedAtMs: timestamp, batchSize: 50 });
+    const restored = await sessionStore.loadSweep({ sweepId });
     if (!restored.restored || restored.sweep.status !== 'RUNNING') {
       throw new Error('New F&O quote sweep could not be restored after creation');
     }
@@ -138,79 +150,80 @@ export function createFnoQuoteSweepRunner({
   async function runOneBatch() {
     if (busy) return snapshot();
     busy = true;
+    lastStatus = 'RUNNING';
     lastAttemptAt = isoNow(now());
     try {
       const timestamp = now();
       const sessionDate = getSessionDate(timestamp);
+      const sessionStore = storeForSession(sessionDate);
       const readiness = getDispatchReadiness();
       if (!readiness?.ready) {
         lastStatus = readiness?.status || 'WAITING_FOR_REST_GOVERNOR';
-        return snapshot(timestamp);
-      }
-      const universe = normalizeUniverse(getUniverse());
-      if (!universe.length) {
-        lastStatus = 'WAITING_FOR_OFFICIAL_FNO_MASTER';
-        return snapshot(timestamp);
-      }
-      await refreshLatestComplete(sessionDate);
-      const current = await loadOrCreateActiveSweep(universe, sessionDate, timestamp);
-      if (!current) {
-        lastStatus = 'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED';
-        return snapshot(timestamp);
-      }
-
-      const batches = buildFnoQuoteBatches(current.sweep.symbols, { batchSize: 50 });
-      const completed = new Set(current.batchResults.map(batch => batch.batchIndex));
-      const nextBatch = batches.find(batch => !completed.has(batch.batchIndex));
-      if (nextBatch) {
-        const response = await getQuotes(nextBatch.symbols, 'fno-quote-sweep');
-        const batchResult = evaluateFnoQuoteBatch({
-          batchIndex: nextBatch.batchIndex,
-          requestedSymbols: nextBatch.symbols,
-          responseRows: extractQuoteRows(response),
-          now: now(),
-          sessionDate
-        });
-        await store.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
-        current.batchResults = [...current.batchResults.filter(row => row.batchIndex !== batchResult.batchIndex), batchResult]
-          .sort((a, b) => a.batchIndex - b.batchIndex);
-        lastBatchAt = isoNow(now());
-      }
-
-      if (current.batchResults.length === batches.length) {
-        const manifest = buildFnoQuoteSweepSnapshot({
-          sweepId: current.sweep.sweepId, sessionDate,
-          universe: current.sweep.symbols, batchResults: current.batchResults,
-          startedAt: current.sweep.startedAt, completedAt: isoNow(now())
-        });
-        await store.saveManifest({ sweepId: current.sweep.sweepId, manifest });
-        activeSweep = null;
-        if (manifest.status === 'COMPLETE') {
-          latestComplete = manifest;
-          lastStatus = 'COMPLETE';
-        } else {
-          lastStatus = 'PARTIAL_UNKNOWN';
-        }
       } else {
-        lastStatus = 'RUNNING';
+        const universe = normalizeUniverse(getUniverse());
+        if (!universe.length) {
+          lastStatus = 'WAITING_FOR_OFFICIAL_FNO_MASTER';
+        } else {
+          await refreshLatestComplete(sessionDate, sessionStore);
+          const current = await loadOrCreateActiveSweep(universe, sessionDate, timestamp, sessionStore);
+          if (!current) {
+            lastStatus = 'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED';
+          } else {
+            const batches = buildFnoQuoteBatches(current.sweep.symbols, { batchSize: 50 });
+            const completed = new Set(current.batchResults.map(batch => batch.batchIndex));
+            const nextBatch = batches.find(batch => !completed.has(batch.batchIndex));
+            if (nextBatch) {
+              const response = await getQuotes(nextBatch.symbols, 'fno-quote-sweep');
+              const batchResult = evaluateFnoQuoteBatch({
+                batchIndex: nextBatch.batchIndex,
+                requestedSymbols: nextBatch.symbols,
+                responseRows: extractQuoteRows(response),
+                now: now(),
+                sessionDate
+              });
+              await sessionStore.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
+              current.batchResults = [...current.batchResults.filter(row => row.batchIndex !== batchResult.batchIndex), batchResult]
+                .sort((a, b) => a.batchIndex - b.batchIndex);
+              lastBatchAt = isoNow(now());
+            }
+
+            if (current.batchResults.length === batches.length) {
+              const manifest = buildFnoQuoteSweepSnapshot({
+                sweepId: current.sweep.sweepId, sessionDate,
+                universe: current.sweep.symbols, batchResults: current.batchResults,
+                startedAt: current.sweep.startedAt, completedAt: isoNow(now())
+              });
+              await sessionStore.saveManifest({ sweepId: current.sweep.sweepId, manifest });
+              activeSweep = null;
+              if (manifest.status === 'COMPLETE') {
+                latestComplete = manifest;
+                lastStatus = 'COMPLETE';
+              } else {
+                lastStatus = 'PARTIAL_UNKNOWN';
+              }
+            } else {
+              lastStatus = 'RUNNING';
+            }
+          }
+        }
       }
       lastError = null;
-      return snapshot(now());
     } catch (error) {
       lastError = String(error?.message || error).slice(0, 180);
       lastStatus = 'WAITING_OR_RETRYING';
-      return snapshot(now());
     } finally {
       busy = false;
     }
+    return snapshot(now());
   }
 
   async function restore() {
     const sessionDate = getSessionDate(now());
-    await refreshLatestComplete(sessionDate);
-    const pointer = await store.loadActiveSweep();
+    const sessionStore = storeForSession(sessionDate);
+    await refreshLatestComplete(sessionDate, sessionStore);
+    const pointer = await sessionStore.loadActiveSweep();
     if (pointer.active) {
-      const restored = await store.loadSweep({ sweepId: pointer.sweepId });
+      const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
       if (!restored.restored || restored.sweep.status !== 'RUNNING') {
         throw new Error('Active F&O quote sweep restore failed validation');
       }

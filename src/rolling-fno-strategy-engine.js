@@ -188,7 +188,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     missingChangePercentCount,
     staleMoverCount,
     evaluatedCount: detailedScanCount,
-    blockedCount: evaluations.filter(row => row.status === 'DATA_UNAVAILABLE_NO_TRADE').length,
+    blockedCount: evaluations.filter(row => ['DATA_UNAVAILABLE_NO_TRADE','WAITING_FOR_FRESH_WEBSOCKET_TICK','LAYER1_WEBSOCKET_MOVER_MISMATCH'].includes(row.status)).length,
     candidateCount: candidates.length,
     coverageMode: 'LIVE_MOVER_POOL_NO_MAX_LIMIT',
     // UI continues to render only Top 3; the autonomous server worker receives

@@ -8,7 +8,7 @@ export const FNO_MOVER_THRESHOLD_PERCENT = 3;
 // Evaluate every official NSE F&O underlying independently from its own verified
 // FYERS tick and cached completed candles. Missing data is explicitly BLOCKED.
 export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), fiveMinute = new Map(), daily = new Map(), fifteenMinute = new Map(), now = Date.now(), topGainers = [], excludeSymbols = [], quoteSweep = null, requireQuoteSweep = false, quoteSweepMaxAgeMs = 10 * 60_000 } = {}) {
-  const gainers = new Set(topGainers.map(item => item?.symbol).filter(Boolean));
+  const gainers = new Set(topGainers.filter(item => !requireQuoteSweep || item?.fresh === true).map(item => item?.symbol).filter(Boolean));
   const excluded = new Set(excludeSymbols.map(value => String(value||'').trim()).filter(Boolean));
   const quoteRows = new Map();
   let layer1SweepReady = !requireQuoteSweep;

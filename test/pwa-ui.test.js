@@ -16,8 +16,12 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket,
 ]);
 const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
 
-test('multi-timeframe research stays hidden while the ten-strategy scanner exposes a compact collapsed status', () => {
-  assert.match(html, /hidden data-background-runner="ai-multi-timeframe-research"/);
+test('multi-timeframe rule-based research is visible and collapsible while the ten-strategy scanner stays compact', () => {
+  assert.match(html, /data-background-runner="multi-timeframe-research"/);
+  assert.doesNotMatch(html, /hidden data-background-runner="multi-timeframe-research"/);
+  assert.match(html, /<details id="multi-timeframe-research-details">/);
+  assert.match(html, /MULTI-TIMEFRAME RESEARCH · RULE-BASED/);
+  assert.match(html, /EXTERNAL GENERATIVE AI · NOT CONFIGURED/);
   assert.match(html, /data-background-runner="full-nse-fno-ten-strategy-scan"/);
   assert.doesNotMatch(html, /hidden data-background-runner="full-nse-fno-ten-strategy-scan"/);
   assert.match(html, /<details id="universe-scan-details">/);
@@ -25,6 +29,10 @@ test('multi-timeframe research stays hidden while the ten-strategy scanner expos
   assert.match(app, /refreshUniverseScan\(\)/);
   assert.match(app, /ensureResearchContext\(selectedSymbol\)/);
   assert.match(app, /fetch\('\/api\/research\?symbol='/);
+  assert.match(app, /RULE-BASED RESEARCH TARGET:/);
+  assert.doesNotMatch(app, /AI target:/);
+  assert.match(app, /coverageStatus/);
+  assert.match(app, /TAB ALERTS ON/);
   assert.match(app, /document\.hidden/);
 });
 

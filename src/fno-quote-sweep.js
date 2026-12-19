@@ -59,7 +59,7 @@ export function normalizeFyersQuoteRow(row,expectedSymbol,{now=Date.now(),sessio
   };
 }
 
-export function evaluateFnoQuoteBatch({batchIndex=null,requestedSymbols=[],responseRows=[],now=Date.now(),sessionDate,maxQuoteAgeMs=DEFAULT_MAX_QUOTE_AGE_MS}={}) {
+export function evaluateFnoQuoteBatch({batchIndex=null,requestedSymbols=[],responseRows=[],now=Date.now(),sessionDate}={}) {
   if(!Array.isArray(requestedSymbols)||!Array.isArray(responseRows))throw new TypeError('Requested symbols and FYERS response rows must be arrays');
   const requested=requestedSymbols.map(normalizeSymbol);
   if(new Set(requested).size!==requested.length)throw new Error('Quote batch contains duplicate requested symbols');
@@ -74,7 +74,7 @@ export function evaluateFnoQuoteBatch({batchIndex=null,requestedSymbols=[],respo
   }
   const records=requested.map(symbol=>{
     if(duplicates.includes(symbol))return {symbol,status:'UNKNOWN',reason:'DUPLICATE_PROVIDER_ROW'};
-    return normalizeFyersQuoteRow(bySymbol.get(symbol),symbol,{now,sessionDate,maxQuoteAgeMs});
+    return normalizeFyersQuoteRow(bySymbol.get(symbol),symbol,{now,sessionDate});
   });
   return {
     batchIndex:Number.isInteger(batchIndex)?batchIndex:null,

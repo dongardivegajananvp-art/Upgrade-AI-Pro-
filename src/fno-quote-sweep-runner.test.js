@@ -119,6 +119,23 @@ test('a single unknown quote row finalizes PARTIAL and never becomes Layer 2 rea
   assert.equal(runner.getLatestComplete(nowRef.value),null);
 });
 
+test('an active sweep with expired batch receipts is finalized PARTIAL before more FYERS requests',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  await runner.runOneBatch();
+  assert.equal(calls.length,1);
+  nowRef.value+=11*60_000;
+  const status=await runner.runOneBatch();
+  assert.equal(status.status,'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED');
+  assert.equal(calls.length,1);
+  assert.equal(status.layer2Ready,false);
+  assert.equal(store._state().activeSweepId,null);
+  assert.equal(store._state().latestComplete,null);
+});
+
 test('REST governor not-ready state dispatches no quote request',async()=>{
   let calls=0;
   const runner=createRunner({getQuotes:async()=>{calls++;return {d:[]};},getDispatchReadiness:()=>({ready:false,status:'REST_COOLDOWN_ACTIVE'})});

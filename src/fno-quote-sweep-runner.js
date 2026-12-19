@@ -30,12 +30,14 @@ export function createFnoQuoteSweepRunner({
   getSessionDate,
   getDispatchReadiness = () => ({ ready: true }),
   now = Date.now,
-  idFactory = () => 'nse-' + randomUUID(),
+  idFactory = () => 'nse:' + randomUUID(),
   maxAgeMs = DEFAULT_MAX_AGE_MS
 } = {}) {
-  if (!store || typeof store.startSweep !== 'function' || typeof store.loadActiveSweep !== 'function' ||
-      typeof store.loadSweep !== 'function' || typeof store.saveBatch !== 'function' ||
-      typeof store.saveManifest !== 'function' || typeof store.loadLatestComplete !== 'function') {
+  const storeContract = value => value && typeof value.startSweep === 'function' &&
+    typeof value.loadActiveSweep === 'function' && typeof value.loadSweep === 'function' &&
+    typeof value.saveBatch === 'function' && typeof value.saveManifest === 'function' &&
+    typeof value.loadLatestComplete === 'function';
+  if (!store || (typeof store !== 'function' && !storeContract(store))) {
     throw new TypeError('A durable F&O quote sweep store is required');
   }
   if (typeof getQuotes !== 'function' || typeof getUniverse !== 'function' || typeof getSessionDate !== 'function') {
@@ -53,7 +55,7 @@ export function createFnoQuoteSweepRunner({
 
   function storeForSession(sessionDate) {
     const selected = typeof store === 'function' ? store(sessionDate) : store;
-    if (!selected) throw new Error('Durable F&O quote sweep storage is not configured');
+    if (!storeContract(selected)) throw new Error('Durable F&O quote sweep storage is not configured');
     if (activeSessionDate !== sessionDate) {
       activeSessionDate = sessionDate;
       activeSweep = null;

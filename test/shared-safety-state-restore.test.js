@@ -31,7 +31,7 @@ test('shared safety restore retries a transient Upstash failure and unlocks only
   const restore = createRetryingSharedSafetyRestore({
     store: { async read() {
       reads += 1;
-      if (reads === 1) throw new Error('Upstash temporarily unavailable');
+      if (reads === 1) throw new Error('UPSTASH_UNAVAILABLE');
       return { cooldownUntil: 1234 };
     } },
     applyState: state => { applied = state; },
@@ -47,7 +47,7 @@ test('shared safety restore retries a transient Upstash failure and unlocks only
   const first = await restore.start();
   assert.equal(first.ready, false);
   assert.equal(first.status, 'RETRY_SCHEDULED');
-  assert.equal(first.lastError, 'Upstash temporarily unavailable');
+  assert.equal(first.lastError, 'UPSTASH_UNAVAILABLE');
   assert.equal(timers.tasks[0].delay, 1_000);
   assert.equal(readyCalls, 0);
 
@@ -64,7 +64,7 @@ test('permanent shared-store failure stays fail-closed and retry delay is capped
   const timers = fakeTimers();
   let reads = 0;
   const restore = createRetryingSharedSafetyRestore({
-    store: { async read() { reads += 1; throw new Error('Upstash unavailable'); } },
+    store: { async read() { reads += 1; throw new Error('UPSTASH_UNAVAILABLE'); } },
     applyState() {},
     now: () => 20_000,
     random: () => 0.5,
@@ -83,7 +83,7 @@ test('permanent shared-store failure stays fail-closed and retry delay is capped
   assert.equal(timers.tasks[0].delay, 250);
   assert.equal(restore.snapshot().ready, false);
   assert.equal(restore.snapshot().status, 'RETRY_SCHEDULED');
-  assert.equal(restore.snapshot().lastError, 'Upstash unavailable');
+  assert.equal(restore.snapshot().lastError, 'UPSTASH_UNAVAILABLE');
   assert.equal(reads, 3);
 });
 

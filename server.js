@@ -406,7 +406,7 @@ function startFnoStrategyScanner() {
     const isResolvedMover=symbol=>{
       const row=fnoSymbolScanLedger.get(symbol);
       const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
-      if(completed)return true;
+      if(completed||fnoMoverDirectionMismatchAt.has(symbol))return true;
       const tick=snapshot.ticks.get(symbol)||null;
       if(!isFreshFnoTick(tick,Date.now()))return false;
       const changePercent=Number(tick.changePercent);
@@ -484,9 +484,12 @@ function startFnoStrategyScanner() {
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;
       const changePercent=Number(tick?.changePercent);
+      const fresh=isFreshFnoTick(tick,Date.now());
       const signedLayer1Match=(changePercent>=FNO_MOVER_THRESHOLD_PERCENT&&layer1BullishMovers.has(symbol))||
         (changePercent<=-FNO_MOVER_THRESHOLD_PERCENT&&layer1BearishMovers.has(symbol));
-      return isFreshFnoTick(tick,Date.now()) && Number.isFinite(changePercent) &&
+      if(fresh&&signedLayer1Match)fnoMoverDirectionMismatchAt.delete(symbol);
+      else if(fresh)fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+      return fresh && Number.isFinite(changePercent) &&
         Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])

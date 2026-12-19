@@ -1436,41 +1436,56 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     throw error;
   }
   // Layer 2 research is a ranking/advisory snapshot, not an Entry authority.
-  // Recompute it from fresh Layer 3 histories when Layer 2 had COMPLETE research;
-  // if fresh research is unavailable, use the explicitly labelled conservative 2R
-  // rule-based fallback. Never reuse Layer 2 targetR/evidence as if still current.
+  // Its fresh 5m + 15m inputs are prewarmed at SETUP_MONITOR priority while the
+  // exact option feed is pending. Entry never waits on optional research: if the
+  // verified warmup is not ready at the option tick, use the conservative 2R path.
   const layer2ResearchWasComplete=pending.candidate.researchStatus==='COMPLETE';
   const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  let researchUnderlyingCandles=underlyingHistory.candles;
+  let researchFiveMinuteCandleCount=0;
   let fifteenMinuteCandles=[];
-  let entryResearchMode=layer2ResearchWasComplete?'FRESH_LAYER3_REVALIDATION_PENDING':'CONSERVATIVE_2R_FALLBACK';
-  let entryResearchFallbackReason=layer2ResearchWasComplete?null:'Layer 2 research was not COMPLETE; do not reuse its targetR';
+  let entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+  let entryResearchFallbackReason=layer2ResearchWasComplete
+    ? 'Fresh Layer 3 multi-timeframe research warmup was not ready when the exact option tick arrived'
+    : 'Layer 2 research was not COMPLETE; do not reuse its targetR';
   if(layer2ResearchWasComplete) {
-    try {
-      const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50);
-      fifteenMinuteCandles=history15m.candles||[];
-      entryResearchMode='FRESH_LAYER3_REVALIDATION';
-    } catch(error) {
-      entryResearchMode='CONSERVATIVE_2R_FALLBACK';
-      entryResearchFallbackReason='Fresh Layer 3 50-candle 15m research unavailable: '+String(error?.message||error).slice(0,140);
-      // Strategy 3 still requires its own minimum 21-candle trend context.
-      if(needs15mContext) {
-        try {
-          const fallback15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
-          fifteenMinuteCandles=fallback15m.candles||[];
-        } catch(contextError) {
-          entryResearchFallbackReason+='; Strategy 3 context unavailable: '+String(contextError?.message||contextError).slice(0,100);
+    const warmup=pending.researchWarmupResult;
+    if(warmup) {
+      const fiveMinute=warmup.fiveMinute||{};
+      const fifteenMinute=warmup.fifteenMinute||{};
+      const warmupCheckedAt=Date.now();
+      const fiveCandles=Array.isArray(fiveMinute.candles)?fiveMinute.candles:[];
+      const fifteenCandles=Array.isArray(fifteenMinute.candles)?fifteenMinute.candles:[];
+      researchFiveMinuteCandleCount=fiveCandles.length;
+      const fiveFreshness=getFiveMinuteEntryHistoryFreshness(fiveCandles,warmupCheckedAt,50);
+      const entryLastCandleTime=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+      const researchLastCandleTime=Number(fiveMinute.lastCompletedCandleTime||fiveCandles.at(-1)?.time||0);
+      const fifteenLastCandleTime=Number(fifteenMinute.lastCompletedCandleTime||fifteenCandles.at(-1)?.time||0);
+      const fifteenAgeSeconds=warmupCheckedAt/1000-(fifteenLastCandleTime+900);
+      const fifteenFresh=fifteenCandles.length>=50&&Number.isFinite(fifteenAgeSeconds)&&fifteenAgeSeconds>=-3&&fifteenAgeSeconds<=1800;
+      if(fiveFreshness.ok&&researchLastCandleTime===entryLastCandleTime&&fifteenFresh) {
+        researchUnderlyingCandles=fiveCandles;
+        fifteenMinuteCandles=fifteenCandles;
+        entryResearchMode='FRESH_LAYER3_REVALIDATION';
+        entryResearchFallbackReason=null;
+      } else {
+        entryResearchFallbackReason='Fresh Layer 3 research inputs failed verification: '+
+          String(fiveFreshness.reason||(!fifteenFresh?'50 fresh completed 15-minute candles are unavailable':
+            '5-minute research history does not match the latest verified Entry candle')).slice(0,150);
+        if(needs15mContext&&fifteenFresh)fifteenMinuteCandles=fifteenCandles;
+        else if(needs15mContext&&Array.isArray(fifteenMinute.strategyContext)&&fifteenMinute.strategyContext.length>=21) {
+          fifteenMinuteCandles=fifteenMinute.strategyContext;
         }
       }
+    } else if(pending.researchWarmupError) {
+      entryResearchFallbackReason='Fresh Layer 3 research warmup unavailable: '+String(pending.researchWarmupError).slice(0,140);
     }
-  } else if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
-    fifteenMinuteCandles=history15m.candles||[];
   }
-  // A successful 50-candle request can still return fewer than Strategy 3's
-  // minimum contiguous trend window. Do not mistake HTTP success for context.
   if(needs15mContext&&fifteenMinuteCandles.length<21) {
     try {
-      const strategyContext=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
+      const strategyContext=await getFifteenMinuteHistory(
+        pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
+      );
       if(Array.isArray(strategyContext.candles)&&strategyContext.candles.length>fifteenMinuteCandles.length) {
         fifteenMinuteCandles=strategyContext.candles;
       }

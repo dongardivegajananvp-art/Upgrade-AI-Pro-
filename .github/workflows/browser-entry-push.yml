@@ -1,0 +1,28 @@
+name: Browser Entry Push E2E
+
+on:
+  push:
+    branches: ["test/**"]
+  pull_request:
+    branches: [main, "integration/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  browser-entry-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install isolated browser test runner
+        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Exercise service-worker push and notification click in Chromium
+        run: node --test test/browser-entry-push.test.js

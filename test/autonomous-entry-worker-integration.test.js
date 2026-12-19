@@ -56,8 +56,12 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
     'Layer 3 may use adaptive targetR only after fresh research revalidation');
   assert.match(evaluator,/layer2ResearchStatus:pending\.candidate\.researchStatus\|\|'NOT_REPORTED'/,
     'the source Layer 2 research status must remain visible in Entry diagnostics');
-  assert.match(evaluator,/if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
+  assert.match(evaluator,/if\(needs15mContext&&fifteenMinuteCandles\.length<21\)[\s\S]*?getFifteenMinuteHistory/,
     'Strategy 3 still receives its independent minimum 21-candle 15m context when needed');
+  assert.doesNotMatch(evaluator,/await pending\.researchWarmupPromise/,
+    'optional multi-timeframe research must never block the critical Entry path');
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(researchUnderlyingCandles,evaluationAt,50\)/,
+    'fresh 50-candle 5m research must be revalidated again at the final Entry decision');
   assert.match(evaluator,/if\(needs15mContext&&fifteenMinuteCandles\.length<21\)[\s\S]*?autonomous-entry-15m',21/,
     'Strategy 3 retries its minimum 21-candle context even when the 50-candle research request succeeds with insufficient rows');
   assert.match(evaluator, /fifteenMinuteCandles,/,

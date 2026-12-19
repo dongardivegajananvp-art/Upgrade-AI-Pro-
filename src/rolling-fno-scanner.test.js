@@ -222,7 +222,7 @@ test('stale tick after history wait is retryable while malformed history is not'
  assert.equal(isRetryableFnoScanError('malformed OHLCV'),false);
  assert.equal(isRetryableFnoScanError('Cloudflare 1015'),true);
 });
-test('218-symbol hybrid scanner preserves all rotation scans with one Top-5 slot per five history requests',()=>{
+test('218-symbol ideal pass is 406 minutes while the conservative cycle bound is 415 minutes',()=>{
  const total=218,stableTop5=universe.slice(-5).map(row=>row.symbol);
  const successful=new Set(),ledger=new Map();
  let rotation=0,minute=0,lastRequestAt=null,requestCount=0,rotationActivationMinutes=0;
@@ -267,6 +267,7 @@ test('218-symbol hybrid scanner preserves all rotation scans with one Top-5 slot
  assert.equal(requestCount,268,'ten full slices use five off-slice Top-5 slots each, then the final 18-symbol slice');
  assert.equal(rotationActivationMinutes,80,'ten rotations each wait eight whole minutes for the first new subscription batch');
  assert.equal(minute,406,'hybrid ideal pass includes priority slots and paced rotation transitions');
+ assert.equal(getFnoFullCycleMinutes(218,1),415,'conservative bound reserves five off-slice Top-5 slots even though this ideal fixture places all five inside the final slice');
 });
 test('scanner and rolling leaderboard reject exchange-age above ten seconds even when receipt age and transport delay pass',()=>{
   const now=Date.parse('2026-12-02T08:30:00Z');
@@ -382,7 +383,7 @@ test('scanner restores cursor from durable slice results and only advances after
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
   assert.match(server,/fnoStrategyScanCursor=getFnoScanCursorFromLedger\(activeMovers,fnoSymbolScanLedger\)/);
   assert.match(server,/const scanLimit=activeMovers\.length/);
-  assert.match(server,/const activeMovers=active\.filter\(isFreshDailyMover\)/);
+  assert.match(server,/const activeMovers=\[\.\.\.new Set\(layer1SubscribedMoverSymbols\.filter\(symbol=>layer1MoverSet\.has\(symbol\)&&isFreshDailyMover\(symbol\)\)\)\]/);
   const persist=server.indexOf('attemptPersisted=await persistFnoSymbolScanLedger(symbol);');
   const fresh=server.indexOf('if(!isFreshFnoTick(scanTick,Date.now()))',persist);
   const advance=server.indexOf('if(!fnoStrategyScanConsumedSlotKeys.has(cursorSlotKey)) fnoStrategyScanCursor++;',fresh);

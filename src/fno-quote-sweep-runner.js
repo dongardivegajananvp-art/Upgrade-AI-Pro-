@@ -113,6 +113,13 @@ export function createFnoQuoteSweepRunner({
         bullishCount: complete.bullishCount,
         bearishCount: complete.bearishCount,
         coveragePercent: complete.coveragePercent,
+        moverSymbols:complete.records.filter(row=>Math.abs(Number(row.changePercent))>=3)
+          .sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent)))
+          .map(row=>row.symbol),
+        bullishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)>=3)
+          .sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).map(row=>row.symbol),
+        bearishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)<=-3)
+          .sort((a,b)=>Number(a.changePercent)-Number(b.changePercent)).map(row=>row.symbol),
         simultaneous: false,
         ageMs: timestamp - Date.parse(complete.completedAt)
       } : null,

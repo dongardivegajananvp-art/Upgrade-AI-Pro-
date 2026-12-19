@@ -819,7 +819,7 @@ test('anonymous workstation exposes only safe Top Gainers and verified NSE chart
   const anonymousEnd = server.indexOf('    }\n    await fnoTopGainersSnapshotRestorePromise;', anonymousStart);
   assert.ok(statusStart >= 0 && anonymousStart > statusStart && anonymousEnd > anonymousStart);
   const anonymous = server.slice(anonymousStart, anonymousEnd);
-  assert.match(anonymous, /fno:publicMarket\.fno/);
+  assert.match(anonymous, /fno:\{\.\.\.publicMarket\.fno,layer1MoverQueue:null\}/);
   assert.match(anonymous, /fnoTickCoverage:publicMarket\.fnoTickCoverage/);
   assert.doesNotMatch(anonymous, /selectedUnderlying:publicMarket|selectedOption:publicMarket|activeSetups:/);
   const cachedHistoryStart = server.indexOf("if (url.pathname === '/api/history-cache')");

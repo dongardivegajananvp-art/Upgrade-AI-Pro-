@@ -198,3 +198,14 @@ test('latest COMPLETE quote sweep expires by session age and cannot qualify stal
   assert.equal(runner.getLatestComplete(nowRef.value),null);
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
 });
+
+test('COMPLETE manifest snapshot exposes both bullish and bearish Layer 1 mover pools',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const complete=runner.snapshot(nowRef.value).latestComplete;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  assert.equal(complete.moverSymbols.length,218);
+  assert.equal(complete.bullishMoverSymbols.length,1);
+  assert.equal(complete.bearishMoverSymbols.length,217);
+});

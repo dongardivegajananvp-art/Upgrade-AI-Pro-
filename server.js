@@ -8,7 +8,7 @@ import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallback.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
@@ -29,6 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
+import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -317,6 +318,8 @@ async function persistFnoSymbolScanLedger(symbol) {
 }
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
+const fnoMoverDirectionMismatchAt=new Map();
+let fnoMoverDirectionMismatchSessionDate=getNseSessionDate();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
@@ -392,8 +395,62 @@ function startFnoStrategyScanner() {
       return;
     }
     const sessionMarket=getMarketData();
-    const snapshot=getFnoUniverseSnapshot();
+    let snapshot=getFnoUniverseSnapshot();
+    const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
+    // Do not enqueue Layer 2 history against the previous complete manifest while
+    // a new Layer 1 quote sweep is still collecting this session's full F&O pool.
+    // This keeps scanner retries from expiring in the 90s background queue while
+    // the five governed quote batches complete. Entry, option-chain and chart
+    // requests remain independently schedulable in the shared REST queue.
+    if(layer1Sweep?.activeSweep) {
+      fnoStrategyScanStats.status='WAITING_FOR_LAYER1_QUOTE_SWEEP';
+      fnoStrategyScanStats.lastReason='Current-session Layer 1 F&O quote sweep is active; Layer 2 mover history waits for its complete fresh manifest';
+      return;
+    }
+    const moverSessionDate=getNseSessionDate();
+    if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
+      fnoMoverDirectionMismatchAt.clear();
+      fnoMoverDirectionMismatchSessionDate=moverSessionDate;
+    }
+    let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
+    const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
+    const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);
+    // Keep the current allocation stable until each allocated mover has either
+    // completed its guarded history scan or returned a fresh signed-direction
+    // mismatch. Only then rotate queued movers into the freed subscription slots.
+    const currentAllocatedMovers=snapshot.layer1MoverQueueDiagnostics?.allocatedSymbols||[];
+    const isResolvedMover=symbol=>{
+      const row=fnoSymbolScanLedger.get(symbol);
+      const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
+      if(completed)return true;
+      const tick=snapshot.ticks.get(symbol)||null;
+      if(isFreshFnoTick(tick,Date.now())) {
+        const changePercent=Number(tick.changePercent);
+        const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
+          bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+          thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+        });
+        if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
+        fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+        return true;
+      }
+      return fnoMoverDirectionMismatchAt.has(symbol);
+    };
+    const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
+    layer1MoverSymbols=orderLayer1MoverPrioritySymbols({
+      moverSymbols:layer1MoverSymbols,currentAllocatedSymbols:currentAllocatedMovers,
+      currentAllocationResolved,retrySymbol:fnoStrategyScanRetrySymbol,
+      scanLedger:fnoSymbolScanLedger,mismatchAt:fnoMoverDirectionMismatchAt
+    });
+    setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
+      sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
+      bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,
+      bearishMoverCount:layer1Sweep?.latestComplete?.bearishMoverSymbols?.length||0,
+      directionMismatchCount:[...fnoMoverDirectionMismatchAt.keys()].filter(symbol=>layer1MoverSymbols.includes(symbol)).length
+    });
+    snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];
+    const layer1SubscribedMoverSymbols=snapshot.layer1MoverQueueDiagnostics?.subscribedSymbols||[];
     if (!isFnoStockScannerReady({sessionOpen:true,activeSymbolCount:active.length})) {
       fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE';
       fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
@@ -428,30 +485,33 @@ function startFnoStrategyScanner() {
       // Research warmups deliberately survive slice rotation and manual selection
       // changes; eligible candidates discovered in the previous slice are retained.
     }
-    // Pinned Top-5 gainers stay subscribed for observation, but the rotating
-    // 20-symbol slice owns the history-scan slots. This prevents pinned symbols
-    // from displacing rotating names and starving full-universe coverage.
-    // Expensive per-symbol history/strategy scans are restricted to fresh daily
-    // movers. The rotating FYERS feed still observes the full official universe
-    // so symbols can enter/leave this pool as their live percentage changes.
+    // Layer 1 COMPLETE-manifest movers own the paced history queue once their
+    // independent signed WebSocket tick is fresh. The ordinary 20-symbol rotation
+    // remains reserved in the socket projection for fair non-mover observation;
+    // Top-5 positive gainers are hints only and cannot bypass manifest membership.
+    const layer1MoverSet=new Set(layer1MoverSymbols);
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;
-      const changePercent=tick?.changePercent;
-      return isFreshFnoTick(tick,Date.now()) &&
-        changePercent!==null && changePercent!==undefined &&
-        !(typeof changePercent==='string'&&changePercent.trim()==='') &&
-        Number.isFinite(Number(changePercent)) &&
-        Math.abs(Number(changePercent))>=FNO_MOVER_THRESHOLD_PERCENT;
+      const changePercent=Number(tick?.changePercent);
+      const fresh=isFreshFnoTick(tick,Date.now());
+      const signedLayer1Match=matchesLayer1MoverDirection(symbol,changePercent,{
+        bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+        thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+      });
+      if(fresh&&signedLayer1Match)fnoMoverDirectionMismatchAt.delete(symbol);
+      else if(fresh)fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+      return fresh && Number.isFinite(changePercent) &&
+        Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
-      .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
+      .filter(item=>item?.fresh&&layer1MoverSet.has(item.symbol)&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
       .map(item=>item.symbol);
     // A retry stays priority only while its own fresh tick remains in the mover pool.
-    const retrySymbols=fnoStrategyScanRetrySymbol &&
+    const retrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const activeMovers=active.filter(isFreshDailyMover);
+    const activeMovers=[...new Set(layer1SubscribedMoverSymbols.filter(symbol=>layer1MoverSet.has(symbol)&&isFreshDailyMover(symbol)))];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,
     // and is recalculated as the live +/-3% pool changes during the session.
@@ -2871,12 +2931,12 @@ const server = http.createServer(async (req,res) => {
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
-      fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+      fnoQuoteSweep:publicQuoteSweep,
       workstationReadiness:buildWorkstationReadiness({
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
         masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
-        quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+        quoteSweep:publicQuoteSweep,
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -2893,27 +2953,40 @@ const server = http.createServer(async (req,res) => {
       await fnoTopGainersSnapshotRestorePromise;
       const publicMarket=getSessionMarketData();
       const serverNow=Date.now();
+      const publicQuoteSweepSnapshot=fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false};
+      const publicLatestComplete=publicQuoteSweepSnapshot.latestComplete;
+      const publicQuoteSweep=publicLatestComplete
+        ? {...publicQuoteSweepSnapshot,latestComplete:(({
+            moverSymbols:ignoredMoverSymbols,
+            bullishMoverSymbols:ignoredBullishMovers,
+            bearishMoverSymbols:ignoredBearishMovers,
+            ...safeLatestComplete
+          })=>safeLatestComplete)(publicLatestComplete)}
+        : publicQuoteSweepSnapshot;
+      const publicMarketForReadiness={...publicMarket,fno:{...publicMarket.fno,layer1MoverQueue:null}};
+      const publicReadiness=buildWorkstationReadiness({
+        now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarketForReadiness,
+        masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
+        quoteSweep:publicQuoteSweep,
+        rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
+      });
+      if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
         sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
-        fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+        fnoQuoteSweep:publicQuoteSweep,
         marketData:{
           socketStatus:publicMarket.socketStatus,
-          fno:publicMarket.fno,
+          fno:{...publicMarket.fno,layer1MoverQueue:null},
           fnoTickCoverage:publicMarket.fnoTickCoverage,
           indices:{},selectedUnderlying:null,
           selectedOption:null,selectedOptionSymbol:null,
           optionSubscription:{status:'SESSION_REQUIRED'}
         },
         marketSession:'NSE 09:15-15:30 Asia/Kolkata',
-        workstationReadiness:buildWorkstationReadiness({
-          now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarket,
-          masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
-          quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
-          rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
-        }),
+        workstationReadiness:publicReadiness,
         marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
       });
     }

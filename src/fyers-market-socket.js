@@ -5,6 +5,7 @@ import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_TOP_GAINER_PIN_COUNT, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
 import { getSocketRateLimitCooldownState, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { allocateFnoMoverPrioritySubscriptions, buildLayer1MoverQueueDiagnostics } from './fno-mover-priority-queue.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
@@ -16,8 +17,8 @@ export { getSocketSubscriptionDelta } from './socket-subscription-utils.js';
 const require = createRequire(import.meta.url);
 const FyersDataSocket = require('fyers-api-v3').fyersDataSocket;
 // Keep the rolling F&O slice small and enforce the account-wide 100-symbol cap
-// across the slice, fresh Top Gainers, selected chart feeds, setup pins and active
-// paper-position option feeds. NSE-only: no index subscriptions are allocated.
+// across critical Entry/setup feeds, the fair 20-stock slice, fresh Top Gainers,
+// selected chart feeds and the current Layer 1 mover-priority queue. NSE-only.
 const MAX_UNDERLYING_SLOTS = 20;
 // History-backed strategy checks share the guarded REST budget: at most four
 // requests per rolling five minutes, with a 60s minimum gap. A rotation may replace
@@ -39,6 +40,13 @@ let pinnedTopGainerSymbols = [];
 // When a verified all-stock screener snapshot is available, its official F&O
 // intersection is the pin source. Null preserves the legacy rolling fallback.
 let externalTopGainerSymbols = null;
+let layer1MoverPrioritySymbols = [];
+let layer1MoverBullishCount = 0;
+let layer1MoverBearishCount = 0;
+let layer1MoverDirectionMismatchCount = 0;
+let layer1MoverSweepId = null;
+let layer1MoverSessionDate = null;
+let layer1MoverQueueDiagnostics = null;
 let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
@@ -59,6 +67,7 @@ let selectedLiveCandle = null; // Backward-compatible 5m alias.
 const selectedLiveCandles = { '3m': null, '5m': null };
 const lastCumulativeVolumeByInterval = { '3m': null, '5m': null };
 const ticks = new Map();
+const firstFreshTickSymbols = new Set();
 const fnoWebsocketCandles = createFnoWebsocketCandleBuilder({maxSymbols:300,maxCandlesPerSymbol:120});
 // Bounded, rate-limited observability: first tick per symbol, then at most once/minute.
 const tickTelemetryLoggedAt = new Map();
@@ -112,23 +121,66 @@ function sessionFeedReady(now = Date.now()) {
 
 function buildSocketSubscriptionProjection({
   underlyingSymbol = selectedUnderlyingSymbol,
-  optionSymbol = selectedOptionSymbol
+  optionSymbol = selectedOptionSymbol,
+  activeSymbols = activeFnoSymbols,
+  rotationCursor = rotationIndex
 } = {}) {
-  const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
-  return [...new Set([
-    ...activeFnoSymbols,...pinnedTopGainerSymbols,underlyingSymbol,optionSymbol,
-    ...setupSymbols,...activeTradeOptionSymbols
-  ].filter(Boolean))];
-}
-
-function desiredSocketSubscriptions(now = Date.now()) {
-  return isNseRegularSession(now) ? buildSocketSubscriptionProjection() : [];
+  const criticalSymbols=buildCriticalSubscriptionPriority({
+    activeTradeSymbols:activeTradeOptionSymbols,
+    setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession()),
+    selectedOptionSymbol:optionSymbol,
+    selectedUnderlyingSymbol:underlyingSymbol
+  });
+  const allocation=allocateFnoMoverPrioritySubscriptions({
+    criticalSymbols,
+    selectedSymbols:[underlyingSymbol,optionSymbol],
+    activeSliceSymbols:activeSymbols,
+    topGainerSymbols:pinnedTopGainerSymbols,
+    moverSymbols:layer1MoverPrioritySymbols,
+    rotationCursor:Math.max(0,Math.floor(Number(rotationCursor)||0)),
+    symbolCap:100
+  });
+  layer1MoverQueueDiagnostics={
+    poolCount:allocation.moverPoolCount,
+    subscribedCount:allocation.moverSubscribedCount,
+    queuedCount:allocation.moverQueuedCount,
+    subscribedSymbols:[...allocation.selectedMoverSymbols],
+    queuedSymbols:[...allocation.queuedMoverSymbols],
+    reservedCount:allocation.reservedCount,
+    symbolCap:allocation.symbolCap,
+    overflowCritical:allocation.overflowCritical,
+    overflowBase:allocation.overflowBase,
+    firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>socketSdkRequestedSymbols.has(symbol)&&firstFreshTickSymbols.has(symbol)).length,
+    bullishMoverCount:layer1MoverBullishCount,
+    bearishMoverCount:layer1MoverBearishCount,
+    directionMismatchCount:layer1MoverDirectionMismatchCount,
+    sweepId:layer1MoverSweepId,
+    sessionDate:layer1MoverSessionDate
+  };
+  if(allocation.overflowCritical) {
+    socketStatus='SUBSCRIPTION_LIMIT_BLOCKED';
+    lastError='Critical selected/setup/active-trade feeds exceed FYERS Standard 100-symbol capacity; no background mover subscriptions are admitted';
+    return [...new Set([...criticalSymbols,underlyingSymbol,optionSymbol].filter(Boolean))];
+  }
+  return allocation.desiredSymbols;
 }
 
 function canSyncSocketSubscriptions() {
   return Boolean(socket && socketTransportConnected &&
     ['CONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketStatus));
 }
+
+function buildLayer1MoverQueueSnapshot() {
+  if(!layer1MoverQueueDiagnostics) return null;
+  return buildLayer1MoverQueueDiagnostics({
+    allocation:layer1MoverQueueDiagnostics,
+    sdkRequestedSymbols:socketTransportConnected?socketSdkRequestedSymbols:[],
+    pendingSubscriptionSymbols:pendingSubscriptionSet,
+    pendingUnsubscriptionSymbols:pendingUnsubscriptionSet,
+    firstFreshTickSymbols:firstFreshTickSymbols
+  });
+}
+
 
 function pruneSocketSymbolState() {
   const allowed = [...universe.map(item => item.symbol), selectedOptionSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
@@ -218,12 +270,18 @@ function scheduleSubscriptionFlush(delay = 0) {
       if (operation === 'unsubscribe') {
         if (typeof socket.unsubscribe !== 'function') throw new Error('FYERS SDK unsubscribe is unavailable; subscription update stopped to protect the 100-symbol cap');
         socket.unsubscribe(batch);
-        for (const symbol of batch) socketSdkRequestedSymbols.delete(symbol);
+        for (const symbol of batch) {
+          socketSdkRequestedSymbols.delete(symbol);
+          firstFreshTickSymbols.delete(symbol);
+        }
         subscriptionFirstTickTracker.clear(batch);
       } else {
         const subscriptionSentAt = Date.now();
         socket.subscribe(batch);
-        for (const symbol of batch) socketSdkRequestedSymbols.add(symbol);
+        for (const symbol of batch) {
+          socketSdkRequestedSymbols.add(symbol);
+          firstFreshTickSymbols.delete(symbol);
+        }
         subscriptionFirstTickTracker.markSent(batch, subscriptionSentAt);
       }
     } catch (error) {
@@ -597,6 +655,7 @@ function accept(item) {
     cumulativeVolume:Number.isFinite(cumulativeVolume)&&cumulativeVolume>=0?cumulativeVolume:null
   };
   ticks.set(symbol, tick);
+  if(socketSdkRequestedSymbols.has(symbol)&&isFresh(tick,receivedAt)) firstFreshTickSymbols.add(symbol);
   const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt);
   if (firstTickAfterSubscribe) {
     console.info('[FYERS_DATA] first accepted tick after SDK subscribe:', JSON.stringify({
@@ -725,10 +784,7 @@ function applyFnoRotation(advance = false) {
       // rotating 20-stock observation slice. Their own WebSocket ticks must be
       // fresh before they become scanner-priority candidates.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions([...new Set([
-        ...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
-        ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
-      ].filter(Boolean))], advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      syncSocketSubscriptions(buildSocketSubscriptionProjection({activeSymbols:next,rotationCursor:nextIndex}), advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -1210,6 +1266,7 @@ export function startMarketSocket() {
       if (subscriptionFlushTimer) clearTimeout(subscriptionFlushTimer);
       subscriptionFlushTimer = null;
       socketSdkRequestedSymbols.clear();
+      firstFreshTickSymbols.clear();
       subscriptionFirstTickTracker.clear();
       pendingSubscriptionSymbols = [];
       pendingSubscriptionSet.clear();
@@ -1263,6 +1320,34 @@ export function startMarketSocket() {
     return { status: socketStatus, reason: lastError };
   }
 }
+export function setLayer1MoverPrioritySymbols(symbols = [], metadata = {}) {
+  const next=[...new Set((Array.isArray(symbols)?symbols:[])
+    .map(value=>String(value||'').trim().toUpperCase())
+    .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)&&universe.some(item=>item.symbol===symbol)))];
+  const previous=layer1MoverPrioritySymbols;
+  const changed=previous.length!==next.length||previous.some((symbol,index)=>symbol!==next[index]);
+  layer1MoverPrioritySymbols=next;
+  layer1MoverBullishCount=Math.max(0,Math.floor(Number(metadata.bullishMoverCount)||0));
+  layer1MoverBearishCount=Math.max(0,Math.floor(Number(metadata.bearishMoverCount)||0));
+  layer1MoverDirectionMismatchCount=Math.max(0,Math.floor(Number(metadata.directionMismatchCount)||0));
+  layer1MoverSweepId=metadata.sweepId||null;
+  layer1MoverSessionDate=metadata.sessionDate||null;
+  const desired=desiredSocketSubscriptions();
+  if(desired.length>100) {
+    layer1MoverPrioritySymbols=previous;
+    return {status:'CAPACITY_REJECTED',reason:'Mover priority allocation exceeded FYERS Standard 100-symbol cap'};
+  }
+  if(changed&&canSyncSocketSubscriptions()) syncSocketSubscriptions(desired,'layer1-complete-mover-priority-pool');
+  return {
+    status:'MOVER_PRIORITY_POOL_UPDATED',
+    sessionDate:metadata.sessionDate||null,
+    sweepId:metadata.sweepId||null,
+    moverPoolCount:layer1MoverQueueDiagnostics?.poolCount||0,
+    subscribedCount:layer1MoverQueueDiagnostics?.subscribedCount||0,
+    queuedCount:layer1MoverQueueDiagnostics?.queuedCount||0,
+    symbolCap:100
+  };
+}
 export function setFnoTopGainerPrioritySymbols(symbols) {
   externalTopGainerSymbols=Array.isArray(symbols)
     ? [...new Set(symbols.map(value=>String(value||'').trim().toUpperCase())
@@ -1275,10 +1360,7 @@ export function setFnoTopGainerPrioritySymbols(symbols) {
       }),FNO_TOP_GAINER_PIN_COUNT)
     : externalTopGainerSymbols;
   if(socket && socketStatus==='CONNECTED' && socketTransportConnected) {
-    syncSocketSubscriptions([...new Set([
-      ...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
-      ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
-    ].filter(Boolean))],'fno-screener-top-gainer-pins');
+    syncSocketSubscriptions(desiredSocketSubscriptions(),'fno-screener-top-gainer-pins');
   }
   return {source:externalTopGainerSymbols===null?'ROLLING_FRESH_TICKS':'FYERS_STANDARD_SCREENERS',
     pinnedSymbols:[...pinnedTopGainerSymbols]};
@@ -1353,6 +1435,7 @@ export function getMarketData(now = Date.now()) {
     subscriptionCount: desiredSocketSubscriptions(now).length,
     symbolLimit: 100,
     fno: {
+      layer1MoverQueue:buildLayer1MoverQueueSnapshot(),
       status: !universe.length ? 'SYMBOL_MASTER_NOT_LOADED' : ['ERROR','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_UPDATE_ERROR','SUBSCRIPTION_LIMIT_BLOCKED','DISCONNECTED'].includes(socketStatus) ? 'SOCKET_ERROR' : topGainers.length ? 'ROTATING_LIVE_COVERAGE' : rolling.freshPriceTickCount > 0 && rolling.freshCount === 0 ? 'FRESH_TICKS_MISSING_CHANGE_PERCENT' : 'WAITING_FOR_FNO_TICKS',
       lastError, universeCount: universe.length, activeCount: activeFnoSymbols.length,
       observedCount: rolling.observedCount, freshCount: rolling.freshCount, freshPriceTickCount: rolling.freshPriceTickCount, freshWithoutChangePercentCount: rolling.freshWithoutChangePercentCount, coverageComplete: rolling.coverageComplete,
@@ -1371,8 +1454,10 @@ export function getFnoUniverseSnapshot() {
   return {
     universe: universe.map(item => ({ ...item })),
     ticks: new Map(universe.map(item => [item.symbol, ticks.get(item.symbol)]).filter(([, tick]) => Boolean(tick))),
-    websocketCandles: new Map(buildFnoCandleObservationSymbols(activeFnoSymbols,pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
+    websocketCandles: new Map(buildFnoCandleObservationSymbols([...activeFnoSymbols,...(layer1MoverQueueDiagnostics?.subscribedSymbols||[])],pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
+    layer1MoverPrioritySymbols:[...layer1MoverPrioritySymbols],
+    layer1MoverQueueDiagnostics:buildLayer1MoverQueueSnapshot(),
     rotationIndex,
     lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,

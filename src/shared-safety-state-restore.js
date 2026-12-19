@@ -30,7 +30,7 @@ export function createRetryingSharedSafetyRestore({
     const message=String(error?.message || error || '').toLowerCase();
     if (/429|rate.?limit/.test(message)) return 'UPSTASH_RATE_LIMITED';
     if (/timeout|timed? ?out|abort/.test(message)) return 'UPSTASH_TIMEOUT';
-    if (/5\\d\\d|unavailable|fetch failed|econn|network/.test(message)) return 'UPSTASH_UNAVAILABLE';
+    if (/5\d\d|unavailable|fetch failed|econn|network/.test(message)) return 'UPSTASH_UNAVAILABLE';
     return 'SHARED_SAFETY_RESTORE_FAILED';
   }
 

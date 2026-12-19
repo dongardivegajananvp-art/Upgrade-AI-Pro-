@@ -125,6 +125,11 @@ function showEntryAlertNotification(row) {
     try { new Notification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options); } catch {}
   }
 }
+function notifyConfirmedEntry(row) {
+  if(!entryAlertsEnabled)return;
+  playEntryAlertSound();
+  showEntryAlertNotification(row);
+}
 const inAppEntryAlertIds=new Set();
 function showInAppEntryBanner(row) {
   const banner=document.querySelector('#entry-alert-banner');
@@ -147,11 +152,7 @@ function showInAppEntryBanner(row) {
   banner.replaceChildren(heading,detail,actions);
   banner.hidden=false;
 }
-function notifyConfirmedEntry(row) {
-  if(!entryAlertsEnabled)return;
-  playEntryAlertSound();
-  showEntryAlertNotification(row);
-}
+const entryAlertButton=document.querySelector('#entry-alert-enable');
 function decodeVapidPublicKey(value) {
   const padding='='.repeat((4-(value.length%4))%4);
   const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');

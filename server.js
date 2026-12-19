@@ -2761,7 +2761,7 @@ const server = http.createServer(async (req,res) => {
       fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       workstationReadiness:buildWorkstationReadiness({
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
-        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},
+        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
         quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false

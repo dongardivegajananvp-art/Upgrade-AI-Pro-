@@ -25,6 +25,8 @@ import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { buildWorkstationReadiness } from './src/workstation-readiness.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
 import { createRetryingSharedSafetyRestore } from './src/shared-safety-state-restore.js';
+import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js';
+import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
@@ -120,6 +122,29 @@ function getSharedSafetyStateRestoreStatus() {
   };
 }
 
+const fnoQuoteSweepStorageConfigured=Boolean(
+  String(process.env.UPSTASH_REDIS_REST_URL||'').trim() &&
+  String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim()
+);
+const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunner({
+  store:sessionDate=>createFnoQuoteSweepStoreFromEnv(process.env,{sessionDate}).store,
+  getQuotes:(symbols,source)=>getFyersQuotes(symbols,source,REST_PRIORITY.SCANNER),
+  getUniverse:()=>getFnoUniverseSnapshot().universe||[],
+  getSessionDate:timestamp=>getNseSessionDate(timestamp),
+  getDispatchReadiness:()=>{
+    const now=Date.now();
+    if(!isNseSignalWindow(now))return {ready:false,status:'OUTSIDE_NSE_SIGNAL_WINDOW'};
+    if(!getAuthStatus().tokenStored)return {ready:false,status:'FYERS_LOGIN_REQUIRED'};
+    if(!isFnoMasterCurrent())return {ready:false,status:'WAITING_FOR_OFFICIAL_FNO_MASTER'};
+    if(!sharedFyersSafetyStateReady)return {ready:false,status:'WAITING_FOR_SHARED_SAFETY_STATE'};
+    const rest=getRestDiagnostics();
+    if(rest.cooldownActive)return {ready:false,status:'REST_COOLDOWN_ACTIVE'};
+    if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
+    return {ready:true,status:'READY'};
+  },
+  maxAgeMs:10*60_000
+}):null;
+
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const EXPECTED_REDIRECT_URI = 'https://upgrade-ai-pro.onrender.com/api/fyers/auth/callback';
@@ -171,6 +196,7 @@ let fnoUniverseRetryDate = null;
 let fnoUniverseLoadRetryAt = 0;
 let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
+let fnoQuoteSweepTimer = null;
 let activeSetupMonitorTimer = null;
 let fyersAccessSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
@@ -304,7 +330,28 @@ const fnoStrategyScanStats = {
 };
 let runtimeMonitor = null;
 
+function startFnoQuoteSweep() {
+  if(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)return;
+  void fnoQuoteSweepRunner.restore().then(status=>{
+    console.info('[FNO_QUOTE_SWEEP] durable state restored:',JSON.stringify(status));
+  }).catch(error=>{
+    console.warn('[FNO_QUOTE_SWEEP] durable restore pending retry:',String(error?.message||error).slice(0,160));
+  });
+  fnoQuoteSweepTimer=setInterval(()=>{
+    if(!isNseSignalWindow(Date.now())||!isFnoMasterCurrent()||!sharedFyersSafetyStateReady)return;
+    void fnoQuoteSweepRunner.runOneBatch().then(status=>{
+      if(['COMPLETE','PARTIAL_UNKNOWN','WAITING_OR_RETRYING','RESUMED_AFTER_RESTART'].includes(status.status)) {
+        console.info('[FNO_QUOTE_SWEEP] progress:',JSON.stringify(status));
+      }
+    }).catch(error=>{
+      console.warn('[FNO_QUOTE_SWEEP] poll failed safely:',String(error?.message||error).slice(0,160));
+    });
+  },SCANNER_POLL_INTERVAL_MS);
+  fnoQuoteSweepTimer.unref?.();
+}
+
 function startFnoStrategyScanner() {
+  startFnoQuoteSweep();
   if (fnoStrategyScanTimer) return;
   // Establish a startup heartbeat immediately; the first interval poll refreshes it.
   // This lets the supervisor distinguish a new timer from a timer that never fires.
@@ -1183,6 +1230,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   const snapshot = getFnoUniverseSnapshot();
   if (!snapshot.universe.length) return [];
   const histories = getCachedResearchHistories();
+  const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
+  if(!quoteSweep)return [];
   const latestCandleTimes = new Map(snapshot.universe.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
@@ -1196,7 +1245,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     universe:snapshot.universe,ticks:snapshot.ticks,
     fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
     topGainers:market.fno?.topGainers||[],now,
-    excludeSymbols:cycle.excludedUnderlyings
+    excludeSymbols:cycle.excludedUnderlyings,
+    quoteSweep,requireQuoteSweep:true
   });
   return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({
@@ -1707,7 +1757,6 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     if (subscriptionSent) {
       startAutonomousEntryUnderlyingHistoryWarmup(pendingAtStart);
       startAutonomousEntryOptionHistoryWarmup(pendingAtStart);
-      startAutonomousEntryResearchWarmup(pendingAtStart);
     }
     const feedLastFreshAtMs=Number(feedState.lastFreshOptionTickAtMs)||0;
     if(feedLastFreshAtMs>0) pendingAtStart.lastFreshOptionTickAtMs=Math.max(Number(pendingAtStart.lastFreshOptionTickAtMs)||0,feedLastFreshAtMs);
@@ -2670,13 +2719,15 @@ const server = http.createServer(async (req,res) => {
         });
         for(const symbol of opportunityCycle.expiredClosedUnderlyings) recentlyClosedSetupByUnderlying.delete(symbol);
         const excludedUnderlyings=opportunityCycle.excludedUnderlyings;
+        const now=Date.now();
+        const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
         const result=evaluateRollingFnoUniverse({
           universe:snapshot.universe,ticks:snapshot.ticks,
           fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
-          topGainers:market.fno?.topGainers||[],now:Date.now(),
-          excludeSymbols:excludedUnderlyings
+          topGainers:market.fno?.topGainers||[],now,
+          excludeSymbols:excludedUnderlyings,
+          quoteSweep,requireQuoteSweep:true
         });
-        const now=Date.now();
         const symbolCoverage=(snapshot.universe||[]).map(item=>{
           const prior=fnoSymbolScanLedger.get(item.symbol)||null;
           const tick=snapshot.ticks.get(item.symbol)||null;
@@ -2719,9 +2770,9 @@ const server = http.createServer(async (req,res) => {
         // candidates merely because the active WebSocket slice just rotated and
         // its per-slice diagnostic counter was reset.
         const safeTop3=Array.isArray(result.top3)?result.top3:[];
-        return send(res,200,{...result,status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
+        return send(res,200,{...result,status:result.status==='WAITING_FOR_COMPLETE_LAYER1_SWEEP'?result.status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,layer1QuoteSweep:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED',layer2Ready:false},activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerMinute:scansPerMinute,scanRequestsPerFiveMinutes:REST_FIVE_MINUTE_REQUEST_LIMIT,scanPerSlice:snapshot.scanPerSlice,sliceScanTarget:snapshot.activeSymbols?.length||0,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
-          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},coverageSummary,symbolCoverage,
+          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,
           note:''+(snapshot.activeSymbols?.length||20)+'-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; history-backed strategy scans are paced at up to one per minute and no more than '+REST_FIVE_MINUTE_REQUEST_LIMIT+' app REST requests per rolling five minutes. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Coverage scannedCount means a same-session FYERS history response with a fresh underlying tick and a completed candle no older than 10 minutes at scan time; attempts are reported separately. Ten-strategy coverage counts only symbols with all ten named strategies in DETECTED or REJECTED status. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {
@@ -2797,10 +2848,12 @@ const server = http.createServer(async (req,res) => {
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
+      fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       workstationReadiness:buildWorkstationReadiness({
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
-        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},
+        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
+        quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -2822,6 +2875,7 @@ const server = http.createServer(async (req,res) => {
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
         sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
+        fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
         marketData:{
           socketStatus:publicMarket.socketStatus,
           fno:publicMarket.fno,
@@ -2833,7 +2887,8 @@ const server = http.createServer(async (req,res) => {
         marketSession:'NSE 09:15-15:30 Asia/Kolkata',
         workstationReadiness:buildWorkstationReadiness({
           now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarket,
-          masterCurrent:isFnoMasterCurrent(),scanner:{},autonomousEntry:{status:'NOT_STARTED'},
+          masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
+          quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
           rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
         }),
         marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
@@ -2854,7 +2909,7 @@ const server = http.createServer(async (req,res) => {
     const serverNow=Date.now();
     const scannerStatus={...fnoStrategyScanStats,...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:serverNow}),scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
     const coverageAudit=buildFnoCoverageAudit({universe:getFnoUniverseSnapshot().universe||[],ledger:fnoSymbolScanLedger,now:serverNow});
-    const readinessScanner={...scannerStatus,coverageSummary:{
+    const readinessScanner={...scannerStatus,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0,coverageSummary:{
       universeCount:coverageAudit.universeCount,
       tenStrategyEvaluatedCount:coverageAudit.tenStrategyEvaluatedCount,
       tenStrategyTarget:coverageAudit.tenStrategyTarget,
@@ -2866,10 +2921,12 @@ const server = http.createServer(async (req,res) => {
     const workstationReadiness=buildWorkstationReadiness({
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
       masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
+      quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     return send(res,200,{
     app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness, sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
+    fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),
@@ -3185,7 +3242,9 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketBackoffActive:Boolean(market.socketRateLimit?.backoffActive),
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
-      scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      scannerTimerActive:Boolean(fnoStrategyScanTimer&&(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)),
+      quoteSweepTimerActive:Boolean(fnoQuoteSweepTimer),
+      quoteSweepStatus:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED'},
       scannerLastPollAt:fnoStrategyScanStats.lastPollAt,
       scannerHeartbeatStaleAfterMs:30_000,
       workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
@@ -3207,6 +3266,8 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('RESTART_FNO_SCANNER') && isFnoMasterCurrent()) {
       if (fnoStrategyScanTimer) clearInterval(fnoStrategyScanTimer);
       fnoStrategyScanTimer=null;
+      if (fnoQuoteSweepTimer) clearInterval(fnoQuoteSweepTimer);
+      fnoQuoteSweepTimer=null;
       fnoStrategyScanStats.status='RECOVERING_STALE_HEARTBEAT';
       startFnoStrategyScanner();
       console.warn('[RUNTIME_SUPERVISOR] stale F&O scanner heartbeat recovered:',JSON.stringify({

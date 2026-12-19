@@ -435,7 +435,8 @@ function startFnoStrategyScanner() {
     setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
       sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
       bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,
-      bearishMoverCount:layer1Sweep?.latestComplete?.bearishMoverSymbols?.length||0
+      bearishMoverCount:layer1Sweep?.latestComplete?.bearishMoverSymbols?.length||0,
+      directionMismatchCount:[...fnoMoverDirectionMismatchAt.keys()].filter(symbol=>layer1MoverSymbols.includes(symbol)).length
     });
     snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];

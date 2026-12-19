@@ -42,6 +42,8 @@ export function normalizeFyersQuoteRow(row,expectedSymbol,{
   if(String(row.s||'').toLowerCase()!=='ok')return unknown('PROVIDER_STATUS_NOT_OK',{providerStatus:row.s??null});
   const quote=row.v;
   if(!quote||typeof quote!=='object')return unknown('MISSING_QUOTE_VALUES');
+  if(quote.lp===null||quote.lp===undefined||String(quote.lp).trim()==='')return unknown('INVALID_LTP');
+  if(quote.chp===null||quote.chp===undefined||String(quote.chp).trim()==='')return unknown('INVALID_CHANGE_PERCENT');
   const ltp=Number(quote.lp),changePercent=Number(quote.chp);
   if(!Number.isFinite(ltp)||ltp<=0)return unknown('INVALID_LTP');
   if(!Number.isFinite(changePercent))return unknown('INVALID_CHANGE_PERCENT');
@@ -117,7 +119,10 @@ export function buildFnoQuoteSweepSnapshot({sweepId,sessionDate,universe=[],batc
         batchSetValid=false;
         continue;
       }
-      bySymbol.set(record.symbol,record);
+      const normalized=record?.status==='VALID'&&Number.isFinite(Number(record.ltp))&&Number(record.ltp)>0&&
+        Number.isFinite(Number(record.changePercent))&&Number.isFinite(Number(record.exchangeTimeMs))&&Number(record.exchangeTimeMs)>0&&
+        typeof record.exchangeTime==='string'&&record.source==='FYERS_QUOTES';
+      bySymbol.set(record.symbol,normalized?record:{symbol:record.symbol,status:'UNKNOWN',reason:'INVALID_NORMALIZED_RECORD'});
     }
   }
   if(seenBatchIndexes.size!==batches.length)batchSetValid=false;

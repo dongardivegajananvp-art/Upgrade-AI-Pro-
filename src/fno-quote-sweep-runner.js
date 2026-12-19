@@ -213,18 +213,26 @@ export function createFnoQuoteSweepRunner({
             }
 
             if (current.batchResults.length === batches.length) {
-              const manifest = buildFnoQuoteSweepSnapshot({
+              const completedAtMs=now();
+              const manifestBase=buildFnoQuoteSweepSnapshot({
                 sweepId: current.sweep.sweepId, sessionDate,
                 universe: current.sweep.symbols, batchResults: current.batchResults,
-                startedAt: current.sweep.startedAt, completedAt: isoNow(now())
+                startedAt: current.sweep.startedAt, completedAt: isoNow(completedAtMs)
               });
+              const receiptTimes=current.batchResults.flatMap(batch=>(batch.records||[])
+                .filter(row=>row?.status==='VALID').map(row=>Number(row.receivedAtMs)));
+              const staleAtFinalization=receiptTimes.some(receivedAtMs=>!Number.isFinite(receivedAtMs)||
+                receivedAtMs<=0||receivedAtMs>completedAtMs||completedAtMs-receivedAtMs>maxAgeMs);
+              const manifest=staleAtFinalization
+                ? {...manifestBase,status:'PARTIAL'}
+                : manifestBase;
               await sessionStore.saveManifest({ sweepId: current.sweep.sweepId, manifest });
               activeSweep = null;
               if (manifest.status === 'COMPLETE') {
                 latestComplete = manifest;
                 lastStatus = 'COMPLETE';
               } else {
-                lastStatus = 'PARTIAL_UNKNOWN';
+                lastStatus = staleAtFinalization?'STALE_SWEEP_PARTIAL':'PARTIAL_UNKNOWN';
               }
             } else {
               lastStatus = 'RUNNING';

@@ -31,6 +31,10 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(processor, /const exchangeBucket = Number\.isFinite/);
   assert.match(processor, /cachedLastTime === exchangeBucket/);
   assert.match(processor, /getVerifiedOptionContract\(/);
+  assert.match(processor,/pending = \{ key,underlying:candidate\.symbol,contract,candidate,pinKey/,
+    'the complete Layer 2 candidate object, including researchStatus and strategy identity, must survive option discovery into Layer 3');
+  assert.match(server,/pending\.candidate\.researchStatus==='COMPLETE'/,
+    'Layer 3 must consume the retained Layer 2 research status rather than a reconstructed price-only candidate');
   assert.match(processor, /pinSetupEvaluationSymbols\(/);
   assert.match(server, /evaluateNineStrategies\(/);
   assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
@@ -162,6 +166,11 @@ test('active option subscriptions have no two-contract cap and remain inside FYE
   assert.doesNotMatch(fn, /symbols\.length\s*>\s*2/);
   assert.match(fn, /desiredCount\s*>\s*100/);
   assert.match(fn, /no setup was retained without live exit monitoring/);
+});
+
+test('Entry worker diagnostics do not misreport a missing targetR as 0R',async()=>{
+  const worker=await read('../src/autonomous-entry-worker.js');
+  assert.match(worker,/targetR:result\?\.targetR!==null&&result\?\.targetR!==undefined&&Number\.isFinite\(Number\(result\.targetR\)\)\?Number\(result\.targetR\):null/);
 });
 
 test('worker diagnostics explicitly disclose that its queue is process-local', async () => {

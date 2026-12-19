@@ -9,7 +9,9 @@ const DEFAULT_MAX_AGE_MS = 10 * 60_000;
 
 function normalizeUniverse(universe) {
   if (!Array.isArray(universe)) return [];
-  return universe.map(item => String(typeof item === 'string' ? item : item?.symbol || '').trim().toUpperCase()).filter(Boolean);
+  const symbols=universe.map(item => String(typeof item === 'string' ? item : item?.symbol || '').trim().toUpperCase());
+  if(symbols.some(symbol=>!symbol))throw new TypeError('Official F&O master contains an empty quote symbol');
+  return symbols;
 }
 
 function extractQuoteRows(response) {

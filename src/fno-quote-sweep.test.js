@@ -36,6 +36,14 @@ test('fails closed for provider errors, symbol mismatch, invalid values and miss
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:null}),symbol,{now,sessionDate}).reason,'INVALID_EXCHANGE_TIMESTAMP');
 });
 
+
+test('null or empty quote fields do not silently become zero-valued valid market data',()=>{
+ const symbol=universe[0].symbol;
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{chp:null}),symbol,{now,sessionDate}).reason,'INVALID_CHANGE_PERCENT');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{chp:''}),symbol,{now,sessionDate}).reason,'INVALID_CHANGE_PERCENT');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{lp:null}),symbol,{now,sessionDate}).reason,'INVALID_LTP');
+});
+
 test('rejects stale, future-skewed and wrong-session quotes',()=>{
  const symbol=universe[0].symbol;
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:Math.floor((now-301000)/1000)}),symbol,{now,sessionDate}).reason,'STALE_EXCHANGE_TIMESTAMP');
@@ -113,4 +121,17 @@ test('five repeated copies of one batch cannot masquerade as a full-universe swe
 
 test('invalid calendar dates are rejected',()=>{
  assert.throws(()=>buildFnoQuoteSweepSnapshot({sweepId:'bad-date',sessionDate:'2026-02-30',universe:[universe[0].symbol]}),/valid NSE sessionDate/);
+});
+
+test('snapshot rejects malformed persisted VALID records instead of publishing them',()=>{
+ const batches=buildFnoQuoteBatches(universe);
+ const results=batches.map(batch=>evaluateFnoQuoteBatch({
+  batchIndex:batch.batchIndex,requestedSymbols:batch.symbols,
+  responseRows:batch.symbols.map(symbol=>quote(symbol)),now,sessionDate
+ }));
+ results[0]={...results[0],records:results[0].records.map((row,index)=>index===0?{...row,ltp:null}:row)};
+ const snapshot=buildFnoQuoteSweepSnapshot({sweepId:'sweep-corrupt-record',sessionDate,universe,batchResults:results});
+ assert.equal(snapshot.status,'PARTIAL');
+ assert.equal(snapshot.checkedCount,217);
+ assert.equal(snapshot.records[0].reason,'INVALID_NORMALIZED_RECORD');
 });

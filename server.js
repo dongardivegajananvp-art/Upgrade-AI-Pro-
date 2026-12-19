@@ -457,6 +457,7 @@ function startFnoStrategyScanner() {
     // Expensive per-symbol history/strategy scans are restricted to fresh daily
     // movers. The rotating FYERS feed still observes the full official universe
     // so symbols can enter/leave this pool as their live percentage changes.
+    const layer1MoverSet=new Set(layer1MoverSymbols);
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;
       const changePercent=Number(tick?.changePercent);
@@ -473,7 +474,6 @@ function startFnoStrategyScanner() {
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const layer1MoverSet=new Set(layer1MoverSymbols);
     const activeMovers=[...new Set(layer1SubscribedMoverSymbols.filter(symbol=>layer1MoverSet.has(symbol)&&isFreshDailyMover(symbol)))];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,

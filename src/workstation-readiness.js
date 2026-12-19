@@ -65,9 +65,9 @@ export function buildWorkstationReadiness({
     :'OBSERVING_FRESH_MOVERS';
   const moverQueueDetail=!layer1SweepReady
     ? 'A current-session COMPLETE 218/218 sweep is required before any mover can be pinned'
-    :moverPoolCount===0?'No same-session ±3% movers in the complete Layer 1 manifest'
-    : moverQueue.overflowCritical===true
+    :moverQueue.overflowCritical===true
       ? 'Critical selected/setup/active-trade feeds exceed the FYERS 100-symbol cap; background mover subscriptions are blocked'
+      :moverPoolCount===0?'No same-session ±3% movers in the complete Layer 1 manifest'
       : 'Pool '+moverPoolCount+' (bull '+String(moverQueue.bullishMoverCount||0)+' / bear '+String(moverQueue.bearishMoverCount||0)+') · allocated '+moverAllocatedCount+' · SDK-sent '+moverSubscribedCount+' · pending '+moverPendingCount+' · queued '+moverQueuedCount+' · first fresh ticks '+moverFreshCount+' · awaiting first fresh '+moverAwaitingFreshCount+' · direction mismatch '+moverBlockedCount+' · cap '+String(moverQueue.symbolCap||100)+(moverQueue.overflowBase===true?' · rotation/Top-5 reservations constrained by critical capacity':'');
   const scannerRunning=String(scanner.status||'')==='RUNNING';
   const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;

@@ -57,3 +57,16 @@ export function getCompleteLayer1MoverSymbols(snapshot = {}) {
     .map(symbol=>symbol.trim().toUpperCase())
     .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol));
 }
+
+export function matchesLayer1MoverDirection(symbol, changePercent, {
+  bullishSymbols = [],
+  bearishSymbols = [],
+  thresholdPercent = 3
+} = {}) {
+  const change=Number(changePercent);
+  const threshold=Math.max(0,Number(thresholdPercent)||3);
+  if(!Number.isFinite(change)||Math.abs(change)<threshold)return false;
+  if(change>=threshold)return new Set(bullishSymbols).has(symbol);
+  if(change<=-threshold)return new Set(bearishSymbols).has(symbol);
+  return false;
+}

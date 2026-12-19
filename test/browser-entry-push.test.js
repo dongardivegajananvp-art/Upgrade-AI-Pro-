@@ -46,7 +46,8 @@ test('real Chromium service worker displays an Entry push notification and handl
     const address = server.address();
     const origin = `http://127.0.0.1:${address.port}`;
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-    const context = await browser.newContext({ permissions: ['notifications'] });
+    const context = await browser.newContext();
+    await context.grantPermissions(['notifications'], { origin });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('ServiceWorker.enable');

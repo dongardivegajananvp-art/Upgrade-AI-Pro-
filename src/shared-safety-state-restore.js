@@ -26,6 +26,14 @@ export function createRetryingSharedSafetyRestore({
   let status = 'NOT_STARTED';
   let stopped = false;
 
+  function safeErrorCode(error) {
+    const message=String(error?.message || error || '').toLowerCase();
+    if (/429|rate.?limit/.test(message)) return 'UPSTASH_RATE_LIMITED';
+    if (/timeout|timed? ?out|abort/.test(message)) return 'UPSTASH_TIMEOUT';
+    if (/5\\d\\d|unavailable|fetch failed|econn|network/.test(message)) return 'UPSTASH_UNAVAILABLE';
+    return 'SHARED_SAFETY_RESTORE_FAILED';
+  }
+
   function snapshot() {
     return {
       status: ready ? 'READY' : status,
@@ -38,7 +46,7 @@ export function createRetryingSharedSafetyRestore({
   }
 
   function scheduleRetry(error) {
-    lastError = String(error?.message || error || 'Shared safety-state restore failed').slice(0, 180);
+    lastError = safeErrorCode(error);
     const exponent = Math.min(Math.max(0, attempts - 1), 16);
     const baseDelay = Math.min(maximum, minimum * (2 ** exponent));
     const jitter = 0.8 + (Math.min(1, Math.max(0, Number(random()) || 0)) * 0.4);
@@ -75,7 +83,7 @@ export function createRetryingSharedSafetyRestore({
         try {
           onReady();
         } catch (error) {
-          lastError = String(error?.message || error || 'Safety restore ready callback failed').slice(0, 180);
+          lastError = 'SAFETY_RESTORE_READY_CALLBACK_FAILED';
         }
       } catch (error) {
         scheduleRetry(error);

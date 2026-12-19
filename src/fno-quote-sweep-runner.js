@@ -191,7 +191,8 @@ export function createFnoQuoteSweepRunner({
           if (!current) {
             lastStatus = 'ACTIVE_SWEEP_UNAVAILABLE';
           } else if(current.finalized) {
-            lastStatus=current.reason==='MASTER_CHANGED'?'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED':'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED';
+            lastStatus=current.reason==='MASTER_CHANGED'?'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED':
+              current.reason==='STALE_BATCH_CHECKPOINT'?'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED':'ORPHAN_ACTIVE_POINTER_CLEARED';
           } else {
             const batches = buildFnoQuoteBatches(current.sweep.symbols, { batchSize: 50 });
             const completed = new Set(current.batchResults.map(batch => batch.batchIndex));

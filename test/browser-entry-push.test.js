@@ -144,11 +144,15 @@ test('real Chromium service worker displays an Entry push notification and handl
       // Chromium exposes no public automation API to click an OS notification.
       // Dispatch an ExtendableEvent with the same notification shape so the
       // production notificationclick listener and its waitUntil path execute.
-      const clickEvent = new ExtendableEvent('notificationclick');
-      Object.defineProperty(clickEvent, 'notification', {
-        value: { close() {}, data: { url: targetUrl } }
+      let completion;
+      const clickEvent = new Event('notificationclick');
+      Object.defineProperties(clickEvent, {
+        notification: { value: { close() {}, data: { url: targetUrl } } },
+        waitUntil: { value: promise => { completion = promise; } }
       });
       self.dispatchEvent(clickEvent);
+      if (!completion) throw new Error('notificationclick handler did not register waitUntil');
+      await completion;
     }, payload.url);
     await page.waitForURL('**/?from=push', { timeout: 5_000 });
     assert.equal(new URL(page.url()).searchParams.get('from'), 'push');

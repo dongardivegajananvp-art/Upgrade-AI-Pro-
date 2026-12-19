@@ -30,15 +30,18 @@ export function allocateFnoMoverPrioritySubscriptions({
     ? [...movers.slice(start), ...movers.slice(0, start)]
     : [];
   const selectedMovers = orderedMovers.slice(0, available);
-  const selectedSet = new Set(selectedMovers);
   const desiredSymbols = unique([...base, ...selectedMovers]);
+  const desiredSet = new Set(desiredSymbols);
+  const subscribedMovers = allMovers.filter(symbol=>desiredSet.has(symbol));
+  const queuedMovers = allMovers.filter(symbol=>!desiredSet.has(symbol));
   return {
     desiredSymbols,
-    selectedMoverSymbols: selectedMovers,
-    queuedMoverSymbols: orderedMovers.filter(symbol => !selectedSet.has(symbol)),
+    selectedMoverSymbols: subscribedMovers,
+    newlyAllocatedMoverSymbols:selectedMovers,
+    queuedMoverSymbols: queuedMovers,
     moverPoolCount: allMovers.length,
-    moverSubscribedCount: selectedMovers.length,
-    moverQueuedCount: orderedMovers.length - selectedMovers.length,
+    moverSubscribedCount: subscribedMovers.length,
+    moverQueuedCount: queuedMovers.length,
     reservedCount: base.length,
     symbolCap: cap,
     nextRotationCursor: movers.length ? (start + Math.max(1, selectedMovers.length)) % movers.length : 0,

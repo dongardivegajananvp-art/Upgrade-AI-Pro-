@@ -1406,6 +1406,18 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
     fifteenMinuteCandles=history15m.candles||[];
   }
+  // A successful 50-candle request can still return fewer than Strategy 3's
+  // minimum contiguous trend window. Do not mistake HTTP success for context.
+  if(needs15mContext&&fifteenMinuteCandles.length<21) {
+    try {
+      const strategyContext=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
+      if(Array.isArray(strategyContext.candles)&&strategyContext.candles.length>fifteenMinuteCandles.length) {
+        fifteenMinuteCandles=strategyContext.candles;
+      }
+    } catch(contextError) {
+      entryResearchFallbackReason=[entryResearchFallbackReason,'Strategy 3 minimum 21-candle context unavailable: '+String(contextError?.message||contextError).slice(0,100)].filter(Boolean).join('; ');
+    }
+  }
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
   // Revalidate completed-candle windows after queued REST work. A request can

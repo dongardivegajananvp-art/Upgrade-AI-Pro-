@@ -48,7 +48,7 @@ test('workstation readiness panel and official screener Top 5 status are visible
   assert.match(html,/class="panel workstation-readiness"/);
   assert.match(html,/id="readiness-checks"/);
   assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?\)/);
-  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\)/);
+  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore\)/);
   assert.match(app,/FYERS daily 2FA login is required by the broker/);
   assert.match(app,/view\.mode === 'SCREENER'/);
   assert.match(app,/LIVE TICKS/);

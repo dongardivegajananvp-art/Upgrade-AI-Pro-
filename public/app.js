@@ -331,12 +331,10 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
     ['LAYER 1 QUOTE SWEEP',{
-      status:quoteSweep?.status||'NOT_CONFIGURED',
-      detail:quoteSweep?.latestComplete
-        ? 'COMPLETE · '+String(quoteSweep.latestComplete.checkedCount)+'/'+String(quoteSweep.latestComplete.universeCount)+' verified · bullish '+String(quoteSweep.latestComplete.bullishCount)+' · bearish '+String(quoteSweep.latestComplete.bearishCount)+' · age '+Math.floor(Number(quoteSweep.latestComplete.ageMs||0)/1000)+'s'+(quoteSweep.activeSweep?' · next sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches':'')
-        : quoteSweep?.activeSweep
-          ? 'Sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches checkpointed · Layer 2 waits for COMPLETE'
-          : 'No fresh COMPLETE quote sweep · PARTIAL/UNKNOWN cannot feed Layer 2'
+      status:readiness.checks?.layer1QuoteSweep?.status||quoteSweep?.status||'NOT_CONFIGURED',
+      detail:readiness.checks?.layer1QuoteSweep?.detail||(quoteSweep?.activeSweep
+        ? 'Sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches checkpointed · Layer 2 waits for COMPLETE'
+        : 'No fresh COMPLETE quote sweep · PARTIAL/UNKNOWN cannot feed Layer 2')
     }],
     ['218-STOCK COVERAGE',{
       status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',

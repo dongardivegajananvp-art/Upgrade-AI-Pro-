@@ -47,7 +47,7 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
 test('workstation readiness panel and official screener Top 5 status are visible without manual daily component checks',()=>{
   assert.match(html,/class="panel workstation-readiness"/);
   assert.match(html,/id="readiness-checks"/);
-  assert.match(app,/function renderWorkstationReadiness\(readiness\)/);
+  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?\)/);
   assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\)/);
   assert.match(app,/FYERS daily 2FA login is required by the broker/);
   assert.match(app,/view\.mode === 'SCREENER'/);

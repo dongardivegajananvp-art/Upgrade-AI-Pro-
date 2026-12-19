@@ -48,6 +48,21 @@ export function buildWorkstationReadiness({
   const layer1Sweep=quoteSweep?.latestComplete||null;
   const layer1SweepReady=quoteSweep?.layer2Ready===true&&Number(layer1Sweep?.universeCount)===218&&
     Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=10*60_000;
+  const moverQueue=fno.layer1MoverQueue||{};
+  const moverPoolCount=Math.max(0,Number(moverQueue.poolCount)||0);
+  const moverSubscribedCount=Math.max(0,Number(moverQueue.subscribedCount)||0);
+  const moverPendingCount=Math.max(0,Number(moverQueue.pendingCount)||0);
+  const moverQueuedCount=Math.max(0,Number(moverQueue.queuedCount)||0);
+  const moverFreshCount=Math.max(0,Number(moverQueue.firstFreshTickCount)||0);
+  const moverQueueStatus=!layer1SweepReady?'WAITING_FOR_COMPLETE_SWEEP'
+    :moverPoolCount===0?'NO_QUALIFYING_MOVERS'
+    :moverSubscribedCount===0?'WAITING_FOR_SOCKET_CAPACITY'
+    :moverFreshCount===0?'WAITING_FOR_FIRST_FRESH_TICKS'
+    :'OBSERVING_FRESH_MOVERS';
+  const moverQueueDetail=!layer1SweepReady
+    ? 'A current-session COMPLETE 218/218 sweep is required before any mover can be pinned'
+    :moverPoolCount===0?'No same-session ±3% movers in the complete Layer 1 manifest'
+    : 'Pool '+moverPoolCount+' (bull '+String(moverQueue.bullishMoverCount||0)+' / bear '+String(moverQueue.bearishMoverCount||0)+') · SDK-sent '+moverSubscribedCount+' · pending '+moverPendingCount+' · queued '+moverQueuedCount+' · first fresh ticks '+moverFreshCount+' · cap '+String(moverQueue.symbolCap||100);
   const scannerRunning=String(scanner.status||'')==='RUNNING';
   const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;
   const coverageUniverseCount=Number(scanner.coverageSummary?.universeCount)||universeCount;
@@ -91,6 +106,15 @@ export function buildWorkstationReadiness({
         : quoteSweep?.activeSweep
           ? 'Checkpointed '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches; Layer 2 remains blocked until all 218 rows are valid'
           : 'No fresh COMPLETE 218-stock quote sweep; PARTIAL/UNKNOWN is never treated as non-movers'
+    },
+    layer1MoverQueue:{
+      status:moverQueueStatus,
+      detail:moverQueueDetail,
+      poolCount:moverPoolCount,subscribedCount:moverSubscribedCount,
+      pendingCount:moverPendingCount,queuedCount:moverQueuedCount,
+      firstFreshTickCount:moverFreshCount,
+      bullishCount:Number(moverQueue.bullishMoverCount)||0,
+      bearishCount:Number(moverQueue.bearishMoverCount)||0
     },
     strategies:{
       status:latestScanStrategiesReady?'READY'

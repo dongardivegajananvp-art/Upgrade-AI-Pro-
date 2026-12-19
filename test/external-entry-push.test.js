@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { firefox } from 'playwright';
 import webPush from 'web-push';
 
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
@@ -20,7 +20,7 @@ function vapidKeyBytes(value) {
   return Uint8Array.from(Buffer.from(padded, 'base64'));
 }
 
-test('real Chrome FCM Web Push delivers an Entry notification to the browser service worker', { timeout: 120_000 }, async t => {
+test('real Firefox Mozilla Web Push delivers an Entry notification to the browser service worker', { timeout: 120_000 }, async t => {
   const server = createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -48,16 +48,8 @@ test('real Chrome FCM Web Push delivers an Entry notification to the browser ser
     const address = server.address();
     const origin = `http://127.0.0.1:${address.port}`;
     const vapid = webPush.generateVAPIDKeys();
-    browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--no-sandbox'] });
+    browser = await firefox.launch({ headless: false });
     const context = await browser.newContext();
-    const browserCdp = await browser.newBrowserCDPSession();
-    const { browserContextIds } = await browserCdp.send('Target.getBrowserContexts');
-    assert.ok(browserContextIds.length > 0, 'Chrome must expose its isolated browser context');
-    await browserCdp.send('Browser.grantPermissions', {
-      origin,
-      permissions: ['notifications'],
-      browserContextId: browserContextIds[0]
-    });
     await context.grantPermissions(['notifications'], { origin });
     const page = await context.newPage();
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
@@ -133,7 +125,6 @@ test('real Chrome FCM Web Push delivers an Entry notification to the browser ser
     assert.equal(notifications[0].tag, 'upgrade-ai-entry-REAL-PROVIDER-E2E-001');
     assert.equal(notifications[0].url, payload.url);
     await context.close();
-    await browserCdp.detach();
   } catch (error) {
     t.diagnostic('External Web Push test failed: ' + String(error?.stack || error));
     throw error;

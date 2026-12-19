@@ -396,10 +396,13 @@ function startFnoStrategyScanner() {
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
     const layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
-    // Prioritize symbols with the oldest/no completed scan first. This lets each
-    // completed mover release a slot for the next queued mover without exceeding
-    // the 100-symbol provider cap or changing FYERS control-operation pacing.
+    const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
+    const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);
+    // Keep a retry pinned at the head; otherwise rotate oldest/unscanned movers
+    // into available slots as each 5m history evaluation completes.
     layer1MoverSymbols.sort((a,b)=>{
+      if(a===fnoStrategyScanRetrySymbol)return -1;
+      if(b===fnoStrategyScanRetrySymbol)return 1;
       const aStamp=Date.parse(fnoSymbolScanLedger.get(a)?.scannedAt||'');
       const bStamp=Date.parse(fnoSymbolScanLedger.get(b)?.scannedAt||'');
       const aValue=Number.isFinite(aStamp)?aStamp:0;
@@ -456,25 +459,22 @@ function startFnoStrategyScanner() {
     // so symbols can enter/leave this pool as their live percentage changes.
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;
-      const changePercent=tick?.changePercent;
-      return isFreshFnoTick(tick,Date.now()) &&
-        changePercent!==null && changePercent!==undefined &&
-        !(typeof changePercent==='string'&&changePercent.trim()==='') &&
-        Number.isFinite(Number(changePercent)) &&
-        Math.abs(Number(changePercent))>=FNO_MOVER_THRESHOLD_PERCENT;
+      const changePercent=Number(tick?.changePercent);
+      const signedLayer1Match=(changePercent>=FNO_MOVER_THRESHOLD_PERCENT&&layer1BullishMovers.has(symbol))||
+        (changePercent<=-FNO_MOVER_THRESHOLD_PERCENT&&layer1BearishMovers.has(symbol));
+      return isFreshFnoTick(tick,Date.now()) && Number.isFinite(changePercent) &&
+        Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
-      .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
+      .filter(item=>item?.fresh&&layer1MoverSet.has(item.symbol)&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
       .map(item=>item.symbol);
     // A retry stays priority only while its own fresh tick remains in the mover pool.
-    const retrySymbols=fnoStrategyScanRetrySymbol &&
+    const retrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const activeMovers=[...new Set([
-      ...layer1SubscribedMoverSymbols.filter(isFreshDailyMover),
-      ...active.filter(isFreshDailyMover)
-    ])];
+    const layer1MoverSet=new Set(layer1MoverSymbols);
+    const activeMovers=[...new Set(layer1SubscribedMoverSymbols.filter(symbol=>layer1MoverSet.has(symbol)&&isFreshDailyMover(symbol)))];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,
     // and is recalculated as the live +/-3% pool changes during the session.

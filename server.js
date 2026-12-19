@@ -318,6 +318,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 }
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
+const fnoMoverDirectionMismatchAt=new Map();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
@@ -395,20 +396,44 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
-    const layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
+    let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
     const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
     const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);
-    // Keep a retry pinned at the head; otherwise rotate oldest/unscanned movers
-    // into available slots as each 5m history evaluation completes.
-    layer1MoverSymbols.sort((a,b)=>{
-      if(a===fnoStrategyScanRetrySymbol)return -1;
-      if(b===fnoStrategyScanRetrySymbol)return 1;
-      const aStamp=Date.parse(fnoSymbolScanLedger.get(a)?.scannedAt||'');
-      const bStamp=Date.parse(fnoSymbolScanLedger.get(b)?.scannedAt||'');
-      const aValue=Number.isFinite(aStamp)?aStamp:0;
-      const bValue=Number.isFinite(bStamp)?bStamp:0;
-      return aValue-bValue;
-    });
+    // Keep the current allocation stable until each allocated mover has either
+    // completed its guarded history scan or returned a fresh signed-direction
+    // mismatch. Only then rotate queued movers into the freed subscription slots.
+    const currentAllocatedMovers=snapshot.layer1MoverQueueDiagnostics?.allocatedSymbols||[];
+    const isResolvedMover=symbol=>{
+      const row=fnoSymbolScanLedger.get(symbol);
+      const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
+      if(completed)return true;
+      const tick=snapshot.ticks.get(symbol)||null;
+      if(!isFreshFnoTick(tick,Date.now()))return false;
+      const changePercent=Number(tick.changePercent);
+      const signedMatch=(changePercent>=FNO_MOVER_THRESHOLD_PERCENT&&layer1BullishMovers.has(symbol))||
+        (changePercent<=-FNO_MOVER_THRESHOLD_PERCENT&&layer1BearishMovers.has(symbol));
+      if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
+      fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+      return true;
+    };
+    const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
+    if(currentAllocatedMovers.length&&!currentAllocationResolved) {
+      const currentSet=new Set(currentAllocatedMovers);
+      layer1MoverSymbols=[
+        ...currentAllocatedMovers.filter(symbol=>layer1MoverSymbols.includes(symbol)),
+        ...layer1MoverSymbols.filter(symbol=>!currentSet.has(symbol))
+      ];
+    } else {
+      layer1MoverSymbols.sort((a,b)=>{
+        if(a===fnoStrategyScanRetrySymbol)return -1;
+        if(b===fnoStrategyScanRetrySymbol)return 1;
+        const aStamp=Date.parse(fnoSymbolScanLedger.get(a)?.scannedAt||'');
+        const bStamp=Date.parse(fnoSymbolScanLedger.get(b)?.scannedAt||'');
+        const aValue=Number.isFinite(aStamp)?aStamp:(fnoMoverDirectionMismatchAt.get(a)||0);
+        const bValue=Number.isFinite(bStamp)?bStamp:(fnoMoverDirectionMismatchAt.get(b)||0);
+        return aValue-bValue;
+      });
+    }
     setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
       sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
       bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,

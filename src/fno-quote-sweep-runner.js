@@ -113,6 +113,7 @@ export function createFnoQuoteSweepRunner({
         bullishCount: complete.bullishCount,
         bearishCount: complete.bearishCount,
         coveragePercent: complete.coveragePercent,
+        simultaneous: false,
         ageMs: timestamp - Date.parse(complete.completedAt)
       } : null,
       layer2Ready: Boolean(complete)

@@ -376,7 +376,10 @@ test('scanner UI reports twenty-symbol rotation and actual strategy checks', () 
   assert.ok(app.includes('data.sliceSize||20'));
   assert.ok(app.includes('data.strategyChecksThisSlice||0'));
   assert.ok(app.includes('NO TRADE - DATA NAHI'));
-  assert.ok(app.includes('The 20-symbol WebSocket slice is held for 20 minutes'));
+  assert.ok(app.includes('const rotationDwellMinutes=Number(data.rotationIntervalMs)'));
+  assert.ok(app.includes("(rotationDwellMinutes/60000).toFixed(1)+' minutes'"));
+  assert.ok(app.includes("'The '+(data.sliceSize||20)+'-symbol WebSocket slice is held for '+rotationDwellLabel"));
+  assert.ok(!app.includes('The 20-symbol WebSocket slice is held for 20 minutes'));
   assert.ok(app.includes('actual throughput can be lower while Entry/account requests use the shared budget'));
   assert.ok(app.includes('background history scan per minute'));
   assert.ok(app.includes('BEST-CASE FULL PASS'));

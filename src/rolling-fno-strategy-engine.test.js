@@ -227,6 +227,35 @@ test('Layer 2 uses COMPLETE Layer 1 ±3% quote pool and requires independent fre
   assert.match(result.evaluations[0].reason,/completed 5-minute candle history is missing/i);
 });
 
+test('COMPLETE Layer1 mover reaches all independent Layer2 strategy candidates after fresh WebSocket confirmation',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z'),symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const quoteSweep={
+    sweepId:'nse:layer2-test',sessionDate:'2026-11-26',status:'COMPLETE',
+    completedAt:new Date(now-1_000).toISOString(),universeCount:1,checkedCount:1,unknownCount:0,
+    bullishCount:1,bearishCount:0,records:[{
+      symbol,status:'VALID',changePercent:4.2,ltp:151,receivedAtMs:now-2_000,
+      exchangeSessionDate:'2026-11-26',timestampSemantics:'FYERS_TT_SESSION_DATE_ONLY',source:'FYERS_QUOTES'
+    }]
+  };
+  const tick={symbol,price:151,changePercent:4.1,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,quoteSweep,requireQuoteSweep:true,
+    topGainers:[{symbol,fresh:true}]
+  });
+  assert.equal(result.layer1MoverCount,1);
+  assert.equal(result.moverCount,1);
+  assert.ok(result.candidateCount>1);
+  assert.ok(result.candidates.some(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'));
+  assert.ok(result.candidates.some(item=>item.strategy==='EMA20_EMA50_TREND'));
+  assert.ok(result.candidates.every(item=>item.changePercent===4.2));
+});
+
 test('Layer 2 keeps Layer 1 movers UNKNOWN until a separate fresh WebSocket tick arrives',()=>{
   const now=Date.parse('2026-12-19T09:15:30+05:30'),symbol='NSE:AAA-EQ';
   const quoteSweep=makeLayer1QuoteSweep(now,4.2);

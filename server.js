@@ -29,7 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
-import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection } from './src/fno-mover-priority-queue.js';
+import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -425,23 +425,11 @@ function startFnoStrategyScanner() {
       return true;
     };
     const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
-    if(currentAllocatedMovers.length&&!currentAllocationResolved) {
-      const currentSet=new Set(currentAllocatedMovers);
-      layer1MoverSymbols=[
-        ...currentAllocatedMovers.filter(symbol=>layer1MoverSymbols.includes(symbol)),
-        ...layer1MoverSymbols.filter(symbol=>!currentSet.has(symbol))
-      ];
-    } else {
-      layer1MoverSymbols.sort((a,b)=>{
-        if(a===fnoStrategyScanRetrySymbol)return -1;
-        if(b===fnoStrategyScanRetrySymbol)return 1;
-        const aStamp=Date.parse(fnoSymbolScanLedger.get(a)?.scannedAt||'');
-        const bStamp=Date.parse(fnoSymbolScanLedger.get(b)?.scannedAt||'');
-        const aValue=Number.isFinite(aStamp)?aStamp:(fnoMoverDirectionMismatchAt.get(a)||0);
-        const bValue=Number.isFinite(bStamp)?bStamp:(fnoMoverDirectionMismatchAt.get(b)||0);
-        return aValue-bValue;
-      });
-    }
+    layer1MoverSymbols=orderLayer1MoverPrioritySymbols({
+      moverSymbols:layer1MoverSymbols,currentAllocatedSymbols:currentAllocatedMovers,
+      currentAllocationResolved,retrySymbol:fnoStrategyScanRetrySymbol,
+      scanLedger:fnoSymbolScanLedger,mismatchAt:fnoMoverDirectionMismatchAt
+    });
     setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
       sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
       bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,

@@ -175,7 +175,7 @@ test('fresh never-scanned symbol takes priority over a due previously scanned sy
 
 test('server scanner consults retry-pending state before declaring the slice complete', async()=>{
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(server,/isFnoScanSliceComplete\(fnoStrategyScanCursor,scanLimit,retryPendingActive\)/);
+  assert.match(server,/isFnoScanSliceComplete\(fnoStrategyScanCursor,scanLimit,retryPendingActive,priorityPending\)/);
 });
 
 test('retryable final symbol keeps the active slice open until its retry succeeds or is discarded',()=>{
@@ -184,6 +184,9 @@ test('retryable final symbol keeps the active slice open until its retry succeed
   assert.equal(isFnoScanSliceComplete(20,20,true),false);
   assert.equal(isFnoScanSliceComplete(21,20,true),false);
   assert.equal(isFnoScanSliceComplete(20,20,false),true);
+  assert.equal(isFnoScanSliceComplete(20,20,false,true),false);
+  assert.equal(isFnoScanSliceComplete(0,0,false,true),false);
+  assert.equal(isFnoScanSliceComplete(0,0,false,false),true);
 });
 
 test('scanner cursor resets when active slice membership changes without a rotation-index change',()=>{

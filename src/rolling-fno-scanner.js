@@ -220,8 +220,8 @@ export function getFnoScanSliceKey(activeSymbols) {
 
 // A retryable final-slot failure is still unfinished work. Do not mark the
 // slice complete while its last symbol is waiting for a fresh tick or REST retry.
-export function isFnoScanSliceComplete(cursor, scanLimit, retryPending = false) {
-  return Number(cursor) >= Number(scanLimit) && retryPending !== true;
+export function isFnoScanSliceComplete(cursor, scanLimit, retryPending = false, priorityPending = false) {
+  return Number(cursor) >= Number(scanLimit) && retryPending !== true && priorityPending !== true;
 }
 
 export function shouldResetFnoScanCursor(previousRotation, nextRotation, previousSliceKey, nextSliceKey) {

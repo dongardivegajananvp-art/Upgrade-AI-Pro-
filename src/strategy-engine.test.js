@@ -66,6 +66,7 @@ test('Day-Low reversal reaches the independent CE option gate and fixed 2R risk 
   assert.equal(result.optionSide,'CE');
   assert.equal(result.entry,51.05);
   assert.ok(result.rr>=2);
+  assert.equal(result.targetBasis,'RULE_BASED_RESEARCH_ADAPTIVE_RISK_MULTIPLE');
   assert.ok(result.strategyLedger.some(row=>row.strategy==='DAY_LOW_REVERSAL_BREAKOUT'&&row.status==='DETECTED'));
 });
 

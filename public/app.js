@@ -142,14 +142,14 @@ if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
   }
   entryAlertsEnabled=soundReady||notificationReady;
   if(entryAlertsEnabled) {
-    entryAlertButton.textContent='SETUP ALERTS ON';
+    entryAlertButton.textContent=notificationReady?'TAB ALERTS ON':'TAB SOUND ON';
     entryAlertButton.dataset.state='enabled';
     if(soundReady)playEntryAlertSound();
-    entryAlertButton.title=notificationReady?'Sound and Android/browser notifications enabled':'In-app sound enabled; browser notifications not granted';
+    entryAlertButton.title=notificationReady?'Sound and browser notifications are active while this workstation tab is running. Background push is not configured.':'In-tab sound is active; browser notification permission was not granted. Background push is not configured.';
   } else {
-    entryAlertButton.textContent='ENABLE ENTRY ALERTS';
+    entryAlertButton.textContent='ENABLE TAB ALERTS';
     entryAlertButton.dataset.state='blocked';
-    entryAlertButton.title='Allow notifications and audio in your browser to enable Entry alerts';
+    entryAlertButton.title='Allow notifications and audio for alerts while this workstation tab is running. Background push is not configured.';
   }
 });
 
@@ -267,6 +267,10 @@ function renderWorkstationReadiness(readiness) {
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
+    ['218-STOCK COVERAGE',{
+      status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',
+      detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
+    }],
     ['ENTRY ENGINE',readiness.checks?.entry],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
@@ -635,7 +639,9 @@ async function refreshUniverseScan() {
     const lastScanAt=data.scanner?.lastScanAt?new Date(data.scanner.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'WAITING';
     status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.sliceScanTarget||data.sliceSize||20)+' SLICE · RATE '+(data.scanPerMinute||1)+'/MIN · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · BEST-CASE FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
     const note=document.createElement('div');note.className='empty-inline';
-    note.textContent=(data.marketSession==='CLOSED'?'NSE MARKET CLOSED · LIVE SCANNER AND RESEARCH WARMUPS ARE PAUSED UNTIL THE NEXT REGULAR SESSION. ':'')+(Number(data.strategyChecksThisSlice||0)===0?'NO TRADE - DATA NAHI · Waiting for this slice’s verified history checks; Top 3 stays suppressed until a completed check is available. ':'')+'The 20-symbol WebSocket slice is held for 20 minutes. The REST governor allows at most '+(data.scanPerSlice||1)+' background history scan per minute; actual throughput can be lower while Entry/account requests use the shared budget. Fresh Top-5 gainers are prioritized inside the active 20-symbol socket slice; off-slice gainers remain observation-only until their rotation. Best-case full pass is '+(data.fullCycleMinutes??'—')+' minutes at one history scan per minute; actual coverage can take longer under shared REST-budget contention. Coverage is rolling, not simultaneous. Underlying candidates remain non-actionable until the selected option has its own fresh tick, completed 5m candle and premium breakout. Current candidates: '+(data.candidateCount||0)+'.';
+    const rotationDwellMinutes=Number(data.rotationIntervalMs);
+    const rotationDwellLabel=Number.isFinite(rotationDwellMinutes)&&rotationDwellMinutes>0?(rotationDwellMinutes/60000).toFixed(1)+' minutes':'NOT REPORTED';
+    note.textContent=(data.marketSession==='CLOSED'?'NSE MARKET CLOSED · LIVE SCANNER AND RESEARCH WARMUPS ARE PAUSED UNTIL THE NEXT REGULAR SESSION. ':'')+(Number(data.strategyChecksThisSlice||0)===0?'NO TRADE - DATA NAHI · Waiting for this slice’s verified history checks; Top 3 stays suppressed until a completed check is available. ':'')+'The '+(data.sliceSize||20)+'-symbol WebSocket slice is held for '+rotationDwellLabel+'. The REST governor allows at most '+(data.scanPerSlice||1)+' background history scan per minute; actual throughput can be lower while Entry/account requests use the shared budget. Fresh Top-5 gainers are prioritized inside the active socket slice; off-slice gainers remain observation-only until their rotation. Best-case full pass is '+(data.fullCycleMinutes??'—')+' minutes at one history scan per minute; actual coverage can take longer under shared REST-budget contention. Coverage is rolling, not simultaneous. Underlying candidates remain non-actionable until the selected option has its own fresh tick, completed 5m candle and premium breakout. Current candidates: '+(data.candidateCount||0)+'.';
     if(availableSlots===0) note.textContent+=' SETUP CAPACITY IS CURRENTLY FULL · NEXT CANDIDATES REMAIN IN THE SCANNER QUEUE.';
     container.append(note);
     const cycle=document.createElement('small');cycle.className='empty-inline';
@@ -658,7 +664,7 @@ async function refreshUniverseScan() {
       const trend=document.createElement('small');
       trend.textContent=regime==='TRENDING_BULLISH'?'MARKET TREND: BULLISH':regime==='TRENDING_BEARISH'?'MARKET TREND: BEARISH':regime==='RANGE/NEUTRAL'?'MARKET TREND: SIDEWAYS':regime==='MIXED'?'MARKET TREND: MIXED':'MARKET TREND: NOT CONFIRMED';
       const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
-      const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
+      const target=document.createElement('small');target.textContent=item.qualityScore===null?'Risk rule: Entry/SL/Target only after official option verification · RR ≥ 2':'RULE-BASED RESEARCH TARGET: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
       const reason=document.createElement('small');reason.textContent='Invalidation: '+(item.invalidation||'Not supplied');
       card.append(head,trend,evidence,target,reason);
       card.addEventListener('click',()=>void selectCandidateForEntry(item));
@@ -2345,7 +2351,7 @@ function renderResearchResults(setup) {
     head.append(name,score);
     const tf=document.createElement('p');tf.textContent='15m '+item.timeframes.fifteenMinute+' · 5m '+item.timeframes.fiveMinute;
     const evidence=document.createElement('small');evidence.textContent=(item.evidence||[]).join(' · ');
-    const target=document.createElement('small');target.textContent='AI target: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
+    const target=document.createElement('small');target.textContent='RULE-BASED RESEARCH TARGET: '+(item.targetR||2)+'R · '+(item.targetRationale||'Minimum 2R');
     const invalid=document.createElement('small');invalid.textContent='Invalidation: '+item.invalidation;
     card.append(head,tf,evidence,target,invalid);container.append(card);
   }

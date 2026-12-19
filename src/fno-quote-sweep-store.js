@@ -112,9 +112,13 @@ if manifest.status=='COMPLETE' then
     end
     for j=1,#expected do
       local record=batch.records[j]
-      if batch.requestedSymbols[j]~=expected[j] or record.symbol~=expected[j] or
-         record.status~='VALID' or (tonumber(record.ltp) or 0)<=0 or
-         (tonumber(record.receivedAtMs) or 0)<=0 or record.exchangeSessionDate~=meta.sessionDate or
+      local ltp=type(record)=='table' and tonumber(record.ltp) or nil
+      local change=type(record)=='table' and tonumber(record.changePercent) or nil
+      local received=type(record)=='table' and tonumber(record.receivedAtMs) or nil
+      if batch.requestedSymbols[j]~=expected[j] or type(record)~='table' or record.symbol~=expected[j] or
+         record.status~='VALID' or not ltp or ltp<=0 or ltp==math.huge or ltp==-math.huge or
+         not change or change==math.huge or change==-math.huge or not received or received<=0 or
+         received==math.huge or received==-math.huge or record.exchangeSessionDate~=meta.sessionDate or
          record.timestampSemantics~='FYERS_TT_SESSION_DATE_ONLY' or record.source~='FYERS_QUOTES' then
         return cjson.encode({ok=false,reason='INVALID_BATCH_CHECKPOINT'})
       end
@@ -219,8 +223,18 @@ export function createUpstashFnoQuoteSweepStore({
       const raw=await command(['GET',sweepKey(id)]);
       if(raw===null||raw===undefined)return {restored:false,sweep:null,batchResults:[]};
       const meta=parseStored(String(raw),'Sweep metadata');
-      if(meta.sessionDate!==session||meta.sweepId!==id||!Array.isArray(meta.batches)) {
+      if(meta.sessionDate!==session||meta.sweepId!==id||!Array.isArray(meta.symbols)||!Array.isArray(meta.batches)||
+        !['RUNNING','COMPLETE','PARTIAL'].includes(meta.status)) {
         throw new Error('Persisted F&O quote sweep metadata failed identity validation');
+      }
+      const symbols=normalizeUniverse(meta.symbols);
+      const expectedBatches=quoteBatches(symbols);
+      const hash=createHash('sha256').update(JSON.stringify(symbols)).digest('hex');
+      if(symbols.length!==Number(meta.universeCount)||hash!==meta.universeHash||
+        expectedBatches.length!==meta.batches.length||
+        expectedBatches.some((batch,index)=>batch.batchIndex!==meta.batches[index]?.batchIndex||
+          JSON.stringify(batch.symbols)!==JSON.stringify(meta.batches[index]?.symbols))) {
+        throw new Error('Persisted F&O quote sweep universe or batch manifest failed integrity validation');
       }
       const values=await command(['MGET',...meta.batches.map(batch=>batchKey(id,batch.batchIndex))]);
       if(!Array.isArray(values)||values.length!==meta.batches.length)throw new Error('F&O quote sweep batch restore was incomplete');

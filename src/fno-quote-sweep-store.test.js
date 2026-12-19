@@ -172,3 +172,13 @@ test('a finalized PARTIAL manifest is immutable and cannot corrupt or later prom
   await assert.rejects(store.saveManifest({sweepId:'partial-immutable',manifest:validManifest('partial-immutable','COMPLETE')}),/MANIFEST_CHECKPOINT_CONFLICT/);
   assert.deepEqual(await store.loadLatestComplete(),{restored:false,manifest:null});
 });
+
+test('restored sweep rejects a corrupted universe hash or reordered batch manifest',async()=>{
+  const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  await store.startSweep({sweepId:'integrity',universe,startedAtMs:1797656400000});
+  const key='upgrade-ai-pro:fno-quote-sweep:v1:nse:'+base.sessionDate+':sweep:integrity';
+  const meta=JSON.parse(redis.data.get(key));
+  meta.universeHash='0'.repeat(64);
+  redis.data.set(key,JSON.stringify(meta));
+  await assert.rejects(store.loadSweep({sweepId:'integrity'}),/universe or batch manifest failed integrity validation/);
+});

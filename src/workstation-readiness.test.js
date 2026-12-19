@@ -207,3 +207,11 @@ test('mover queue readiness remains blocked until Layer 1 is COMPLETE',()=>{
   assert.equal(result.checks.layer1MoverQueue.status,'WAITING_FOR_COMPLETE_SWEEP');
   assert.match(result.checks.layer1MoverQueue.detail,/COMPLETE 218\/218/);
 });
+
+test('critical subscription overflow is visible and blocks mover queue readiness',()=>{
+  const input=readyInput();
+  input.market.fno.layer1MoverQueue={poolCount:50,subscribedCount:0,queuedCount:50,firstFreshTickCount:0,overflowCritical:true,symbolCap:100};
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'CRITICAL_CAPACITY_BLOCKED');
+  assert.match(result.checks.layer1MoverQueue.detail,/exceed the FYERS 100-symbol cap/);
+});

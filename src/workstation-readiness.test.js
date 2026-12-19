@@ -15,7 +15,8 @@ const readyInput=()=>({
     optionSubscription:{symbol:'NSE:ABC26DECC100CE'}
   },
   masterCurrent:true,
-  scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
+  quoteSweep:{status:'COMPLETE',layer2Ready:true,latestComplete:{universeCount:218,checkedCount:218,bullishCount:12,bearishCount:8,ageMs:60_000}},
+  scanner:{status:'RUNNING',rotationIntervalMs:1_200_000,activeSymbolCount:20,lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
@@ -23,15 +24,35 @@ const readyInput=()=>({
   brokerOrderIntegration:false
 });
 
-test('workstation readiness is READY only when feed, master, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
+test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
   const result=buildWorkstationReadiness(readyInput());
   assert.equal(result.status,'READY');
   assert.equal(result.readyForScanning,true);
   assert.equal(result.tradeEvidenceStatus,'FRESH_UNDERLYING_AND_OPTION_TICKS');
+  assert.equal(result.checks.layer1QuoteSweep.status,'READY');
+  assert.match(result.checks.layer1QuoteSweep.detail,/rolling 5-batch, non-simultaneous/);
+  assert.equal(result.checks.websocketRotation.status,'OBSERVING');
+  assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');
   assert.equal(result.checks.entry.status,'RUNNING');
   assert.equal(result.brokerOrders,'DISABLED');
   assert.deepEqual(result.blockers,[]);
+});
+
+test('missing, partial or stale Layer1 quote sweep blocks scanning readiness',()=>{
+  for(const quoteSweep of [
+    {status:'NOT_CONFIGURED',layer2Ready:false},
+    {status:'PARTIAL_UNKNOWN',layer2Ready:false,activeSweep:null},
+    {status:'STALE_COMPLETE',layer2Ready:false,latestComplete:null},
+    {status:'COMPLETE',layer2Ready:true,latestComplete:{universeCount:218,checkedCount:217,ageMs:1000}}
+  ]) {
+    const input=readyInput();
+    input.quoteSweep=quoteSweep;
+    const result=buildWorkstationReadiness(input);
+    assert.equal(result.status,'DEGRADED');
+    assert.equal(result.readyForScanning,false);
+    assert.ok(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'));
+  }
 });
 
 test('missing daily FYERS authentication is surfaced as the only user action and blocks readiness',()=>{

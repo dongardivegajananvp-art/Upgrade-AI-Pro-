@@ -40,5 +40,5 @@ test('stocks inside +/-3% are excluded and stale/missing change data fail closed
   assert.equal(result.missingChangePercentCount,1);
   assert.equal(result.evaluations.find(row=>row.symbol==='PLUS3').moverSide,'BULLISH_POOL');
   assert.equal(result.evaluations.find(row=>row.symbol==='MINUS3').moverSide,'BEARISH_POOL');
-  assert.equal(result.evaluations.find(row=>row.symbol==='STALE').status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.equal(result.evaluations.find(row=>row.symbol==='STALE').status,'WAITING_FOR_FRESH_WEBSOCKET_TICK');
 });

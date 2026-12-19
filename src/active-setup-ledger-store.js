@@ -159,8 +159,7 @@ export function createUpstashActiveSetupLedgerStore({
       }
       return {
         revision: Number(result.revision),
-        setups: validateLedger(result.setups, session),
-        notificationEvents: result.notificationEvents && typeof result.notificationEvents === 'object' ? result.notificationEvents : {}
+        setups: validateLedger(result.setups, session)
       };
     },
     async replace({ expectedRevision, setups, reason = 'LIFECYCLE_TRANSITION', notificationCreatedAt = Date.now() } = {}) {
@@ -175,8 +174,7 @@ export function createUpstashActiveSetupLedgerStore({
         return { ok: false, reason: result.reason, revision: Number(result.revision) };
       }
       if (!result.ok || Number(result.revision) !== revision + 1) throw new Error('Active setup ledger replace failed validation');
-      return { ok: true, revision: Number(result.revision), setups: rows,
-        notificationEvents: result.notificationEvents && typeof result.notificationEvents === 'object' ? result.notificationEvents : {} };
+      return { ok: true, revision: Number(result.revision), setups: rows };
     },
     async listNotificationEvents() {
       const result = await command(LOAD_ACTIVE_SETUP_LEDGER_SCRIPT);

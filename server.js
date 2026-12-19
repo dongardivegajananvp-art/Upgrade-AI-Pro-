@@ -412,17 +412,19 @@ function startFnoStrategyScanner() {
     const isResolvedMover=symbol=>{
       const row=fnoSymbolScanLedger.get(symbol);
       const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
-      if(completed||fnoMoverDirectionMismatchAt.has(symbol))return true;
+      if(completed)return true;
       const tick=snapshot.ticks.get(symbol)||null;
-      if(!isFreshFnoTick(tick,Date.now()))return false;
-      const changePercent=Number(tick.changePercent);
-      const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
-        bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
-        thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
-      });
-      if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
-      fnoMoverDirectionMismatchAt.set(symbol,Date.now());
-      return true;
+      if(isFreshFnoTick(tick,Date.now())) {
+        const changePercent=Number(tick.changePercent);
+        const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
+          bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+          thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+        });
+        if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
+        fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+        return true;
+      }
+      return fnoMoverDirectionMismatchAt.has(symbol);
     };
     const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
     layer1MoverSymbols=orderLayer1MoverPrioritySymbols({

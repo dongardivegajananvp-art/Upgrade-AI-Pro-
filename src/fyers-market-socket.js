@@ -153,6 +153,11 @@ function buildSocketSubscriptionProjection({
     sweepId:layer1MoverSweepId,
     sessionDate:layer1MoverSessionDate
   };
+  if(allocation.overflowCritical) {
+    socketStatus='SUBSCRIPTION_LIMIT_BLOCKED';
+    lastError='Critical selected/setup/active-trade feeds exceed FYERS Standard 100-symbol capacity; no background mover subscriptions are admitted';
+    return [...new Set([...criticalSymbols,underlyingSymbol,optionSymbol].filter(Boolean))];
+  }
   return allocation.desiredSymbols;
 }
 

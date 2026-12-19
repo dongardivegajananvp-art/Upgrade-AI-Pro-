@@ -319,6 +319,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoMoverDirectionMismatchAt=new Map();
+let fnoMoverDirectionMismatchSessionDate=getNseSessionDate();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
@@ -396,6 +397,11 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
+    const moverSessionDate=getNseSessionDate();
+    if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
+      fnoMoverDirectionMismatchAt.clear();
+      fnoMoverDirectionMismatchSessionDate=moverSessionDate;
+    }
     let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
     const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
     const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);

@@ -106,7 +106,7 @@ export function buildLayer1MoverQueueDiagnostics({
   pendingUnsubscriptionSymbols = [],
   firstFreshTickSymbols = []
 } = {}) {
-  const allocated=unique(allocation.selectedMoverSymbols);
+  const allocated=unique(allocation.selectedMoverSymbols||allocation.subscribedSymbols);
   const sdkSent=new Set(sdkRequestedSymbols);
   const pendingSubscribe=new Set(pendingSubscriptionSymbols);
   const pendingUnsubscribe=new Set(pendingUnsubscriptionSymbols);

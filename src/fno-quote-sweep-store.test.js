@@ -54,7 +54,8 @@ function fakeUpstash() {
         else if(manifest.sweepId!==meta.sweepId||manifest.sessionDate!==meta.sessionDate)result=JSON.stringify({ok:false,reason:'MANIFEST_IDENTITY_MISMATCH'});
         else if(existingManifest!==undefined)result=JSON.stringify(existingManifest===args[0]?{ok:true,status:manifest.status,publishedLatest:JSON.parse(data.get(keys[2])||'null')?.sweepId===meta.sweepId}:{ok:false,reason:'MANIFEST_CHECKPOINT_CONFLICT'});
         else if(meta.status!=='RUNNING')result=JSON.stringify({ok:false,reason:'SWEEP_NOT_RUNNING'});
-        else if(manifest.status==='COMPLETE'&&(manifest.checkedCount!==meta.universeCount||manifest.unknownCount!==0||manifest.batchCount!==meta.batches.length||meta.batches.some((_,i)=>!data.has(args[1]+':batch:'+i))))result=JSON.stringify({ok:false,reason:'INCOMPLETE_SWEEP_CANNOT_PUBLISH'});
+        else if(manifest.status==='COMPLETE'&&(manifest.checkedCount!==meta.universeCount||manifest.unknownCount!==0||manifest.batchCount!==meta.batches.length))result=JSON.stringify({ok:false,reason:'INCOMPLETE_SWEEP_CANNOT_PUBLISH'});
+        else if(manifest.status==='COMPLETE'&&meta.batches.some((_,i)=>!data.has(args[1]+':batch:'+i)))result=JSON.stringify({ok:false,reason:'MISSING_BATCH_CHECKPOINT'});
         else {
           data.set(keys[1],args[0]);meta.status=manifest.status;meta.manifestKey=keys[1];meta.completedAt=manifest.completedAt;data.set(keys[0],JSON.stringify(meta));
           let publishedLatest=false;

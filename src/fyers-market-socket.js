@@ -66,6 +66,7 @@ let selectedLiveCandle = null; // Backward-compatible 5m alias.
 const selectedLiveCandles = { '3m': null, '5m': null };
 const lastCumulativeVolumeByInterval = { '3m': null, '5m': null };
 const ticks = new Map();
+const firstFreshTickSymbols = new Set();
 const fnoWebsocketCandles = createFnoWebsocketCandleBuilder({maxSymbols:300,maxCandlesPerSymbol:120});
 // Bounded, rate-limited observability: first tick per symbol, then at most once/minute.
 const tickTelemetryLoggedAt = new Map();
@@ -147,7 +148,7 @@ function buildSocketSubscriptionProjection({
     symbolCap:allocation.symbolCap,
     overflowCritical:allocation.overflowCritical,
     overflowBase:allocation.overflowBase,
-    firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>isFresh(ticks.get(symbol),Date.now())).length,
+    firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>socketSdkRequestedSymbols.has(symbol)&&firstFreshTickSymbols.has(symbol)).length,
     bullishMoverCount:layer1MoverBullishCount,
     bearishMoverCount:layer1MoverBearishCount,
     sweepId:layer1MoverSweepId,
@@ -171,7 +172,7 @@ function buildLayer1MoverQueueSnapshot(now = Date.now()) {
   const allocated=[...layer1MoverQueueDiagnostics.subscribedSymbols];
   const sent=allocated.filter(symbol=>socketTransportConnected&&socketSdkRequestedSymbols.has(symbol)&&!pendingUnsubscriptionSet.has(symbol));
   const pending=allocated.filter(symbol=>pendingSubscriptionSet.has(symbol));
-  const fresh=sent.filter(symbol=>isFresh(ticks.get(symbol),now));
+  const fresh=sent.filter(symbol=>firstFreshTickSymbols.has(symbol));
   return {
     ...layer1MoverQueueDiagnostics,
     allocatedCount:allocated.length,
@@ -273,12 +274,18 @@ function scheduleSubscriptionFlush(delay = 0) {
       if (operation === 'unsubscribe') {
         if (typeof socket.unsubscribe !== 'function') throw new Error('FYERS SDK unsubscribe is unavailable; subscription update stopped to protect the 100-symbol cap');
         socket.unsubscribe(batch);
-        for (const symbol of batch) socketSdkRequestedSymbols.delete(symbol);
+        for (const symbol of batch) {
+          socketSdkRequestedSymbols.delete(symbol);
+          firstFreshTickSymbols.delete(symbol);
+        }
         subscriptionFirstTickTracker.clear(batch);
       } else {
         const subscriptionSentAt = Date.now();
         socket.subscribe(batch);
-        for (const symbol of batch) socketSdkRequestedSymbols.add(symbol);
+        for (const symbol of batch) {
+          socketSdkRequestedSymbols.add(symbol);
+          firstFreshTickSymbols.delete(symbol);
+        }
         subscriptionFirstTickTracker.markSent(batch, subscriptionSentAt);
       }
     } catch (error) {
@@ -652,6 +659,7 @@ function accept(item) {
     cumulativeVolume:Number.isFinite(cumulativeVolume)&&cumulativeVolume>=0?cumulativeVolume:null
   };
   ticks.set(symbol, tick);
+  if(socketSdkRequestedSymbols.has(symbol)&&isFresh(tick,receivedAt)) firstFreshTickSymbols.add(symbol);
   const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt);
   if (firstTickAfterSubscribe) {
     console.info('[FYERS_DATA] first accepted tick after SDK subscribe:', JSON.stringify({
@@ -1262,6 +1270,7 @@ export function startMarketSocket() {
       if (subscriptionFlushTimer) clearTimeout(subscriptionFlushTimer);
       subscriptionFlushTimer = null;
       socketSdkRequestedSymbols.clear();
+      firstFreshTickSymbols.clear();
       subscriptionFirstTickTracker.clear();
       pendingSubscriptionSymbols = [];
       pendingSubscriptionSet.clear();

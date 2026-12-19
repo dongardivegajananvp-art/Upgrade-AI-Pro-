@@ -86,7 +86,7 @@ test('Entry rechecks NSE session after async histories and immediately before se
   const evaluate = section('async function evaluateAutonomousCandidate(', 'async function processAutonomousEntryCandidate');
   const fifteenMinute = evaluate.indexOf('const needs15mContext=');
   const sessionGuard = evaluate.indexOf("getNseSessionDate(evaluationAt) !== sessionDateAtStart");
-  const strategyEval = evaluate.indexOf('const result = evaluateNineStrategies');
+  const strategyEval = evaluate.indexOf('let result=evaluateNineStrategies');
   const commitGate = evaluate.indexOf('const commitGateAt = Date.now()');
   const optionPin = evaluate.indexOf('const subscription = setActiveTradeOptionSymbols(activeContracts)');
   assert.ok(fifteenMinute >= 0 && sessionGuard > fifteenMinute && strategyEval > sessionGuard,
@@ -115,3 +115,14 @@ test('active setup durable rows retain the official option lot size for rupee ri
   assert.match(serializer, /lotSize:setup\.lotSize/);
   assert.match(normalizer, /lotSize:Number\(contract\.lotSize\)/);
 });
+
+test('active setup durable rows retain Layer3 target multiple and research provenance',async()=>{
+  const serializer=section('function serializeActiveSetupForDurableLedger(setup)','function validateDurableActiveSetup');
+  const normalizer=section('function normalizeActiveSetup(input)','async function retainVerifiedEvaluatedSetup');
+  assert.match(serializer,/targetR:setup\.targetR/);
+  assert.match(serializer,/entryResearchMode:setup\.entryResearchMode/);
+  assert.match(serializer,/entryResearchFallbackReason:setup\.entryResearchFallbackReason/);
+  assert.match(normalizer,/targetRValue=input\.targetR/);
+  assert.match(normalizer,/entryResearchMode=\['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'\]/);
+});
+

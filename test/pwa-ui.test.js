@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+test('readiness UI renders Layer 3 research mode and 2R fallback evidence from the Entry worker', async()=>{
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes('renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry)'));
+ assert.ok(app.includes("['ENTRY RESEARCH',{"));
+ assert.ok(app.includes('autonomousEntry?.lastDiagnostics?.entryResearchMode'));
+});
+
+
 const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket, sessionSnapshot, bootstrap] = await Promise.all([
   readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/style.css', import.meta.url), 'utf8'),
@@ -47,8 +55,8 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
 test('workstation readiness panel and official screener Top 5 status are visible without manual daily component checks',()=>{
   assert.match(html,/class="panel workstation-readiness"/);
   assert.match(html,/id="readiness-checks"/);
-  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?\)/);
-  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore\)/);
+  assert.match(app,/function renderWorkstationReadiness\(readiness(?:,\s*sharedSafetyRestore\s*=\s*null)?(?:,\s*autonomousEntry\s*=\s*null)?\)/);
+  assert.match(app,/renderWorkstationReadiness\(s\.workstationReadiness\s*,\s*s\.sharedSafetyStateRestore(?:\s*,\s*s\.autonomousEntry)?\)/);
   assert.match(app,/FYERS daily 2FA login is required by the broker/);
   assert.match(app,/view\.mode === 'SCREENER'/);
   assert.match(app,/LIVE TICKS/);
@@ -978,3 +986,13 @@ test('System Readiness View/Hide collapses only detail rows and persists the use
   assert.match(app,/readinessDetailsHidden\?'VIEW DETAILS':'HIDE DETAILS'/);
   assert.match(css,/\.readiness-toggle/);
 });
+
+test('active setup UI shows persisted Layer 3 research mode, targetR and fallback rationale',async()=>{
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes("research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')"));
+ assert.ok(app.includes('row.entryResearchMode'));
+ assert.ok(app.includes('row.targetRationale'));
+ assert.ok(app.includes('row.entryResearchFallbackReason'));
+ assert.ok(app.includes('card.append(title,status,levels,research,observed,paperAction,view)'));
+});
+

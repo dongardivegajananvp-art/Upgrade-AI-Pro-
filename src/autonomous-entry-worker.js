@@ -34,6 +34,7 @@ export function createAutonomousEntryWorker({
   let lastCandidateKey = null;
   let lastResult = 'NOT_STARTED';
   let lastReason = null;
+  let lastDiagnostics = null;
   let cycles = 0;
   let discoveryCycles = 0;
   let discovered = 0;
@@ -142,6 +143,14 @@ export function createAutonomousEntryWorker({
     processed++;
     lastResult = String(result?.status || 'UNKNOWN');
     lastReason = result?.reason || null;
+    lastDiagnostics = {
+      strategy:item.candidate?.strategy||null,
+      layer2ResearchStatus:result?.layer2ResearchStatus||item.candidate?.researchStatus||'NOT_REPORTED',
+      entryResearchMode:result?.entryResearchMode||'NOT_REPORTED',
+      entryResearchFallbackReason:result?.entryResearchFallbackReason||null,
+      targetR:result?.targetR!==null&&result?.targetR!==undefined&&Number.isFinite(Number(result.targetR))?Number(result.targetR):null,
+      targetRationale:result?.targetRationale||null
+    };
     if (result?.retryable) {
       const requested = Number(result.retryAfterMs);
       // The explicit option-candle wait is aligned to the next exchange 5m
@@ -227,7 +236,7 @@ export function createAutonomousEntryWorker({
       heartbeatAt: lastHeartbeatAt ? new Date(lastHeartbeatAt).toISOString() : null,
       lastCycleAt: lastCycleAt ? new Date(lastCycleAt).toISOString() : null,
       lastCandidateAt: lastCandidateAt ? new Date(lastCandidateAt).toISOString() : null,
-      lastCandidateKey, lastResult, lastReason,
+      lastCandidateKey, lastResult, lastReason, lastDiagnostics,
       queueDepth: queue.length, discovered, processed, confirmed, retries, rejected,
       discoveryCycles, processingConcurrency:1,
       queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS',

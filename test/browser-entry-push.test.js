@@ -46,12 +46,9 @@ test('real Chromium service worker displays an Entry push notification and handl
     const address = server.address();
     const origin = `http://127.0.0.1:${address.port}`;
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-    const context = await browser.newContext();
-    const browserCdp = await browser.newBrowserCDPSession();
-    await browserCdp.send('Browser.grantPermissions', {
-      origin,
-      permissions: ['notifications']
-    });
+    // Grant notifications on the isolated context actually used by the page.
+    const context = await browser.newContext({ permissions: ['notifications'] });
+    await context.grantPermissions(['notifications'], { origin });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('ServiceWorker.enable');
@@ -142,7 +139,6 @@ test('real Chromium service worker displays an Entry push notification and handl
     await page.waitForURL('**/?from=push', { timeout: 5_000 });
     assert.equal(new URL(page.url()).searchParams.get('from'), 'push');
     await context.close();
-    await browserCdp.detach();
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

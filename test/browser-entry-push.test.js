@@ -138,12 +138,18 @@ test('real Chromium service worker displays an Entry push notification and handl
     assert.equal(notifications[0].tag, 'upgrade-ai-entry-E2E-ENTRY-001');
     assert.equal(notifications[0].url, payload.url);
 
-    await worker.evaluate(() => {
-      return self.registration.getNotifications().then(items => {
-        if (!items.length) throw new Error('Entry notification disappeared before click');
-        self.dispatchEvent(new NotificationEvent('notificationclick', { notification: items[0] }));
+    await worker.evaluate(async targetUrl => {
+      const items = await self.registration.getNotifications();
+      if (!items.length) throw new Error('Entry notification disappeared before click');
+      // Chromium exposes no public automation API to click an OS notification.
+      // Dispatch an ExtendableEvent with the same notification shape so the
+      // production notificationclick listener and its waitUntil path execute.
+      const clickEvent = new ExtendableEvent('notificationclick');
+      Object.defineProperty(clickEvent, 'notification', {
+        value: { close() {}, data: { url: targetUrl } }
       });
-    });
+      self.dispatchEvent(clickEvent);
+    }, payload.url);
     await page.waitForURL('**/?from=push', { timeout: 5_000 });
     assert.equal(new URL(page.url()).searchParams.get('from'), 'push');
     await context.close();

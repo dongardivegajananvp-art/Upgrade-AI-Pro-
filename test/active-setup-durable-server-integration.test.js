@@ -117,7 +117,6 @@ test('active setup durable rows retain the official option lot size for rupee ri
 });
 
 test('active setup durable rows retain Layer3 target multiple and research provenance',async()=>{
-  const server=await read('../server.js');
   const serializer=section('function serializeActiveSetupForDurableLedger(setup)','function validateDurableActiveSetup');
   const normalizer=section('function normalizeActiveSetup(input)','async function retainVerifiedEvaluatedSetup');
   assert.match(serializer,/targetR:setup\.targetR/);

@@ -8,7 +8,7 @@ import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallback.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
@@ -392,8 +392,27 @@ function startFnoStrategyScanner() {
       return;
     }
     const sessionMarket=getMarketData();
-    const snapshot=getFnoUniverseSnapshot();
+    let snapshot=getFnoUniverseSnapshot();
+    const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
+    const layer1MoverSymbols=layer1Sweep?.layer2Ready===true
+      ? [...(layer1Sweep.latestComplete?.moverSymbols||[])]
+      : [];
+    // Prioritize symbols with the oldest/no completed scan first. This lets each
+    // completed mover release a slot for the next queued mover without exceeding
+    // the 100-symbol provider cap or changing FYERS control-operation pacing.
+    layer1MoverSymbols.sort((a,b)=>{
+      const aStamp=Date.parse(fnoSymbolScanLedger.get(a)?.scannedAt||'');
+      const bStamp=Date.parse(fnoSymbolScanLedger.get(b)?.scannedAt||'');
+      const aValue=Number.isFinite(aStamp)?aStamp:0;
+      const bValue=Number.isFinite(bStamp)?bStamp:0;
+      return aValue-bValue;
+    });
+    setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
+      sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null
+    });
+    snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];
+    const layer1SubscribedMoverSymbols=snapshot.layer1MoverQueueDiagnostics?.subscribedSymbols||[];
     if (!isFnoStockScannerReady({sessionOpen:true,activeSymbolCount:active.length})) {
       fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE';
       fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
@@ -451,7 +470,10 @@ function startFnoStrategyScanner() {
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const activeMovers=active.filter(isFreshDailyMover);
+    const activeMovers=[...new Set([
+      ...layer1SubscribedMoverSymbols.filter(isFreshDailyMover),
+      ...active.filter(isFreshDailyMover)
+    ])];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,
     // and is recalculated as the live +/-3% pool changes during the session.

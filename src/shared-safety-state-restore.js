@@ -15,7 +15,7 @@ export function createRetryingSharedSafetyRestore({
     throw new TypeError('Shared safety restore requires a readable store and applyState callback');
   }
 
-  const minimum = Math.max(250, Number(minRetryMs) || 5_000);
+  const minimum = Math.max(1, Number(minRetryMs) || 5_000);
   const maximum = Math.max(minimum, Number(maxRetryMs) || 60_000);
   let ready = false;
   let inFlight = null;

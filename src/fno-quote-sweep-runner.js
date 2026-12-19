@@ -36,7 +36,7 @@ export function createFnoQuoteSweepRunner({
   maxAgeMs = DEFAULT_MAX_AGE_MS
 } = {}) {
   const storeContract = value => value && typeof value.startSweep === 'function' &&
-    typeof value.loadActiveSweep === 'function' && typeof value.loadSweep === 'function' &&
+    typeof value.loadActiveSweep === 'function' && typeof value.clearActiveSweep === 'function' && typeof value.loadSweep === 'function' &&
     typeof value.saveBatch === 'function' && typeof value.saveManifest === 'function' &&
     typeof value.loadLatestComplete === 'function';
   if (!store || (typeof store !== 'function' && !storeContract(store))) {
@@ -125,7 +125,9 @@ export function createFnoQuoteSweepRunner({
     if (pointer.active) {
       const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
       if (!restored.restored || restored.sweep.status !== 'RUNNING') {
-        throw new Error('Active F&O quote sweep could not be restored as RUNNING');
+        await sessionStore.clearActiveSweep({sweepId:pointer.sweepId});
+        activeSweep=null;
+        return {finalized:true,reason:'ORPHAN_OR_FINALIZED_POINTER'};
       }
       const savedSymbols = normalizeUniverse(restored.sweep.symbols);
       if (JSON.stringify(savedSymbols) !== JSON.stringify(universe)) {
@@ -249,7 +251,10 @@ export function createFnoQuoteSweepRunner({
       if (pointer.active) {
         const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
         if (!restored.restored || restored.sweep.status !== 'RUNNING') {
-          throw new Error('Active F&O quote sweep restore failed validation');
+          await sessionStore.clearActiveSweep({sweepId:pointer.sweepId});
+          activeSweep=null;
+          lastStatus='ORPHAN_ACTIVE_POINTER_CLEARED';
+          return snapshot();
         }
         activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
         lastStatus = 'RESUMED_AFTER_RESTART';

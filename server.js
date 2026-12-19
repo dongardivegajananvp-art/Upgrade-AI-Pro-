@@ -2610,7 +2610,7 @@ const server = http.createServer(async (req,res) => {
       ...buildHealthStatus({
         market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(serverNow), sessionDate:getNseSessionDate(serverNow),
         loadedDate:fnoUniverseLoadedDate, brokerOrderIntegration:false, authStatus:getAuthStatus(),
-        scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
+        scanner:{...fnoStrategyScanStats,...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:serverNow}),scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
@@ -2667,7 +2667,7 @@ const server = http.createServer(async (req,res) => {
     const authSnapshot=getAuthStatus();
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     const serverNow=Date.now();
-    const scannerStatus={...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
+    const scannerStatus={...fnoStrategyScanStats,...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:serverNow}),scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
     const coverageAudit=buildFnoCoverageAudit({universe:getFnoUniverseSnapshot().universe||[],ledger:fnoSymbolScanLedger,now:serverNow});
     const readinessScanner={...scannerStatus,coverageSummary:{
       universeCount:coverageAudit.universeCount,

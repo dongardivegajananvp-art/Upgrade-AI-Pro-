@@ -49,3 +49,13 @@ test('scanner heartbeat distinguishes a running timer from an unsettled async wo
     workInFlight:false,workStartedAt:null,workAgeMs:0
   });
 });
+
+test('scanner work diagnostics are wired into health and authenticated status, and displayed in the existing scanner UI',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const ui=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+  assert.match(server,/scanner:\{\.\.\.fnoStrategyScanStats,\.\.\.getScannerWorkDiagnostics\(/);
+  assert.match(server,/const scannerStatus=\{\.\.\.fnoStrategyScanStats,\.\.\.getScannerWorkDiagnostics\(/);
+  assert.match(ui,/WORK IN FLIGHT /);
+  assert.match(ui,/WORK IDLE/);
+});

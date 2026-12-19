@@ -33,6 +33,8 @@ test('multi-timeframe rule-based research is visible and collapsible while the t
   assert.doesNotMatch(app, /AI target:/);
   assert.match(app, /coverageStatus/);
   assert.match(app, /TAB ALERTS ON/);
+  assert.match(css, /#multi-timeframe-research-details>summary::after/);
+  assert.match(css, /#multi-timeframe-research-details\[open\]>summary::after/);
   assert.match(app, /document\.hidden/);
 });
 

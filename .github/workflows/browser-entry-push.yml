@@ -22,11 +22,15 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Install isolated browser test runner
         run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and Google Chrome
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright install chrome
       - name: Verify real VAPID delivery against an isolated local HTTPS provider
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/test-push-key.pem -out /tmp/test-push-cert.pem -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
           TEST_PUSH_TLS_KEY=/tmp/test-push-key.pem TEST_PUSH_TLS_CERT=/tmp/test-push-cert.pem NODE_EXTRA_CA_CERTS=/tmp/test-push-cert.pem node --test test/entry-push-vapid.test.js
+      - name: Verify external push-provider delivery to real Chrome
+        run: xvfb-run -a node --test test/external-entry-push.test.js
       - name: Exercise service-worker push and notification click in Chromium
         run: xvfb-run -a node --test test/browser-entry-push.test.js

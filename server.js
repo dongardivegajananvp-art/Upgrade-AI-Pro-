@@ -397,6 +397,16 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
+    // Do not enqueue Layer 2 history against the previous complete manifest while
+    // a new Layer 1 quote sweep is still collecting this session's full F&O pool.
+    // This keeps scanner retries from expiring in the 90s background queue while
+    // the five governed quote batches complete. Entry, option-chain and chart
+    // requests remain independently schedulable in the shared REST queue.
+    if(layer1Sweep?.activeSweep) {
+      fnoStrategyScanStats.status='WAITING_FOR_LAYER1_QUOTE_SWEEP';
+      fnoStrategyScanStats.lastReason='Current-session Layer 1 F&O quote sweep is active; Layer 2 mover history waits for its complete fresh manifest';
+      return;
+    }
     const moverSessionDate=getNseSessionDate();
     if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
       fnoMoverDirectionMismatchAt.clear();

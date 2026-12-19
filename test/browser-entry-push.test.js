@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json'
+};
+
+test('real Chromium service worker displays an Entry push notification and handles its click', { timeout: 45_000 }, async () => {
+  const server = createServer(async (req, res) => {
+    try {
+      const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+      const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
+      const file = normalize(join(publicDir, relative));
+      if (!file.startsWith(publicDir)) {
+        res.writeHead(403).end();
+        return;
+      }
+      const body = await readFile(file);
+      res.writeHead(200, {
+        'content-type': mime[extname(file)] || 'application/octet-stream',
+        'cache-control': 'no-store',
+        'service-worker-allowed': '/'
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+
+  let browser;
+  try {
+    const address = server.address();
+    const origin = `http://127.0.0.1:${address.port}`;
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    const context = await browser.newContext({ permissions: ['notifications'] });
+    const page = await context.newPage();
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+    });
+
+    let worker;
+    for (let attempt = 0; attempt < 50 && !worker; attempt++) {
+      worker = context.serviceWorkers().find(item => item.url().endsWith('/sw.js'));
+      if (!worker) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(worker, 'the application service worker must become active');
+
+    const payload = {
+      id: 'E2E-ENTRY-001',
+      title: 'UPGRADE AI PRO · ENTRY CONFIRMED',
+      body: 'MANUAL BUY REQUIRED · RELIANCE · ENTRY ₹100 · SL ₹95 · TARGET ₹110',
+      url: '/?from=push'
+    };
+    await worker.evaluate(value => {
+      self.dispatchEvent(new PushEvent('push', { data: JSON.stringify(value) }));
+    }, payload);
+
+    let notifications = [];
+    for (let attempt = 0; attempt < 50 && !notifications.length; attempt++) {
+      notifications = await page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        return (await registration.getNotifications()).map(item => ({
+          title: item.title,
+          body: item.body,
+          tag: item.tag,
+          url: item.data?.url
+        }));
+      });
+      if (!notifications.length) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(notifications.length, 1, 'the browser must display one notification');
+    assert.equal(notifications[0].title, payload.title);
+    assert.equal(notifications[0].body, payload.body);
+    assert.equal(notifications[0].tag, 'upgrade-ai-entry-E2E-ENTRY-001');
+    assert.equal(notifications[0].url, payload.url);
+
+    await worker.evaluate(() => {
+      return self.registration.getNotifications().then(items => {
+        if (!items.length) throw new Error('Entry notification disappeared before click');
+        self.dispatchEvent(new NotificationEvent('notificationclick', { notification: items[0] }));
+      });
+    });
+    await page.waitForURL('**/?from=push', { timeout: 5_000 });
+    assert.equal(new URL(page.url()).searchParams.get('from'), 'push');
+    await context.close();
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

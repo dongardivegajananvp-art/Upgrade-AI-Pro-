@@ -92,3 +92,12 @@ test('retry candidate is promoted without changing the current allocated batch',
   });
   assert.deepEqual(ordered,['A','B','C','D']);
 });
+
+test('reports impossible critical feed allocation instead of silently admitting movers',()=>{
+  const result=allocateFnoMoverPrioritySubscriptions({
+    criticalSymbols:symbols('CRITICAL',101),moverSymbols:symbols('MOVER',50)
+  });
+  assert.equal(result.overflowCritical,true);
+  assert.equal(result.selectedMoverSymbols.length,0);
+  assert.equal(result.moverQueuedCount,50);
+});

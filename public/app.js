@@ -1172,6 +1172,25 @@ document.addEventListener('visibilitychange', () => {
 if (document.hidden) startBackgroundHeartbeat();
 else startStatusPolling();
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+const entryAlertStatusNode=document.querySelector('#entry-alert-status');
+async function refreshEntryNotificationStatus() {
+  if(!entryAlertStatusNode)return;
+  try {
+    const response=await fetch('/api/entry-notifications/status',{cache:'no-store'});
+    if(!response.ok) {
+      entryAlertStatusNode.textContent=response.status===401?'ENTRY PUSH · CONNECT FYERS':'ENTRY PUSH · STATUS UNAVAILABLE';
+      return;
+    }
+    const status=await response.json();
+    if(!status.enabled) entryAlertStatusNode.textContent='BACKGROUND PUSH · '+String(status.configuration||'NOT CONFIGURED').replaceAll('_',' ');
+    else if(!status.subscriptionCount) entryAlertStatusNode.textContent='PUSH READY · ENABLE ON THIS DEVICE';
+    else entryAlertStatusNode.textContent='PUSH '+status.subscriptionCount+' DEVICE · '+status.pendingCount+' PENDING · '+status.deliveredCount+' DELIVERED · '+status.deadLetterCount+' FAILED';
+  } catch {
+    entryAlertStatusNode.textContent='ENTRY PUSH · STATUS CHECK RETRYING';
+  }
+}
+void refreshEntryNotificationStatus();
+setInterval(()=>void refreshEntryNotificationStatus(),15_000);
 
 function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }

@@ -95,7 +95,7 @@ export function buildFnoQuoteSweepSnapshot({sweepId,sessionDate,universe=[],batc
   if(!String(sweepId||'').trim())throw new TypeError('A sweepId is required');
   const date=String(sessionDate||'');
   const parsedDate=new Date(date+'T00:00:00Z');
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date) {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date) {
     throw new TypeError('A valid NSE sessionDate is required');
   }
   const batches=buildFnoQuoteBatches(universe);

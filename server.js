@@ -2762,6 +2762,7 @@ const server = http.createServer(async (req,res) => {
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
         masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
+        quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -2796,6 +2797,7 @@ const server = http.createServer(async (req,res) => {
         workstationReadiness:buildWorkstationReadiness({
           now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarket,
           masterCurrent:isFnoMasterCurrent(),scanner:{},autonomousEntry:{status:'NOT_STARTED'},
+          quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
           rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
         }),
         marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
@@ -2828,6 +2830,7 @@ const server = http.createServer(async (req,res) => {
     const workstationReadiness=buildWorkstationReadiness({
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
       masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
+      quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     return send(res,200,{

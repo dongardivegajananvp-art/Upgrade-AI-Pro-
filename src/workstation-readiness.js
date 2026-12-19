@@ -87,7 +87,7 @@ export function buildWorkstationReadiness({
     layer1QuoteSweep:{
       status:layer1SweepReady?'READY':String(quoteSweep?.status||'NOT_CONFIGURED'),
       detail:layer1SweepReady
-        ? 'COMPLETE '+layer1Sweep.checkedCount+'/218 · bullish '+String(layer1Sweep.bullishCount||0)+' · bearish '+String(layer1Sweep.bearishCount||0)+' · age '+Math.floor(layer1Sweep.ageMs/1000)+'s'
+        ? 'COMPLETE '+layer1Sweep.checkedCount+'/218 · bullish '+String(layer1Sweep.bullishCount||0)+' · bearish '+String(layer1Sweep.bearishCount||0)+' · age '+Math.floor(layer1Sweep.ageMs/1000)+'s · rolling 5-batch, non-simultaneous'
         : quoteSweep?.activeSweep
           ? 'Checkpointed '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches; Layer 2 remains blocked until all 218 rows are valid'
           : 'No fresh COMPLETE 218-stock quote sweep; PARTIAL/UNKNOWN is never treated as non-movers'

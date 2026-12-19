@@ -187,7 +187,7 @@ test('readiness reports Layer 1 mover allocation, pending, queued and first-fres
   input.market.fno.layer1MoverQueue={
     poolCount:100,bullishMoverCount:60,bearishMoverCount:40,
     allocatedCount:65,subscribedCount:60,pendingCount:5,queuedCount:35,
-    firstFreshTickCount:45,symbolCap:100
+    firstFreshTickCount:45,awaitingFirstFreshTickCount:15,directionMismatchCount:4,symbolCap:100
   };
   const result=buildWorkstationReadiness(input);
   assert.equal(result.checks.layer1MoverQueue.status,'OBSERVING_FRESH_MOVERS');
@@ -196,7 +196,9 @@ test('readiness reports Layer 1 mover allocation, pending, queued and first-fres
   assert.equal(result.checks.layer1MoverQueue.pendingCount,5);
   assert.equal(result.checks.layer1MoverQueue.queuedCount,35);
   assert.equal(result.checks.layer1MoverQueue.firstFreshTickCount,45);
-  assert.match(result.checks.layer1MoverQueue.detail,/bull 60 \/ bear 40/);
+  assert.equal(result.checks.layer1MoverQueue.awaitingFirstFreshTickCount,15);
+  assert.equal(result.checks.layer1MoverQueue.directionMismatchCount,4);
+  assert.match(result.checks.layer1MoverQueue.detail,/bull 60 \/ bear 40.*awaiting first fresh 15.*direction mismatch 4/);
 });
 
 test('mover queue readiness remains blocked until Layer 1 is COMPLETE',()=>{

@@ -1,6 +1,4 @@
 const DEFAULT_BATCH_SIZE = 50;
-const DEFAULT_MAX_QUOTE_AGE_MS = 5 * 60 * 1000;
-const DEFAULT_FUTURE_SKEW_MS = 3_000;
 const SYMBOL_PATTERN = /^NSE:[A-Z0-9&._-]+-EQ$/;
 
 function normalizeSymbol(value) {
@@ -31,10 +29,7 @@ export function buildFnoQuoteBatches(universe,{batchSize=DEFAULT_BATCH_SIZE}={})
   }));
 }
 
-export function normalizeFyersQuoteRow(row,expectedSymbol,{
-  now=Date.now(),sessionDate,maxQuoteAgeMs=DEFAULT_MAX_QUOTE_AGE_MS,
-  futureSkewMs=DEFAULT_FUTURE_SKEW_MS
-}={}) {
+export function normalizeFyersQuoteRow(row,expectedSymbol,{now=Date.now(),sessionDate}={}) {
   const symbol=normalizeSymbol(expectedSymbol);
   const unknown=(reason,details={})=>({symbol,status:'UNKNOWN',reason,...details});
   if(!row||typeof row!=='object'||Array.isArray(row))return unknown('MISSING_ROW');
@@ -47,19 +42,19 @@ export function normalizeFyersQuoteRow(row,expectedSymbol,{
   const ltp=Number(quote.lp),changePercent=Number(quote.chp);
   if(!Number.isFinite(ltp)||ltp<=0)return unknown('INVALID_LTP');
   if(!Number.isFinite(changePercent))return unknown('INVALID_CHANGE_PERCENT');
-  const exchangeTimeMs=toTimestampMs(quote.tt);
-  if(!exchangeTimeMs)return unknown('INVALID_EXCHANGE_TIMESTAMP');
-  const ageMs=Number(now)-exchangeTimeMs;
-  if(ageMs < -Math.max(0,Number(futureSkewMs)||0))return unknown('FUTURE_EXCHANGE_TIMESTAMP',{exchangeTime:new Date(exchangeTimeMs).toISOString()});
-  if(ageMs > Math.max(0,Number(maxQuoteAgeMs)||0))return unknown('STALE_EXCHANGE_TIMESTAMP',{exchangeTime:new Date(exchangeTimeMs).toISOString(),ageMs});
-  if(sessionDate) {
-    const istDate=new Date(exchangeTimeMs+19_800_000).toISOString().slice(0,10);
-    if(istDate!==String(sessionDate))return unknown('WRONG_NSE_SESSION_DATE',{exchangeTime:new Date(exchangeTimeMs).toISOString(),exchangeSessionDate:istDate});
+  const sessionAnchorMs=toTimestampMs(quote.tt);
+  if(!sessionAnchorMs)return unknown('INVALID_SESSION_DATE_FIELD');
+  const exchangeSessionDate=new Date(sessionAnchorMs+19_800_000).toISOString().slice(0,10);
+  if(!sessionDate||exchangeSessionDate!==String(sessionDate)) {
+    return unknown('WRONG_NSE_SESSION_DATE',{exchangeSessionDate});
   }
+  const receivedAtMs=Number(now);
+  if(!Number.isFinite(receivedAtMs)||receivedAtMs<=0)return unknown('INVALID_RECEIPT_TIMESTAMP');
   return {
     symbol,status:'VALID',ltp,changePercent,
     direction:changePercent>=3?'BULLISH':changePercent<=-3?'BEARISH':'WITHIN_THRESHOLD',
-    exchangeTime:new Date(exchangeTimeMs).toISOString(),exchangeTimeMs,ageMs:Math.max(0,ageMs),
+    exchangeSessionDate,receivedAt:new Date(receivedAtMs).toISOString(),receivedAtMs,
+    timestampSemantics:'FYERS_TT_SESSION_DATE_ONLY',
     source:'FYERS_QUOTES'
   };
 }
@@ -120,8 +115,9 @@ export function buildFnoQuoteSweepSnapshot({sweepId,sessionDate,universe=[],batc
         continue;
       }
       const normalized=record?.status==='VALID'&&Number.isFinite(Number(record.ltp))&&Number(record.ltp)>0&&
-        Number.isFinite(Number(record.changePercent))&&Number.isFinite(Number(record.exchangeTimeMs))&&Number(record.exchangeTimeMs)>0&&
-        typeof record.exchangeTime==='string'&&record.source==='FYERS_QUOTES';
+        Number.isFinite(Number(record.changePercent))&&Number.isFinite(Number(record.receivedAtMs))&&Number(record.receivedAtMs)>0&&
+        typeof record.receivedAt==='string'&&record.timestampSemantics==='FYERS_TT_SESSION_DATE_ONLY'&&
+        record.exchangeSessionDate===date&&record.source==='FYERS_QUOTES';
       bySymbol.set(record.symbol,normalized?record:{symbol:record.symbol,status:'UNKNOWN',reason:'INVALID_NORMALIZED_RECORD'});
     }
   }

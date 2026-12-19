@@ -52,9 +52,14 @@ test('socket mover allocation advances its queue cursor with the durable F&O rot
   assert.match(source,/buildSocketSubscriptionProjection\(\{activeSymbols:next,rotationCursor:nextIndex\}\)/);
   const movers=Array.from({length:90},(_,index)=>'NSE:MOVER'+index+'-EQ');
   const { allocateFnoMoverPrioritySubscriptions }=await import('../src/fno-mover-priority-queue.js');
-  const first=allocateFnoMoverPrioritySubscriptions({moverSymbols:movers,symbolCap:100,rotationCursor:0});
-  const next=allocateFnoMoverPrioritySubscriptions({moverSymbols:movers,symbolCap:100,rotationCursor:20});
-  assert.equal(first.selectedMoverSymbols.length,90);
-  assert.equal(next.selectedMoverSymbols.length,90);
+  const reserved={criticalSymbols:['NSE:CRITICAL1-EQ','NSE:CRITICAL2-EQ'],activeSliceSymbols:Array.from({length:20},(_,index)=>'NSE:ACTIVE'+index+'-EQ'),topGainerSymbols:Array.from({length:5},(_,index)=>'NSE:GAINER'+index+'-EQ')};
+  const first=allocateFnoMoverPrioritySubscriptions({...reserved,moverSymbols:movers,symbolCap:100,rotationCursor:0});
+  const next=allocateFnoMoverPrioritySubscriptions({...reserved,moverSymbols:movers,symbolCap:100,rotationCursor:20});
+  assert.equal(first.selectedMoverSymbols.length,73);
+  assert.equal(next.selectedMoverSymbols.length,73);
+  assert.equal(first.queuedMoverSymbols.length,17);
+  assert.equal(next.queuedMoverSymbols.length,17);
   assert.notDeepEqual(first.selectedMoverSymbols,next.selectedMoverSymbols);
+  assert.ok(first.queuedMoverSymbols.some(symbol=>next.selectedMoverSymbols.includes(symbol)),
+    'movers outside the current 73-slot allocation must enter the next socket rotation');
 });

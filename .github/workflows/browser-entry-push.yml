@@ -25,4 +25,4 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Exercise service-worker push and notification click in Chromium
-        run: node --test test/browser-entry-push.test.js
+        run: xvfb-run -a node --test test/browser-entry-push.test.js

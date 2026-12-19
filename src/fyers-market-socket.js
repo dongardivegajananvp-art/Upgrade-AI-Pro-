@@ -5,6 +5,7 @@ import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_TOP_GAINER_PIN_COUNT, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
 import { getSocketRateLimitCooldownState, canCompleteSocketRateLimitRecovery } from './rest-scheduler-utils.js';
+import { allocateFnoMoverPrioritySubscriptions } from './fno-mover-priority-queue.js';
 import { createFnoWebsocketCandleBuilder } from './fno-websocket-candles.js';
 import { isNseRegularSession } from './nse-session.js';
 import { evaluateFeedSilenceRecovery, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
@@ -39,6 +40,8 @@ let pinnedTopGainerSymbols = [];
 // When a verified all-stock screener snapshot is available, its official F&O
 // intersection is the pin source. Null preserves the legacy rolling fallback.
 let externalTopGainerSymbols = null;
+let layer1MoverPrioritySymbols = [];
+let layer1MoverQueueDiagnostics = null;
 let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
@@ -112,17 +115,37 @@ function sessionFeedReady(now = Date.now()) {
 
 function buildSocketSubscriptionProjection({
   underlyingSymbol = selectedUnderlyingSymbol,
-  optionSymbol = selectedOptionSymbol
+  optionSymbol = selectedOptionSymbol,
+  activeSymbols = activeFnoSymbols
 } = {}) {
   const setupSymbols=buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins);
-  return [...new Set([
-    ...activeFnoSymbols,...pinnedTopGainerSymbols,underlyingSymbol,optionSymbol,
-    ...setupSymbols,...activeTradeOptionSymbols
-  ].filter(Boolean))];
-}
-
-function desiredSocketSubscriptions(now = Date.now()) {
-  return isNseRegularSession(now) ? buildSocketSubscriptionProjection() : [];
+  const criticalSymbols=buildCriticalSubscriptionPriority({
+    activeTradeSymbols:activeTradeOptionSymbols,
+    setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession()),
+    selectedOptionSymbol:optionSymbol,
+    selectedUnderlyingSymbol:underlyingSymbol
+  });
+  const allocation=allocateFnoMoverPrioritySubscriptions({
+    criticalSymbols,
+    selectedSymbols:[underlyingSymbol,optionSymbol],
+    activeSliceSymbols:activeSymbols,
+    topGainerSymbols:pinnedTopGainerSymbols,
+    moverSymbols:layer1MoverPrioritySymbols,
+    rotationCursor:0,
+    symbolCap:100
+  });
+  layer1MoverQueueDiagnostics={
+    poolCount:allocation.moverPoolCount,
+    subscribedCount:allocation.moverSubscribedCount,
+    queuedCount:allocation.moverQueuedCount,
+    subscribedSymbols:[...allocation.selectedMoverSymbols],
+    queuedSymbols:[...allocation.queuedMoverSymbols],
+    reservedCount:allocation.reservedCount,
+    symbolCap:allocation.symbolCap,
+    overflowCritical:allocation.overflowCritical,
+    overflowBase:allocation.overflowBase
+  };
+  return allocation.desiredSymbols;
 }
 
 function canSyncSocketSubscriptions() {
@@ -1263,6 +1286,28 @@ export function startMarketSocket() {
     return { status: socketStatus, reason: lastError };
   }
 }
+export function setLayer1MoverPrioritySymbols(symbols = [], metadata = {}) {
+  const next=[...new Set((Array.isArray(symbols)?symbols:[])
+    .map(value=>String(value||'').trim().toUpperCase())
+    .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)&&universe.some(item=>item.symbol===symbol)))];
+  const previous=layer1MoverPrioritySymbols;
+  layer1MoverPrioritySymbols=next;
+  const desired=desiredSocketSubscriptions();
+  if(desired.length>100) {
+    layer1MoverPrioritySymbols=previous;
+    return {status:'CAPACITY_REJECTED',reason:'Mover priority allocation exceeded FYERS Standard 100-symbol cap'};
+  }
+  if(canSyncSocketSubscriptions()) syncSocketSubscriptions(desired,'layer1-complete-mover-priority-pool');
+  return {
+    status:'MOVER_PRIORITY_POOL_UPDATED',
+    sessionDate:metadata.sessionDate||null,
+    sweepId:metadata.sweepId||null,
+    moverPoolCount:layer1MoverQueueDiagnostics?.poolCount||0,
+    subscribedCount:layer1MoverQueueDiagnostics?.subscribedCount||0,
+    queuedCount:layer1MoverQueueDiagnostics?.queuedCount||0,
+    symbolCap:100
+  };
+}
 export function setFnoTopGainerPrioritySymbols(symbols) {
   externalTopGainerSymbols=Array.isArray(symbols)
     ? [...new Set(symbols.map(value=>String(value||'').trim().toUpperCase())
@@ -1373,6 +1418,8 @@ export function getFnoUniverseSnapshot() {
     ticks: new Map(universe.map(item => [item.symbol, ticks.get(item.symbol)]).filter(([, tick]) => Boolean(tick))),
     websocketCandles: new Map(buildFnoCandleObservationSymbols(activeFnoSymbols,pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
+    layer1MoverPrioritySymbols:[...layer1MoverPrioritySymbols],
+    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
     rotationIndex,
     lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,

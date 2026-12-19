@@ -764,8 +764,12 @@ test('integrated Layer 1 sweep completes before serial Layer 2 mover history und
     const prior=recent.slice(0,index).filter(item=>at-Date.parse(item.at)<5*60_000);
     return prior.length<REST_FIVE_MINUTE_REQUEST_LIMIT;
   }),'the shared four-per-five-minute governor must remain intact');
-  assert.ok(dispatched.every(row=>row.status!=='EXPIRED'),
-    'Layer 1 and urgent UI work must not expire while the manifest is assembled');
+  const expiredCritical=dispatched.filter(row=>
+    row.status==='EXPIRED' &&
+    (row.id.startsWith('quote-') || ['entry','option','chart'].includes(row.id))
+  );
+  assert.deepEqual(expiredCritical,[],
+    'Layer 1 quote batches and urgent Entry/option-chain/chart work must not expire');
 });
 
 test('five Layer 1 quote batches fit inside the 10-minute manifest age under the unchanged REST limits', () => {

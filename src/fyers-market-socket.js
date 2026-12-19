@@ -43,6 +43,7 @@ let externalTopGainerSymbols = null;
 let layer1MoverPrioritySymbols = [];
 let layer1MoverBullishCount = 0;
 let layer1MoverBearishCount = 0;
+let layer1MoverDirectionMismatchCount = 0;
 let layer1MoverSweepId = null;
 let layer1MoverSessionDate = null;
 let layer1MoverQueueDiagnostics = null;
@@ -151,6 +152,7 @@ function buildSocketSubscriptionProjection({
     firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>socketSdkRequestedSymbols.has(symbol)&&firstFreshTickSymbols.has(symbol)).length,
     bullishMoverCount:layer1MoverBullishCount,
     bearishMoverCount:layer1MoverBearishCount,
+    directionMismatchCount:layer1MoverDirectionMismatchCount,
     sweepId:layer1MoverSweepId,
     sessionDate:layer1MoverSessionDate
   };
@@ -1326,6 +1328,7 @@ export function setLayer1MoverPrioritySymbols(symbols = [], metadata = {}) {
   layer1MoverPrioritySymbols=next;
   layer1MoverBullishCount=Math.max(0,Math.floor(Number(metadata.bullishMoverCount)||0));
   layer1MoverBearishCount=Math.max(0,Math.floor(Number(metadata.bearishMoverCount)||0));
+  layer1MoverDirectionMismatchCount=Math.max(0,Math.floor(Number(metadata.directionMismatchCount)||0));
   layer1MoverSweepId=metadata.sweepId||null;
   layer1MoverSessionDate=metadata.sessionDate||null;
   const desired=desiredSocketSubscriptions();

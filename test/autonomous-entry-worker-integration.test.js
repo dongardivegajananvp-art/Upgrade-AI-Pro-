@@ -71,6 +71,10 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
   assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
   assert.match(evaluator,/targetR:result\.targetR\?\?null/,'Entry diagnostics must expose the actual applied target multiple');
+  assert.match(evaluator,/entryResearchMode:result\.entryResearchMode/,
+    'the completed Entry worker result must preserve Layer 3 research mode for the workstation UI');
+  assert.match(evaluator,/entryResearchFallbackReason:result\.entryResearchFallbackReason/,
+    'the completed Entry worker result must preserve the 2R fallback reason for audit');
   assert.match(evaluator,/entryResearchFallbackReason:result\.entryResearchFallbackReason/,'fallback reason must be visible for audit');
 
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,

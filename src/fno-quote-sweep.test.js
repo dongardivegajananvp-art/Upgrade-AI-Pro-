@@ -33,7 +33,7 @@ test('fails closed for provider errors, symbol mismatch, invalid values and miss
  assert.equal(normalizeFyersQuoteRow(quote(universe[1].symbol),symbol,{now,sessionDate}).reason,'SYMBOL_MISMATCH');
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{lp:0}),symbol,{now,sessionDate}).reason,'INVALID_LTP');
  assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{chp:'NaN'}),symbol,{now,sessionDate}).reason,'INVALID_CHANGE_PERCENT');
- assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:null}),symbol,{now,sessionDate}).reason,'INVALID_EXCHANGE_TIMESTAMP');
+ assert.equal(normalizeFyersQuoteRow(quote(symbol,1,{tt:null}),symbol,{now,sessionDate}).reason,'INVALID_SESSION_DATE_FIELD');
 });
 
 

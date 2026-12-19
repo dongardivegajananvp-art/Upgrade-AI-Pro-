@@ -92,7 +92,7 @@ export function createFnoQuoteSweepRunner({
   function snapshot(timestamp = now()) {
     const complete = latestCompleteForLayer2(timestamp);
     return {
-      status: lastStatus,
+      status: lastStatus === 'COMPLETE' && !complete ? 'STALE_COMPLETE' : lastStatus,
       busy,
       lastError,
       lastAttemptAt,

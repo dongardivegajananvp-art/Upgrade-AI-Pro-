@@ -30,6 +30,7 @@ test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5
   assert.equal(result.readyForScanning,true);
   assert.equal(result.tradeEvidenceStatus,'FRESH_UNDERLYING_AND_OPTION_TICKS');
   assert.equal(result.checks.layer1QuoteSweep.status,'READY');
+  assert.match(result.checks.layer1QuoteSweep.detail,/rolling 5-batch, non-simultaneous/);
   assert.equal(result.checks.websocketRotation.status,'OBSERVING');
   assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');

@@ -305,7 +305,7 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null) {
+function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null, quoteSweep = null) {
   const summary=document.querySelector('#readiness-summary');
   const container=document.querySelector('#readiness-checks');
   const action=document.querySelector('#readiness-action');
@@ -330,6 +330,14 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
     ['10 STRATEGIES',readiness.checks?.strategies],
+    ['LAYER 1 QUOTE SWEEP',{
+      status:quoteSweep?.status||'NOT_CONFIGURED',
+      detail:quoteSweep?.latestComplete
+        ? 'COMPLETE · '+String(quoteSweep.latestComplete.checkedCount)+'/'+String(quoteSweep.latestComplete.universeCount)+' verified · bullish '+String(quoteSweep.latestComplete.bullishCount)+' · bearish '+String(quoteSweep.latestComplete.bearishCount)+' · age '+Math.floor(Number(quoteSweep.latestComplete.ageMs||0)/1000)+'s'+(quoteSweep.activeSweep?' · next sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches':'')
+        : quoteSweep?.activeSweep
+          ? 'Sweep '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches checkpointed · Layer 2 waits for COMPLETE'
+          : 'No fresh COMPLETE quote sweep · PARTIAL/UNKNOWN cannot feed Layer 2'
+    }],
     ['218-STOCK COVERAGE',{
       status:readiness.checks?.strategies?.coverageStatus||'NOT_REPORTED',
       detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
@@ -928,7 +936,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
-    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry);
+    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry,s.fnoQuoteSweep);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

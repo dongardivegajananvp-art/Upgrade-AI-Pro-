@@ -748,10 +748,7 @@ function applyFnoRotation(advance = false) {
       // rotating 20-stock observation slice. Their own WebSocket ticks must be
       // fresh before they become scanner-priority candidates.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions([...new Set([
-        ...next,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
-        ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
-      ].filter(Boolean))], advance ? 'fno-rotation-with-top-gainer-pins' : 'fno-slice-selection-with-top-gainer-pins');
+      syncSocketSubscriptions(buildSocketSubscriptionProjection({activeSymbols:next}), advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -1320,10 +1317,7 @@ export function setFnoTopGainerPrioritySymbols(symbols) {
       }),FNO_TOP_GAINER_PIN_COUNT)
     : externalTopGainerSymbols;
   if(socket && socketStatus==='CONNECTED' && socketTransportConnected) {
-    syncSocketSubscriptions([...new Set([
-      ...activeFnoSymbols,...pinnedTopGainerSymbols,selectedUnderlyingSymbol,selectedOptionSymbol,
-      ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins),...activeTradeOptionSymbols
-    ].filter(Boolean))],'fno-screener-top-gainer-pins');
+    syncSocketSubscriptions(desiredSocketSubscriptions(),'fno-screener-top-gainer-pins');
   }
   return {source:externalTopGainerSymbols===null?'ROLLING_FRESH_TICKS':'FYERS_STANDARD_SCREENERS',
     pinnedSymbols:[...pinnedTopGainerSymbols]};

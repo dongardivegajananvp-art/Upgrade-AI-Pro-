@@ -47,6 +47,8 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
     'the source Layer 2 research status must remain visible in Entry diagnostics');
   assert.match(evaluator,/if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
     'Strategy 3 still receives its independent minimum 21-candle 15m context when needed');
+  assert.match(evaluator,/if\(needs15mContext&&fifteenMinuteCandles\.length<21\)[\s\S]*?autonomous-entry-15m',21/,
+    'Strategy 3 retries its minimum 21-candle context even when the 50-candle research request succeeds with insufficient rows');
   assert.match(evaluator, /fifteenMinuteCandles,/,
     'the evaluator receives the verified 15m trend context when required');
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);

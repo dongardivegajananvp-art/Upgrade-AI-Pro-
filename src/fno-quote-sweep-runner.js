@@ -53,6 +53,7 @@ export function createFnoQuoteSweepRunner({
   let activeSweep = null;
   let latestComplete = null;
   let activeSessionDate = null;
+  let restorePromise = null;
   let lastStatus = 'NOT_STARTED';
 
   function storeForSession(sessionDate) {
@@ -152,7 +153,7 @@ export function createFnoQuoteSweepRunner({
   }
 
   async function runOneBatch() {
-    if (busy) return snapshot();
+    if (busy || restorePromise) return snapshot();
     busy = true;
     lastStatus = 'RUNNING';
     lastAttemptAt = isoNow(now());
@@ -222,21 +223,29 @@ export function createFnoQuoteSweepRunner({
   }
 
   async function restore() {
-    const sessionDate = getSessionDate(now());
-    const sessionStore = storeForSession(sessionDate);
-    await refreshLatestComplete(sessionDate, sessionStore);
-    const pointer = await sessionStore.loadActiveSweep();
-    if (pointer.active) {
-      const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
-      if (!restored.restored || restored.sweep.status !== 'RUNNING') {
-        throw new Error('Active F&O quote sweep restore failed validation');
+    if(restorePromise)return restorePromise;
+    restorePromise=(async()=>{
+      const sessionDate = getSessionDate(now());
+      const sessionStore = storeForSession(sessionDate);
+      await refreshLatestComplete(sessionDate, sessionStore);
+      const pointer = await sessionStore.loadActiveSweep();
+      if (pointer.active) {
+        const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
+        if (!restored.restored || restored.sweep.status !== 'RUNNING') {
+          throw new Error('Active F&O quote sweep restore failed validation');
+        }
+        activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+        lastStatus = 'RESUMED_AFTER_RESTART';
+      } else {
+        lastStatus = latestComplete ? 'COMPLETE' : 'WAITING_FOR_FIRST_COMPLETE_SWEEP';
       }
-      activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
-      lastStatus = 'RESUMED_AFTER_RESTART';
-    } else {
-      lastStatus = latestComplete ? 'COMPLETE' : 'WAITING_FOR_FIRST_COMPLETE_SWEEP';
+      return snapshot();
+    })();
+    try {
+      return await restorePromise;
+    } finally {
+      restorePromise=null;
     }
-    return snapshot();
   }
 
   return Object.freeze({

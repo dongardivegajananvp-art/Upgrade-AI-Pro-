@@ -50,6 +50,7 @@ export function buildWorkstationReadiness({
     Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=10*60_000;
   const moverQueue=fno.layer1MoverQueue||{};
   const moverPoolCount=Math.max(0,Number(moverQueue.poolCount)||0);
+  const moverAllocatedCount=Math.max(0,Number(moverQueue.allocatedCount)||0);
   const moverSubscribedCount=Math.max(0,Number(moverQueue.subscribedCount)||0);
   const moverPendingCount=Math.max(0,Number(moverQueue.pendingCount)||0);
   const moverQueuedCount=Math.max(0,Number(moverQueue.queuedCount)||0);
@@ -67,7 +68,7 @@ export function buildWorkstationReadiness({
     :moverPoolCount===0?'No same-session ±3% movers in the complete Layer 1 manifest'
     : moverQueue.overflowCritical===true
       ? 'Critical selected/setup/active-trade feeds exceed the FYERS 100-symbol cap; background mover subscriptions are blocked'
-      : 'Pool '+moverPoolCount+' (bull '+String(moverQueue.bullishMoverCount||0)+' / bear '+String(moverQueue.bearishMoverCount||0)+') · SDK-sent '+moverSubscribedCount+' · pending '+moverPendingCount+' · queued '+moverQueuedCount+' · first fresh ticks '+moverFreshCount+' · awaiting first fresh '+moverAwaitingFreshCount+' · direction mismatch '+moverBlockedCount+' · cap '+String(moverQueue.symbolCap||100)+(moverQueue.overflowBase===true?' · rotation/Top-5 reservations constrained by critical capacity':'');
+      : 'Pool '+moverPoolCount+' (bull '+String(moverQueue.bullishMoverCount||0)+' / bear '+String(moverQueue.bearishMoverCount||0)+') · allocated '+moverAllocatedCount+' · SDK-sent '+moverSubscribedCount+' · pending '+moverPendingCount+' · queued '+moverQueuedCount+' · first fresh ticks '+moverFreshCount+' · awaiting first fresh '+moverAwaitingFreshCount+' · direction mismatch '+moverBlockedCount+' · cap '+String(moverQueue.symbolCap||100)+(moverQueue.overflowBase===true?' · rotation/Top-5 reservations constrained by critical capacity':'');
   const scannerRunning=String(scanner.status||'')==='RUNNING';
   const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;
   const coverageUniverseCount=Number(scanner.coverageSummary?.universeCount)||universeCount;
@@ -115,7 +116,7 @@ export function buildWorkstationReadiness({
     layer1MoverQueue:{
       status:moverQueueStatus,
       detail:moverQueueDetail,
-      poolCount:moverPoolCount,subscribedCount:moverSubscribedCount,
+      poolCount:moverPoolCount,allocatedCount:moverAllocatedCount,subscribedCount:moverSubscribedCount,
       pendingCount:moverPendingCount,queuedCount:moverQueuedCount,
       firstFreshTickCount:moverFreshCount,
       awaitingFirstFreshTickCount:moverAwaitingFreshCount,

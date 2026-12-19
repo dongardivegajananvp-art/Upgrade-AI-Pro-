@@ -116,6 +116,7 @@ export function createEntryPushNotificationService({
   const vapidPrivate = String(privateKey || '').trim();
   const vapidSubject = String(subject || '').trim();
   const configured = Boolean(vapidPublic && vapidPrivate && vapidSubject);
+  if (configured && !/^(mailto:|https:\/\/)/i.test(vapidSubject)) throw new TypeError('VAPID subject must be a mailto: or https: contact URI');
   if (configured) webPushImpl.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
   let timer = null;
   let dispatching = false;
@@ -164,7 +165,7 @@ export function createEntryPushNotificationService({
               continue;
             }
             retryNeeded = true;
-            lastError = String(error?.message || 'Push delivery failed').replace(/[\r\n\t]+/g, ' ').slice(0, 160);
+            lastError = statusCode ? 'PUSH_PROVIDER_HTTP_' + statusCode : 'PUSH_DELIVERY_FAILED';
             failed++;
           }
         }

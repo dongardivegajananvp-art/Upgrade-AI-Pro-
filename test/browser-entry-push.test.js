@@ -70,6 +70,19 @@ test('real Chromium service worker displays an Entry push notification and handl
     }
     assert.ok(worker, 'the application service worker must become active');
 
+    const browserState = await worker.evaluate(() => ({
+      scope: self.registration.scope,
+      permission: Notification.permission,
+      hasPushEvent: typeof PushEvent === 'function',
+      hasShowNotification: typeof self.registration.showNotification === 'function'
+    }));
+    await worker.evaluate(() => {
+      self.__e2ePushSeen = 0;
+      self.addEventListener('push', event => {
+        self.__e2ePushSeen += 1;
+        self.__e2ePushData = event.data?.text() || null;
+      });
+    });
     const payload = {
       id: 'E2E-ENTRY-001',
       title: 'UPGRADE AI PRO · ENTRY CONFIRMED',
@@ -99,7 +112,15 @@ test('real Chromium service worker displays an Entry push notification and handl
       });
       if (!notifications.length) await new Promise(resolve => setTimeout(resolve, 100));
     }
-    assert.equal(notifications.length, 1, 'the browser must display one notification');
+    const pushDiagnostics = await worker.evaluate(() => ({
+      seen: self.__e2ePushSeen,
+      data: self.__e2ePushData,
+      permission: Notification.permission,
+      scope: self.registration.scope
+    }));
+    assert.equal(notifications.length, 1,
+      'the browser must display one notification; browser=' + JSON.stringify(browserState) +
+      '; push=' + JSON.stringify(pushDiagnostics));
     assert.equal(notifications[0].title, payload.title);
     assert.equal(notifications[0].body, payload.body);
     assert.equal(notifications[0].tag, 'upgrade-ai-entry-E2E-ENTRY-001');

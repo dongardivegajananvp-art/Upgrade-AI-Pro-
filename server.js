@@ -2920,12 +2920,12 @@ const server = http.createServer(async (req,res) => {
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
-      fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+      fnoQuoteSweep:publicQuoteSweep,
       workstationReadiness:buildWorkstationReadiness({
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
         masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
-        quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
+        quoteSweep:publicQuoteSweep,
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
@@ -2942,6 +2942,16 @@ const server = http.createServer(async (req,res) => {
       await fnoTopGainersSnapshotRestorePromise;
       const publicMarket=getSessionMarketData();
       const serverNow=Date.now();
+      const publicQuoteSweepSnapshot=fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false};
+      const publicLatestComplete=publicQuoteSweepSnapshot.latestComplete;
+      const publicQuoteSweep=publicLatestComplete
+        ? {...publicQuoteSweepSnapshot,latestComplete:(({
+            moverSymbols:ignoredMoverSymbols,
+            bullishMoverSymbols:ignoredBullishMovers,
+            bearishMoverSymbols:ignoredBearishMovers,
+            ...safeLatestComplete
+          })=>safeLatestComplete)(publicLatestComplete)}
+        : publicQuoteSweepSnapshot;
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},

@@ -278,3 +278,24 @@ test('official FYERS screener uses API v3 while retaining rolling F&O fallback',
   assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\) skipReasons\.push\('OFFICIAL_SCREENER_DISABLED'\)/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|/);
 });
+
+
+test('Layer 1 durable quote sweep gates live Layer 2 candidates and remains governed by the shared REST scheduler',async()=>{
+  const server=await read('../server.js');
+  const rest=await read('../src/fyers-rest.js');
+  const engine=await read('../src/rolling-fno-strategy-engine.js');
+  assert.ok(server.includes("import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'"));
+  assert.ok(server.includes("import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js'"));
+  assert.ok(server.includes("getQuotes:(symbols,source)=>getFyersQuotes(symbols,source,REST_PRIORITY.SCANNER)"));
+  assert.ok(server.includes('fnoQuoteSweepTimer=setInterval'));
+  assert.ok(server.includes('fnoQuoteSweepRunner.runOneBatch()'));
+  assert.match(server,/quoteSweep,requireQuoteSweep:true/);
+  assert.match(server,/if\(!quoteSweep\)return \[\]/);
+  assert.match(server,/fnoQuoteSweep:fnoQuoteSweepRunner\?\.snapshot\(serverNow\)/);
+  assert.match(rest,/getFyersQuotes\(symbols, source = 'quotes-panel', priority = REST_PRIORITY\.INTERACTIVE\)/);
+  assert.match(rest,/\[REST_PRIORITY\.INTERACTIVE,REST_PRIORITY\.SCANNER\]\.includes\(requestPriority\)/);
+  assert.match(engine,/requireQuoteSweep = false/);
+  assert.match(engine,/WAITING_FOR_COMPLETE_LAYER1_SWEEP/);
+  assert.match(engine,/WAITING_FOR_FRESH_WEBSOCKET_TICK/);
+  assert.match(engine,/LAYER1_WEBSOCKET_MOVER_MISMATCH/);
+});

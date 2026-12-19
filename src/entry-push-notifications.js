@@ -143,7 +143,7 @@ export function createEntryPushNotificationService({
           const payload = {
             id: event.id,
             title: 'UPGRADE AI PRO · ENTRY CONFIRMED',
-            body: underlying + ' · ' + String(setup.contract || 'OPTION') +
+            body: 'MANUAL BUY REQUIRED · ' + underlying + ' · ' + String(setup.contract || 'OPTION') +
               ' · ENTRY ₹' + Number(setup.entry || 0) +
               ' · SL ₹' + Number(setup.stopLoss || 0) +
               ' · TARGET ₹' + Number(setup.target || 0),

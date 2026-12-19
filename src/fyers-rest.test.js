@@ -615,3 +615,55 @@ test('queued Entry history requests refresh their range at actual REST dispatch 
   assert.match(entryHistory,/fyersGet\(DATA_BASE, '\/history', \(\) =>/);
 });
 
+
+
+test('active Layer 1 quote sweep completes before Layer 2 history without bypassing REST limits', () => {
+  const start = Date.parse('2026-12-19T03:45:00.000Z');
+  const jobs = [
+    ...Array.from({length:5}, (_,index)=>({id:'quote-'+index,priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep-batch',sequence:index+1})),
+    ...Array.from({length:5}, (_,index)=>({id:'history-'+index,priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:index+6}))
+  ];
+  const recent = [];
+  const quoteDispatches = [];
+  let now = start;
+  while (jobs.length) {
+    const wait = Math.max(
+      getRestRequestWindowWaitMs(recent, now, 2, 60_000),
+      getRestFiveMinuteWindowWaitMs(recent, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
+      getRestRequestWindowWaitMs(recent, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
+    );
+    if (wait > 0) {
+      now += wait;
+      continue;
+    }
+    const index = findFairRestQueueIndex(jobs, recent, now, () => true);
+    assert.notEqual(index, -1);
+    const [job] = jobs.splice(index, 1);
+    recent.push({at:new Date(now).toISOString(),priority:job.priority,source:job.source});
+    if (job.source.startsWith('fno-quote-sweep')) quoteDispatches.push(now);
+    now += 60_000;
+  }
+  assert.equal(quoteDispatches.length, 5);
+  assert.ok(quoteDispatches[4] - start <= 5 * 60_000,
+    'all five 218-stock quote batches should dispatch within five minutes');
+  assert.ok(recent.every((request,index) => {
+    const at = Date.parse(request.at);
+    const prior = recent.slice(0,index).filter(item => at - Date.parse(item.at) < 5 * 60_000);
+    return prior.length < REST_FIVE_MINUTE_REQUEST_LIMIT;
+  }), 'the four-per-five-minute rolling cap must remain intact');
+});
+
+test('Entry, option-chain and interactive chart work remain ahead of the Layer 1 quote sweep', () => {
+  const now = Date.parse('2026-12-19T03:45:00.000Z');
+  const jobs = [
+    {id:'quote',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep-batch',sequence:1},
+    {id:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2},
+    {id:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:3},
+    {id:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-history',sequence:4}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'entry');
+  const withoutEntry = jobs.filter(job=>job.id!=='entry');
+  assert.equal(withoutEntry[findFairRestQueueIndex(withoutEntry,[],now,()=>true)].id,'option');
+  const withoutOption = withoutEntry.filter(job=>job.id!=='option');
+  assert.equal(withoutOption[findFairRestQueueIndex(withoutOption,[],now,()=>true)].id,'chart');
+});

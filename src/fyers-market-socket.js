@@ -161,6 +161,25 @@ function canSyncSocketSubscriptions() {
     ['CONNECTED','SUBSCRIPTION_LIMIT_BLOCKED'].includes(socketStatus));
 }
 
+function buildLayer1MoverQueueSnapshot(now = Date.now()) {
+  if(!layer1MoverQueueDiagnostics) return null;
+  const allocated=[...layer1MoverQueueDiagnostics.subscribedSymbols];
+  const sent=allocated.filter(symbol=>socketTransportConnected&&socketSdkRequestedSymbols.has(symbol)&&!pendingUnsubscriptionSet.has(symbol));
+  const pending=allocated.filter(symbol=>pendingSubscriptionSet.has(symbol));
+  const fresh=sent.filter(symbol=>isFresh(ticks.get(symbol),now));
+  return {
+    ...layer1MoverQueueDiagnostics,
+    allocatedCount:allocated.length,
+    subscribedCount:sent.length,
+    pendingCount:pending.length,
+    firstFreshTickCount:fresh.length,
+    allocatedSymbols:allocated,
+    subscribedSymbols:sent,
+    pendingSymbols:pending
+  };
+}
+
+
 function pruneSocketSymbolState() {
   const allowed = [...universe.map(item => item.symbol), selectedOptionSymbol, ...activeTradeOptionSymbols, ...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean);
   pruneSymbolMap(ticks, allowed, 300);
@@ -1405,7 +1424,7 @@ export function getMarketData(now = Date.now()) {
     subscriptionCount: desiredSocketSubscriptions(now).length,
     symbolLimit: 100,
     fno: {
-      layer1MoverQueue:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
+      layer1MoverQueue:buildLayer1MoverQueueSnapshot(now),
       status: !universe.length ? 'SYMBOL_MASTER_NOT_LOADED' : ['ERROR','RATE_LIMITED','RATE_LIMITED_WAIT','SUBSCRIPTION_UPDATE_ERROR','SUBSCRIPTION_LIMIT_BLOCKED','DISCONNECTED'].includes(socketStatus) ? 'SOCKET_ERROR' : topGainers.length ? 'ROTATING_LIVE_COVERAGE' : rolling.freshPriceTickCount > 0 && rolling.freshCount === 0 ? 'FRESH_TICKS_MISSING_CHANGE_PERCENT' : 'WAITING_FOR_FNO_TICKS',
       lastError, universeCount: universe.length, activeCount: activeFnoSymbols.length,
       observedCount: rolling.observedCount, freshCount: rolling.freshCount, freshPriceTickCount: rolling.freshPriceTickCount, freshWithoutChangePercentCount: rolling.freshWithoutChangePercentCount, coverageComplete: rolling.coverageComplete,
@@ -1427,7 +1446,7 @@ export function getFnoUniverseSnapshot() {
     websocketCandles: new Map(buildFnoCandleObservationSymbols([...activeFnoSymbols,...(layer1MoverQueueDiagnostics?.subscribedSymbols||[])],pinnedTopGainerSymbols,selectedUnderlyingSymbol).map(symbol=>[symbol,fnoWebsocketCandles.snapshot(symbol)])),
     activeSymbols: [...activeFnoSymbols],
     layer1MoverPrioritySymbols:[...layer1MoverPrioritySymbols],
-    layer1MoverQueueDiagnostics:layer1MoverQueueDiagnostics?{...layer1MoverQueueDiagnostics}:null,
+    layer1MoverQueueDiagnostics:buildLayer1MoverQueueSnapshot(Date.now()),
     rotationIndex,
     lastRotationAt,
     rotationIntervalMs: ROTATION_INTERVAL_MS,

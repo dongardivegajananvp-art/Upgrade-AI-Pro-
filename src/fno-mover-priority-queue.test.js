@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateFnoMoverPrioritySubscriptions } from './fno-mover-priority-queue.js';
+import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols } from './fno-mover-priority-queue.js';
 
 const symbols = (prefix, count) => Array.from({length:count},(_,i)=>prefix+i);
 
@@ -37,4 +37,19 @@ test('rejects attempts to raise the provider cap above 100',()=>{
   const result=allocateFnoMoverPrioritySubscriptions({moverSymbols:symbols('MOVE',150),symbolCap:250});
   assert.equal(result.desiredSymbols.length,100);
   assert.equal(result.symbolCap,100);
+});
+
+test('keeps bullish and bearish movers from a current COMPLETE manifest',()=>{
+  const bullish=symbols('NSE:BULL',25).map(value=>value+'-EQ');
+  const bearish=symbols('NSE:BEAR',25).map(value=>value+'-EQ');
+  const result=getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:{moverSymbols:[...bullish,...bearish]}});
+  assert.equal(result.length,50);
+  assert.ok(bullish.every(symbol=>result.includes(symbol)));
+  assert.ok(bearish.every(symbol=>result.includes(symbol)));
+});
+
+test('PARTIAL, stale and missing manifests never create mover pins',()=>{
+  assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:false,latestComplete:{moverSymbols:['NSE:ABC-EQ']}}),[]);
+  assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:null}),[]);
+  assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:{}}),[]);
 });

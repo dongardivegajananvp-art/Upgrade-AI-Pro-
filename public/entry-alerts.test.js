@@ -34,3 +34,12 @@ test('inactive or terminal setups never generate Entry alerts', () => {
     { id: 'PENDING', status: 'PENDING' }
   ]), []);
 });
+
+test('disabled alerts leave a newly confirmed Entry pending until explicit opt-in',()=>{
+  const tracker=createEntryAlertTracker();
+  tracker.observe([]);
+  const fresh={id:'PENDING-OPT-IN',status:'ACTIVE'};
+  assert.deepEqual(tracker.observe([fresh],{consume:false}).map(row=>row.id),['PENDING-OPT-IN']);
+  assert.deepEqual(tracker.observe([fresh],{consume:true}).map(row=>row.id),['PENDING-OPT-IN']);
+  assert.deepEqual(tracker.observe([fresh]),[]);
+});

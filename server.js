@@ -2950,7 +2950,7 @@ const server = http.createServer(async (req,res) => {
         fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
         marketData:{
           socketStatus:publicMarket.socketStatus,
-          fno:publicMarket.fno,
+          fno:{...publicMarket.fno,layer1MoverQueue:null},
           fnoTickCoverage:publicMarket.fnoTickCoverage,
           indices:{},selectedUnderlying:null,
           selectedOption:null,selectedOptionSymbol:null,

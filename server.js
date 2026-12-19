@@ -1671,7 +1671,15 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     target:retained.target,rr:retained.rr,activeSetupCount:activeSetupLedger.size,
     orders:'DISABLED',source:'SERVER_SIDE_WORKER'
   }));
-  return { status:'SETUP_CONFIRMED',reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring' };
+  return {
+    status:'SETUP_CONFIRMED',
+    reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring',
+    strategy:result.strategy||pending.candidate.strategy,
+    targetR:result.targetR??null,targetRationale:result.targetRationale||null,
+    entryResearchMode:result.entryResearchMode||'NOT_REPORTED',
+    entryResearchFallbackReason:result.entryResearchFallbackReason||null,
+    layer2ResearchStatus:result.layer2ResearchStatus||pending.candidate.researchStatus||'NOT_REPORTED'
+  };
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {

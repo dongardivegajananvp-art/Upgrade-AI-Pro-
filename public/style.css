@@ -402,3 +402,11 @@ header{min-width:0}
 
 #entry-alert-status{font-size:9px;line-height:1.35;color:#91a2ba;max-width:230px;text-align:center}
 @media(max-width:700px){#entry-alert-status{font-size:8px;max-width:190px}}
+
+.entry-alert-banner{display:grid;gap:8px;border-color:#176847;background:#08281e;color:#e8fff4}
+.entry-alert-banner[hidden]{display:none}
+.entry-alert-banner>strong{font-size:12px;letter-spacing:.04em;color:#3ee0a1}
+.entry-alert-banner>span{font-size:11px;overflow-wrap:anywhere}
+.entry-alert-actions{display:flex;gap:8px;flex-wrap:wrap}
+.entry-alert-actions button{padding:7px 10px;border:1px solid #27694e;border-radius:7px;background:#0d3527;color:#d8ffeb;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
+.entry-alert-actions button:last-child{border-color:#42536a;background:#172438;color:#c4d2e5}

@@ -2675,6 +2675,7 @@ const server = http.createServer(async (req,res) => {
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
+        sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
         marketData:{
           socketStatus:publicMarket.socketStatus,
           fno:publicMarket.fno,

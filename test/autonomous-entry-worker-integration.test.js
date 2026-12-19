@@ -37,7 +37,7 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
   assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
     'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
-  assert.match(evaluator,/getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'autonomous-entry-15m-research-revalidation',50\)/,
+  assert.match(evaluator,/getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50\)/,
     'a Layer 2 COMPLETE research result must be recomputed from fresh 50-candle Layer 3 context');
   assert.match(evaluator,/entryResearchMode='CONSERVATIVE_2R_FALLBACK'/,
     'unavailable fresh research must be explicitly downgraded to the conservative 2R path');

@@ -98,6 +98,28 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
 });
 
+test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instead of starving Layer 2',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  assert.equal(calls.length,5);
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  for(let i=0;i<4;i++) {
+    const status=await runner.runOneBatch();
+    assert.equal(status.status,'COMPLETE');
+    assert.equal(status.layer2Ready,true);
+    nowRef.value+=60_000;
+  }
+  assert.equal(calls.length,5,'a fresh complete manifest must not trigger an immediate replacement sweep');
+  nowRef.value=completedAt+5*60_000;
+  const next=await runner.runOneBatch();
+  assert.equal(next.status,'RUNNING');
+  assert.equal(calls.length,6,'the next sweep starts when the refresh interval expires');
+});
+
 test('active sweep resumes after process restart without repeating completed quote batches',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow},firstCalls=[];
   const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{firstCalls.push(symbols);return {d:providerRows(symbols)};}});

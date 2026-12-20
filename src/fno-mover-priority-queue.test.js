@@ -73,6 +73,14 @@ test('releases an allocated mover after a bounded wait when no fresh WebSocket t
   assert.equal(pending.get('NSE:AAA-EQ'),1_000);
 });
 
+test('does not start the no-tick timeout before the SDK subscription is actually sent',()=>{
+  const pending=new Map();
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,1_000,60_000,false),false);
+  assert.equal(pending.has('NSE:AAA-EQ'),false);
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,90_000,60_000,true),false);
+  assert.equal(pending.get('NSE:AAA-EQ'),90_000);
+});
+
 test('starts a new no-tick wait after a symbol is reallocated',()=>{
   const pending=new Map([['NSE:AAA-EQ',1_000]]);
   assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,120_000,60_000),true);

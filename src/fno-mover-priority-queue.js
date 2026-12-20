@@ -90,7 +90,8 @@ export function orderLayer1MoverPrioritySymbols({
   currentAllocationResolved = false,
   retrySymbol = null,
   scanLedger = new Map(),
-  mismatchAt = new Map()
+  mismatchAt = new Map(),
+  noFreshTickAt = new Map()
 } = {}) {
   const movers=unique(moverSymbols);
   const current=unique(currentAllocatedSymbols);
@@ -103,7 +104,9 @@ export function orderLayer1MoverPrioritySymbols({
   const readScanAt=symbol=>{
     const row=scanLedger instanceof Map?scanLedger.get(symbol):null;
     const stamp=Date.parse(row?.scannedAt||'');
-    return Number.isFinite(stamp)?stamp:(mismatchAt instanceof Map?Number(mismatchAt.get(symbol))||0:0);
+    if(Number.isFinite(stamp))return stamp;
+    const mismatch=mismatchAt instanceof Map?Number(mismatchAt.get(symbol))||0:0;
+    return mismatch||(noFreshTickAt instanceof Map?Number(noFreshTickAt.get(symbol))||0:0);
   };
   return movers.sort((a,b)=>{
     if(a===retrySymbol)return -1;

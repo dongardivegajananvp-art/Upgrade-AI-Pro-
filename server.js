@@ -320,6 +320,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoMoverDirectionMismatchAt=new Map();
 const fnoMoverNoFreshTickSince=new Map();
+const fnoMoverNoFreshTickAt=new Map();
 let fnoMoverDirectionMismatchSessionDate=getNseSessionDate();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
@@ -412,6 +413,7 @@ function startFnoStrategyScanner() {
     if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
       fnoMoverDirectionMismatchAt.clear();
       fnoMoverNoFreshTickSince.clear();
+      fnoMoverNoFreshTickAt.clear();
       fnoMoverDirectionMismatchSessionDate=moverSessionDate;
     }
     let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
@@ -432,6 +434,7 @@ function startFnoStrategyScanner() {
       const tick=snapshot.ticks.get(symbol)||null;
       if(isFreshFnoTick(tick,Date.now())) {
         fnoMoverNoFreshTickSince.delete(symbol);
+        fnoMoverNoFreshTickAt.delete(symbol);
         const changePercent=Number(tick.changePercent);
         const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
           bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
@@ -444,13 +447,16 @@ function startFnoStrategyScanner() {
       if(fnoMoverDirectionMismatchAt.has(symbol))return true;
       // A missing/stale tick never becomes scan-eligible. Release its socket slot
       // after 60s so one silent symbol cannot pin the entire mover rotation forever.
-      return shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000);
+      const released=shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000);
+      if(released)fnoMoverNoFreshTickAt.set(symbol,Date.now());
+      return released;
     };
     const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
     layer1MoverSymbols=orderLayer1MoverPrioritySymbols({
       moverSymbols:layer1MoverSymbols,currentAllocatedSymbols:currentAllocatedMovers,
       currentAllocationResolved,retrySymbol:fnoStrategyScanRetrySymbol,
-      scanLedger:fnoSymbolScanLedger,mismatchAt:fnoMoverDirectionMismatchAt
+      scanLedger:fnoSymbolScanLedger,mismatchAt:fnoMoverDirectionMismatchAt,
+      noFreshTickAt:fnoMoverNoFreshTickAt
     });
     setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
       sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,

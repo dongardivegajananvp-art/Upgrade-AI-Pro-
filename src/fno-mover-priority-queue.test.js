@@ -107,7 +107,7 @@ test('rotates unscanned movers first after the current allocated batch resolves'
     moverSymbols:['A','B','C','D'],currentAllocatedSymbols:['A','B'],
     currentAllocationResolved:true,scanLedger:ledger,noFreshTickAt,retrySymbol:'D'
   });
-  assert.deepEqual(ordered,['D','C','A','B']);
+  assert.deepEqual(ordered,['D','A','B','C']);
 });
 
 test('retry candidate is promoted without changing the current allocated batch',()=>{

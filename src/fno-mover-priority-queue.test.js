@@ -94,9 +94,10 @@ test('rotates unscanned movers first after the current allocated batch resolves'
     ['A',{scannedAt:'2026-12-19T10:01:00.000Z',status:'NO_SETUP'}],
     ['B',{scannedAt:'2026-12-19T10:02:00.000Z',status:'NO_SETUP'}]
   ]);
+  const noFreshTickAt=new Map([['C',Date.parse('2026-12-19T10:03:00.000Z')]]);
   const ordered=orderLayer1MoverPrioritySymbols({
     moverSymbols:['A','B','C','D'],currentAllocatedSymbols:['A','B'],
-    currentAllocationResolved:true,scanLedger:ledger,retrySymbol:'D'
+    currentAllocationResolved:true,scanLedger:ledger,noFreshTickAt,retrySymbol:'D'
   });
   assert.deepEqual(ordered,['D','C','A','B']);
 });

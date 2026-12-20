@@ -71,8 +71,8 @@ export function matchesLayer1MoverDirection(symbol, changePercent, {
   return false;
 }
 
-export function shouldReleaseMoverWithoutFreshTick(symbol, pendingSince, now = Date.now(), timeoutMs = 60_000) {
-  if (!(pendingSince instanceof Map) || typeof symbol !== 'string' || !symbol) return false;
+export function shouldReleaseMoverWithoutFreshTick(symbol, pendingSince, now = Date.now(), timeoutMs = 60_000, subscriptionRequested = true) {
+  if (subscriptionRequested !== true || !(pendingSince instanceof Map) || typeof symbol !== 'string' || !symbol) return false;
   const timestamp = Number(now);
   const timeout = Math.max(1_000, Number(timeoutMs) || 60_000);
   if (!Number.isFinite(timestamp) || timestamp <= 0) return false;

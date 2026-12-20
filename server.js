@@ -447,7 +447,12 @@ function startFnoStrategyScanner() {
       if(fnoMoverDirectionMismatchAt.has(symbol))return true;
       // A missing/stale tick never becomes scan-eligible. Release its socket slot
       // after 60s so one silent symbol cannot pin the entire mover rotation forever.
-      const released=shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000);
+      const sdkSubscribed=new Set(snapshot.layer1MoverQueueDiagnostics?.subscribedSymbols||[]).has(symbol);
+      if(!sdkSubscribed) {
+        fnoMoverNoFreshTickSince.delete(symbol);
+        return false;
+      }
+      const released=shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000,true);
       if(released)fnoMoverNoFreshTickAt.set(symbol,Date.now());
       return released;
     };

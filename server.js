@@ -29,7 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
-import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols } from './src/fno-mover-priority-queue.js';
+import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, shouldReleaseMoverWithoutFreshTick } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -319,6 +319,7 @@ async function persistFnoSymbolScanLedger(symbol) {
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
 const fnoMoverDirectionMismatchAt=new Map();
+const fnoMoverNoFreshTickSince=new Map();
 let fnoMoverDirectionMismatchSessionDate=getNseSessionDate();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
@@ -410,6 +411,7 @@ function startFnoStrategyScanner() {
     const moverSessionDate=getNseSessionDate();
     if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
       fnoMoverDirectionMismatchAt.clear();
+      fnoMoverNoFreshTickSince.clear();
       fnoMoverDirectionMismatchSessionDate=moverSessionDate;
     }
     let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
@@ -419,12 +421,17 @@ function startFnoStrategyScanner() {
     // completed its guarded history scan or returned a fresh signed-direction
     // mismatch. Only then rotate queued movers into the freed subscription slots.
     const currentAllocatedMovers=snapshot.layer1MoverQueueDiagnostics?.allocatedSymbols||[];
+    const currentAllocatedMoverSet=new Set(currentAllocatedMovers);
+    for(const symbol of fnoMoverNoFreshTickSince.keys()) {
+      if(!currentAllocatedMoverSet.has(symbol))fnoMoverNoFreshTickSince.delete(symbol);
+    }
     const isResolvedMover=symbol=>{
       const row=fnoSymbolScanLedger.get(symbol);
       const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
-      if(completed)return true;
+      if(completed){fnoMoverNoFreshTickSince.delete(symbol);return true;}
       const tick=snapshot.ticks.get(symbol)||null;
       if(isFreshFnoTick(tick,Date.now())) {
+        fnoMoverNoFreshTickSince.delete(symbol);
         const changePercent=Number(tick.changePercent);
         const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
           bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
@@ -434,7 +441,10 @@ function startFnoStrategyScanner() {
         fnoMoverDirectionMismatchAt.set(symbol,Date.now());
         return true;
       }
-      return fnoMoverDirectionMismatchAt.has(symbol);
+      if(fnoMoverDirectionMismatchAt.has(symbol))return true;
+      // A missing/stale tick never becomes scan-eligible. Release its socket slot
+      // after 60s so one silent symbol cannot pin the entire mover rotation forever.
+      return shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000);
     };
     const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
     layer1MoverSymbols=orderLayer1MoverPrioritySymbols({

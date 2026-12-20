@@ -120,6 +120,22 @@ test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instea
   assert.equal(calls.length,6,'the next sweep starts when the refresh interval expires');
 });
 
+test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh sweep runs',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  nowRef.value=completedAt+5*60_000;
+  const refresh=await runner.runOneBatch();
+  assert.ok(refresh.activeSweep,'the next Layer 1 refresh should be active');
+  assert.equal(refresh.layer2Ready,true,'the previous complete manifest remains usable while all rows are fresh');
+  assert.ok(refresh.latestComplete.ageMs<=10*60_000);
+  assert.equal(calls.length,6,'one refresh batch was dispatched without discarding the previous complete manifest');
+});
+
 test('active sweep resumes after process restart without repeating completed quote batches',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow},firstCalls=[];
   const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{firstCalls.push(symbols);return {d:providerRows(symbols)};}});

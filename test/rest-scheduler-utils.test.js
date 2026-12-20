@@ -374,10 +374,7 @@ test('Layer 1 F&O quote-sweep batches survive one full shared REST window withou
 });
 
 
-test('Layer 1 F&O quote-sweep batches survive one full shared REST window without increasing quota',()=>{
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep'),360_000);
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m'),90_000);
-});
+
 
 test('official Top 5 scanner lane outranks charts but remains below screener and Entry', () => {
   assert.equal(REST_PRIORITY.TOP5_SCANNER,82);

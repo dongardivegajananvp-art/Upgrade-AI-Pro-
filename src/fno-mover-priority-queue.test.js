@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, buildLayer1MoverQueueDiagnostics } from './fno-mover-priority-queue.js';
+import { allocateFnoMoverPrioritySubscriptions, getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, buildLayer1MoverQueueDiagnostics, shouldReleaseMoverWithoutFreshTick } from './fno-mover-priority-queue.js';
 
 const symbols = (prefix, count) => Array.from({length:count},(_,i)=>prefix+i);
 
@@ -63,6 +63,22 @@ test('requires fresh WebSocket change direction to match the signed Layer 1 move
   assert.equal(matchesLayer1MoverDirection('NSE:BBB-EQ',3.1,options),false);
   assert.equal(matchesLayer1MoverDirection('NSE:AAA-EQ',2.99,options),false);
   assert.equal(matchesLayer1MoverDirection('NSE:CCC-EQ',3.1,options),false);
+});
+
+test('releases an allocated mover after a bounded wait when no fresh WebSocket tick arrives',()=>{
+  const pending=new Map();
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,1_000,60_000),false);
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,60_999,60_000),false);
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,61_000,60_000),true);
+  assert.equal(pending.get('NSE:AAA-EQ'),1_000);
+});
+
+test('starts a new no-tick wait after a symbol is reallocated',()=>{
+  const pending=new Map([['NSE:AAA-EQ',1_000]]);
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,120_000,60_000),true);
+  pending.delete('NSE:AAA-EQ');
+  assert.equal(shouldReleaseMoverWithoutFreshTick('NSE:AAA-EQ',pending,121_000,60_000),false);
+  assert.equal(pending.get('NSE:AAA-EQ'),121_000);
 });
 
 test('keeps the current allocated mover batch stable until it is resolved',()=>{

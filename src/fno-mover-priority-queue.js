@@ -71,6 +71,19 @@ export function matchesLayer1MoverDirection(symbol, changePercent, {
   return false;
 }
 
+export function shouldReleaseMoverWithoutFreshTick(symbol, pendingSince, now = Date.now(), timeoutMs = 60_000) {
+  if (!(pendingSince instanceof Map) || typeof symbol !== 'string' || !symbol) return false;
+  const timestamp = Number(now);
+  const timeout = Math.max(1_000, Number(timeoutMs) || 60_000);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+  const startedAt = Number(pendingSince.get(symbol));
+  if (!Number.isFinite(startedAt) || startedAt <= 0 || startedAt > timestamp) {
+    pendingSince.set(symbol, timestamp);
+    return false;
+  }
+  return timestamp - startedAt >= timeout;
+}
+
 export function orderLayer1MoverPrioritySymbols({
   moverSymbols = [],
   currentAllocatedSymbols = [],

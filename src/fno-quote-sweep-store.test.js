@@ -53,9 +53,6 @@ function fakeUpstash() {
             else if(data.has(keys[1]))result=JSON.stringify(data.get(keys[1])===args[2]?{ok:true,saved:false,idempotent:true}:{ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
             else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
           }
-          /* structural comparison mirrors the Lua guard; JSON whitespace is irrelevant */
-          else if(data.has(keys[1]))result=JSON.stringify(data.get(keys[1])===args[2]?{ok:true,saved:false,idempotent:true}:{ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
-          else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
         }
       } else if(script.includes('SAVE_FNO_QUOTE_SWEEP_MANIFEST_V1')) {
         const meta=JSON.parse(data.get(keys[0])||'null'),manifest=JSON.parse(args[0]);

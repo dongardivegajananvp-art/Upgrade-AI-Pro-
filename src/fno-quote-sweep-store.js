@@ -87,7 +87,37 @@ end
 local existing=redis.call('GET',KEYS[2])
 if existing then
   if existing==ARGV[3] then return cjson.encode({ok=true,saved=false,idempotent=true}) end
-  return cjson.encode({ok=false,reason='BATCH_CHECKPOINT_CONFLICT'})
+  local decodeOk,oldBatch=pcall(cjson.decode,existing)
+  local nowMs=tonumber(ARGV[5]) or 0
+  local maxAgeMs=tonumber(ARGV[6]) or 0
+  local oldFresh=decodeOk and type(oldBatch)=='table' and
+    tonumber(oldBatch.batchIndex)==index and type(oldBatch.records)=='table' and
+    type(oldBatch.requestedSymbols)=='table' and #oldBatch.records==#expected and
+    #oldBatch.requestedSymbols==#expected and tonumber(oldBatch.requestedCount)==#expected and
+    tonumber(oldBatch.validCount)==#expected and tonumber(oldBatch.unknownCount)==0 and
+    nowMs>0 and maxAgeMs>0
+  if oldFresh then
+    for i=1,#expected do
+      local record=oldBatch.records[i]
+      local received=type(record)=='table' and tonumber(record.receivedAtMs) or nil
+      local ltp=type(record)=='table' and tonumber(record.ltp) or nil
+      local change=type(record)=='table' and tonumber(record.changePercent) or nil
+      if oldBatch.requestedSymbols[i]~=expected[i] or type(record)~='table' or
+        record.symbol~=expected[i] or record.status~='VALID' or
+        not received or received<=0 or received>nowMs or nowMs-received>maxAgeMs or
+        not ltp or ltp<=0 or ltp==math.huge or ltp==-math.huge or
+        not change or change==math.huge or change==-math.huge or
+        type(record.receivedAt)~='string' or record.receivedAt=='' or
+        record.exchangeSessionDate~=meta.sessionDate or
+        record.timestampSemantics~='FYERS_TT_SESSION_DATE_ONLY' or record.source~='FYERS_QUOTES' then
+        oldFresh=false
+        break
+      end
+    end
+  end
+  if oldFresh then return cjson.encode({ok=false,reason='BATCH_CHECKPOINT_CONFLICT'}) end
+  redis.call('SET',KEYS[2],ARGV[3],'EX',ARGV[4])
+  return cjson.encode({ok=true,saved=true,replacedStale=true})
 end
 redis.call('SET',KEYS[2],ARGV[3],'EX',ARGV[4],'NX')
 return cjson.encode({ok=true,saved=true})
@@ -138,7 +168,8 @@ if manifest.status=='COMPLETE' then
       if batch.requestedSymbols[j]~=expected[j] or type(record)~='table' or record.symbol~=expected[j] or
          record.status~='VALID' or not ltp or ltp<=0 or ltp==math.huge or ltp==-math.huge or
          not change or change==math.huge or change==-math.huge or not received or received<=0 or
-         received==math.huge or received==-math.huge or record.exchangeSessionDate~=meta.sessionDate or
+         received==math.huge or received==-math.huge or type(record.receivedAt)~='string' or record.receivedAt=='' or
+         record.exchangeSessionDate~=meta.sessionDate or
          record.timestampSemantics~='FYERS_TT_SESSION_DATE_ONLY' or record.source~='FYERS_QUOTES' then
         return cjson.encode({ok=false,reason='INVALID_BATCH_CHECKPOINT'})
       end
@@ -225,7 +256,7 @@ export function createUpstashFnoQuoteSweepStore({
       const result=await script(CREATE_SWEEP_SCRIPT,[sweepKey(id),activeKey],[json(metadata,'Sweep metadata'),ttl]);
       return {created:Boolean(result.created),idempotent:Boolean(result.idempotent),sweepId:id,status:'RUNNING',batchCount:batches.length};
     },
-    async saveBatch({sweepId,batchResult}={}) {
+    async saveBatch({sweepId,batchResult,nowMs=Date.now(),maxAgeMs=20*60_000}={}) {
       const id=String(sweepId||'').trim();
       if(!SWEEP_ID_PATTERN.test(id))throw new TypeError('A valid sweepId is required');
       if(!batchResult||typeof batchResult!=='object'||Array.isArray(batchResult))throw new TypeError('A quote batch result is required');
@@ -235,10 +266,18 @@ export function createUpstashFnoQuoteSweepStore({
       if(!requested.length||new Set(requested).size!==requested.length)throw new TypeError('Batch membership must be non-empty and unique');
       const payload=json(batchResult,'Quote batch checkpoint');
       if(payload.length>MAX_BATCH_BYTES)throw new RangeError('Quote batch checkpoint exceeds the 128 KiB safety limit');
+      const timestamp=Number(nowMs);
+      const freshnessWindow=Number(maxAgeMs);
+      if(!Number.isFinite(timestamp)||timestamp<=0||!Number.isFinite(freshnessWindow)||freshnessWindow<=0) {
+        throw new TypeError('Valid quote checkpoint time and freshness window are required');
+      }
       const result=await script(SAVE_BATCH_SCRIPT,[sweepKey(id),batchKey(id,index)],[
-        index,JSON.stringify(requested),payload,ttl
+        index,JSON.stringify(requested),payload,ttl,timestamp,freshnessWindow
       ]);
-      return {saved:Boolean(result.saved),idempotent:Boolean(result.idempotent),batchIndex:index};
+      return {
+        saved:Boolean(result.saved),idempotent:Boolean(result.idempotent),
+        replacedStale:Boolean(result.replacedStale),batchIndex:index
+      };
     },
     async clearActiveSweep({sweepId}={}) {
       const id=String(sweepId||'').trim();

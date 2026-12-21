@@ -39,13 +39,22 @@ function createMemoryStore() {
       return value?{restored:true,sweep:structuredClone(value.sweep),batchResults:structuredClone(value.batchResults)}:
         {restored:false,sweep:null,batchResults:[]};
     },
-    async saveBatch({sweepId,batchResult}) {
+    async saveBatch({sweepId,batchResult,nowMs=Date.now(),maxAgeMs=20*60_000}) {
       const value=sweeps.get(sweepId);
       if(!value||value.sweep.status!=='RUNNING')throw new Error('SWEEP_NOT_RUNNING');
-      const prior=value.batchResults.find(row=>row.batchIndex===batchResult.batchIndex);
-      if(prior) {
-        if(JSON.stringify(prior)!==JSON.stringify(batchResult))throw new Error('BATCH_CHECKPOINT_CONFLICT');
-        return {saved:false,idempotent:true};
+      const priorIndex=value.batchResults.findIndex(row=>row.batchIndex===batchResult.batchIndex);
+      if(priorIndex>=0) {
+        const prior=value.batchResults[priorIndex];
+        if(JSON.stringify(prior)===JSON.stringify(batchResult))return {saved:false,idempotent:true};
+        const priorFresh=Array.isArray(prior.records)&&prior.records.length===prior.requestedCount&&
+          prior.validCount===prior.requestedCount&&prior.unknownCount===0&&prior.records.every(row=>{
+            const received=Number(row?.receivedAtMs);
+            return row?.status==='VALID'&&Number.isFinite(received)&&received>0&&
+              received<=nowMs&&nowMs-received<=maxAgeMs;
+          });
+        if(priorFresh)throw new Error('BATCH_CHECKPOINT_CONFLICT');
+        value.batchResults.splice(priorIndex,1,structuredClone(batchResult));
+        return {saved:true,replacedStale:true};
       }
       value.batchResults.push(structuredClone(batchResult));
       return {saved:true};
@@ -190,7 +199,7 @@ test('a single unknown quote row finalizes PARTIAL and never becomes Layer 2 rea
   assert.equal(runner.getLatestComplete(nowRef.value),null);
 });
 
-test('an active sweep with expired batch receipts is finalized PARTIAL before more FYERS requests',async()=>{
+test('an expired batch checkpoint is refreshed in place without discarding the durable sweep',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
     calls.push(symbols);
@@ -198,13 +207,37 @@ test('an active sweep with expired batch receipts is finalized PARTIAL before mo
   }});
   await runner.runOneBatch();
   assert.equal(calls.length,1);
+  const sweepId=store._state().activeSweepId;
   nowRef.value+=11*60_000;
   const status=await runner.runOneBatch();
-  assert.equal(status.status,'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED');
-  assert.equal(calls.length,1);
+  assert.equal(calls.length,2,'the expired batch is fetched again');
+  assert.deepEqual(calls[1],calls[0],'only the stale batch is refreshed');
+  assert.equal(status.status,'RUNNING');
   assert.equal(status.layer2Ready,false);
-  assert.equal(store._state().activeSweepId,null);
+  assert.equal(status.activeSweep.completedBatchCount,1);
+  assert.equal(status.activeSweep.remainingBatchCount,4);
+  assert.equal(store._state().activeSweepId,sweepId,'the active sweep identity is retained');
   assert.equal(store._state().latestComplete,null);
+});
+
+test('a single stale batch is refreshed while the other fresh batches are retained',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,maxAgeMs:20*60_000,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<4;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  nowRef.value=initialNow+21*60_000;
+  const refreshed=await runner.runOneBatch();
+  assert.deepEqual(calls[4],universe.slice(0,50),'the oldest batch is refreshed first');
+  assert.equal(refreshed.activeSweep.completedBatchCount,4,'three unexpired batches plus the refreshed batch are retained');
+  assert.equal(refreshed.activeSweep.remainingBatchCount,1);
+  assert.equal(store._state().activeSweepId,'nse:test-sweep');
+  const complete=await runner.runOneBatch();
+  assert.deepEqual(calls[5],universe.slice(200));
+  assert.equal(complete.status,'COMPLETE');
+  assert.equal(complete.layer2Ready,true);
+  assert.equal(complete.latestComplete.checkedCount,218);
 });
 
 test('orphaned active sweep pointer is compare-cleared so the next poll can start cleanly',async()=>{
@@ -239,7 +272,7 @@ test('REST governor not-ready state dispatches no quote request',async()=>{
   assert.equal(status.busy,false);
 });
 
-test('a sweep that becomes stale while its final quote request is in flight is finalized PARTIAL',async()=>{
+test('a sweep that ages while a quote request is in flight stays resumable and refreshes expired batches',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
     calls.push(symbols);
@@ -249,8 +282,11 @@ test('a sweep that becomes stale while its final quote request is in flight is f
   for(let i=0;i<4;i++){await runner.runOneBatch();nowRef.value+=60_000;}
   const final=await runner.runOneBatch();
   assert.equal(calls.length,5);
-  assert.equal(final.status,'STALE_SWEEP_PARTIAL');
+  assert.equal(final.status,'RUNNING');
   assert.equal(final.layer2Ready,false);
+  assert.ok(final.activeSweep,'the sweep pointer remains active for stale-batch refresh');
+  assert.equal(final.activeSweep.completedBatchCount,1,'only the newest batch remains fresh');
+  assert.equal(store._state().activeSweepId,'nse:test-sweep');
   assert.equal(store._state().latestComplete,null);
 });
 

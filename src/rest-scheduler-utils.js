@@ -292,6 +292,8 @@ export function getRestRequestClass(job = {}) {
 
 export const REST_SCANNER_AGING_PROMOTION_MS = 30_000;
 export const REST_CHART_AGING_PROMOTION_MS = 15_000;
+// A durable Layer 1 batch must not sit behind repeated selected-chart refreshes.
+export const REST_LAYER1_SWEEP_AGING_PROMOTION_MS = 90_000;
 export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
 
 export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Date.now(), isEligible = () => true, windowMs = 60_000) {
@@ -338,9 +340,22 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return urgentMarketData[0].index;
   }
 
-  // A user-selected underlying chart history refresh gets a bounded 15s aging promotion
-  // after higher-priority Entry, option-chain, Top Gainers and Top-5 work. This keeps
-  // visible candle history from expiring behind repeated background Layer 1 batches.
+  // A Layer 1 quote batch waiting 90s gets the next eligible slot before another
+  // selected-chart refresh. Entry, option-chain, Top Gainers and Top-5 stay ahead.
+  const agedLayer1Sweeps = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
+    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep') &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_LAYER1_SWEEP_AGING_PROMOTION_MS
+  );
+  if (agedLayer1Sweeps.length) {
+    agedLayer1Sweeps.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedLayer1Sweeps[0].index;
+  }
+
+  // A user-selected underlying chart history refresh keeps its 15s promotion
+  // while Layer 1 is younger than 90s; aged Layer 1 then gets the next slot.
   const agedUnderlyingCharts = eligible.filter(({ job }) =>
     Number(job.priority || 0) === REST_PRIORITY.CHART &&
     String(job.source || '').toLowerCase().startsWith('chart-history') &&

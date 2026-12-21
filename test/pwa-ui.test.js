@@ -883,7 +883,7 @@ test('chart snapshots accept NSE stock symbols only and reject removed index ins
 test('Top Gainers ranks the rolling same-session F&O observation list and persists it safely', () => {
   assert.match(sessionSnapshot, /mode:observed\.length===5\?'ROLLING':'ROLLING_PARTIAL'/);
   assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.filter\(item => Number\.isFinite\(Number\(item\?\.changePercent\)\) && Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT\)/);
-  assert.match(app, /ROLLING F&O FALLBACK/);
+  assert.match(app, /ROLLING F&O ±3% FALLBACK/);
   assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.filter\(item => Number\.isFinite\(Number\(item\?\.changePercent\)\) && Math\.abs\(Number\(item\.changePercent\)\) >= FNO_MOVER_THRESHOLD_PERCENT\)/);
   assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
 });

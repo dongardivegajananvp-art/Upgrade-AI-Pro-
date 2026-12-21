@@ -331,7 +331,7 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
   // Official Top Gainers and Top-5 candidate scans outrank aged background Layer 1 work.
   // They remain below manual Entry and official option-chain verification above, and
   // still pass the same shared pacing and rolling-window eligibility checks.
-  const urgentMarketData = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.TOP_GAINERS);
+  const urgentMarketData = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.TOP5_SCANNER);
   if (urgentMarketData.length) {
     urgentMarketData.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));

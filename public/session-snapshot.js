@@ -1,3 +1,5 @@
+export const TOP_GAINER_MIN_CHANGE_PERCENT = 3;
+
 export function isNseRegularSession(now = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit',
@@ -11,11 +13,11 @@ export function isNseRegularSession(now = Date.now()) {
 
 export function normalizeTopGainersSnapshot(value) {
   if (!value || !Array.isArray(value.items)) return null;
-  const items = value.items.slice(0, 5).filter(item =>
+  const items = value.items.filter(item =>
     item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
     Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
-    item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') && Number.isFinite(Number(item.changePercent))
-  ).map(item => ({
+    item.changePercent !== null && item.changePercent !== undefined && !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') && Number.isFinite(Number(item.changePercent)) && Math.abs(Number(item.changePercent)) >= TOP_GAINER_MIN_CHANGE_PERCENT
+  ).sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent))).slice(0,5).map(item => ({
     symbol: String(item.symbol),
     price: Number(item.price),
     changePercent: Number(item.changePercent),
@@ -38,11 +40,11 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
   if (!inSession && durable) {
     return { mode: 'LAST_SESSION', items: durable.items, savedAt: durable.savedAt, sessionDate: durable.sessionDate, source: durable.source };
   }
-  const screened = Array.isArray(fno.screenedTopGainers) ? fno.screenedTopGainers.slice(0,5).filter(item =>
+  const screened = Array.isArray(fno.screenedTopGainers) ? fno.screenedTopGainers.filter(item =>
     item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol||'')) &&
     Number.isFinite(Number(item.price)) && Number(item.price)>0 &&
-    Number.isFinite(Number(item.changePercent))
-  ).map(item=>({...item,fresh:item.fresh===true,actionable:false})) : [];
+    Number.isFinite(Number(item.changePercent)) && Number(item.changePercent) >= TOP_GAINER_MIN_CHANGE_PERCENT
+  ).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).slice(0,5).map(item=>({...item,fresh:item.fresh===true,actionable:false})) : [];
   if(inSession && fno.topGainerScreenerStatus==='FRESH' && screened.length) {
     return {mode:'SCREENER',items:screened,source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
       updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0,
@@ -64,11 +66,12 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
         item.changePercent !== null && item.changePercent !== undefined &&
         !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
         Number.isFinite(Number(item.changePercent)) &&
+        Math.abs(Number(item.changePercent)) >= TOP_GAINER_MIN_CHANGE_PERCENT &&
         Number.isFinite(exchangeTime) && exchangeTime > 0 &&
         new Date((exchangeTime + 19800) * 1000).toISOString().slice(0, 10) === today &&
         Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
         Number(item.ageSeconds) <= maxAge;
-    }).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent) ||
+    }).sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent)) ||
       Number(b.exchangeTime)-Number(a.exchangeTime)).slice(0,5)
       .map((item,index)=>({...item,rank:index+1,fresh:item.fresh===true,actionable:false}))
     : [];
@@ -90,13 +93,14 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
     return {mode:'SCREENER_EMPTY',items:[],source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
       updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0};
   }
-  const live = Array.isArray(fno.topGainers) ? fno.topGainers.slice(0, 5) : [];
+  const live = Array.isArray(fno.topGainers) ? fno.topGainers.filter(item => Number.isFinite(Number(item?.changePercent)) && Math.abs(Number(item.changePercent)) >= TOP_GAINER_MIN_CHANGE_PERCENT).sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent))).slice(0, 5) : [];
   const validLive = live.length > 0 && Number.isFinite(maxAge) && maxAge > 0 &&
     live.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
       Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
       item.changePercent !== null && item.changePercent !== undefined &&
       !(typeof item.changePercent === 'string' && item.changePercent.trim() === '') &&
       Number.isFinite(Number(item.changePercent)) &&
+      Math.abs(Number(item.changePercent)) >= TOP_GAINER_MIN_CHANGE_PERCENT &&
       Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
       Number(item.ageSeconds) <= maxAge);
   if (inSession && fno.status === 'ROTATING_LIVE_COVERAGE' && validLive) {

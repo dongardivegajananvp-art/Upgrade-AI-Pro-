@@ -279,7 +279,7 @@ import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView
 
 test('last verified Top 5 gainers remain visible after market close and are never labelled live', () => {
   const savedAt = Date.parse('2026-11-20T09:59:00Z');
-  const snapshot = normalizeTopGainersSnapshot({ savedAt, items: Array.from({length:5},(_,i)=>({symbol:'NSE:STOCK'+i+'-EQ',price:100+i,changePercent:5-i,fresh:true})) });
+  const snapshot = normalizeTopGainersSnapshot({ savedAt, items: Array.from({length:5},(_,i)=>({symbol:'NSE:STOCK'+i+'-EQ',price:100+i,changePercent:[5,4,3.5,3.2,3][i],fresh:true})) });
   const view = resolveTopGainersView({status:'WAITING_FOR_FNO_TICKS',topGainers:[]}, snapshot, Date.parse('2026-11-20T10:00:00Z'));
   assert.equal(view.mode, 'LAST_SESSION');
   assert.equal(view.items.length, 5);
@@ -288,7 +288,7 @@ test('last verified Top 5 gainers remain visible after market close and are neve
 });
 
 test('last observed Top 5 remains visible during session feed failure with an explicit stale state', () => {
-  const snapshot = { savedAt: Date.now(), items: [{symbol:'NSE:ABC-EQ',price:123,changePercent:2.5}] };
+  const snapshot = { savedAt: Date.now(), items: [{symbol:'NSE:ABC-EQ',price:123,changePercent:3.5}] };
   const view = resolveTopGainersView({status:'SOCKET_ERROR'}, snapshot, Date.parse('2026-11-20T06:00:00Z'));
   assert.equal(view.mode, 'LAST_OBSERVED');
   assert.equal(view.items[0].fresh, false);
@@ -856,6 +856,14 @@ test('standalone workstation bootstrap loads official stock search and reports j
 });
 
 
+
+test('Top Gainers UI applies the shared ±3% eligibility gate before rendering or caching cards',()=>{
+  assert.match(sessionSnapshot,/TOP_GAINER_MIN_CHANGE_PERCENT = 3/);
+  assert.match(sessionSnapshot,/Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT/);
+  assert.match(app,/Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT/);
+  assert.match(server,/Math\.abs\(Number\(item\.changePercent\)\) >= FNO_MOVER_THRESHOLD_PERCENT/);
+});
+
 test('Top Gainers shows verified same-session last observations when no fresh tick is available', () => {
   assert.match(marketSocket, /observedTopGainers: rolling\.observations\.map/);
   assert.match(sessionSnapshot, /const observed = Array\.isArray\(fno\.observedTopGainers\)/);
@@ -874,9 +882,9 @@ test('chart snapshots accept NSE stock symbols only and reject removed index ins
 
 test('Top Gainers ranks the rolling same-session F&O observation list and persists it safely', () => {
   assert.match(sessionSnapshot, /mode:observed\.length===5\?'ROLLING':'ROLLING_PARTIAL'/);
-  assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
-  assert.match(app, /ROLLING F&O FALLBACK/);
-  assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
+  assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.filter\(item => Number\.isFinite\(Number\(item\?\.changePercent\)\) && Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT\)/);
+  assert.match(app, /ROLLING F&O ±3% FALLBACK/);
+  assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.filter\(item => Number\.isFinite\(Number\(item\?\.changePercent\)\) && Math\.abs\(Number\(item\.changePercent\)\) >= FNO_MOVER_THRESHOLD_PERCENT\)/);
   assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
 });
 

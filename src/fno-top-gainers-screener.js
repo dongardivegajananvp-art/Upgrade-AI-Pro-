@@ -34,7 +34,7 @@ export function normalizeFnoTopGainersScreenerResponse(payload, officialSymbols 
     const volume = Number(row[volumeIndex]);
     if (!NSE_EQUITY.test(symbol) || !allowed.has(symbol) || seen.has(symbol) ||
         !Number.isFinite(price) || price <= 0 ||
-        !Number.isFinite(changePercent) || changePercent <= 0 ||
+        !Number.isFinite(changePercent) || changePercent < 3 ||
         !Number.isFinite(volume) || volume <= 0) continue;
     seen.add(symbol);
     matched.push({symbol,price,changePercent,volume,rank:0,screenerFresh:true,actionable:false});

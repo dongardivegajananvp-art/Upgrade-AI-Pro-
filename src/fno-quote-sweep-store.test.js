@@ -32,10 +32,14 @@ function fakeUpstash() {
     else if(command==='MGET') result=parts.slice(1).map(key=>data.get(key)??null);
     else if(command==='EVAL') {
       const script=parts[1],keysCount=Number(parts[2]),keys=parts.slice(3,3+keysCount),args=parts.slice(3+keysCount);
-      if(script.includes('CREATE_FNO_QUOTE_SWEEP_V1')) {
+      if(script.includes('CLEAR_FNO_QUOTE_SWEEP_ACTIVE_POINTER_V1')) {
+        if(data.get(keys[0])===args[0]){data.delete(keys[0]);result=JSON.stringify({ok:true,cleared:true});}
+        else result=JSON.stringify({ok:true,cleared:false});
+      } else if(script.includes('CREATE_FNO_QUOTE_SWEEP_V1')) {
         const old=data.get(keys[0]);
         if(old!==undefined)result=JSON.stringify(old===args[0]?{ok:true,created:false,idempotent:true}:{ok:false,reason:'SWEEP_ID_ALREADY_EXISTS'});
-        else {data.set(keys[0],args[0]);result=JSON.stringify({ok:true,created:true});}
+        else if(data.has(keys[1]))result=JSON.stringify({ok:false,reason:'ACTIVE_SWEEP_EXISTS',activeSweepId:data.get(keys[1])});
+        else {data.set(keys[0],args[0]);data.set(keys[1],JSON.parse(args[0]).sweepId);result=JSON.stringify({ok:true,created:true});}
       } else if(script.includes('SAVE_FNO_QUOTE_SWEEP_BATCH_V1')) {
         const meta=JSON.parse(data.get(keys[0])||'null');
         if(!meta)result=JSON.stringify({ok:false,reason:'SWEEP_NOT_FOUND'});
@@ -58,6 +62,7 @@ function fakeUpstash() {
         else if(manifest.status==='COMPLETE'&&meta.batches.some((_,i)=>!data.has(args[1]+':batch:'+i)))result=JSON.stringify({ok:false,reason:'MISSING_BATCH_CHECKPOINT'});
         else {
           data.set(keys[1],args[0]);meta.status=manifest.status;meta.manifestKey=keys[1];meta.completedAt=manifest.completedAt;data.set(keys[0],JSON.stringify(meta));
+          if(data.get(keys[3])===meta.sweepId)data.delete(keys[3]);
           let publishedLatest=false;
           if(manifest.status==='COMPLETE') {
             const latest=JSON.parse(data.get(keys[2])||'null');
@@ -99,6 +104,29 @@ test('persists sweep metadata and five ordered batch checkpoints, then restores 
   assert.deepEqual(restored.batchResults.map(row=>row.requestedCount),[50,50,50,50,18]);
   assert.equal(restored.sweep.universeCount,218);
   assert.equal(restored.sweep.status,'RUNNING');
+});
+
+test('active sweep pointer survives restart, prevents concurrent sweeps and clears on finalization',async()=>{
+  const redis=fakeUpstash();
+  const store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  await store.startSweep({sweepId:'active-resume',universe,startedAtMs:1797656400000});
+  assert.deepEqual(await store.loadActiveSweep(),{active:true,sweepId:'active-resume'});
+  const restarted=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  const active=await restarted.loadActiveSweep();
+  assert.equal(active.active,true);
+  assert.equal((await restarted.loadSweep({sweepId:active.sweepId})).restored,true);
+  await assert.rejects(restarted.startSweep({sweepId:'concurrent',universe,startedAtMs:1797656500000}),/ACTIVE_SWEEP_EXISTS/);
+  await restarted.saveManifest({sweepId:'active-resume',manifest:validManifest('active-resume','PARTIAL')});
+  assert.deepEqual(await restarted.loadActiveSweep(),{active:false,sweepId:null});
+});
+
+test('active pointer can only be cleared by its owning sweep id',async()=>{
+  const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  await store.startSweep({sweepId:'owner',universe,startedAtMs:1797656400000});
+  assert.deepEqual(await store.clearActiveSweep({sweepId:'not-owner'}),{cleared:false});
+  assert.deepEqual(await store.loadActiveSweep(),{active:true,sweepId:'owner'});
+  assert.deepEqual(await store.clearActiveSweep({sweepId:'owner'}),{cleared:true});
+  assert.deepEqual(await store.loadActiveSweep(),{active:false,sweepId:null});
 });
 
 test('batch checkpoints are idempotent only for exact replay and reject altered membership or content',async()=>{

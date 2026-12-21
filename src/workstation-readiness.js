@@ -8,6 +8,7 @@ export function buildWorkstationReadiness({
   masterCurrent = false,
   scanner = {},
   autonomousEntry = {},
+  quoteSweep = {},
   rest = {},
   paperJournalStatus = 'UNKNOWN',
   activeSetupLedgerStatus = 'UNKNOWN',
@@ -15,6 +16,7 @@ export function buildWorkstationReadiness({
 } = {}) {
   const fno=market.fno||{};
   const freshTicks=Number(market.fnoTickCoverage?.fresh)||0;
+  const activeSymbolCount=Number.isFinite(Number(scanner.activeSymbolCount))?Math.max(0,Number(scanner.activeSymbolCount)):20;
   const universeCount=Number(fno.universeCount)||0;
   const strategyAgeMs=scanner.lastScanAt
     ? Math.max(0,Number(now)-Date.parse(scanner.lastScanAt)) : null;
@@ -43,6 +45,9 @@ export function buildWorkstationReadiness({
   );
   const workerProcessingLong=autonomousEntry.busy===true&&processAgeMs>180_000&&!workerProcessingStale;
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
+  const layer1Sweep=quoteSweep?.latestComplete||null;
+  const layer1SweepReady=quoteSweep?.layer2Ready===true&&Number(layer1Sweep?.universeCount)===218&&
+    Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=10*60_000;
   const scannerRunning=String(scanner.status||'')==='RUNNING';
   const coverageEvaluated=Number(scanner.coverageSummary?.tenStrategyEvaluatedCount)||0;
   const coverageUniverseCount=Number(scanner.coverageSummary?.universeCount)||universeCount;
@@ -59,6 +64,10 @@ export function buildWorkstationReadiness({
         :market.socketStatus!=='CONNECTED'?'FYERS WebSocket is not connected'
         :freshTicks+' fresh ticks in the active F&O slice'
     },
+    websocketRotation:{
+      status:freshTicks>0?'OBSERVING':'WAITING_FOR_TICKS',
+      detail:freshTicks+' fresh WebSocket ticks in the active '+String(activeSymbolCount)+'-symbol slice · dwell '+(Number(scanner.rotationIntervalMs)>0?(Number(scanner.rotationIntervalMs)/60_000).toFixed(1)+' min':'NOT REPORTED')+' · rolling, not simultaneous'
+    },
     fnoMaster:{
       status:masterCurrent&&universeCount===218?'READY':'NOT_READY',
       detail:universeCount+'/218 official NSE F&O underlyings mapped'
@@ -74,6 +83,14 @@ export function buildWorkstationReadiness({
           : screenerStatus==='FALLBACK_ACTIVE'
             ? (Array.isArray(fno.observedTopGainers)?fno.observedTopGainers.length:0)+' rolling same-session F&O rows; observed '+(Number(fno.observedCount)||0)+'/218; partial and non-simultaneous because FYERS screener endpoint returned HTTP 404'
             : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
+    },
+    layer1QuoteSweep:{
+      status:layer1SweepReady?'READY':String(quoteSweep?.status||'NOT_CONFIGURED'),
+      detail:layer1SweepReady
+        ? 'COMPLETE '+layer1Sweep.checkedCount+'/218 · bullish '+String(layer1Sweep.bullishCount||0)+' · bearish '+String(layer1Sweep.bearishCount||0)+' · age '+Math.floor(layer1Sweep.ageMs/1000)+'s · rolling 5-batch, non-simultaneous'
+        : quoteSweep?.activeSweep
+          ? 'Checkpointed '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches; Layer 2 remains blocked until all 218 rows are valid'
+          : 'No fresh COMPLETE 218-stock quote sweep; PARTIAL/UNKNOWN is never treated as non-movers'
     },
     strategies:{
       status:latestScanStrategiesReady?'READY'
@@ -137,6 +154,7 @@ export function buildWorkstationReadiness({
   if(checks.fyers.status==='LOGIN_REQUIRED') hardFailures.push('FYERS_LOGIN_REQUIRED');
   if(checks.fyers.status==='DISCONNECTED') hardFailures.push('FYERS_WEBSOCKET_DISCONNECTED');
   if(checks.fnoMaster.status!=='READY') hardFailures.push('FNO_MASTER_NOT_READY');
+  if(!layer1SweepReady) hardFailures.push('LAYER1_QUOTE_SWEEP_NOT_READY');
   if(!screenerFresh) hardFailures.push('TOP_GAINERS_NOT_FRESH');
   else if(screenerStatus==='FRESH'&&screenerExpected>0&&screenerTicks<screenerExpected) hardFailures.push('TOP_GAINER_LIVE_TICKS_PENDING');
   if(!scannerRunning) hardFailures.push('FNO_SCANNER_NOT_RUNNING');

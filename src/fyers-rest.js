@@ -887,11 +887,15 @@ export async function getFifteenMinuteHistory(symbol, now = Date.now(), priority
     return value;
   });
 }
-export async function getFyersQuotes(symbols, source = 'quotes-panel') {
+export async function getFyersQuotes(symbols, source = 'quotes-panel', priority = REST_PRIORITY.INTERACTIVE) {
   if (!Array.isArray(symbols) || symbols.length < 1 || symbols.length > 50 || !symbols.every(validateNseSymbol)) {
     throw new Error('Quotes require 1 to 50 valid NSE symbols per request');
   }
-  return fyersGet(DATA_BASE, '/quotes', { symbols: symbols.join(',') }, REST_PRIORITY.INTERACTIVE, source);
+  const requestPriority=Number(priority);
+  if (![REST_PRIORITY.INTERACTIVE,REST_PRIORITY.SCANNER].includes(requestPriority)) {
+    throw new Error('Quotes support only interactive or governed scanner priority');
+  }
+  return fyersGet(DATA_BASE, '/quotes', { symbols: symbols.join(',') }, requestPriority, source);
 }
 
 // FYERS Standard Screeners can rank a broad cash-market universe in one

@@ -28,7 +28,7 @@ import { createRetryingSharedSafetyRestore } from './src/shared-safety-state-res
 import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js';
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
-import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
+import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, shouldUseTopGainerPriority, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
 import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, shouldReleaseMoverWithoutFreshTick } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
@@ -648,9 +648,9 @@ function startFnoStrategyScanner() {
       return;
     }
     const retryCandidate=retryPendingActive;
-    const canUseTopGainerPriority=prioritySymbol &&
-      (fnoScansSinceTopGainerPriority>=FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS-1 ||
-        !normalSymbol || prioritySymbol===normalSymbol);
+    const canUseTopGainerPriority=shouldUseTopGainerPriority({
+      prioritySymbol,normalSymbol,retryPending:retryPendingActive
+    });
     const symbol=retryCandidate ? fnoStrategyScanRetrySymbol :
       canUseTopGainerPriority ? prioritySymbol : normalSymbol;
     if(!symbol) {

@@ -458,14 +458,16 @@ test('live candle summary is rendered only after the matching fresh tick updates
   const end = app.indexOf('\nfunction ', start + 1);
   assert.ok(start >= 0 && end > start, 'refresh implementation is present');
   const flow = app.slice(start, end);
-  const update = flow.indexOf('chartLiveCandle = underlyingTick.liveCandle || null');
+  const update = flow.indexOf('chartLiveCandle = getLiveCandleForInterval(underlyingTick, chartInterval)');
   const summary = flow.indexOf('renderLiveCandleSummary(underlyingTick)');
   assert.ok(update >= 0 && summary > update,
     'summary must render after the live candle from the same status snapshot is assigned');
   assert.match(app, /\['CANDLE START', time \+ ' IST'\]/);
   assert.match(app, /\['CANDLE WINDOW', time \+ '–' \+ endTime \+ ' IST'\]/);
   assert.match(app, /\['LAST EXCHANGE TICK', exchangeTickTime\]/);
-  assert.match(flow, /if \(chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick\?\.symbol === selectedSymbol && underlyingTick\.fresh\) \{[\s\S]*?chartLiveCandle = underlyingTick\.liveCandle \|\| null;[\s\S]*?renderChartViewport\(\);/);
+  assert.match(app, /function showPremiumPrice\(value\)[\s\S]*minimumFractionDigits:2[\s\S]*maximumFractionDigits:2/);
+  assert.ok(app.includes("document.querySelector('#setup-entry').textContent='₹'+showPremiumPrice(fixed.entry);"));
+  assert.match(flow, /if \(chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick\?\.symbol === selectedSymbol && underlyingTick\.fresh\) \{[\s\S]*?chartLiveCandle = getLiveCandleForInterval\(underlyingTick, chartInterval\);[\s\S]*?renderChartViewport\(\);/);
 });
 
 test('option contract identity check is independent of selected underlying tick freshness', () => {

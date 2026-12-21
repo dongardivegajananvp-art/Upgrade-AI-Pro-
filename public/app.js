@@ -1762,10 +1762,16 @@ function renderLiveCandleSummary(tick) {
   if (!chartLiveCandle || chartLiveCandle.time <= 0) return;
   const c = chartLiveCandle;
   const time = new Date((Number(c.time) + 19800) * 1000).toISOString().slice(0,16).replace('T',' ');
+  const endTime = new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16);
+  const exchangeTickTime = fresh && Number(tick.exchangeTime) > 0
+    ? new Date((Number(tick.exchangeTime) + 19800) * 1000).toISOString().slice(11,19) + ' IST'
+    : '—';
   const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? Date.now()+serverClockOffsetMs : NaN, liveIntervalSeconds);
   const fields = [
     ['CANDLE CLOSE IN', countdown?.text || '—'],
-    ['TIME', time + '–' + new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16) + ' IST'],
+    ['CANDLE START', time + ' IST'],
+    ['CANDLE WINDOW', time + '–' + endTime + ' IST'],
+    ['LAST EXCHANGE TICK', exchangeTickTime],
     ['LIVE PRICE', fresh ? '₹' + showNumber(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
     ['HIGH', showNumber(c.high)],

@@ -699,7 +699,7 @@ test('order controls are explicitly paper-only and require fresh quote entry/exi
 });
 
 test('underlying chart automatically reconciles completed history without synthetic candles or scanner coupling', () => {
-  assert.match(app, /import \{ getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
+  assert.match(app, /import \{ getChartReferenceNowMs, getServerClockOffsetMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
   assert.match(app, /async function refreshCompletedChartHistory\(tokenStored\)/);
   assert.match(app, /void refreshCompletedChartHistory\(Boolean\(s\.auth\?\.tokenStored\)\)/);
   assert.match(app, /chartViewMode !== 'UNDERLYING'/);

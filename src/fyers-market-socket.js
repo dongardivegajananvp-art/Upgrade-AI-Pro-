@@ -123,11 +123,12 @@ function buildSocketSubscriptionProjection({
   underlyingSymbol = selectedUnderlyingSymbol,
   optionSymbol = selectedOptionSymbol,
   activeSymbols = activeFnoSymbols,
-  rotationCursor = rotationIndex
+  rotationCursor = rotationIndex,
+  now = Date.now()
 } = {}) {
   const criticalSymbols=buildCriticalSubscriptionPriority({
     activeTradeSymbols:activeTradeOptionSymbols,
-    setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession()),
+    setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession(now)),
     selectedOptionSymbol:optionSymbol,
     selectedUnderlyingSymbol:underlyingSymbol
   });
@@ -163,6 +164,10 @@ function buildSocketSubscriptionProjection({
     return [...new Set([...criticalSymbols,underlyingSymbol,optionSymbol].filter(Boolean))];
   }
   return allocation.desiredSymbols;
+}
+
+function desiredSocketSubscriptions(now = Date.now()) {
+  return buildSocketSubscriptionProjection({now});
 }
 
 function canSyncSocketSubscriptions() {

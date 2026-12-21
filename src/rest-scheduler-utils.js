@@ -338,6 +338,21 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return urgentMarketData[0].index;
   }
 
+  // A user-selected underlying chart history refresh gets a bounded 15s aging promotion
+  // after higher-priority Entry, option-chain, Top Gainers and Top-5 work. This keeps
+  // visible candle history from expiring behind repeated background Layer 1 batches.
+  const agedUnderlyingCharts = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.CHART &&
+    String(job.source || '').toLowerCase().startsWith('chart-history') &&
+    Number.isFinite(Number(job.enqueuedAt)) &&
+    current - Number(job.enqueuedAt) >= REST_CHART_AGING_PROMOTION_MS
+  );
+  if (agedUnderlyingCharts.length) {
+    agedUnderlyingCharts.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return agedUnderlyingCharts[0].index;
+  }
+
   // Once a stock scan has waited 30s, give it the next eligible shared slot
   // ahead of a generic chart refresh. This prevents the live F&O scanner from
   // starving behind repeatedly aged chart requests. Entry, official option-chain

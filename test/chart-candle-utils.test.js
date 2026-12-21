@@ -8,7 +8,7 @@ test('chart clock uses the server-synchronized market clock when the device cloc
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
+import { getChartReferenceNowMs, getServerClockOffsetMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
 
 const candle = (time, close, volume = 10) => ({
   time, open: close - 1, high: close + 1, low: close - 2, close, volume
@@ -109,4 +109,10 @@ test('robust chart range always includes the full 09:15 NSE opening candle wick'
   const range = getRobustChartPriceRange(rows);
   assert.equal(range.min, 40);
   assert.equal(range.max, 180);
+});
+
+test('server clock offset uses response midpoint and rejects invalid samples',()=>{
+  assert.equal(getServerClockOffsetMs(1_000_500,1_000_000,1_000_200),400);
+  assert.equal(getServerClockOffsetMs(1_000_500,1_000_200,1_000_000),null);
+  assert.equal(getServerClockOffsetMs(Number.NaN,1_000_000,1_000_200),null);
 });

@@ -1,3 +1,10 @@
+export function getChartReferenceNowMs(browserNow = Date.now(), serverOffsetMs = 0, serverClockKnown = false) {
+  const local = Number(browserNow);
+  if (!Number.isFinite(local) || local <= 0) return 0;
+  const offset = Number(serverOffsetMs);
+  return serverClockKnown && Number.isFinite(offset) ? local + offset : local;
+}
+
 export function getNextChartHistoryRefreshAt(now = Date.now(), intervalSeconds = 300, settleMs = 2000) {
   const current = Number(now);
   const interval = Math.max(1, Math.floor(Number(intervalSeconds) || 300)) * 1000;

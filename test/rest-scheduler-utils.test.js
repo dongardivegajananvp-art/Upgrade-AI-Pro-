@@ -37,22 +37,17 @@ test('stock F&O scanner outranks optional research/context while all interactive
     'scanner remains inside the existing non-reserved background REST budget');
 });
 
-test('active autonomous Entry reservation protects the follow-up slot until fresh option tick or bounded expiry', () => {
+test('pending autonomous Entry follow-up never idles the shared REST dispatch slot', () => {
   const now=Date.parse('2026-12-15T05:00:20Z');
   const reservations=[{key:'ABC|EMA',startedAtMs:now-60_000,expiresAtMs:now+180_000}];
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.SCANNER),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.RESEARCH),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.SETUP_MONITOR),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.CHART),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.TOP5_SCANNER),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.TOP_GAINERS),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.OPTION_CHAIN),180_000);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,REST_PRIORITY.ENTRY),0);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now+180_000,REST_PRIORITY.SCANNER),0);
+  for (const priority of [
+    REST_PRIORITY.SCANNER,REST_PRIORITY.RESEARCH,REST_PRIORITY.SETUP_MONITOR,
+    REST_PRIORITY.CHART,REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.TOP_GAINERS,
+    REST_PRIORITY.OPTION_CHAIN,REST_PRIORITY.ENTRY
+  ]) {
+    assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations,now,priority),0);
+  }
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([],now,REST_PRIORITY.SCANNER),0);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([
-    {expiresAtMs:now+20_000},{expiresAtMs:now+90_000}
-  ],now,REST_PRIORITY.SCANNER),20_000);
 });
 
 test('mixed FYERS REST traffic is held below eight requests per rolling five minutes',()=>{

@@ -46,3 +46,8 @@ test('Render Free keepalive fails fast on edge 429 and bounds retries for transi
   assert.doesNotMatch(workflow, /429\|500|FYERS|token|secret|orders|trade/i);
   assert.ok(workflow.includes('health.status !== "ok"'));
 });
+
+test('Verify runs when a draft PR becomes ready or its base/metadata is edited', async () => {
+  const workflow = await read('../.github/workflows/verify.yml');
+  assert.ok(workflow.includes('types: [opened, synchronize, reopened, ready_for_review, edited]'));
+});

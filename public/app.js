@@ -305,7 +305,7 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function renderWorkstationReadiness(readiness, sharedSafetyRestore = null) {
+function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, autonomousEntry = null) {
   const summary=document.querySelector('#readiness-summary');
   const container=document.querySelector('#readiness-checks');
   const action=document.querySelector('#readiness-action');
@@ -335,6 +335,12 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null) {
       detail:readiness.checks?.strategies?.coverageExplanation||('Full-universe coverage not reported by this server version · '+String(readiness.checks?.strategies?.fullUniverseCoverage||'—'))
     }],
     ['ENTRY ENGINE',readiness.checks?.entry],
+    ['ENTRY RESEARCH',{
+      status:autonomousEntry?.lastDiagnostics?.entryResearchMode||'WAITING',
+      detail:autonomousEntry?.lastDiagnostics
+        ? 'STRATEGY '+String(autonomousEntry.lastDiagnostics.strategy||'—')+' · LAYER 2 '+String(autonomousEntry.lastDiagnostics.layer2ResearchStatus||'NOT_REPORTED')+' · TARGET '+(autonomousEntry.lastDiagnostics.targetR===null?'—':String(autonomousEntry.lastDiagnostics.targetR)+'R')+' · '+String(autonomousEntry.lastDiagnostics.entryResearchFallbackReason||autonomousEntry.lastDiagnostics.targetRationale||'Fresh research status reported')
+        : 'No Layer 3 research evaluation has been reported by the Entry worker yet'
+    }],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
     ['PAPER ONLY',readiness.checks?.paper]
@@ -592,6 +598,11 @@ function renderActiveSetups(){
   const hasOfficialLotSize=Number.isSafeInteger(Number(row.lotSize))&&Number(row.lotSize)>0;
    const amounts=hasOfficialLotSize?calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:row.lotSize,status:'OPEN'}):{riskAmount:null,rewardAmount:null,quantity:null};
    const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RISK ₹'+showOptionalNumber(amounts.riskAmount,2)+'  ·  REWARD ₹'+showOptionalNumber(amounts.rewardAmount,2)+'  ·  '+formatPaperRiskReward(amounts)+(amounts.quantity!==null&&amounts.riskAmount!==null&&amounts.rewardAmount!==null?'  ·  LOT SIZE '+showNumber(amounts.quantity,0):'  ·  OFFICIAL LOT SIZE / AMOUNT PENDING');
+  const research=document.createElement('div');
+  const researchMode=row.entryResearchMode||'NOT_REPORTED';
+  const targetR=row.targetR!==null&&row.targetR!==undefined&&Number.isFinite(Number(row.targetR))?Number(row.targetR).toFixed(1)+'R':'—';
+  research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')+' · LAYER 2 '+String(row.layer2ResearchStatus||'NOT_REPORTED')+' · TARGET '+targetR+' · '+String(row.entryResearchFallbackReason||row.targetRationale||'No additional research note');
+  research.style.color='#9fb1c9';
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
   const paperAction=document.createElement('button');paperAction.type='button';
@@ -601,7 +612,7 @@ function renderActiveSetups(){
   paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
   if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
-  card.append(title,status,levels,observed,paperAction,view);panel.append(card);
+  card.append(title,status,levels,research,observed,paperAction,view);panel.append(card);
  }
  renderClosedSetupResults(panel);
  renderSelectedPaperOrderButton();
@@ -924,7 +935,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
-    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore);
+    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

@@ -851,7 +851,10 @@ function serializeActiveSetupForDurableLedger(setup) {
   return {
     id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
     strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,lotSize:setup.lotSize,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
+    entryAt:setup.entryAt,
     setupCandleTime:setup.setupCandleTime,status:setup.status,
     exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,
     closedAt:setup.status==='ACTIVE'?null:setup.closedAt
@@ -1099,9 +1102,17 @@ function normalizeActiveSetup(input) {
   const sessionDate=getNseSessionDate();
   if(getNseSessionDate(Date.parse(entryAt))!==sessionDate)return null;
   const id = String(input.id || (contractSymbol + '|' + entryAt));
+  const targetRValue=input.targetR===null||input.targetR===undefined?null:Number(input.targetR);
+  const targetR=Number.isFinite(targetRValue)&&targetRValue>0&&targetRValue<=10?targetRValue:null;
+  const entryResearchMode=['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'].includes(String(input.entryResearchMode||''))
+    ?String(input.entryResearchMode):'NOT_REPORTED';
+  const layer2ResearchStatus=String(input.layer2ResearchStatus||'NOT_REPORTED').slice(0,40);
+  const targetRationale=String(input.targetRationale||'').slice(0,240)||null;
+  const entryResearchFallbackReason=String(input.entryResearchFallbackReason||'').slice(0,240)||null;
   return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
-    entry,stopLoss,target,rr:riskPlan.rr,lotSize:Number(contract.lotSize),entryAt,
+    entry,stopLoss,target,rr:riskPlan.rr,targetR,targetRationale,entryResearchMode,entryResearchFallbackReason,layer2ResearchStatus,
+    lotSize:Number(contract.lotSize),entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};
@@ -1130,7 +1141,9 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
   const retained=normalizeActiveSetup({
     id:verified.symbol+'|'+String(setup.optionCandleTime||setup.confirmedAt||Math.floor(now/1000)),
     underlying,contract:verified.symbol,strategy:setup.strategy,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
     entryAt:new Date(now).toISOString(),setupCandleTime:setup.underlyingCandleTime
   });
   if (!retained) return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Confirmed chart setup failed official contract or minimum 1:2 risk-plan validation'};
@@ -1270,6 +1283,66 @@ function startAutonomousEntryOptionHistoryWarmup(pending) {
   return pending.optionHistoryWarmupPromise;
 }
 
+function startAutonomousEntryResearchWarmup(pending) {
+  if(!pending||pending.candidate?.researchStatus!=='COMPLETE')return null;
+  if(pending.researchWarmupPromise)return pending.researchWarmupPromise;
+  const startedAt=Date.now();
+  pending.researchWarmupStartedAtMs=startedAt;
+  pending.researchWarmupStatus='PENDING';
+  const fiveMinutePromise=getFiveMinuteHistory(
+    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'
+  ).then(history=>({
+    candles:Array.isArray(history?.candles)?history.candles:[],
+    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
+    error:null
+  })).catch(error=>({
+    candles:[],lastCompletedCandleTime:null,
+    error:String(error?.message||error).slice(0,140)
+  }));
+  const fifteenMinutePromise=getFifteenMinuteHistory(
+    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50
+  ).then(history=>({
+    candles:Array.isArray(history?.candles)?history.candles:[],
+    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
+    error:null,strategyContext:null
+  })).catch(async error=>{
+    let strategyContext=null,contextError=null;
+    if(pending.candidate?.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK') {
+      try {
+        const fallback=await getFifteenMinuteHistory(
+          pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
+        );
+        strategyContext=Array.isArray(fallback?.candles)?fallback.candles:[];
+      } catch(contextFailure) {
+        contextError=String(contextFailure?.message||contextFailure).slice(0,100);
+      }
+    }
+    return {
+      candles:[],lastCompletedCandleTime:null,
+      error:String(error?.message||error).slice(0,140),
+      strategyContext,contextError
+    };
+  });
+  pending.researchWarmupPromise=Promise.all([fiveMinutePromise,fifteenMinutePromise]).then(([fiveMinute,fifteenMinute])=>{
+    pending.researchWarmupReadyAtMs=Date.now();
+    pending.researchWarmupResult={fiveMinute,fifteenMinute};
+    pending.researchWarmupStatus='READY';
+    console.info('[AUTONOMOUS_ENTRY] optional multi-timeframe research context prewarmed:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      fiveMinuteCandles:fiveMinute.candles.length,fifteenMinuteCandles:fifteenMinute.candles.length,
+      fiveMinuteError:fiveMinute.error||null,fifteenMinuteError:fifteenMinute.error||null,
+      elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
+      priority:'SETUP_MONITOR',entryNotBlocked:true
+    }));
+    return pending.researchWarmupResult;
+  }).catch(error=>{
+    pending.researchWarmupStatus='UNAVAILABLE';
+    pending.researchWarmupError=String(error?.message||error).slice(0,160);
+    return null;
+  });
+  return pending.researchWarmupPromise;
+}
+
 function releaseAutonomousCandidate(key) {
   const pending = autonomousEntryPending.get(key);
   if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);
@@ -1375,13 +1448,63 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
-  // pullback/resume prefilter is present; other nine strategies use no extra history.
+  // Layer 2 research is a ranking/advisory snapshot, not an Entry authority.
+  // Its fresh 5m + 15m inputs are prewarmed at SETUP_MONITOR priority while the
+  // exact option feed is pending. Entry never waits on optional research: if the
+  // verified warmup is not ready at the option tick, use the conservative 2R path.
+  const layer2ResearchWasComplete=pending.candidate.researchStatus==='COMPLETE';
   const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  let researchUnderlyingCandles=underlyingHistory.candles;
+  let researchFiveMinuteCandleCount=0;
   let fifteenMinuteCandles=[];
-  if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
-    fifteenMinuteCandles=history15m.candles||[];
+  let entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+  let entryResearchFallbackReason=layer2ResearchWasComplete
+    ? 'Fresh Layer 3 multi-timeframe research warmup was not ready when the exact option tick arrived'
+    : 'Layer 2 research was not COMPLETE; do not reuse its targetR';
+  if(layer2ResearchWasComplete) {
+    const warmup=pending.researchWarmupResult;
+    if(warmup) {
+      const fiveMinute=warmup.fiveMinute||{};
+      const fifteenMinute=warmup.fifteenMinute||{};
+      const warmupCheckedAt=Date.now();
+      const fiveCandles=Array.isArray(fiveMinute.candles)?fiveMinute.candles:[];
+      const fifteenCandles=Array.isArray(fifteenMinute.candles)?fifteenMinute.candles:[];
+      researchFiveMinuteCandleCount=fiveCandles.length;
+      const fiveFreshness=getFiveMinuteEntryHistoryFreshness(fiveCandles,warmupCheckedAt,50);
+      const entryLastCandleTime=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+      const researchLastCandleTime=Number(fiveMinute.lastCompletedCandleTime||fiveCandles.at(-1)?.time||0);
+      const fifteenLastCandleTime=Number(fifteenMinute.lastCompletedCandleTime||fifteenCandles.at(-1)?.time||0);
+      const fifteenAgeSeconds=warmupCheckedAt/1000-(fifteenLastCandleTime+900);
+      const fifteenFresh=fifteenCandles.length>=50&&Number.isFinite(fifteenAgeSeconds)&&fifteenAgeSeconds>=-3&&fifteenAgeSeconds<=1800;
+      if(fiveFreshness.ok&&researchLastCandleTime===entryLastCandleTime&&fifteenFresh) {
+        researchUnderlyingCandles=fiveCandles;
+        fifteenMinuteCandles=fifteenCandles;
+        entryResearchMode='FRESH_LAYER3_REVALIDATION';
+        entryResearchFallbackReason=null;
+      } else {
+        entryResearchFallbackReason='Fresh Layer 3 research inputs failed verification: '+
+          String(fiveFreshness.reason||(!fifteenFresh?'50 fresh completed 15-minute candles are unavailable':
+            '5-minute research history does not match the latest verified Entry candle')).slice(0,150);
+        if(needs15mContext&&fifteenFresh)fifteenMinuteCandles=fifteenCandles;
+        else if(needs15mContext&&Array.isArray(fifteenMinute.strategyContext)&&fifteenMinute.strategyContext.length>=21) {
+          fifteenMinuteCandles=fifteenMinute.strategyContext;
+        }
+      }
+    } else if(pending.researchWarmupError) {
+      entryResearchFallbackReason='Fresh Layer 3 research warmup unavailable: '+String(pending.researchWarmupError).slice(0,140);
+    }
+  }
+  if(needs15mContext&&fifteenMinuteCandles.length<21) {
+    try {
+      const strategyContext=await getFifteenMinuteHistory(
+        pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
+      );
+      if(Array.isArray(strategyContext.candles)&&strategyContext.candles.length>fifteenMinuteCandles.length) {
+        fifteenMinuteCandles=strategyContext.candles;
+      }
+    } catch(contextError) {
+      entryResearchFallbackReason=[entryResearchFallbackReason,'Strategy 3 minimum 21-candle context unavailable: '+String(contextError?.message||contextError).slice(0,100)].filter(Boolean).join('; ');
+    }
   }
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
@@ -1398,18 +1521,49 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION') {
+    const freshResearch5m=getFiveMinuteEntryHistoryFreshness(researchUnderlyingCandles,evaluationAt,50);
+    const research5mLast=Number(researchUnderlyingCandles.at(-1)?.time||0);
+    const entry5mLast=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+    const research15mLast=Number(fifteenMinuteCandles.at(-1)?.time||0);
+    const research15mAge=evaluationAt/1000-(research15mLast+900);
+    if(!freshResearch5m.ok||research5mLast!==entry5mLast||fifteenMinuteCandles.length<50||
+        !Number.isFinite(research15mAge)||research15mAge< -3||research15mAge>1800) {
+      entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+      entryResearchFallbackReason='Layer 3 research context expired before final Entry evaluation; conservative 2R plan selected';
+      researchUnderlyingCandles=underlyingHistory.candles;
+    }
+  }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
   if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
     return { retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'FYERS data became stale while verified history was loading; no Entry was created' };
   }
-  const result = evaluateNineStrategies({
-    underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
+  const evaluationInput={
+    underlyingCandles:researchUnderlyingCandles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:[],fifteenMinuteCandles,
-    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
-  });
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),
+    requiredStrategy:pending.candidate.strategy,now:evaluationAt
+  };
+  let result=evaluateNineStrategies({...evaluationInput,researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'});
+  // If the fresh multi-timeframe research itself is unavailable, retry the same
+  // candidate through the minimum 2R rule-based path. All market, contract, tick,
+  // candle and premium-breakout gates remain identical and fail closed.
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION'&&result.status==='DATA_UNAVAILABLE_NO_TRADE'&&
+    /50 fresh, contiguous completed 15-minute candles|at least 50 verified completed 5-minute candles|latest 50 completed 5-minute candles/i.test(String(result.reason||''))) {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not meet its verified history requirements: '+String(result.reason||'research unavailable').slice(0,140);
+    evaluationInput.underlyingCandles=underlyingHistory.candles;
+    result=evaluateNineStrategies({...evaluationInput,researchEnabled:false});
+  }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION_PENDING') {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not complete; conservative 2R rule-based plan selected';
+  }
+  result={...result,entryResearchMode,entryResearchFallbackReason,
+    layer2ResearchStatus:pending.candidate.researchStatus||'NOT_REPORTED'};
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
     underlying:pending.underlying,contract:pending.contract.symbol,
     candidateStrategy:pending.candidate.strategy,status:result.status,
@@ -1420,7 +1574,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
     stopLoss:Number.isFinite(Number(result.stopLoss))?result.stopLoss:null,
     target:Number.isFinite(Number(result.target))?result.target:null,
-    rr:Number.isFinite(Number(result.rr))?result.rr:null,orders:'DISABLED'
+    rr:Number.isFinite(Number(result.rr))?result.rr:null,targetR:result.targetR??null,
+    targetRationale:result.targetRationale||null,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,
+    layer2ResearchStatus:result.layer2ResearchStatus,orders:'DISABLED'
   }));
   const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;
   const cachedUnderlyingCandles = Array.isArray(underlyingHistory.candles) ? underlyingHistory.candles : [];
@@ -1484,7 +1641,9 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
-    entry:result.entry,stopLoss:result.stopLoss,target:result.target,
+    entry:result.entry,stopLoss:result.stopLoss,target:result.target,targetR:result.targetR,
+    targetRationale:result.targetRationale,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,layer2ResearchStatus:result.layer2ResearchStatus,
     entryAt:new Date(evaluationAt).toISOString(),setupCandleTime:pending.candidate.lastCompletedCandleTime
   });
   if (!retained) return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Fixed Entry/SL/Target failed official contract or minimum 1:2 RR validation' };
@@ -1527,7 +1686,15 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     target:retained.target,rr:retained.rr,activeSetupCount:activeSetupLedger.size,
     orders:'DISABLED',source:'SERVER_SIDE_WORKER'
   }));
-  return { status:'SETUP_CONFIRMED',reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring' };
+  return {
+    status:'SETUP_CONFIRMED',
+    reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring',
+    strategy:result.strategy||pending.candidate.strategy,
+    targetR:result.targetR??null,targetRationale:result.targetRationale||null,
+    entryResearchMode:result.entryResearchMode||'NOT_REPORTED',
+    entryResearchFallbackReason:result.entryResearchFallbackReason||null,
+    layer2ResearchStatus:result.layer2ResearchStatus||pending.candidate.researchStatus||'NOT_REPORTED'
+  };
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {
@@ -1668,6 +1835,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
+    startAutonomousEntryResearchWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,

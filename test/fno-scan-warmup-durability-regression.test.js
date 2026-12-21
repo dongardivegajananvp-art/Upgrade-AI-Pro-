@@ -20,7 +20,7 @@ test('Strategy 3 requests its documented 21-bar 15m minimum without weakening th
   assert.doesNotMatch(server, /getFifteenMinuteHistory\(warmupSymbol/);
   assert.match(server, /const fifteenMinute=cached\.fifteenMinute\.get\(warmupSymbol\)/);
   assert.match(server, /getCachedResearchHistories\(\)/);
-  assert.match(server, /getFifteenMinuteHistory\(pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m',21\)/);
+  assert.match(server, /getFifteenMinuteHistory\(\s*pending\.underlying,Date\.now\(\),REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m',21\s*\)/);
   assert.match(server, /getFifteenMinuteHistory\(body\.underlying,Date\.now\(\),REST_PRIORITY\.ENTRY,'setup-underlying-entry-15m',21\)/);
   assert.match(rest, /minimumCandles = 50/);
   assert.match(rest, /const requiredCount=Math\.max\(1,Math\.floor\(Number\(minimumCandles\)\|\|50\)\)/);

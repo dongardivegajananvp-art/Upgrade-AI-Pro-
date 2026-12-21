@@ -282,7 +282,7 @@ export function createFnoQuoteSweepRunner({
     } catch (error) {
       lastError = String(error?.message || error).slice(0, 180);
       logger?.warn?.('[FNO_QUOTE_SWEEP] batch attempt failed; checkpoint remains resumable:', JSON.stringify({
-        status:lastStatus,error:lastError,activeSweepId:activeSweep?.sweep?.sweepId||null,
+        status:'WAITING_OR_RETRYING',error:lastError,activeSweepId:activeSweep?.sweep?.sweepId||null,
         completedBatchCount:activeSweep?.batchResults?.length||0
       }));
       lastStatus = 'WAITING_OR_RETRYING';

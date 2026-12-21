@@ -204,17 +204,28 @@ test('restart restore excludes expired checkpoints and keeps the same sweep resu
   assert.equal(store._state().activeSweepId,'nse:test-sweep');
 });
 
-test('a single unknown quote row finalizes PARTIAL and never becomes Layer 2 ready',async()=>{
-  const store=createMemoryStore(),nowRef={value:initialNow};
+test('an unknown quote row stays pending and retries that batch before Layer 2 can become ready',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
-    return {d:providerRows(symbols,{missing:[symbols[0]]})};
+    calls.push(symbols);
+    return {d:providerRows(symbols,{missing:calls.length===1?[symbols[0]]:[]})};
   }});
-  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
-  const status=runner.snapshot(nowRef.value);
-  assert.equal(status.status,'PARTIAL_UNKNOWN');
-  assert.equal(status.layer2Ready,false);
-  assert.equal(status.latestComplete,null);
-  assert.equal(runner.getLatestComplete(nowRef.value),null);
+  const partial=await runner.runOneBatch();
+  assert.equal(partial.status,'RUNNING');
+  assert.equal(partial.layer2Ready,false);
+  assert.equal(partial.activeSweep.completedBatchCount,0);
+  assert.equal(partial.activeSweep.remainingBatchCount,5);
+  nowRef.value+=60_000;
+  const retried=await runner.runOneBatch();
+  assert.deepEqual(calls[1],calls[0],'the same incomplete batch is retried');
+  assert.equal(retried.activeSweep.completedBatchCount,1);
+  assert.equal(retried.layer2Ready,false);
+  for(let i=0;i<4;i++){nowRef.value+=60_000;await runner.runOneBatch();}
+  const complete=runner.snapshot(nowRef.value);
+  assert.equal(calls.length,6);
+  assert.equal(complete.status,'COMPLETE');
+  assert.equal(complete.layer2Ready,true);
+  assert.equal(complete.latestComplete.checkedCount,218);
 });
 
 test('an expired batch checkpoint is refreshed in place without discarding the durable sweep',async()=>{

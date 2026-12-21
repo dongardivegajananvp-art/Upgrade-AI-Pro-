@@ -186,6 +186,24 @@ test('active sweep resumes after process restart without repeating completed quo
   assert.equal(restarted.snapshot(nowRef.value).layer2Ready,true);
 });
 
+
+test('restart restore excludes expired checkpoints and keeps the same sweep resumable',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls.push(symbols);return {d:providerRows(symbols)};}});
+  await first.runOneBatch();
+  nowRef.value+=11*60_000;
+  const restarted=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls.push(symbols);return {d:providerRows(symbols)};}});
+  const restored=await restarted.restore();
+  assert.equal(restored.status,'RESUMED_AFTER_RESTART');
+  assert.equal(restored.activeSweep.completedBatchCount,0);
+  assert.equal(restored.activeSweep.staleBatchCount,5);
+  const refreshed=await restarted.runOneBatch();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1],calls[0]);
+  assert.equal(refreshed.activeSweep.completedBatchCount,1);
+  assert.equal(store._state().activeSweepId,'nse:test-sweep');
+});
+
 test('a single unknown quote row finalizes PARTIAL and never becomes Layer 2 ready',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow};
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{

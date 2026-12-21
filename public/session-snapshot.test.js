@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
+import { normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot, TOP_GAINER_MIN_CHANGE_PERCENT } from './session-snapshot.js';
 
 const exchangeTime = Math.floor(Date.UTC(2026, 11, 10, 4, 30, 0) / 1000);
 const snapshot = {
@@ -18,6 +18,25 @@ const snapshot = {
 };
 const marketClosed = Date.UTC(2026, 11, 10, 11, 0, 0);
 const marketOpen = Date.UTC(2026, 11, 10, 4, 45, 0);
+
+test('Top Gainers enforces the ±3% mover threshold before truncating screener, rolling and cached rows',()=>{
+  assert.equal(TOP_GAINER_MIN_CHANGE_PERCENT,3);
+  const mixed=[
+    {...snapshot.items[0],changePercent:2.99},
+    {...snapshot.items[1],changePercent:-2.99},
+    {...snapshot.items[2],changePercent:3.01},
+    {...snapshot.items[3],changePercent:-4.2},
+    {...snapshot.items[4],changePercent:0.4}
+  ];
+  const screener=resolveTopGainersView({topGainerScreenerStatus:'FRESH',screenedTopGainers:mixed,maxObservationAgeSeconds:3600,observedTopGainers:mixed.map(item=>({...item,ageSeconds:5}))},null,marketOpen);
+  assert.equal(screener.mode,'SCREENER');
+  assert.deepEqual(screener.items.map(item=>item.changePercent),[3.01]);
+  const rolling=resolveTopGainersView({topGainerScreenerStatus:'ERROR',maxObservationAgeSeconds:3600,observedTopGainers:mixed.map(item=>({...item,ageSeconds:5}))},null,marketOpen);
+  assert.equal(rolling.mode,'ROLLING_PARTIAL');
+  assert.deepEqual(rolling.items.map(item=>item.changePercent),[-4.2,3.01]);
+  const cached=normalizeTopGainersSnapshot({...snapshot,items:mixed});
+  assert.deepEqual(cached.items.map(item=>item.changePercent),[-4.2,3.01]);
+});
 
 test('server durable Top 5 wins after market close and remains non-live', () => {
   const view = resolveTopGainersView({ lastSessionTopGainers: snapshot, topGainers: [] }, null, marketClosed);

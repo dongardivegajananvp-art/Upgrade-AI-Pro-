@@ -48,6 +48,7 @@ test('5-minute live candle countdown is exchange-bucket anchored and counts down
   const start=Date.UTC(2026,11,18,9,15,0)/1000;
   assert.deepEqual(getLiveCandleCountdown(start,start*1000,300),{remainingSeconds:300,text:'5:00'});
   assert.deepEqual(getLiveCandleCountdown(start,start*1000+1000,300),{remainingSeconds:299,text:'4:59'});
+  assert.deepEqual(getLiveCandleCountdown(start,start*1000+59000,300),{remainingSeconds:241,text:'4:01'});
   assert.deepEqual(getLiveCandleCountdown(start,start*1000+299000,300),{remainingSeconds:1,text:'0:01'});
   assert.deepEqual(getLiveCandleCountdown(start,start*1000+300000,300),{remainingSeconds:0,text:'0:00'});
   assert.deepEqual(getLiveCandleCountdown(start,start*1000+301000,300),{remainingSeconds:0,text:'0:00'});

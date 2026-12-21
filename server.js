@@ -2637,8 +2637,9 @@ const server = http.createServer(async (req,res) => {
     // A chart-only poll reads the in-process FYERS WebSocket snapshot. It does
     // not call FYERS REST, persist Top Gainers, or run setup/order side effects.
     if(url.searchParams.get('view')==='chart') {
+      const serverNow=Date.now();
       const market=getMarketData();
-      return send(res,200,{socketStatus:market.socketStatus,selectedUnderlying:market.selectedUnderlying});
+      return send(res,200,{serverNow,socketStatus:market.socketStatus,selectedUnderlying:market.selectedUnderlying});
     }
     await fnoTopGainersSnapshotRestorePromise;
     return send(res,200,getSessionMarketData());

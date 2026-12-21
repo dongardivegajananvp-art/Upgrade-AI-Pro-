@@ -15,6 +15,15 @@ const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 let serverNseSessionDate = '';
 let serverClockOffsetMs = 0;
 let serverClockOffsetKnown = false;
+function syncServerClock(serverNowMs, requestStartedAtMs, responseReceivedAtMs) {
+  const serverNow=Number(serverNowMs), started=Number(requestStartedAtMs), received=Number(responseReceivedAtMs);
+  if(!Number.isFinite(serverNow)||serverNow<=0||!Number.isFinite(started)||!Number.isFinite(received)||received<started) return false;
+  // Estimate the server/client offset at the request midpoint to avoid adding the full network RTT as clock drift.
+  const sampleOffset=serverNow-(started+(received-started)/2);
+  serverClockOffsetMs=serverClockOffsetKnown ? serverClockOffsetMs*0.25+sampleOffset*0.75 : sampleOffset;
+  serverClockOffsetKnown=true;
+  return true;
+}
 function getChartClockNowMs() {
   return getChartReferenceNowMs(Date.now(), serverClockOffsetMs, serverClockOffsetKnown);
 }
@@ -946,9 +955,11 @@ async function refresh() {
   if (refreshRunning || document.hidden) return;
   refreshRunning = true;
   try {
+    const statusRequestStartedAt=Date.now();
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
+    syncServerClock(s.marketClock?.serverNow,statusRequestStartedAt,Date.now());
     renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore,s.autonomousEntry,s.fnoQuoteSweep);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
@@ -956,8 +967,6 @@ async function refresh() {
       ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
     const reportedSessionDate=String(s.marketClock?.sessionDate||'');
     serverNseSessionDate=/^\d{4}-\d{2}-\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
-    const reportedServerNow=Number(s.marketClock?.serverNow);
-    if(Number.isFinite(reportedServerNow)&&reportedServerNow>0){serverClockOffsetMs=reportedServerNow-Date.now();serverClockOffsetKnown=true;}
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};
@@ -1173,11 +1182,13 @@ async function pollLiveChartSnapshot() {
   if(chartLivePollingRunning||document.hidden||chartViewMode!=='UNDERLYING'||!['3m','5m'].includes(chartInterval)||!selectedSymbol)return;
   chartLivePollingRunning=true;
   try {
-    // Read the server's in-process FYERS WebSocket snapshot; this endpoint does
-    // not dispatch any FYERS REST request and is independent of the 5s UI refresh.
+    // Read the server's in-process FYERS WebSocket snapshot and its clock together;
+    // this endpoint does not dispatch FYERS REST or cause setup/order side effects.
+    const chartRequestStartedAt=Date.now();
     const response=await fetch('/api/market-data?view=chart',{cache:'no-store',signal:AbortSignal.timeout(3000)});
     if(!response.ok)return;
     const snapshot=await response.json();
+    syncServerClock(snapshot.serverNow,chartRequestStartedAt,Date.now());
     if(document.hidden||chartViewMode!=='UNDERLYING'||!selectedSymbol)return;
     const tick=snapshot.selectedUnderlying;
     if(isFreshSelectedChartTick(tick,selectedSymbol)) {
@@ -1769,7 +1780,7 @@ function renderLiveCandleSummary(tick) {
   const exchangeTickTime = fresh && Number(tick.exchangeTime) > 0
     ? new Date((Number(tick.exchangeTime) + 19800) * 1000).toISOString().slice(11,19) + ' IST'
     : '—';
-  const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? Date.now()+serverClockOffsetMs : NaN, liveIntervalSeconds);
+  const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? getChartClockNowMs() : NaN, liveIntervalSeconds);
   const fields = [
     ['CANDLE CLOSE IN', countdown?.text || '—'],
     ['CANDLE START', time + ' IST'],

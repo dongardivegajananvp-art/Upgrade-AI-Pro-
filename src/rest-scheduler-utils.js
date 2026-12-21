@@ -523,6 +523,11 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Official Top 5 strategy scans must survive a full shared REST window,
   // while the remaining 213-symbol rotation keeps the background deadline.
   if (sourceKey.startsWith('fno-top5-scanner-5m')) return 360_000;
+  // Option-chain discovery is current-at-dispatch data (unlike candle history), so
+  // preserve the queued request across one full shared rolling REST window plus margin.
+  // The caller revalidates the underlying exchange tick after the response before
+  // selecting a contract; this does not change the 60s/4-per-5m dispatch limits.
+  if (sourceKey === 'autonomous-entry-option-chain') return 360_000;
   if (sourceKey.startsWith('autonomous-entry-')) return 180_000;
   // Manual setup Entry history retains its existing bounded admission window.
   if (value >= REST_PRIORITY.ENTRY && sourceKey.startsWith('setup-')) return 180_000;

@@ -1,6 +1,14 @@
+test('chart clock uses the server-synchronized market clock when the device clock is skewed',()=>{
+  const deviceNow=Date.parse('2026-12-21T05:45:00Z');
+  const serverOffset=120_000;
+  assert.equal(getChartReferenceNowMs(deviceNow,serverOffset,true),Date.parse('2026-12-21T05:47:00Z'));
+  assert.equal(getChartReferenceNowMs(deviceNow,serverOffset,false),deviceNow);
+  assert.equal(getChartReferenceNowMs(Number.NaN,serverOffset,true),0);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
+import { getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from '../public/chart-candle-utils.js';
 
 const candle = (time, close, volume = 10) => ({
   time, open: close - 1, high: close + 1, low: close - 2, close, volume

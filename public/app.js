@@ -7,7 +7,7 @@ import { calculateEmaOverlay, calculateSmaOverlay, calculateVwapOverlay, calcula
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
-import { getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
 import { getChartCandleGaps } from './chart-candle-gaps.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleCountdown, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
@@ -15,6 +15,9 @@ const WORKSTATION_STATE_KEY = 'upgrade-ai-pro:workstation-state:v1';
 let serverNseSessionDate = '';
 let serverClockOffsetMs = 0;
 let serverClockOffsetKnown = false;
+function getChartClockNowMs() {
+  return getChartReferenceNowMs(Date.now(), serverClockOffsetMs, serverClockOffsetKnown);
+}
 function readWorkstationState() {
   try { return normalizeWorkstationState(JSON.parse(localStorage.getItem(WORKSTATION_STATE_KEY) || 'null')); }
   catch { return null; }
@@ -1393,7 +1396,7 @@ async function fetchVerifiedHistoryWithQueueRetry(url, endpoint) {
   return payload;
 }
 async function refreshCompletedChartHistory(tokenStored) {
-  const now = Date.now();
+  const now = getChartClockNowMs();
   if (!tokenStored || document.hidden || chartViewMode !== 'UNDERLYING' || !selectedSymbol ||
       !chartCandles.length || !isNseRegularSession(now)) return;
   const intervalSeconds = chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : chartInterval === '15m' ? 900 : 0;
@@ -1416,8 +1419,9 @@ async function refreshCompletedChartHistory(tokenStored) {
     if (!Array.isArray(data.candles) || !data.candles.length) {
       throw new Error(data.reason || 'No completed FYERS candles returned');
     }
+    const chartNow = getChartClockNowMs();
     const merged = mergeCompletedChartCandles(chartCandles, data.candles, {
-      intervalSeconds, now: Date.now(), maxCandles: 2000
+      intervalSeconds, now: chartNow, maxCandles: 2000
     });
     if (!merged.length) throw new Error('No valid completed FYERS candles available to reconcile');
 
@@ -1444,7 +1448,7 @@ async function refreshCompletedChartHistory(tokenStored) {
     } catch {}
     if (!chartGestureActive) renderChartViewport(true);
 
-    const latestCompletedTime = Math.floor(Date.now() / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
+    const latestCompletedTime = Math.floor(chartNow / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
     const caughtUp = Number(chartCandles.at(-1)?.time) >= latestCompletedTime;
     historyCaughtUp = caughtUp;
     const status = document.querySelector('#chart-candle-status');
@@ -1463,8 +1467,8 @@ async function refreshCompletedChartHistory(tokenStored) {
       // Retry catch-up promptly after missing candles or request failure. The server
       // shared cache/governor still controls actual upstream FYERS request frequency.
       chartHistoryRefreshAt = historyCaughtUp
-        ? getNextChartHistoryRefreshAt(Date.now(), intervalSeconds)
-        : Date.now() + 15_000;
+        ? getNextChartHistoryRefreshAt(getChartClockNowMs(), intervalSeconds)
+        : getChartClockNowMs() + 15_000;
     }
   }
 }
@@ -1695,7 +1699,7 @@ window.addEventListener('upgrade-ai-pro:select-symbol',event=>{
 function drawHistoryChart(candles) {
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
   chartHistoryRefreshAt = chartViewMode === 'UNDERLYING' && ['3m','5m','15m'].includes(chartInterval)
-    ? getNextChartHistoryRefreshAt(Date.now(), chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : 900)
+    ? getNextChartHistoryRefreshAt(getChartClockNowMs(), chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : 900)
     : 0;
   if (chartInterval !== '5m') chartLiveCandle = null;
   // Keep the default viewport focused on current-session price action; users can zoom out for history.
@@ -1758,10 +1762,16 @@ function renderLiveCandleSummary(tick) {
   if (!chartLiveCandle || chartLiveCandle.time <= 0) return;
   const c = chartLiveCandle;
   const time = new Date((Number(c.time) + 19800) * 1000).toISOString().slice(0,16).replace('T',' ');
+  const endTime = new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16);
+  const exchangeTickTime = fresh && Number(tick.exchangeTime) > 0
+    ? new Date((Number(tick.exchangeTime) + 19800) * 1000).toISOString().slice(11,19) + ' IST'
+    : '—';
   const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? Date.now()+serverClockOffsetMs : NaN, liveIntervalSeconds);
   const fields = [
     ['CANDLE CLOSE IN', countdown?.text || '—'],
-    ['TIME', time + '–' + new Date((Number(c.time) + 19800 + liveIntervalSeconds) * 1000).toISOString().slice(11,16) + ' IST'],
+    ['CANDLE START', time + ' IST'],
+    ['CANDLE WINDOW', time + '–' + endTime + ' IST'],
+    ['LAST EXCHANGE TICK', exchangeTickTime],
     ['LIVE PRICE', fresh ? '₹' + showNumber(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
     ['HIGH', showNumber(c.high)],

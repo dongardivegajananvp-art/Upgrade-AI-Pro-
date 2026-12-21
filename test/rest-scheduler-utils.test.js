@@ -572,14 +572,14 @@ test('aged Layer 1 quote sweep stays ahead of generic charts that have not reach
     'Entry remains the highest-priority request');
 });
 
-test('official Top Gainers and Top-5 scans preempt aged Layer 1 sweeps but remain below Entry and option chain',()=>{
+test('aged Layer 1 sweep preempts Layer 2/3 market scans but remains below Entry and option chain',()=>{
   const now=Date.UTC(2026,11,21,5,10,0);
   const sweep={id:'layer1-sweep',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep',sequence:1,enqueuedAt:now-90_000};
   const gainers={id:'top-gainers',priority:REST_PRIORITY.TOP_GAINERS,source:'fno-top-gainers-screener',sequence:2,enqueuedAt:now-6*60_000};
   const top5={id:'top5-scan',priority:REST_PRIORITY.TOP5_SCANNER,source:'fno-top5-scanner-5m',sequence:3,enqueuedAt:now-90_000};
   const chart={id:'generic-chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:4,enqueuedAt:now-45_000};
-  assert.equal([sweep,gainers,top5,chart][findFairRestQueueIndex([sweep,gainers,top5,chart],[],now,()=>true)].id,'top-gainers');
-  assert.equal([sweep,top5,chart][findFairRestQueueIndex([sweep,top5,chart],[],now,()=>true)].id,'top5-scan');
+  assert.equal([sweep,gainers,top5,chart][findFairRestQueueIndex([sweep,gainers,top5,chart],[],now,()=>true)].id,'layer1-sweep');
+  assert.equal([sweep,top5,chart][findFairRestQueueIndex([sweep,top5,chart],[],now,()=>true)].id,'layer1-sweep');
   const withOption=[sweep,gainers,top5,chart,{id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:5,enqueuedAt:now-1000}];
   assert.equal(withOption[findFairRestQueueIndex(withOption,[],now,()=>true)].id,'option-chain');
   const withEntry=[sweep,gainers,top5,chart,{id:'entry',priority:REST_PRIORITY.ENTRY,source:'manual-entry',sequence:6,enqueuedAt:now-1000}];
@@ -596,9 +596,9 @@ test('aged Layer 1 sweep gets next slot after 90s while younger sweeps yield to 
   const youngChart={...chart,enqueuedAt:now-10_000};
   assert.equal([scan,youngChart][findFairRestQueueIndex([scan,youngChart],[],now,()=>true)].id,'aged-stock-scan');
   const withGainers=[scan,chart,{id:'gainers',priority:REST_PRIORITY.TOP_GAINERS,source:'fno-top-gainers-screener',sequence:3,enqueuedAt:now-60_000}];
-  assert.equal(withGainers[findFairRestQueueIndex(withGainers,[],now,()=>true)].id,'gainers');
+  assert.equal(withGainers[findFairRestQueueIndex(withGainers,[],now,()=>true)].id,'aged-stock-scan');
   const withTop5=[scan,chart,{id:'top5',priority:REST_PRIORITY.TOP5_SCANNER,source:'fno-top5-scanner-5m',sequence:4,enqueuedAt:now-60_000}];
-  assert.equal(withTop5[findFairRestQueueIndex(withTop5,[],now,()=>true)].id,'top5');
+  assert.equal(withTop5[findFairRestQueueIndex(withTop5,[],now,()=>true)].id,'aged-stock-scan');
   const withOption=[scan,chart,{id:'option-chain',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:5,enqueuedAt:now-1000}];
   assert.equal(withOption[findFairRestQueueIndex(withOption,[],now,()=>true)].id,'option-chain');
   const withEntry=[scan,chart,{id:'entry',priority:REST_PRIORITY.ENTRY,source:'autonomous-entry-history',sequence:6,enqueuedAt:now-1000}];

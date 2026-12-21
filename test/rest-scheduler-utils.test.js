@@ -392,6 +392,9 @@ test('queued REST requests expire at their exact deadline and invalid timestamps
     'autonomous option-chain discovery must survive one full shared REST window plus margin');
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-option-chain'),360000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-underlying-5m'),180000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'),360000,
+    'optional Entry research warmup must survive one full governed REST window');
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation'),360000);
   assert.equal(getRestQueueMaxAgeMs(80),180000);
   assert.equal(getRestQueueMaxAgeMs(20),120000);
   assert.equal(getRestQueueMaxAgeMs(30),120000);

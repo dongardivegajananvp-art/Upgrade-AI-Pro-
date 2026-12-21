@@ -531,6 +531,10 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // The caller revalidates the underlying exchange tick after the response before
   // selecting a contract; this does not change the 60s/4-per-5m dispatch limits.
   if (sourceKey === 'autonomous-entry-option-chain') return 360_000;
+  // Optional multi-timeframe Entry research is queued behind the same governed
+  // REST window. Retain it for one full window; consumers still revalidate
+  // completed-candle freshness before using the warmup result.
+  if (sourceKey.startsWith('autonomous-entry-') && sourceKey.includes('research-revalidation')) return 360_000;
   if (sourceKey.startsWith('autonomous-entry-')) return 180_000;
   // Manual setup Entry history retains its existing bounded admission window.
   if (value >= REST_PRIORITY.ENTRY && sourceKey.startsWith('setup-')) return 180_000;

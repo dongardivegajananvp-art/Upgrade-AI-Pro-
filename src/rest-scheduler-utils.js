@@ -514,7 +514,11 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Official Top Gainers refresh is a single coalesced market-data request.
   // Preserve it across one full five-minute governor window plus a one-minute
   // scheduling margin; this changes queue lifetime only, not the REST quota.
-  if (sourceKey.startsWith('fno-top-gainers-screener')) return 360_000;
+  // Official Top Gainers may wait behind Layer 1's governed quote batches and a
+  // provider cooldown. Retain the coalesced refresh for the full Layer 1 freshness
+  // horizon; it still checks session/auth/cooldown before dispatch and never bypasses
+  // the shared REST governor. A delayed response is still validated by its consumer.
+  if (sourceKey.startsWith('fno-top-gainers-screener')) return 900_000;
   // A 218-stock quote sweep uses five governed quote batches. In production,
   // Entry/Top-Gainers reservations can hold a batch longer than one REST window;
   // retain it for the full 20-minute manifest freshness horizon so it can still

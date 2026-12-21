@@ -305,7 +305,7 @@ if(chartIntervalSelect) { chartIntervalSelect.value=chartInterval; chartInterval
   }
 }); }
 
-function renderWorkstationReadiness(readiness) {
+function renderWorkstationReadiness(readiness, sharedSafetyRestore = null) {
   const summary=document.querySelector('#readiness-summary');
   const container=document.querySelector('#readiness-checks');
   const action=document.querySelector('#readiness-action');
@@ -319,7 +319,13 @@ function renderWorkstationReadiness(readiness) {
   const state=String(readiness.status||'DEGRADED').toLowerCase();
   summary.textContent=String(readiness.status||'DEGRADED').replaceAll('_',' ')+' · '+(readiness.readyForScanning?'SCANNING READY':'NOT READY FOR SCANNING');
   summary.dataset.state=state;
+  const safety=sharedSafetyRestore&&typeof sharedSafetyRestore==='object'?sharedSafetyRestore:null;
+  const safetyStatus=safety?.status||'NOT_REPORTED';
+  const safetyDetail=safety
+    ? 'Attempts '+String(safety.attempts??0)+' · '+(safety.retryAt?'NEXT RETRY '+String(safety.retryAt):safety.ready?'RESTORE COMPLETE':'RETRY STATE UNKNOWN')+(safety.lastError?' · '+String(safety.lastError):'')
+    : 'Shared FYERS safety-state restore status not reported';
   const rows=[
+    ['SHARED SAFETY STATE',{status:safetyStatus,detail:safetyDetail}],
     ['FYERS',readiness.checks?.fyers],
     ['F&O MASTER',readiness.checks?.fnoMaster],
     ['TOP GAINERS',readiness.checks?.topGainers],
@@ -918,7 +924,7 @@ async function refresh() {
     const r = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw new Error('status unavailable');
     const s = await r.json();
-    renderWorkstationReadiness(s.workstationReadiness);
+    renderWorkstationReadiness(s.workstationReadiness,s.sharedSafetyStateRestore);
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'

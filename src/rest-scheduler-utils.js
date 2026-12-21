@@ -469,17 +469,14 @@ export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), m
 // Keep a bounded shared REST slot available while a verified autonomous option
 // contract is pinned and waiting for its first fresh exchange tick. This aligns the
 // reservation with the actual Entry-history enqueue point, not the earlier chain response.
-export function getActiveAutonomousEntryFollowupReservationWaitMs(reservations = [], now = Date.now(), priority = REST_PRIORITY.SCANNER) {
-  // Only the reserved Entry-history lane may consume the held slot. Other
-  // high-priority work (Option Chain, Top Gainers, Top 5 scan, and Chart) waits
-  // until both Entry histories have been enqueued.
-  if (Number(priority) >= REST_PRIORITY.ENTRY) return 0;
-  const current = Number(now);
-  const active = (Array.isArray(reservations) ? reservations : [])
-    .map(item => Number(item?.expiresAtMs))
-    .filter(expiresAt => Number.isFinite(expiresAt) && expiresAt > current);
-  if (!active.length) return 0;
-  return Math.max(1, Math.min(...active) - current);
+export function getActiveAutonomousEntryFollowupReservationWaitMs(_reservations = [], _now = Date.now(), _priority = REST_PRIORITY.SCANNER) {
+  // Do not idle the single globally paced REST dispatch while an exact option
+  // WebSocket tick is pending. The 60s global minimum gap means a "reserved"
+  // second per-minute slot cannot be used concurrently and therefore only
+  // creates avoidable scanner/Top-Gainer stalls. Once Entry history is actually
+  // enqueued it carries ENTRY priority and findFairRestQueueIndex selects it
+  // ahead of every scanner/research request at the next safe dispatch window.
+  return 0;
 }
 
 export function getRestTotalWindowLimit(priority = 0) {

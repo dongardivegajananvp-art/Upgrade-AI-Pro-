@@ -1951,8 +1951,16 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
         snapshotTtlMs:15_000
       }));
     }
+    // The option-chain request can wait behind the shared rolling REST governor.
+    // Never select a strike using the underlying price captured before that wait.
+    const selectionUnderlyingAt=Date.now();
+    const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
+    if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
+      return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+        reason:'Candidate underlying tick went stale while the official option chain was waiting in the shared REST queue'};
+    }
     const selection = chooseDirectionalOption({
-      optionsChain:chainData.optionsChain||[],underlyingPrice:Number(latestUnderlying.price),side:candidate.side
+      optionsChain:chainData.optionsChain||[],underlyingPrice:Number(selectionUnderlyingTick.price),side:candidate.side
     });
     if (selection.status !== 'CANDIDATE_SELECTED') {
       return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };

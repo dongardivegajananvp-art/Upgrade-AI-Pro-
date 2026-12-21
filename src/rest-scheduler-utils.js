@@ -518,13 +518,13 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // provider cooldown. Retain the coalesced refresh for the full Layer 1 freshness
   // horizon; it still checks session/auth/cooldown before dispatch and never bypasses
   // the shared REST governor. A delayed response is still validated by its consumer.
-  if (sourceKey.startsWith('fno-top-gainers-screener')) return 900_000;
+  if (sourceKey.startsWith('fno-top-gainers-screener')) return 1_200_000;
   // A 218-stock quote sweep uses five governed quote batches. In production,
   // Entry/Top-Gainers reservations can hold a batch longer than one REST window;
   // retain it for the full 20-minute manifest freshness horizon so it can still
   // dispatch and be validated at response time. This changes queue lifetime only,
   // never the shared 60s/4-per-5m dispatch limits.
-  if (sourceKey.startsWith('fno-quote-sweep')) return 900_000;
+  if (sourceKey.startsWith('fno-quote-sweep')) return 1_200_000;
   // Official Top 5 and rotating F&O strategy scans must survive one full
   // shared REST window plus scheduling margin. Their history is fetched only
   // after governed dispatch, and the scanner revalidates the exchange tick

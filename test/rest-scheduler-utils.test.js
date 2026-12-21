@@ -359,12 +359,12 @@ test('all REST priorities share a two-request rolling-minute ceiling', () => {
 });
 
 test('official Top Gainers screener request survives one full shared REST window without increasing quota', () => {
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.TOP_GAINERS,'fno-top-gainers-screener'),900_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.TOP_GAINERS,'fno-top-gainers-screener'),1_200_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.TOP_GAINERS,'other-market-data'),180_000);
 });
 
 test('Layer 1 F&O quote-sweep batches survive the full manifest freshness horizon without increasing quota',()=>{
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep'),900_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep'),1_200_000);
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m'),360_000,
     'rotating scanner history must survive one governed REST window plus margin');
 });

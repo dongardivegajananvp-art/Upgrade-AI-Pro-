@@ -281,7 +281,10 @@ export function getRestRequestClass(job = {}) {
   if (priority === REST_PRIORITY.SETUP_MONITOR) return 'SETUP_MONITOR';
   if (priority === REST_PRIORITY.SCANNER) {
     const source = String(job.source || '').toLowerCase();
-    if (source.includes('fno-scanner')) return 'STOCK_SCANNER';
+    // The 218-symbol Layer 1 quote sweep is a stock-scanner workload too.
+    // Classifying it separately from generic research lets the existing 30s
+    // aging rule prevent chart traffic from starving the active manifest.
+    if (source.startsWith('fno-quote-sweep') || source.includes('fno-scanner')) return 'STOCK_SCANNER';
     return 'SCANNER';
   }
   return 'RESEARCH';

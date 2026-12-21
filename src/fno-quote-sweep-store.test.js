@@ -64,7 +64,7 @@ function fakeUpstash() {
                   const received=Number(record?.receivedAtMs);
                   return oldBatch.requestedSymbols[j]===expected[j]&&record?.symbol===expected[j]&&
                     record?.status==='VALID'&&Number.isFinite(received)&&received>0&&
-                    received<=nowMs&&nowMs-received<=maxAgeMs&&
+                    received<=nowMs&&nowMs-received<=maxAgeMs&&typeof record.receivedAt==='string'&&
                     record.exchangeSessionDate===meta.sessionDate&&
                     record.timestampSemantics==='FYERS_TT_SESSION_DATE_ONLY'&&record.source==='FYERS_QUOTES';
                 });

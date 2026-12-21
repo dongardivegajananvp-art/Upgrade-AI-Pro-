@@ -518,13 +518,16 @@ test('REST drain wakes at the earliest queued request expiry instead of overslee
 
 
 
-test('one automatic stock-scanner recovery probe requires verified shared cooldown state and a fresh-history lane', () => {
+test('one automatic stock-scanner recovery probe requires verified shared cooldown state and an approved market-data lane', () => {
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.CHART}),true);
   assert.equal(canRunRestRecoveryProbe({recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.ENTRY}),true);
   const guarded={recoveryProbeRequired:true,recoveryProbeAttempted:false,priority:REST_PRIORITY.SCANNER,
     source:'fno-scanner-5m',path:'/history',sharedSafetyStoreConfigured:true,cooldownActive:false};
   assert.equal(canRunRestRecoveryProbe(guarded),true);
   assert.equal(canRunRestRecoveryProbe({...guarded,path:'/options-chain-v3'}),false);
+  const quoteSweep={...guarded,source:'fno-quote-sweep',path:'/data/quotes'};
+  assert.equal(canRunRestRecoveryProbe(quoteSweep),true,'one governed 50-symbol Layer 1 quote batch may prove REST recovery');
+  assert.equal(canRunRestRecoveryProbe({...quoteSweep,path:'/history'}),false,'quote-sweep source cannot probe another endpoint');
   assert.equal(canRunRestRecoveryProbe({...guarded,sharedSafetyStoreConfigured:false}),false);
   assert.equal(canRunRestRecoveryProbe({...guarded,cooldownActive:true}),false);
   assert.equal(canRunRestRecoveryProbe({...guarded,recoveryProbeAttempted:true}),false);

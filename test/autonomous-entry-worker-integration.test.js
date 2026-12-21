@@ -134,6 +134,23 @@ test('autonomous Entry keeps the exact option pin while waiting for a live premi
     'a retryable option breakout wait must keep the exact verified option feed pin active');
 });
 
+test('autonomous option-chain queue survives a full REST window and revalidates the underlying tick after response', async () => {
+  const server = await read('../server.js');
+  const scheduler = await read('../src/rest-scheduler-utils.js');
+  const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));
+  assert.match(scheduler, /sourceKey === 'autonomous-entry-option-chain'\) return 360_000/,
+    'the current-at-dispatch option-chain read must survive one complete governed REST window');
+  const chainRequest = processor.indexOf('await autonomousOptionChainCache.getOrLoad');
+  const revalidation = processor.indexOf('const selectionUnderlyingAt=Date.now()', chainRequest);
+  const selection = processor.indexOf('const selection = chooseDirectionalOption', revalidation);
+  assert.ok(chainRequest >= 0 && revalidation > chainRequest && selection > revalidation,
+    'the fresh underlying tick must be re-read after the queued option-chain request returns');
+  assert.match(processor, /getMarketTick\(candidate\.symbol,selectionUnderlyingAt\)/);
+  assert.match(processor, /isFreshFnoTick\(selectionUnderlyingTick,selectionUnderlyingAt\)/);
+  assert.match(processor, /underlyingPrice:Number\(selectionUnderlyingTick\.price\)/,
+    'strike selection must use the post-queue fresh underlying price, never the pre-queue tick');
+});
+
 test('stalled autonomous option-feed pins expire only after four minutes without fresh exchange ticks', async () => {
   const server = await read('../server.js');
   const processor = server.slice(server.indexOf('async function processAutonomousEntryCandidate'), server.indexOf('function startAutonomousEntryWorker'));

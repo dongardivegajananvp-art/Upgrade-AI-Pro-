@@ -98,7 +98,7 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     }
     if(requireQuoteSweep) {
       if(!Number.isFinite(liveChangePercent) || Math.abs(liveChangePercent)<FNO_MOVER_THRESHOLD_PERCENT ||
-          Math.sign(liveChangePercent)!==Math.sign(Number(changePercent))) {
+          Math.sign(liveChangePercent)!==Math.sign(quoteChangePercent)) {
         moverMismatchCount++;
         evaluations.push({symbol,name:item.name||item.underlying||symbol,
           status:'LAYER1_WEBSOCKET_MOVER_MISMATCH',

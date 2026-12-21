@@ -50,7 +50,11 @@ export function buildRuntimeMonitorReport({
       'Last stock '+String(scanner.lastSymbol||'unknown')+' evaluated '+Number(scanner.lastStrategyEvaluatedCount||0)+'/10 strategies; blocked='+Number(scanner.lastStrategyBlockedCount||0)+', not-evaluated='+Number(scanner.lastStrategyNotEvaluatedCount||0),
       'WAIT_FOR_REQUIRED_COMPLETED_CANDLE_CONTEXT');
   }
-  if(lastStrategyScanAgeMs>5*60_000&&scanner.status!=='OUTSIDE_NSE_SESSION') {
+  // A fully consumed mover slice is a successful scan cycle, not a stalled
+  // scanner. The next official 20-symbol socket rotation is deliberately paced
+  // by the shared FYERS REST/socket governors and can exceed five minutes.
+  const sliceRotationWait=String(scanner.status||'')==='SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION';
+  if(lastStrategyScanAgeMs>5*60_000&&!sliceRotationWait&&scanner.status!=='OUTSIDE_NSE_SESSION') {
     add('FNO_SCANNER_NO_RECENT_COMPLETED_SCAN','WARNING',
       'No completed stock strategy scan in the last five minutes; scheduler='+String(scanner.status||'UNKNOWN'),
       'CHECK_FRESH_TICKS_AND_SHARED_REST_QUEUE');
@@ -66,8 +70,12 @@ export function buildRuntimeMonitorReport({
     'WAITING_FOR_FRESH_FNO_TICK',
     'WAITING_FOR_FRESH_FNO_TICKS',
     'WAITING_FOR_SYMBOL_RESCAN_COOLDOWN',
+    'WAITING_FOR_COVERAGE_DURABILITY_RETRY',
+    'WAITING_FOR_LAYER1_QUOTE_SWEEP',
+    'FYERS_REST_COOLDOWN_CACHE_MODE',
     'FYERS_REST_COOLDOWN_WAIT',
-    'FYERS_REST_RECOVERY_PROBE_WAIT'
+    'FYERS_REST_RECOVERY_PROBE_WAIT',
+    'SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION'
   ]);
   const scannerPollAt = Date.parse(scanner.lastPollAt || '');
   const scannerPollAgeMs = Number.isFinite(scannerPollAt) ? Math.max(0, Number(now) - scannerPollAt) : Infinity;

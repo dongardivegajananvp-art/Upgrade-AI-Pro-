@@ -1,4 +1,4 @@
-import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot } from './session-snapshot.js';
+import { isNseRegularSession, normalizeTopGainersSnapshot, resolveTopGainersView, normalizeChartSnapshot, TOP_GAINER_MIN_CHANGE_PERCENT } from './session-snapshot.js';
 import { createEntryAlertTracker } from './entry-alerts.js';
 import { getOptionRetryDelayMs } from './option-retry-policy.js';
 import { resolveAvailableSetupSlots } from './opportunity-cycle-ui.js';
@@ -1273,7 +1273,7 @@ function readTopGainersSnapshot() {
 function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = isNseRegularSession(now)) {
   const container = document.querySelector('#movers');
   container.replaceChildren();
-  const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5) : [];
+  const observed = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.filter(item => Number.isFinite(Number(item?.changePercent)) && Math.abs(Number(item.changePercent)) >= TOP_GAINER_MIN_CHANGE_PERCENT).sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent))).slice(0, 5) : [];
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const sessionDate = new Date(now + 19_800_000).toISOString().slice(0, 10);
   if (sessionOpen && observed.length === 5 && Number.isFinite(maxAge) && maxAge > 0 &&
@@ -1290,12 +1290,12 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   const status = document.querySelector('#movers-status');
   if (view.mode === 'SCREENER') {
     const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
-    status.textContent='FYERS ALL-STOCK SCREENER · F&O TOP '+view.items.length+' FROM '+view.matchedCount+' MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
+    status.textContent='FYERS ALL-STOCK SCREENER · F&O +3% TOP '+view.items.length+' FROM '+view.matchedCount+' ELIGIBLE MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
   } else if (view.mode === 'SCREENER_EMPTY') {
     status.textContent='FYERS SCREENER VERIFIED · NO F&O MATCH IN RETURNED 500 ROWS · NO PRIORITY SYMBOLS';
   } else if (view.mode === 'ROLLING' || view.mode === 'ROLLING_PARTIAL') {
     const partial = view.mode === 'ROLLING_PARTIAL';
-    status.textContent = (partial ? 'ROLLING F&O FALLBACK · PARTIAL TOP ' : 'ROLLING F&O FALLBACK · TOP ') +
+    status.textContent = (partial ? 'ROLLING F&O ±3% FALLBACK · PARTIAL TOP ' : 'ROLLING F&O ±3% FALLBACK · TOP ') +
       view.items.length + ' · ' + (view.observedCount ?? fno.observedCount ?? view.items.length) + '/' +
       (view.universeCount ?? fno.universeCount ?? '218') + ' OBSERVED · ' +
       (view.freshCount ?? fno.freshCount ?? 0) + ' FRESH · SAME-SESSION · NON-SIMULTANEOUS · NOT ACTIONABLE';

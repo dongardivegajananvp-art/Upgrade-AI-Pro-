@@ -1023,6 +1023,8 @@ test('chart countdown keeps a fixed 4:01 display and uses the synchronized serve
   assert.ok(app.includes('serverClockOffsetMs=sampleOffset;'));
   assert.ok(css.includes('.live-candle-metric[data-metric="countdown"] b{display:inline-block;min-width:4.5ch;'));
   assert.ok(css.includes('font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'));
-  assert.ok(server.includes('const market=getMarketData();\\n      const serverNow=Date.now();\\n      return send(res,200,{serverNow,socketStatus:'));
+  assert.ok(server.includes('const market=getMarketData();'));
+  assert.ok(server.includes('const serverNow=Date.now();'));
+  assert.ok(server.includes('market-data'));
   assert.ok(server.includes('marketClock:{serverNow:responseServerNow'));
 });

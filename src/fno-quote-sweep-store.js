@@ -74,8 +74,16 @@ if meta.status~='RUNNING' then return cjson.encode({ok=false,reason='SWEEP_NOT_R
 local index=tonumber(ARGV[1])
 if not index or index<0 or index>=#meta.batches then return cjson.encode({ok=false,reason='INVALID_BATCH_INDEX'}) end
 local batch=meta.batches[index+1]
-local expected=cjson.encode(batch.symbols)
-if expected~=ARGV[2] then return cjson.encode({ok=false,reason='BATCH_MEMBERSHIP_MISMATCH'}) end
+local expected=batch.symbols
+local requested=cjson.decode(ARGV[2])
+if type(expected)~='table' or type(requested)~='table' or #expected~=#requested then
+  return cjson.encode({ok=false,reason='BATCH_MEMBERSHIP_MISMATCH'})
+end
+for i=1,#expected do
+  if expected[i]~=requested[i] then
+    return cjson.encode({ok=false,reason='BATCH_MEMBERSHIP_MISMATCH'})
+  end
+end
 local existing=redis.call('GET',KEYS[2])
 if existing then
   if existing==ARGV[3] then return cjson.encode({ok=true,saved=false,idempotent=true}) end

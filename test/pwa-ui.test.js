@@ -856,6 +856,14 @@ test('standalone workstation bootstrap loads official stock search and reports j
 });
 
 
+
+test('Top Gainers UI applies the shared ±3% eligibility gate before rendering or caching cards',()=>{
+  assert.match(sessionSnapshot,/TOP_GAINER_MIN_CHANGE_PERCENT = 3/);
+  assert.match(sessionSnapshot,/Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT/);
+  assert.match(app,/Math\.abs\(Number\(item\.changePercent\)\) >= TOP_GAINER_MIN_CHANGE_PERCENT/);
+  assert.match(server,/Math\.abs\(Number\(item\.changePercent\)\) >= FNO_MOVER_THRESHOLD_PERCENT/);
+});
+
 test('Top Gainers shows verified same-session last observations when no fresh tick is available', () => {
   assert.match(marketSocket, /observedTopGainers: rolling\.observations\.map/);
   assert.match(sessionSnapshot, /const observed = Array\.isArray\(fno\.observedTopGainers\)/);
@@ -876,7 +884,7 @@ test('Top Gainers ranks the rolling same-session F&O observation list and persis
   assert.match(sessionSnapshot, /mode:observed\.length===5\?'ROLLING':'ROLLING_PARTIAL'/);
   assert.match(app, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
   assert.match(app, /ROLLING F&O FALLBACK/);
-  assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.slice\(0, 5\)/);
+  assert.match(server, /fno\.observedTopGainers\) \? fno\.observedTopGainers\.filter\(item => Number\.isFinite\(Number\(item\?\.changePercent\)\) && Math\.abs\(Number\(item\.changePercent\)\) >= FNO_MOVER_THRESHOLD_PERCENT\)/);
   assert.doesNotMatch(server, /fno\.status !== 'ROTATING_LIVE_COVERAGE'/);
 });
 

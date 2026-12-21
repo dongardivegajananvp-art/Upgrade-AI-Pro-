@@ -120,7 +120,7 @@ function playEntryAlertSound() {
 function showEntryAlertNotification(row) {
   if(!('Notification' in window)||Notification.permission!=='granted')return;
   const underlying=String(row.underlying||'NSE STOCK').replace(/^NSE:/,'').replace(/-EQ$/,'');
-  const body=underlying+' · '+String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
+  const body=underlying+' · '+String(row.contract||'OPTION')+' · ENTRY ₹'+showPremiumPrice(row.entry)+' · SL ₹'+showPremiumPrice(row.stopLoss)+' · TARGET ₹'+showPremiumPrice(row.target);
   const options={body,tag:'upgrade-ai-entry-'+String(row.id),renotify:false,icon:'/icon-192.svg',badge:'/icon-192.svg',vibrate:[250,120,250,120,450],data:{url:'/'}};
   if('serviceWorker' in navigator) {
     void navigator.serviceWorker.ready.then(registration=>registration.showNotification('UPGRADE AI PRO · SETUP READY · MANUAL BUY REQUIRED',options)).catch(()=>{});
@@ -142,7 +142,7 @@ function showInAppEntryBanner(row) {
   const heading=document.createElement('strong');
   heading.textContent='ENTRY CONFIRMED · '+underlying+' · MANUAL BUY REQUIRED';
   const detail=document.createElement('span');
-  detail.textContent=String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
+  detail.textContent=String(row.contract||'OPTION')+' · ENTRY ₹'+showPremiumPrice(row.entry)+' · SL ₹'+showPremiumPrice(row.stopLoss)+' · TARGET ₹'+showPremiumPrice(row.target);
   const actions=document.createElement('div');
   actions.className='entry-alert-actions';
   const view=document.createElement('button');
@@ -251,7 +251,7 @@ function renderOptionSetupLevels() {
   const levels=document.createElement('span');
   const lot=Number(row.lotSize);
   const money=Number.isSafeInteger(lot)&&lot>0?calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:lot,status:'OPEN'}):null;
-  levels.textContent='ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target)+' · '+formatPaperRiskReward(money)+(money?.quantity!==null&&money?.quantity!==undefined?' · LOT '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE PENDING');
+  levels.textContent='ENTRY ₹'+showPremiumPrice(row.entry)+' · SL ₹'+showPremiumPrice(row.stopLoss)+' · TARGET ₹'+showPremiumPrice(row.target)+' · '+formatPaperRiskReward(money)+(money?.quantity!==null&&money?.quantity!==undefined?' · LOT '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE PENDING');
   panel.append(heading,identity,levels);
 }
 let chartCandles = [];
@@ -537,8 +537,8 @@ function updateOptionChartLiveStatus(market,contract) {
   const panel=document.querySelector('#live-candle-summary');
   if(tick?.fresh) {
     const clock=new Date(Number(tick.exchangeTime)*1000).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-    status.textContent='OPTION CHART · LIVE FYERS TICK FRESH ₹'+showNumber(tick.price)+' · '+clock+' IST · HISTORICAL COMPLETED 5M CANDLES';
-    if(panel) panel.textContent='LIVE OPTION TICK · ₹'+showNumber(tick.price)+' · '+clock+' IST · EXCHANGE-TIMESTAMP VERIFIED';
+    status.textContent='OPTION CHART · LIVE FYERS TICK FRESH ₹'+showPremiumPrice(tick.price)+' · '+clock+' IST · HISTORICAL COMPLETED 5M CANDLES';
+    if(panel) panel.textContent='LIVE OPTION TICK · ₹'+showPremiumPrice(tick.price)+' · '+clock+' IST · EXCHANGE-TIMESTAMP VERIFIED';
   } else {
     status.textContent='OPTION CHART · LIVE TICK '+(tick?'STALE':'NOT AVAILABLE')+' · VERIFIED HISTORICAL 5M CANDLES ONLY';
     if(panel) panel.textContent='OPTION CHART · LIVE TICK '+(tick?'STALE':'NOT PINNED')+' · NO LIVE CANDLE IS SYNTHESIZED';
@@ -608,13 +608,13 @@ function renderActiveSetups(){
   const status=document.createElement('span');status.textContent='  ·  '+(row.status==='ACTIVE'?'ACTIVE · '+(row.feedStatus||'WAITING FOR TICK'):row.status.replaceAll('_',' '));status.style.color=row.status==='ACTIVE'?'#72e5c0':row.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
   const hasOfficialLotSize=Number.isSafeInteger(Number(row.lotSize))&&Number(row.lotSize)>0;
    const amounts=hasOfficialLotSize?calculatePaperTradeAmounts({entryPrice:row.entry,stopLoss:row.stopLoss,target:row.target,quantity:row.lotSize,status:'OPEN'}):{riskAmount:null,rewardAmount:null,quantity:null};
-   const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showNumber(row.entry)+'  ·  SL ₹'+showNumber(row.stopLoss)+'  ·  TARGET ₹'+showNumber(row.target)+'  ·  RISK ₹'+showOptionalNumber(amounts.riskAmount,2)+'  ·  REWARD ₹'+showOptionalNumber(amounts.rewardAmount,2)+'  ·  '+formatPaperRiskReward(amounts)+(amounts.quantity!==null&&amounts.riskAmount!==null&&amounts.rewardAmount!==null?'  ·  LOT SIZE '+showNumber(amounts.quantity,0):'  ·  OFFICIAL LOT SIZE / AMOUNT PENDING');
+   const levels=document.createElement('div');levels.textContent='ENTRY ₹'+showPremiumPrice(row.entry)+'  ·  SL ₹'+showPremiumPrice(row.stopLoss)+'  ·  TARGET ₹'+showPremiumPrice(row.target)+'  ·  RISK ₹'+showOptionalNumber(amounts.riskAmount,2)+'  ·  REWARD ₹'+showOptionalNumber(amounts.rewardAmount,2)+'  ·  '+formatPaperRiskReward(amounts)+(amounts.quantity!==null&&amounts.riskAmount!==null&&amounts.rewardAmount!==null?'  ·  LOT SIZE '+showNumber(amounts.quantity,0):'  ·  OFFICIAL LOT SIZE / AMOUNT PENDING');
   const research=document.createElement('div');
   const researchMode=row.entryResearchMode||'NOT_REPORTED';
   const targetR=row.targetR!==null&&row.targetR!==undefined&&Number.isFinite(Number(row.targetR))?Number(row.targetR).toFixed(1)+'R':'—';
   research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')+' · LAYER 2 '+String(row.layer2ResearchStatus||'NOT_REPORTED')+' · TARGET '+targetR+' · '+String(row.entryResearchFallbackReason||row.targetRationale||'No additional research note');
   research.style.color='#9fb1c9';
-  const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showNumber(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showNumber(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
+  const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showPremiumPrice(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showPremiumPrice(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
   const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
   const paperAction=document.createElement('button');paperAction.type='button';
   const action=paperTrade?.status==='OPEN'?'exit':'enter';
@@ -636,8 +636,8 @@ function renderClosedSetupResults(panel){
   const hasLot=Number.isSafeInteger(Number(result.lotSize))&&Number(result.lotSize)>0;
   const money=hasLot?calculatePaperTradeAmounts({entryPrice:result.entry,stopLoss:result.stopLoss,target:result.target,quantity:result.lotSize,status:result.status,pnlPoints:Number((Number(result.exitPrice)-Number(result.entry)).toFixed(4))}):null;
   const title=document.createElement('strong');title.textContent=(result.underlying||'NSE STOCK')+' · '+(result.contract||'OPTION')+' · '+String(result.status||'CLOSED').replaceAll('_',' ');title.style.color=result.status==='TARGET_HIT'?'#72e5c0':'#ff9a9a';
-  const plan=document.createElement('div');plan.textContent='ENTRY ₹'+showNumber(result.entry)+' · SL ₹'+showNumber(result.stopLoss)+' · TARGET ₹'+showNumber(result.target)+' · '+formatPaperRiskReward(money)+(money?.quantity!==null&&money?.quantity!==undefined?' · LOT SIZE '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE / AMOUNT PENDING');
-  const outcome=document.createElement('div');const move=money?.pnlAmount;outcome.textContent='EXIT ₹'+showNumber(result.exitPrice)+' · '+(move===null||move===undefined?'SETUP MOVE AMOUNT PENDING':(move>=0?'TARGET MOVE ₹':'STOP MOVE -₹')+showNumber(Math.abs(move),2))+' · SETUP MONITOR ONLY, NOT A BROKER FILL';outcome.style.color='#9fb1c9';
+  const plan=document.createElement('div');plan.textContent='ENTRY ₹'+showPremiumPrice(result.entry)+' · SL ₹'+showPremiumPrice(result.stopLoss)+' · TARGET ₹'+showPremiumPrice(result.target)+' · '+formatPaperRiskReward(money)+(money?.quantity!==null&&money?.quantity!==undefined?' · LOT SIZE '+showNumber(money.quantity,0):' · OFFICIAL LOT SIZE / AMOUNT PENDING');
+  const outcome=document.createElement('div');const move=money?.pnlAmount;outcome.textContent='EXIT ₹'+showPremiumPrice(result.exitPrice)+' · '+(move===null||move===undefined?'SETUP MOVE AMOUNT PENDING':(move>=0?'TARGET MOVE ₹':'STOP MOVE -₹')+showNumber(Math.abs(move),2))+' · SETUP MONITOR ONLY, NOT A BROKER FILL';outcome.style.color='#9fb1c9';
   const view=document.createElement('button');view.type='button';view.textContent='VIEW OPTION CHART';view.style.cssText='margin-top:5px;padding:6px 10px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(result));
   card.append(title,plan,outcome,view);panel.append(card);
  }
@@ -673,7 +673,7 @@ function renderPaperJournal(){
   const livePnl=freshMark?Number(((mark-Number(trade.entryPrice))*money.quantity).toFixed(2)):null;
   const pnl=trade.status==='OPEN'?(freshMark?'RUNNING · LIVE ₹'+showNumber(mark)+' · UNREALIZED '+(livePnl>=0?'+':'-')+'₹'+showNumber(Math.abs(livePnl),2):'RUNNING · WAITING FOR FRESH QUOTE / VERIFIED QUANTITY · P&L UNAVAILABLE'):money.pnlAmount===null?'CLOSED · REALIZED P&L UNAVAILABLE · VERIFIED QUANTITY REQUIRED':'CLOSED · REALIZED P&L ₹'+showNumber(money.pnlAmount,2);
   row.textContent=trade.underlying+' · '+trade.contract+' · '+(trade.status==='OPEN'?'RUNNING PAPER TRADE':trade.status.replaceAll('_',' '))+
-   ' · ENTRY ₹'+showNumber(trade.entryPrice)+' · SL ₹'+showNumber(trade.stopLoss)+' · TARGET ₹'+showNumber(trade.target)+
+   ' · ENTRY ₹'+showPremiumPrice(trade.entryPrice)+' · SL ₹'+showPremiumPrice(trade.stopLoss)+' · TARGET ₹'+showPremiumPrice(trade.target)+
    ' · RISK ₹'+showOptionalNumber(money.riskAmount,2)+' · REWARD ₹'+showOptionalNumber(money.rewardAmount,2)+
    ' · '+formatPaperRiskReward(money)+' · '+pnl;
   row.dataset.tradeStatus=trade.status==='OPEN'?'running':'closed';
@@ -690,6 +690,9 @@ function formatPaperRiskReward(amounts) {
 }
 function showNumber(value, digits=2) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-IN',{maximumFractionDigits:digits}) : '—';
+}
+function showPremiumPrice(value) {
+  return Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
 }
 function showExpiry(value) {
   const stamp=Number(value);
@@ -989,7 +992,7 @@ async function refresh() {
     // Update the chart candle from this exact status snapshot before rendering
     // its summary. This keeps OHLCV and live price aligned to one FYERS tick.
     if (chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick?.symbol === selectedSymbol && underlyingTick.fresh) {
-      chartLiveCandle = underlyingTick.liveCandle || null;
+      chartLiveCandle = getLiveCandleForInterval(underlyingTick, chartInterval);
       if (!chartGestureActive) renderChartViewport();
     } else if (chartViewMode==='UNDERLYING' && selectedSymbol) {
       // Never leave the last live candle drawn as if it were current after its
@@ -1030,7 +1033,7 @@ async function refresh() {
       ? 'CANDIDATE-BASED · SEE SETUP STATE'
       : 'NOT CHECKED · SELECT A VERIFIED CONTRACT';
     if (optionTick?.fresh && optionTick.symbol === selectedContractSymbol) {
-      optionLtp.textContent = '₹' + showNumber(optionTick.price);
+      optionLtp.textContent = '₹' + showPremiumPrice(optionTick.price);
       if (optionStatus) {
         const exchangeClock = new Date(Number(optionTick.exchangeTime) * 1000).toLocaleTimeString('en-IN', {
           timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
@@ -1772,7 +1775,7 @@ function renderLiveCandleSummary(tick) {
     ['CANDLE START', time + ' IST'],
     ['CANDLE WINDOW', time + '–' + endTime + ' IST'],
     ['LAST EXCHANGE TICK', exchangeTickTime],
-    ['LIVE PRICE', fresh ? '₹' + showNumber(tick.price) : '—'],
+    ['LIVE PRICE', fresh ? '₹' + showPremiumPrice(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
     ['HIGH', showNumber(c.high)],
     ['LOW', showNumber(c.low)],
@@ -2561,9 +2564,9 @@ async function evaluateSelectedSetup() {
       const retained=registerTriggeredSetup(setup,evaluatedSymbol,evaluatedContract);
       if(!retained.ok) { state.textContent='ENTRY NOT ADDED · '+retained.reason; state.dataset.state='blocked'; chartSetupLevels=null; renderChartViewport(true); return; }
       const fixed=retained.row;
-      document.querySelector('#setup-entry').textContent='₹'+showNumber(fixed.entry);
-      document.querySelector('#setup-sl').textContent='₹'+showNumber(fixed.stopLoss);
-      document.querySelector('#setup-target').textContent='₹'+showNumber(fixed.target);
+      document.querySelector('#setup-entry').textContent='₹'+showPremiumPrice(fixed.entry);
+      document.querySelector('#setup-sl').textContent='₹'+showPremiumPrice(fixed.stopLoss);
+      document.querySelector('#setup-target').textContent='₹'+showPremiumPrice(fixed.target);
       document.querySelector('#setup-rr').textContent='1:'+showNumber(fixed.rr);
       state.textContent=(fixed.status==='ACTIVE'?'ACTIVE ENTRY RETAINED · ':'PREVIOUS TRIGGER · ')+fixed.strategy+' · '+fixed.contract+' · '+(fixed.status==='ACTIVE'?'MONITORING FIXED SL / TARGET':fixed.status.replaceAll('_',' ')); state.dataset.state=fixed.status==='ACTIVE'?'confirmed':'blocked';
       if(!retained.existing) chartSetupLevels = { entry: Number(setup.entry), stopLoss: Number(setup.stopLoss), target: Number(setup.target) };
@@ -2571,7 +2574,7 @@ async function evaluateSelectedSetup() {
       renderChartViewport(true);
     } else {
       restoreChartSetupLevelsForSelection(); renderChartViewport(true);
-      state.textContent=setup.status==='WAITING_FOR_OPTION_BREAKOUT'&&Number.isFinite(Number(setup.entryTriggerPrice))?'WAITING FOR OPTION BREAKOUT · TRIGGER ₹'+showNumber(setup.entryTriggerPrice)+' · LIVE TICK WATCH':(setup.status||'NO TRADE')+' · '+(setup.reason||'No confirmed setup'); state.dataset.state='blocked';
+      state.textContent=setup.status==='WAITING_FOR_OPTION_BREAKOUT'&&Number.isFinite(Number(setup.entryTriggerPrice))?'WAITING FOR OPTION BREAKOUT · TRIGGER ₹'+showPremiumPrice(setup.entryTriggerPrice)+' · LIVE TICK WATCH':(setup.status||'NO TRADE')+' · '+(setup.reason||'No confirmed setup'); state.dataset.state='blocked';
     }
   } catch(error) { setupEvaluationDone=true; setupRetryAfter=Date.now()+15000; restoreChartSetupLevelsForSelection(); renderChartViewport(true); state.textContent='NO TRADE · TEMPORARY REQUEST FAILURE · RETRY SCHEDULED'; state.dataset.state='blocked'; }
   finally { setupEvaluationRunning=false; }

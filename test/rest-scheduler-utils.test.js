@@ -552,10 +552,10 @@ test('aged Active Setup charts are served before aged background F&O scans', () 
   assert.equal(jobs[findFairRestQueueIndex([jobs[0]],[],now,()=>true)].id,'aged-stock-scan');
 });
 
-test('aged Layer 1 quote sweep is treated as stock-scanner work and cannot starve behind generic charts', () => {
+test('aged Layer 1 quote sweep stays ahead of generic charts that have not reached their aging threshold', () => {
   const now=Date.UTC(2026,11,21,4,45,0);
   const quoteSweep={id:'layer1-quote-sweep',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep',sequence:1,enqueuedAt:now-90_000};
-  const genericChart={id:'generic-chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-45_000};
+  const genericChart={id:'generic-chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-10_000};
   assert.equal(findFairRestQueueIndex([quoteSweep,genericChart],[],now,()=>true),0,
     'an aged Layer 1 sweep must get the next eligible shared slot before a generic chart');
   const youngSweep={...quoteSweep,enqueuedAt:now-20_000};

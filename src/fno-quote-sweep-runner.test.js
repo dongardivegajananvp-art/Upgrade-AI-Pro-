@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createFnoQuoteSweepRunner } from './fno-quote-sweep-runner.js';
 import { buildFnoQuoteBatches } from './fno-quote-sweep.js';
+import { buildWorkstationReadiness } from './workstation-readiness.js';
 
 const sessionDate='2026-12-19';
 const universe=Array.from({length:218},(_,i)=>'NSE:STOCK'+String(i).padStart(3,'0')+'-EQ');
@@ -347,4 +348,33 @@ test('server permits only the guarded Layer 1 quote batch to satisfy restart RES
   assert.match(source,/getRestDispatchReadiness\(REST_PRIORITY\.SCANNER,'\/data\/quotes',now,'fno-quote-sweep'\)/);
   assert.match(source,/recoveryProbeGate\.blockers\?\.includes\('RECOVERY_PROBE_REQUIRED'\)/);
   assert.doesNotMatch(source,/if\(rest\.recoveryProbeRequired\)return \{ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'\}/);
+});
+
+function buildReadinessForSweepAge(ageMs) {
+  const now=Date.parse('2026-12-21T05:00:00.000Z');
+  const timestamp=new Date(now).toISOString();
+  return buildWorkstationReadiness({
+    now,marketSessionOpen:true,authStatus:{tokenStored:true},
+    market:{socketStatus:'CONNECTED',fno:{universeCount:218,topGainerScreenerStatus:'FRESH',screenedTopGainers:[],topGainerScreenerFreshTickCount:0},fnoTickCoverage:{fresh:1}},
+    masterCurrent:true,
+    scanner:{status:'RUNNING',lastScanAt:timestamp,lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10},
+    autonomousEntry:{status:'RUNNING',durable:true,busy:false,lastLeaseRenewedAt:timestamp},
+    quoteSweep:{layer2Ready:true,latestComplete:{universeCount:218,checkedCount:218,ageMs}},
+    rest:{cooldownActive:false,recoveryProbeRequired:false},
+    paperJournalStatus:'READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
+  });
+}
+
+test('workstation readiness accepts a complete Layer 1 sweep throughout its 20-minute freshness horizon',()=>{
+  for(const ageMs of [15*60_000,20*60_000]){
+    const result=buildReadinessForSweepAge(ageMs);
+    assert.equal(result.checks.layer1QuoteSweep.status,'READY');
+    assert.equal(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'),false);
+  }
+});
+
+test('workstation readiness rejects a complete Layer 1 sweep older than 20 minutes',()=>{
+  const result=buildReadinessForSweepAge(20*60_000+1);
+  assert.equal(result.checks.layer1QuoteSweep.status,'NOT_CONFIGURED');
+  assert.equal(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'),true);
 });

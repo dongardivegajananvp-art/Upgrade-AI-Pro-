@@ -49,6 +49,7 @@ test('Render Free keepalive fails fast on edge 429 and bounds retries for transi
 
 test('Verify runs when a draft PR becomes ready or its base/metadata is edited', async () => {
   const workflow = await read('../.github/workflows/verify.yml');
-  assert.ok(workflow.includes('branches: [main, "integration/**", "feat/**", "fix/**"]'));
+  const pullRequestConfig = workflow.split('pull_request:')[1]?.split('permissions:')[0] || '';
+  assert.ok(pullRequestConfig.includes('branches: [main, "integration/**", "feat/**", "fix/**"]'));
   assert.ok(workflow.includes('types: [opened, synchronize, reopened, ready_for_review, edited]'));
 });

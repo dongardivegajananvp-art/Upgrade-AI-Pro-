@@ -359,7 +359,7 @@ function buildReadinessForSweepAge(ageMs) {
     masterCurrent:true,
     scanner:{status:'RUNNING',lastScanAt:timestamp,lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10},
     autonomousEntry:{status:'RUNNING',durable:true,busy:false,lastLeaseRenewedAt:timestamp},
-    quoteSweep:{layer2Ready:true,latestComplete:{universeCount:218,checkedCount:218,ageMs}},
+    quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs}},
     rest:{cooldownActive:false,recoveryProbeRequired:false},
     paperJournalStatus:'READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
   });
@@ -375,6 +375,6 @@ test('workstation readiness accepts a complete Layer 1 sweep throughout its 20-m
 
 test('workstation readiness rejects a complete Layer 1 sweep older than 20 minutes',()=>{
   const result=buildReadinessForSweepAge(20*60_000+1);
-  assert.equal(result.checks.layer1QuoteSweep.status,'NOT_CONFIGURED');
+  assert.equal(result.checks.layer1QuoteSweep.status,'STALE_COMPLETE');
   assert.equal(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'),true);
 });

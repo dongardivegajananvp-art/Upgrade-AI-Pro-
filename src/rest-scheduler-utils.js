@@ -37,10 +37,10 @@ export function isRestBackgroundPriority(priority = 0) {
   return value < REST_PRIORITY.CHART;
 }
 
-// Interactive market-data/Entry can always probe. A single stock-scanner startup
-// probe is also safe when the shared cooldown store has been verified, no cooldown
-// is active, and the request is the exact current-slice 5m history scan. It remains
-// subject to the same global/history budgets and bounded retry policy.
+// Interactive market-data/Entry can always probe. One guarded stock-scanner startup
+// probe is also safe when shared cooldown state is verified and no cooldown is active:
+// either the current-slice 5m history request or one 50-symbol Layer 1 quote batch.
+// Both remain subject to the same global budgets and bounded retry policy.
 export function canRunRestRecoveryProbe({
   recoveryProbeRequired, recoveryProbeAttempted = false, recoveryProbeRetryAt = 0,
   now = Date.now(), priority, source, path,
@@ -48,8 +48,9 @@ export function canRunRestRecoveryProbe({
 } = {}) {
   const trustedProbe=Number(priority)>=REST_PRIORITY.CHART;
   const guardedScannerProbe=Number(priority)===REST_PRIORITY.SCANNER &&
-    String(source||'')==='fno-scanner-5m' && isFyersHistoryPath(path) &&
-    Boolean(sharedSafetyStoreConfigured) && !Boolean(cooldownActive);
+    Boolean(sharedSafetyStoreConfigured) && !Boolean(cooldownActive) &&
+    ((String(source||'')==='fno-scanner-5m' && isFyersHistoryPath(path)) ||
+      (String(source||'')==='fno-quote-sweep' && String(path||'')==='/data/quotes'));
   // A failed probe must not permanently deadlock the scanner. The queue drain
   // resets its attempt flag after this same bounded retry deadline; the dispatch
   // gate must admit the next guarded probe at that exact deadline as well.

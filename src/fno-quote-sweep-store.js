@@ -107,6 +107,7 @@ if existing then
         not received or received<=0 or received>nowMs or nowMs-received>maxAgeMs or
         not ltp or ltp<=0 or ltp==math.huge or ltp==-math.huge or
         not change or change==math.huge or change==-math.huge or
+        type(record.receivedAt)~='string' or record.receivedAt=='' or
         record.exchangeSessionDate~=meta.sessionDate or
         record.timestampSemantics~='FYERS_TT_SESSION_DATE_ONLY' or record.source~='FYERS_QUOTES' then
         oldFresh=false

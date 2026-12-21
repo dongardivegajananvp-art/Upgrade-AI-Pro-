@@ -1,0 +1,249 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFnoQuoteSweepRunner } from './fno-quote-sweep-runner.js';
+import { buildFnoQuoteBatches } from './fno-quote-sweep.js';
+
+const sessionDate='2026-12-19';
+const universe=Array.from({length:218},(_,i)=>'NSE:STOCK'+String(i).padStart(3,'0')+'-EQ');
+const initialNow=Date.parse('2026-12-19T09:15:00+05:30');
+const sessionAnchorSeconds=Date.parse('2026-12-19T00:00:00+05:30')/1000;
+
+function providerRows(symbols,{missing=[]}={}) {
+  return symbols.filter(symbol=>!missing.includes(symbol)).map(n=>({
+    n,s:'ok',v:{lp:100,chp:n.endsWith('000-EQ')?3.2:-3.4,tt:sessionAnchorSeconds}
+  }));
+}
+
+function createMemoryStore() {
+  const sweeps=new Map();
+  let activeSweepId=null;
+  let latestComplete=null;
+  return {
+    async startSweep({sweepId,universe:items,startedAt,startedAtMs,batchSize=50}) {
+      if(activeSweepId)throw new Error('ACTIVE_SWEEP_EXISTS');
+      const batches=buildFnoQuoteBatches(items,{batchSize});
+      sweeps.set(sweepId,{sweep:{sweepId,sessionDate,startedAt,startedAtMs,status:'RUNNING',
+        universeCount:items.length,symbols:[...items],batches,expectedBatchCount:batches.length},
+        batchResults:[],manifest:null});
+      activeSweepId=sweepId;
+      return {created:true,sweepId,status:'RUNNING'};
+    },
+    async loadActiveSweep(){return {active:Boolean(activeSweepId),sweepId:activeSweepId};},
+    async clearActiveSweep({sweepId}) {
+      if(activeSweepId!==sweepId)return {cleared:false};
+      activeSweepId=null;
+      return {cleared:true};
+    },
+    async loadSweep({sweepId}) {
+      const value=sweeps.get(sweepId);
+      return value?{restored:true,sweep:structuredClone(value.sweep),batchResults:structuredClone(value.batchResults)}:
+        {restored:false,sweep:null,batchResults:[]};
+    },
+    async saveBatch({sweepId,batchResult}) {
+      const value=sweeps.get(sweepId);
+      if(!value||value.sweep.status!=='RUNNING')throw new Error('SWEEP_NOT_RUNNING');
+      const prior=value.batchResults.find(row=>row.batchIndex===batchResult.batchIndex);
+      if(prior) {
+        if(JSON.stringify(prior)!==JSON.stringify(batchResult))throw new Error('BATCH_CHECKPOINT_CONFLICT');
+        return {saved:false,idempotent:true};
+      }
+      value.batchResults.push(structuredClone(batchResult));
+      return {saved:true};
+    },
+    async saveManifest({sweepId,manifest}) {
+      const value=sweeps.get(sweepId);
+      if(!value||value.sweep.status!=='RUNNING')throw new Error('SWEEP_NOT_RUNNING');
+      value.manifest=structuredClone(manifest);
+      value.sweep.status=manifest.status;
+      if(activeSweepId===sweepId)activeSweepId=null;
+      if(manifest.status==='COMPLETE')latestComplete=structuredClone(manifest);
+      return {saved:true,publishedLatest:manifest.status==='COMPLETE'};
+    },
+    async loadLatestComplete(){return latestComplete?{restored:true,manifest:structuredClone(latestComplete)}:{restored:false,manifest:null};},
+    _state(){return {sweeps,activeSweepId,latestComplete,setActiveSweepId(value){activeSweepId=value;}};}
+  };
+}
+
+function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe}={}) {
+  return createFnoQuoteSweepRunner({
+    store,getQuotes,getUniverse,getSessionDate:()=>sessionDate,
+    getDispatchReadiness,now:()=>nowRef.value,idFactory:()=> 'nse:test-sweep',
+    maxAgeMs:10*60_000
+  });
+}
+
+test('one governed quote request is checkpointed per runner poll and five batches publish a COMPLETE 218-symbol sweep',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols,source)=>{
+    calls.push({symbols,source});
+    return {s: 'ok',d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++) {
+    const status=await runner.runOneBatch();
+    assert.equal(status.busy,false);
+    nowRef.value+=60_000;
+    if(i<4)assert.equal(status.status,'RUNNING');
+  }
+  const status=runner.snapshot(nowRef.value);
+  assert.equal(calls.length,5);
+  assert.deepEqual(calls.map(call=>call.symbols.length),[50,50,50,50,18]);
+  assert.ok(calls.every(call=>call.source==='fno-quote-sweep'));
+  assert.equal(status.status,'COMPLETE');
+  assert.equal(status.layer2Ready,true);
+  assert.equal(status.latestComplete.universeCount,218);
+  assert.equal(status.latestComplete.checkedCount,218);
+  assert.equal(status.latestComplete.simultaneous,false);
+  assert.equal(status.latestComplete.bullishCount,1);
+  assert.equal(status.latestComplete.bearishCount,217);
+  assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
+});
+
+test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instead of starving Layer 2',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  assert.equal(calls.length,5);
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  for(let i=0;i<4;i++) {
+    const status=await runner.runOneBatch();
+    assert.equal(status.status,'COMPLETE');
+    assert.equal(status.layer2Ready,true);
+    nowRef.value+=60_000;
+  }
+  assert.equal(calls.length,5,'a fresh complete manifest must not trigger an immediate replacement sweep');
+  nowRef.value=completedAt+5*60_000;
+  const next=await runner.runOneBatch();
+  assert.equal(next.status,'RUNNING');
+  assert.equal(calls.length,6,'the next sweep starts when the refresh interval expires');
+});
+
+test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh sweep runs',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  nowRef.value=completedAt+5*60_000;
+  const refresh=await runner.runOneBatch();
+  assert.ok(refresh.activeSweep,'the next Layer 1 refresh should be active');
+  assert.equal(refresh.layer2Ready,true,'the previous complete manifest remains usable while all rows are fresh');
+  assert.ok(refresh.latestComplete.ageMs<=10*60_000);
+  assert.equal(calls.length,6,'one refresh batch was dispatched without discarding the previous complete manifest');
+});
+
+test('active sweep resumes after process restart without repeating completed quote batches',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},firstCalls=[];
+  const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{firstCalls.push(symbols);return {d:providerRows(symbols)};}});
+  await first.runOneBatch();
+  nowRef.value+=60_000;
+  const restarted=createRunner({store,nowRef,getQuotes:async(symbols)=>{firstCalls.push(symbols);return {d:providerRows(symbols)};}});
+  const restored=await restarted.restore();
+  assert.equal(restored.status,'RESUMED_AFTER_RESTART');
+  assert.equal(restored.activeSweep.completedBatchCount,1);
+  for(let i=0;i<4;i++){await restarted.runOneBatch();nowRef.value+=60_000;}
+  assert.equal(firstCalls.length,5);
+  assert.equal(restarted.snapshot(nowRef.value).layer2Ready,true);
+});
+
+test('a single unknown quote row finalizes PARTIAL and never becomes Layer 2 ready',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    return {d:providerRows(symbols,{missing:[symbols[0]]})};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const status=runner.snapshot(nowRef.value);
+  assert.equal(status.status,'PARTIAL_UNKNOWN');
+  assert.equal(status.layer2Ready,false);
+  assert.equal(status.latestComplete,null);
+  assert.equal(runner.getLatestComplete(nowRef.value),null);
+});
+
+test('an active sweep with expired batch receipts is finalized PARTIAL before more FYERS requests',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  await runner.runOneBatch();
+  assert.equal(calls.length,1);
+  nowRef.value+=11*60_000;
+  const status=await runner.runOneBatch();
+  assert.equal(status.status,'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED');
+  assert.equal(calls.length,1);
+  assert.equal(status.layer2Ready,false);
+  assert.equal(store._state().activeSweepId,null);
+  assert.equal(store._state().latestComplete,null);
+});
+
+test('orphaned active sweep pointer is compare-cleared so the next poll can start cleanly',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  store._state().setActiveSweepId('missing-sweep-record');
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  const restored=await runner.restore();
+  assert.equal(restored.status,'ORPHAN_ACTIVE_POINTER_CLEARED');
+  assert.equal(store._state().activeSweepId,null);
+  const next=await runner.runOneBatch();
+  assert.equal(next.status,'RUNNING');
+  assert.equal(store._state().activeSweepId,'nse:test-sweep');
+});
+
+test('polling an orphan active pointer clears it without sending a quote request',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  store._state().setActiveSweepId('missing-sweep-record');
+  let calls=0;
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls++;return {d:providerRows(symbols)};}});
+  const status=await runner.runOneBatch();
+  assert.equal(status.status,'ORPHAN_ACTIVE_POINTER_CLEARED');
+  assert.equal(calls,0);
+  assert.equal(store._state().activeSweepId,null);
+});
+
+test('REST governor not-ready state dispatches no quote request',async()=>{
+  let calls=0;
+  const runner=createRunner({getQuotes:async()=>{calls++;return {d:[]};},getDispatchReadiness:()=>({ready:false,status:'REST_COOLDOWN_ACTIVE'})});
+  const status=await runner.runOneBatch();
+  assert.equal(calls,0);
+  assert.equal(status.status,'REST_COOLDOWN_ACTIVE');
+  assert.equal(status.busy,false);
+});
+
+test('a sweep that becomes stale while its final quote request is in flight is finalized PARTIAL',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    if(calls.length===5)nowRef.value+=11*60_000;
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<4;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const final=await runner.runOneBatch();
+  assert.equal(calls.length,5);
+  assert.equal(final.status,'STALE_SWEEP_PARTIAL');
+  assert.equal(final.layer2Ready,false);
+  assert.equal(store._state().latestComplete,null);
+});
+
+test('latest COMPLETE quote sweep expires by session age and cannot qualify stale Layer 2 candidates',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  assert.ok(runner.getLatestComplete(nowRef.value));
+  nowRef.value+=11*60_000;
+  assert.equal(runner.getLatestComplete(nowRef.value),null);
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
+});
+
+test('COMPLETE manifest snapshot exposes both bullish and bearish Layer 1 mover pools',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const complete=runner.snapshot(nowRef.value).latestComplete;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  assert.equal(complete.moverSymbols.length,218);
+  assert.equal(complete.bullishMoverSymbols.length,1);
+  assert.equal(complete.bearishMoverSymbols.length,217);
+});

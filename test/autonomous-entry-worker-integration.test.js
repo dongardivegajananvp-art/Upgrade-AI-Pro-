@@ -31,18 +31,52 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(processor, /const exchangeBucket = Number\.isFinite/);
   assert.match(processor, /cachedLastTime === exchangeBucket/);
   assert.match(processor, /getVerifiedOptionContract\(/);
+  assert.match(processor,/pending = \{ key,underlying:candidate\.symbol,contract,candidate,pinKey/,
+    'the complete Layer 2 candidate object, including researchStatus and strategy identity, must survive option discovery into Layer 3');
+  assert.match(processor,/autonomousEntryPending\.set\(key,pending\);\s*startAutonomousEntryResearchWarmup\(pending\)/,
+    'optional multi-timeframe research should start immediately after exact option contract verification, before the option feed wait');
+  assert.match(server,/pending\.candidate\.researchStatus==='COMPLETE'/,
+    'Layer 3 must consume the retained Layer 2 research status rather than a reconstructed price-only candidate');
   assert.match(processor, /pinSetupEvaluationSymbols\(/);
   assert.match(server, /evaluateNineStrategies\(/);
   assert.ok(server.includes('requiredStrategy:pending.candidate.strategy'));
   const evaluator = server.slice(server.indexOf('async function evaluateAutonomousCandidate'), server.indexOf('async function processAutonomousEntryCandidate'));
-  assert.match(evaluator, /pending\.candidate\.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory\(underlyingHistory\.candles,underlyingTick\.exchangeTime\)/,
-    '15m history is fetched only when the 5m pullback prefilter is present');
-  assert.match(evaluator, /if\(needs15mContext\)[\s\S]*?getFifteenMinuteHistory/,
-    'the strategy-specific 15m history fetch remains conditional and Entry-priority aware');
+  assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
+    'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
+  const researchWarmup=server.slice(server.indexOf('function startAutonomousEntryResearchWarmup'),server.indexOf('function releaseAutonomousCandidate'));
+  assert.match(researchWarmup,/getFiveMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'/,
+    'Layer 3 research must prewarm a full fresh 5m history, not rely on the 2-candle Entry window');
+  assert.match(researchWarmup,/getFifteenMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50/,
+    'Layer 3 research must prewarm 50 completed 15m candles while the option feed is pending');
+  assert.match(evaluator,/pending\.researchWarmupResult/,
+    'the final Layer 3 evaluation may consume only an already completed research warmup');
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(fiveCandles,warmupCheckedAt,50\)/,
+    'the research 5m input must contain 50 verified current completed candles');
+  assert.match(evaluator,/entryResearchMode='CONSERVATIVE_2R_FALLBACK'/,
+    'unavailable fresh research must be explicitly downgraded to the conservative 2R path');
+  assert.match(evaluator,/researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'/,
+    'Layer 3 may use adaptive targetR only after fresh research revalidation');
+  assert.match(evaluator,/layer2ResearchStatus:pending\.candidate\.researchStatus\|\|'NOT_REPORTED'/,
+    'the source Layer 2 research status must remain visible in Entry diagnostics');
+  assert.match(evaluator,/if\(needs15mContext&&fifteenMinuteCandles\.length<21\)[\s\S]*?getFifteenMinuteHistory/,
+    'Strategy 3 still receives its independent minimum 21-candle 15m context when needed');
+  assert.doesNotMatch(evaluator,/await pending\.researchWarmupPromise/,
+    'optional multi-timeframe research must never block the critical Entry path');
+  assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(researchUnderlyingCandles,evaluationAt,50\)/,
+    'fresh 50-candle 5m research must be revalidated again at the final Entry decision');
+  assert.match(evaluator,/if\(needs15mContext&&fifteenMinuteCandles\.length<21\)[\s\S]*?autonomous-entry-15m',21/,
+    'Strategy 3 retries its minimum 21-candle context even when the 50-candle research request succeeds with insufficient rows');
   assert.match(evaluator, /fifteenMinuteCandles,/,
     'the evaluator receives the verified 15m trend context when required');
   assert.match(evaluator, /\[AUTONOMOUS_ENTRY\] evaluation completed/);
   assert.match(evaluator, /fifteenMinuteCandleCount:fifteenMinuteCandles\.length/);
+  assert.match(evaluator,/targetR:result\.targetR\?\?null/,'Entry diagnostics must expose the actual applied target multiple');
+  assert.match(evaluator,/entryResearchMode:result\.entryResearchMode/,
+    'the completed Entry worker result must preserve Layer 3 research mode for the workstation UI');
+  assert.match(evaluator,/entryResearchFallbackReason:result\.entryResearchFallbackReason/,
+    'the completed Entry worker result must preserve the 2R fallback reason for audit');
+  assert.match(evaluator,/entryResearchFallbackReason:result\.entryResearchFallbackReason/,'fallback reason must be visible for audit');
+
   assert.match(evaluator, /evaluatedStrategies:result\.evaluatedStrategies\|\|\[\]/,
     'production logs must expose all evaluated strategies after downstream option gates');
   assert.match(server, /isFreshFnoTick\(/);
@@ -151,6 +185,11 @@ test('active option subscriptions have no two-contract cap and remain inside FYE
   assert.match(fn, /no setup was retained without live exit monitoring/);
 });
 
+test('Entry worker diagnostics do not misreport a missing targetR as 0R',async()=>{
+  const worker=await read('../src/autonomous-entry-worker.js');
+  assert.match(worker,/targetR:result\?\.targetR!==null&&result\?\.targetR!==undefined&&Number\.isFinite\(Number\(result\.targetR\)\)\?Number\(result\.targetR\):null/);
+});
+
 test('worker diagnostics explicitly disclose that its queue is process-local', async () => {
   const worker = await read('../src/autonomous-entry-worker.js');
   assert.match(worker, /queuePersistence:'PROCESS_MEMORY_ONLY_RESTART_LOSS'/);
@@ -242,4 +281,25 @@ test('official FYERS screener uses API v3 while retaining rolling F&O fallback',
   assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
   assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\) skipReasons\.push\('OFFICIAL_SCREENER_DISABLED'\)/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|/);
+});
+
+
+test('Layer 1 durable quote sweep gates live Layer 2 candidates and remains governed by the shared REST scheduler',async()=>{
+  const server=await read('../server.js');
+  const rest=await read('../src/fyers-rest.js');
+  const engine=await read('../src/rolling-fno-strategy-engine.js');
+  assert.ok(server.includes("import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'"));
+  assert.ok(server.includes("import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js'"));
+  assert.ok(server.includes("getQuotes:(symbols,source)=>getFyersQuotes(symbols,source,REST_PRIORITY.SCANNER)"));
+  assert.ok(server.includes('fnoQuoteSweepTimer=setInterval'));
+  assert.ok(server.includes('fnoQuoteSweepRunner.runOneBatch()'));
+  assert.match(server,/quoteSweep,requireQuoteSweep:true/);
+  assert.match(server,/if\(!quoteSweep\)return \[\]/);
+  assert.match(server,/fnoQuoteSweep:fnoQuoteSweepRunner\?\.snapshot\(serverNow\)/);
+  assert.match(rest,/getFyersQuotes\(symbols, source = 'quotes-panel', priority = REST_PRIORITY\.INTERACTIVE\)/);
+  assert.match(rest,/\[REST_PRIORITY\.INTERACTIVE,REST_PRIORITY\.SCANNER\]\.includes\(requestPriority\)/);
+  assert.match(engine,/requireQuoteSweep = false/);
+  assert.match(engine,/WAITING_FOR_COMPLETE_LAYER1_SWEEP/);
+  assert.match(engine,/WAITING_FOR_FRESH_WEBSOCKET_TICK/);
+  assert.match(engine,/LAYER1_WEBSOCKET_MOVER_MISMATCH/);
 });

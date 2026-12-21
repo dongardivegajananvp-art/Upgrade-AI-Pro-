@@ -8,7 +8,7 @@ import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallback.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
@@ -24,8 +24,12 @@ import { buildHealthStatus } from './src/health-status.js';
 import { createRuntimeMonitor } from './src/runtime-monitor.js';
 import { buildWorkstationReadiness } from './src/workstation-readiness.js';
 import { createRuntimeSupervisor, isRetryableRuntimeDependencyError } from './src/runtime-supervisor.js';
+import { createRetryingSharedSafetyRestore } from './src/shared-safety-state-restore.js';
+import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js';
+import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
+import { getCompleteLayer1MoverSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, shouldReleaseMoverWithoutFreshTick } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -94,6 +98,53 @@ const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.stor
 configureRestSafetyStore(fyersRestSafetyStoreConfiguration);
 configureSocketRateLimitStore(fyersRestSafetyStoreConfiguration.store);
 let sharedFyersSafetyStateReady = !fyersRestSafetyStoreConfiguration.store && fyersRestSafetyStoreConfiguration.mode !== 'FAIL_CLOSED';
+let fyersAuthRuntimeRestorePromise = null;
+const sharedSafetyStateRestorer = fyersRestSafetyStoreConfiguration.store
+  ? createRetryingSharedSafetyRestore({
+      store:fyersRestSafetyStoreConfiguration.store,
+      applyState:sharedSafety => {
+        if (sharedSafety) {
+          restoreRestSafetyState(sharedSafety);
+          restoreSocketRateLimitState(sharedSafety);
+        }
+      },
+      onReady:() => {
+        sharedFyersSafetyStateReady=true;
+        console.info('[FYERS_DATA] shared REST/WebSocket safety state restored; guarded runtime startup may continue');
+        void restoreFyersAuthSessionAtStartup();
+      }
+    })
+  : null;
+function getSharedSafetyStateRestoreStatus() {
+  if (sharedSafetyStateRestorer) return sharedSafetyStateRestorer.snapshot();
+  return {
+    status:fyersRestSafetyStoreConfiguration.mode==='FAIL_CLOSED'?'CONFIGURATION_INVALID':'NOT_REQUIRED',
+    ready:sharedFyersSafetyStateReady,inFlight:false,attempts:0,retryAt:null,lastError:null
+  };
+}
+
+const fnoQuoteSweepStorageConfigured=Boolean(
+  String(process.env.UPSTASH_REDIS_REST_URL||'').trim() &&
+  String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim()
+);
+const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunner({
+  store:sessionDate=>createFnoQuoteSweepStoreFromEnv(process.env,{sessionDate}).store,
+  getQuotes:(symbols,source)=>getFyersQuotes(symbols,source,REST_PRIORITY.SCANNER),
+  getUniverse:()=>getFnoUniverseSnapshot().universe||[],
+  getSessionDate:timestamp=>getNseSessionDate(timestamp),
+  getDispatchReadiness:()=>{
+    const now=Date.now();
+    if(!isNseSignalWindow(now))return {ready:false,status:'OUTSIDE_NSE_SIGNAL_WINDOW'};
+    if(!getAuthStatus().tokenStored)return {ready:false,status:'FYERS_LOGIN_REQUIRED'};
+    if(!isFnoMasterCurrent())return {ready:false,status:'WAITING_FOR_OFFICIAL_FNO_MASTER'};
+    if(!sharedFyersSafetyStateReady)return {ready:false,status:'WAITING_FOR_SHARED_SAFETY_STATE'};
+    const rest=getRestDiagnostics();
+    if(rest.cooldownActive)return {ready:false,status:'REST_COOLDOWN_ACTIVE'};
+    if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
+    return {ready:true,status:'READY'};
+  },
+  maxAgeMs:10*60_000
+}):null;
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -146,6 +197,7 @@ let fnoUniverseRetryDate = null;
 let fnoUniverseLoadRetryAt = 0;
 let fnoUniverseLoadAttempt = 0;
 let fnoStrategyScanTimer = null;
+let fnoQuoteSweepTimer = null;
 let activeSetupMonitorTimer = null;
 let fyersAccessSessionPersistedAtMs = 0;
 let lastPinnedActiveSetupContractsKey = null;
@@ -266,6 +318,10 @@ async function persistFnoSymbolScanLedger(symbol) {
 }
 // Keep stock/F&O scanner diagnostics independent of Index trading features.
 // This state is consumed by the scanner, status APIs, and runtime monitor.
+const fnoMoverDirectionMismatchAt=new Map();
+const fnoMoverNoFreshTickSince=new Map();
+const fnoMoverNoFreshTickAt=new Map();
+let fnoMoverDirectionMismatchSessionDate=getNseSessionDate();
 const fnoStrategyScanStats = {
   status:'NOT_STARTED', lastPollAt:null, workStartedAt:null, scannedCount:0, sliceScannedCount:0,
   candleReceivedCount:0, strategyCheckCount:0, sliceStrategyCheckCount:0,
@@ -279,7 +335,28 @@ const fnoStrategyScanStats = {
 };
 let runtimeMonitor = null;
 
+function startFnoQuoteSweep() {
+  if(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)return;
+  void fnoQuoteSweepRunner.restore().then(status=>{
+    console.info('[FNO_QUOTE_SWEEP] durable state restored:',JSON.stringify(status));
+  }).catch(error=>{
+    console.warn('[FNO_QUOTE_SWEEP] durable restore pending retry:',String(error?.message||error).slice(0,160));
+  });
+  fnoQuoteSweepTimer=setInterval(()=>{
+    if(!isNseSignalWindow(Date.now())||!isFnoMasterCurrent()||!sharedFyersSafetyStateReady)return;
+    void fnoQuoteSweepRunner.runOneBatch().then(status=>{
+      if(['COMPLETE','PARTIAL_UNKNOWN','WAITING_OR_RETRYING','RESUMED_AFTER_RESTART'].includes(status.status)) {
+        console.info('[FNO_QUOTE_SWEEP] progress:',JSON.stringify(status));
+      }
+    }).catch(error=>{
+      console.warn('[FNO_QUOTE_SWEEP] poll failed safely:',String(error?.message||error).slice(0,160));
+    });
+  },SCANNER_POLL_INTERVAL_MS);
+  fnoQuoteSweepTimer.unref?.();
+}
+
 function startFnoStrategyScanner() {
+  startFnoQuoteSweep();
   if (fnoStrategyScanTimer) return;
   // Establish a startup heartbeat immediately; the first interval poll refreshes it.
   // This lets the supervisor distinguish a new timer from a timer that never fires.
@@ -320,8 +397,81 @@ function startFnoStrategyScanner() {
       return;
     }
     const sessionMarket=getMarketData();
-    const snapshot=getFnoUniverseSnapshot();
+    let snapshot=getFnoUniverseSnapshot();
+    const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
+    // On the first sweep, Layer 2 waits for a COMPLETE current-session manifest.
+    // During a refresh, keep using the previous manifest only while its 218 quote
+    // rows still pass the runner's independent freshness checks. This overlaps
+    // safe Layer 2 work with refresh batches instead of idling the scanner; once
+    // the prior manifest expires, Layer 2 waits for the new COMPLETE manifest.
+    if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready) {
+      fnoStrategyScanStats.status='WAITING_FOR_LAYER1_QUOTE_SWEEP';
+      fnoStrategyScanStats.lastReason='Current-session Layer 1 F&O quote sweep is active; Layer 2 mover history waits for its complete fresh manifest';
+      return;
+    }
+    const moverSessionDate=getNseSessionDate();
+    if(moverSessionDate!==fnoMoverDirectionMismatchSessionDate) {
+      fnoMoverDirectionMismatchAt.clear();
+      fnoMoverNoFreshTickSince.clear();
+      fnoMoverNoFreshTickAt.clear();
+      fnoMoverDirectionMismatchSessionDate=moverSessionDate;
+    }
+    let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
+    const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
+    const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);
+    // Keep the current allocation stable until each allocated mover has either
+    // completed its guarded history scan or returned a fresh signed-direction
+    // mismatch. Only then rotate queued movers into the freed subscription slots.
+    const currentAllocatedMovers=snapshot.layer1MoverQueueDiagnostics?.allocatedSymbols||[];
+    const currentAllocatedMoverSet=new Set(currentAllocatedMovers);
+    for(const symbol of fnoMoverNoFreshTickSince.keys()) {
+      if(!currentAllocatedMoverSet.has(symbol))fnoMoverNoFreshTickSince.delete(symbol);
+    }
+    const isResolvedMover=symbol=>{
+      const row=fnoSymbolScanLedger.get(symbol);
+      const completed=Boolean(row?.scannedAt&&!['SCANNING','RETRY_QUEUED'].includes(row.status));
+      if(completed){fnoMoverNoFreshTickSince.delete(symbol);return true;}
+      const tick=snapshot.ticks.get(symbol)||null;
+      if(isFreshFnoTick(tick,Date.now())) {
+        fnoMoverNoFreshTickSince.delete(symbol);
+        fnoMoverNoFreshTickAt.delete(symbol);
+        const changePercent=Number(tick.changePercent);
+        const signedMatch=matchesLayer1MoverDirection(symbol,changePercent,{
+          bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+          thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+        });
+        if(signedMatch){fnoMoverDirectionMismatchAt.delete(symbol);return false;}
+        fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+        return true;
+      }
+      if(fnoMoverDirectionMismatchAt.has(symbol))return true;
+      // A missing/stale tick never becomes scan-eligible. Release its socket slot
+      // after 60s so one silent symbol cannot pin the entire mover rotation forever.
+      const sdkSubscribed=new Set(snapshot.layer1MoverQueueDiagnostics?.subscribedSymbols||[]).has(symbol);
+      if(!sdkSubscribed) {
+        fnoMoverNoFreshTickSince.delete(symbol);
+        return false;
+      }
+      const released=shouldReleaseMoverWithoutFreshTick(symbol,fnoMoverNoFreshTickSince,Date.now(),60_000,true);
+      if(released)fnoMoverNoFreshTickAt.set(symbol,Date.now());
+      return released;
+    };
+    const currentAllocationResolved=currentAllocatedMovers.length>0&&currentAllocatedMovers.every(isResolvedMover);
+    layer1MoverSymbols=orderLayer1MoverPrioritySymbols({
+      moverSymbols:layer1MoverSymbols,currentAllocatedSymbols:currentAllocatedMovers,
+      currentAllocationResolved,retrySymbol:fnoStrategyScanRetrySymbol,
+      scanLedger:fnoSymbolScanLedger,mismatchAt:fnoMoverDirectionMismatchAt,
+      noFreshTickAt:fnoMoverNoFreshTickAt
+    });
+    setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
+      sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
+      bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,
+      bearishMoverCount:layer1Sweep?.latestComplete?.bearishMoverSymbols?.length||0,
+      directionMismatchCount:[...fnoMoverDirectionMismatchAt.keys()].filter(symbol=>layer1MoverSymbols.includes(symbol)).length
+    });
+    snapshot=getFnoUniverseSnapshot();
     const active=snapshot.activeSymbols || [];
+    const layer1SubscribedMoverSymbols=snapshot.layer1MoverQueueDiagnostics?.subscribedSymbols||[];
     if (!isFnoStockScannerReady({sessionOpen:true,activeSymbolCount:active.length})) {
       fnoStrategyScanStats.status='WAITING_FOR_ACTIVE_FNO_SLICE';
       fnoStrategyScanStats.lastReason='Waiting for the official F&O WebSocket rotation to publish an active symbol slice';
@@ -356,30 +506,33 @@ function startFnoStrategyScanner() {
       // Research warmups deliberately survive slice rotation and manual selection
       // changes; eligible candidates discovered in the previous slice are retained.
     }
-    // Pinned Top-5 gainers stay subscribed for observation, but the rotating
-    // 20-symbol slice owns the history-scan slots. This prevents pinned symbols
-    // from displacing rotating names and starving full-universe coverage.
-    // Expensive per-symbol history/strategy scans are restricted to fresh daily
-    // movers. The rotating FYERS feed still observes the full official universe
-    // so symbols can enter/leave this pool as their live percentage changes.
+    // Layer 1 COMPLETE-manifest movers own the paced history queue once their
+    // independent signed WebSocket tick is fresh. The ordinary 20-symbol rotation
+    // remains reserved in the socket projection for fair non-mover observation;
+    // Top-5 positive gainers are hints only and cannot bypass manifest membership.
+    const layer1MoverSet=new Set(layer1MoverSymbols);
     const isFreshDailyMover=symbol=>{
       const tick=snapshot.ticks.get(symbol)||null;
-      const changePercent=tick?.changePercent;
-      return isFreshFnoTick(tick,Date.now()) &&
-        changePercent!==null && changePercent!==undefined &&
-        !(typeof changePercent==='string'&&changePercent.trim()==='') &&
-        Number.isFinite(Number(changePercent)) &&
-        Math.abs(Number(changePercent))>=FNO_MOVER_THRESHOLD_PERCENT;
+      const changePercent=Number(tick?.changePercent);
+      const fresh=isFreshFnoTick(tick,Date.now());
+      const signedLayer1Match=matchesLayer1MoverDirection(symbol,changePercent,{
+        bullishSymbols:layer1BullishMovers,bearishSymbols:layer1BearishMovers,
+        thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+      });
+      if(fresh&&signedLayer1Match)fnoMoverDirectionMismatchAt.delete(symbol);
+      else if(fresh)fnoMoverDirectionMismatchAt.set(symbol,Date.now());
+      return fresh && Number.isFinite(changePercent) &&
+        Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
     const freshTopGainers=(sessionMarket.fno?.topGainers||[])
-      .filter(item=>item?.fresh&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
+      .filter(item=>item?.fresh&&layer1MoverSet.has(item.symbol)&&snapshot.ticks.has(item.symbol)&&isFreshDailyMover(item.symbol))
       .map(item=>item.symbol);
     // A retry stays priority only while its own fresh tick remains in the mover pool.
-    const retrySymbols=fnoStrategyScanRetrySymbol &&
+    const retrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
-    const activeMovers=active.filter(isFreshDailyMover);
+    const activeMovers=[...new Set(layer1SubscribedMoverSymbols.filter(symbol=>layer1MoverSet.has(symbol)&&isFreshDailyMover(symbol)))];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,
     // and is recalculated as the live +/-3% pool changes during the session.
@@ -826,7 +979,10 @@ function serializeActiveSetupForDurableLedger(setup) {
   return {
     id:setup.id,underlying:setup.underlying,contract:setup.contract,sessionDate:setup.sessionDate,
     strategy:setup.strategy,optionSide:setup.optionSide,strike:setup.strike,expiry:setup.expiry,lotSize:setup.lotSize,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,entryAt:setup.entryAt,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,rr:setup.rr,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
+    entryAt:setup.entryAt,
     setupCandleTime:setup.setupCandleTime,status:setup.status,
     exitPrice:setup.status==='ACTIVE'?null:setup.exitPrice,
     closedAt:setup.status==='ACTIVE'?null:setup.closedAt
@@ -1074,9 +1230,17 @@ function normalizeActiveSetup(input) {
   const sessionDate=getNseSessionDate();
   if(getNseSessionDate(Date.parse(entryAt))!==sessionDate)return null;
   const id = String(input.id || (contractSymbol + '|' + entryAt));
+  const targetRValue=input.targetR===null||input.targetR===undefined?null:Number(input.targetR);
+  const targetR=Number.isFinite(targetRValue)&&targetRValue>0&&targetRValue<=10?targetRValue:null;
+  const entryResearchMode=['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'].includes(String(input.entryResearchMode||''))
+    ?String(input.entryResearchMode):'NOT_REPORTED';
+  const layer2ResearchStatus=String(input.layer2ResearchStatus||'NOT_REPORTED').slice(0,40);
+  const targetRationale=String(input.targetRationale||'').slice(0,240)||null;
+  const entryResearchFallbackReason=String(input.entryResearchFallbackReason||'').slice(0,240)||null;
   return {id,underlying,contract:contractSymbol,sessionDate,strategy:String(input.strategy || 'VERIFIED_STRATEGY'),
     optionSide:contract.side,strike:contract.strike??null,expiry:contract.expiry??null,
-    entry,stopLoss,target,rr:riskPlan.rr,lotSize:Number(contract.lotSize),entryAt,
+    entry,stopLoss,target,rr:riskPlan.rr,targetR,targetRationale,entryResearchMode,entryResearchFallbackReason,layer2ResearchStatus,
+    lotSize:Number(contract.lotSize),entryAt,
     setupCandleTime:Number.isFinite(Number(input.setupCandleTime))&&Number(input.setupCandleTime)>0?Number(input.setupCandleTime):null,
     status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,lastObservedExchangeTime:null,lastObservedAt:null,
     exitPrice:null,closedAt:null};
@@ -1105,7 +1269,9 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
   const retained=normalizeActiveSetup({
     id:verified.symbol+'|'+String(setup.optionCandleTime||setup.confirmedAt||Math.floor(now/1000)),
     underlying,contract:verified.symbol,strategy:setup.strategy,
-    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,
+    entry:setup.entry,stopLoss:setup.stopLoss,target:setup.target,targetR:setup.targetR,
+    targetRationale:setup.targetRationale,entryResearchMode:setup.entryResearchMode,
+    entryResearchFallbackReason:setup.entryResearchFallbackReason,layer2ResearchStatus:setup.layer2ResearchStatus,
     entryAt:new Date(now).toISOString(),setupCandleTime:setup.underlyingCandleTime
   });
   if (!retained) return {ok:false,status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Confirmed chart setup failed official contract or minimum 1:2 risk-plan validation'};
@@ -1158,6 +1324,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   const snapshot = getFnoUniverseSnapshot();
   if (!snapshot.universe.length) return [];
   const histories = getCachedResearchHistories();
+  const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
+  if(!quoteSweep)return [];
   const latestCandleTimes = new Map(snapshot.universe.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
@@ -1171,7 +1339,8 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     universe:snapshot.universe,ticks:snapshot.ticks,
     fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
     topGainers:market.fno?.topGainers||[],now,
-    excludeSymbols:cycle.excludedUnderlyings
+    excludeSymbols:cycle.excludedUnderlyings,
+    quoteSweep,requireQuoteSweep:true
   });
   return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({
@@ -1243,6 +1412,66 @@ function startAutonomousEntryOptionHistoryWarmup(pending) {
     return null;
   });
   return pending.optionHistoryWarmupPromise;
+}
+
+function startAutonomousEntryResearchWarmup(pending) {
+  if(!pending||pending.candidate?.researchStatus!=='COMPLETE')return null;
+  if(pending.researchWarmupPromise)return pending.researchWarmupPromise;
+  const startedAt=Date.now();
+  pending.researchWarmupStartedAtMs=startedAt;
+  pending.researchWarmupStatus='PENDING';
+  const fiveMinutePromise=getFiveMinuteHistory(
+    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'
+  ).then(history=>({
+    candles:Array.isArray(history?.candles)?history.candles:[],
+    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
+    error:null
+  })).catch(error=>({
+    candles:[],lastCompletedCandleTime:null,
+    error:String(error?.message||error).slice(0,140)
+  }));
+  const fifteenMinutePromise=getFifteenMinuteHistory(
+    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50
+  ).then(history=>({
+    candles:Array.isArray(history?.candles)?history.candles:[],
+    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
+    error:null,strategyContext:null
+  })).catch(async error=>{
+    let strategyContext=null,contextError=null;
+    if(pending.candidate?.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK') {
+      try {
+        const fallback=await getFifteenMinuteHistory(
+          pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
+        );
+        strategyContext=Array.isArray(fallback?.candles)?fallback.candles:[];
+      } catch(contextFailure) {
+        contextError=String(contextFailure?.message||contextFailure).slice(0,100);
+      }
+    }
+    return {
+      candles:[],lastCompletedCandleTime:null,
+      error:String(error?.message||error).slice(0,140),
+      strategyContext,contextError
+    };
+  });
+  pending.researchWarmupPromise=Promise.all([fiveMinutePromise,fifteenMinutePromise]).then(([fiveMinute,fifteenMinute])=>{
+    pending.researchWarmupReadyAtMs=Date.now();
+    pending.researchWarmupResult={fiveMinute,fifteenMinute};
+    pending.researchWarmupStatus='READY';
+    console.info('[AUTONOMOUS_ENTRY] optional multi-timeframe research context prewarmed:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      fiveMinuteCandles:fiveMinute.candles.length,fifteenMinuteCandles:fifteenMinute.candles.length,
+      fiveMinuteError:fiveMinute.error||null,fifteenMinuteError:fifteenMinute.error||null,
+      elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
+      priority:'SETUP_MONITOR',entryNotBlocked:true
+    }));
+    return pending.researchWarmupResult;
+  }).catch(error=>{
+    pending.researchWarmupStatus='UNAVAILABLE';
+    pending.researchWarmupError=String(error?.message||error).slice(0,160);
+    return null;
+  });
+  return pending.researchWarmupPromise;
 }
 
 function releaseAutonomousCandidate(key) {
@@ -1350,13 +1579,63 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
-  // Strategy 3 needs a verified 15-minute EMA20 trend only when its 5-minute
-  // pullback/resume prefilter is present; other nine strategies use no extra history.
+  // Layer 2 research is a ranking/advisory snapshot, not an Entry authority.
+  // Its fresh 5m + 15m inputs are prewarmed at SETUP_MONITOR priority while the
+  // exact option feed is pending. Entry never waits on optional research: if the
+  // verified warmup is not ready at the option tick, use the conservative 2R path.
+  const layer2ResearchWasComplete=pending.candidate.researchStatus==='COMPLETE';
   const needs15mContext=pending.candidate.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK'&&needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles,underlyingTick.exchangeTime);
+  let researchUnderlyingCandles=underlyingHistory.candles;
+  let researchFiveMinuteCandleCount=0;
   let fifteenMinuteCandles=[];
-  if(needs15mContext) {
-    const history15m=await getFifteenMinuteHistory(pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21);
-    fifteenMinuteCandles=history15m.candles||[];
+  let entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+  let entryResearchFallbackReason=layer2ResearchWasComplete
+    ? 'Fresh Layer 3 multi-timeframe research warmup was not ready when the exact option tick arrived'
+    : 'Layer 2 research was not COMPLETE; do not reuse its targetR';
+  if(layer2ResearchWasComplete) {
+    const warmup=pending.researchWarmupResult;
+    if(warmup) {
+      const fiveMinute=warmup.fiveMinute||{};
+      const fifteenMinute=warmup.fifteenMinute||{};
+      const warmupCheckedAt=Date.now();
+      const fiveCandles=Array.isArray(fiveMinute.candles)?fiveMinute.candles:[];
+      const fifteenCandles=Array.isArray(fifteenMinute.candles)?fifteenMinute.candles:[];
+      researchFiveMinuteCandleCount=fiveCandles.length;
+      const fiveFreshness=getFiveMinuteEntryHistoryFreshness(fiveCandles,warmupCheckedAt,50);
+      const entryLastCandleTime=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+      const researchLastCandleTime=Number(fiveMinute.lastCompletedCandleTime||fiveCandles.at(-1)?.time||0);
+      const fifteenLastCandleTime=Number(fifteenMinute.lastCompletedCandleTime||fifteenCandles.at(-1)?.time||0);
+      const fifteenAgeSeconds=warmupCheckedAt/1000-(fifteenLastCandleTime+900);
+      const fifteenFresh=fifteenCandles.length>=50&&Number.isFinite(fifteenAgeSeconds)&&fifteenAgeSeconds>=-3&&fifteenAgeSeconds<=1800;
+      if(fiveFreshness.ok&&researchLastCandleTime===entryLastCandleTime&&fifteenFresh) {
+        researchUnderlyingCandles=fiveCandles;
+        fifteenMinuteCandles=fifteenCandles;
+        entryResearchMode='FRESH_LAYER3_REVALIDATION';
+        entryResearchFallbackReason=null;
+      } else {
+        entryResearchFallbackReason='Fresh Layer 3 research inputs failed verification: '+
+          String(fiveFreshness.reason||(!fifteenFresh?'50 fresh completed 15-minute candles are unavailable':
+            '5-minute research history does not match the latest verified Entry candle')).slice(0,150);
+        if(needs15mContext&&fifteenFresh)fifteenMinuteCandles=fifteenCandles;
+        else if(needs15mContext&&Array.isArray(fifteenMinute.strategyContext)&&fifteenMinute.strategyContext.length>=21) {
+          fifteenMinuteCandles=fifteenMinute.strategyContext;
+        }
+      }
+    } else if(pending.researchWarmupError) {
+      entryResearchFallbackReason='Fresh Layer 3 research warmup unavailable: '+String(pending.researchWarmupError).slice(0,140);
+    }
+  }
+  if(needs15mContext&&fifteenMinuteCandles.length<21) {
+    try {
+      const strategyContext=await getFifteenMinuteHistory(
+        pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
+      );
+      if(Array.isArray(strategyContext.candles)&&strategyContext.candles.length>fifteenMinuteCandles.length) {
+        fifteenMinuteCandles=strategyContext.candles;
+      }
+    } catch(contextError) {
+      entryResearchFallbackReason=[entryResearchFallbackReason,'Strategy 3 minimum 21-candle context unavailable: '+String(contextError?.message||contextError).slice(0,100)].filter(Boolean).join('; ');
+    }
   }
   const evaluationAt = Date.now();
   if (getNseSessionDate(evaluationAt) !== sessionDateAtStart || !isNseSignalWindow(evaluationAt)) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while verified Entry histories were loading'};
@@ -1373,18 +1652,49 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION') {
+    const freshResearch5m=getFiveMinuteEntryHistoryFreshness(researchUnderlyingCandles,evaluationAt,50);
+    const research5mLast=Number(researchUnderlyingCandles.at(-1)?.time||0);
+    const entry5mLast=Number(underlyingHistory.lastCompletedCandleTime||underlyingHistory.candles.at(-1)?.time||0);
+    const research15mLast=Number(fifteenMinuteCandles.at(-1)?.time||0);
+    const research15mAge=evaluationAt/1000-(research15mLast+900);
+    if(!freshResearch5m.ok||research5mLast!==entry5mLast||fifteenMinuteCandles.length<50||
+        !Number.isFinite(research15mAge)||research15mAge< -3||research15mAge>1800) {
+      entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+      entryResearchFallbackReason='Layer 3 research context expired before final Entry evaluation; conservative 2R plan selected';
+      researchUnderlyingCandles=underlyingHistory.candles;
+    }
+  }
   const latestUnderlying = getMarketTick(pending.underlying,evaluationAt);
   const latestOption = getMarketTick(pending.contract.symbol,evaluationAt);
   if (!isFreshFnoTick(latestUnderlying,evaluationAt) || !isFreshFnoTick(latestOption,evaluationAt)) {
     return { retryable:true,retryAfterMs:3_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'FYERS data became stale while verified history was loading; no Entry was created' };
   }
-  const result = evaluateNineStrategies({
-    underlyingCandles:underlyingHistory.candles,underlyingTick:latestUnderlying,
+  const evaluationInput={
+    underlyingCandles:researchUnderlyingCandles,underlyingTick:latestUnderlying,
     optionCandles:optionHistory.candles,optionTick:latestOption,contract:pending.contract,
     dailyCandles:[],fifteenMinuteCandles,
-    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),researchEnabled:false,requiredStrategy:pending.candidate.strategy,now:evaluationAt
-  });
+    isTopGainer:(getMarketData(evaluationAt).fno?.topGainers||[]).some(item=>item.symbol===pending.underlying&&item.fresh),
+    requiredStrategy:pending.candidate.strategy,now:evaluationAt
+  };
+  let result=evaluateNineStrategies({...evaluationInput,researchEnabled:entryResearchMode==='FRESH_LAYER3_REVALIDATION'});
+  // If the fresh multi-timeframe research itself is unavailable, retry the same
+  // candidate through the minimum 2R rule-based path. All market, contract, tick,
+  // candle and premium-breakout gates remain identical and fail closed.
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION'&&result.status==='DATA_UNAVAILABLE_NO_TRADE'&&
+    /50 fresh, contiguous completed 15-minute candles|at least 50 verified completed 5-minute candles|latest 50 completed 5-minute candles/i.test(String(result.reason||''))) {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not meet its verified history requirements: '+String(result.reason||'research unavailable').slice(0,140);
+    evaluationInput.underlyingCandles=underlyingHistory.candles;
+    result=evaluateNineStrategies({...evaluationInput,researchEnabled:false});
+  }
+  if(entryResearchMode==='FRESH_LAYER3_REVALIDATION_PENDING') {
+    entryResearchMode='CONSERVATIVE_2R_FALLBACK';
+    entryResearchFallbackReason='Fresh Layer 3 research did not complete; conservative 2R rule-based plan selected';
+  }
+  result={...result,entryResearchMode,entryResearchFallbackReason,
+    layer2ResearchStatus:pending.candidate.researchStatus||'NOT_REPORTED'};
   console.info('[AUTONOMOUS_ENTRY] evaluation completed:',JSON.stringify({
     underlying:pending.underlying,contract:pending.contract.symbol,
     candidateStrategy:pending.candidate.strategy,status:result.status,
@@ -1395,7 +1705,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     strategyLedger:result.strategyLedger||[],entry:Number.isFinite(Number(result.entry))?result.entry:null,
     stopLoss:Number.isFinite(Number(result.stopLoss))?result.stopLoss:null,
     target:Number.isFinite(Number(result.target))?result.target:null,
-    rr:Number.isFinite(Number(result.rr))?result.rr:null,orders:'DISABLED'
+    rr:Number.isFinite(Number(result.rr))?result.rr:null,targetR:result.targetR??null,
+    targetRationale:result.targetRationale||null,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,
+    layer2ResearchStatus:result.layer2ResearchStatus,orders:'DISABLED'
   }));
   const underlyingExchangeBucket = Math.floor(Number(latestUnderlying.exchangeTime)/300)*300;
   const cachedUnderlyingCandles = Array.isArray(underlyingHistory.candles) ? underlyingHistory.candles : [];
@@ -1459,7 +1772,9 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
   const retained = normalizeActiveSetup({
     id:pending.contract.symbol+'|'+String(result.optionCandleTime||result.confirmedAt||evaluationAt),
     underlying:pending.underlying,contract:pending.contract.symbol,strategy:result.strategy,
-    entry:result.entry,stopLoss:result.stopLoss,target:result.target,
+    entry:result.entry,stopLoss:result.stopLoss,target:result.target,targetR:result.targetR,
+    targetRationale:result.targetRationale,entryResearchMode:result.entryResearchMode,
+    entryResearchFallbackReason:result.entryResearchFallbackReason,layer2ResearchStatus:result.layer2ResearchStatus,
     entryAt:new Date(evaluationAt).toISOString(),setupCandleTime:pending.candidate.lastCompletedCandleTime
   });
   if (!retained) return { status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Fixed Entry/SL/Target failed official contract or minimum 1:2 RR validation' };
@@ -1502,7 +1817,15 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     target:retained.target,rr:retained.rr,activeSetupCount:activeSetupLedger.size,
     orders:'DISABLED',source:'SERVER_SIDE_WORKER'
   }));
-  return { status:'SETUP_CONFIRMED',reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring' };
+  return {
+    status:'SETUP_CONFIRMED',
+    reason:'Official contract, fresh option tick, completed option candle and fixed 1:2+ risk plan passed; retained for server-side SL/Target monitoring',
+    strategy:result.strategy||pending.candidate.strategy,
+    targetR:result.targetR??null,targetRationale:result.targetRationale||null,
+    entryResearchMode:result.entryResearchMode||'NOT_REPORTED',
+    entryResearchFallbackReason:result.entryResearchFallbackReason||null,
+    layer2ResearchStatus:result.layer2ResearchStatus||pending.candidate.researchStatus||'NOT_REPORTED'
+  };
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {
@@ -1643,6 +1966,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
+    startAutonomousEntryResearchWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,
@@ -1985,45 +2309,57 @@ async function persistFyersAccessSession(reason='oauth-callback') {
     return false;
   }
 }
+async function restoreFyersAuthSessionAtStartup() {
+  if (fyersAuthRuntimeRestorePromise) return fyersAuthRuntimeRestorePromise;
+  fyersAuthRuntimeRestorePromise=(async()=>{
+    // FYERS currently disables its refresh-token endpoint for this app's compliance context.
+    // Restore the still-valid encrypted access session from Upstash after Render restarts;
+    // the browser cookie remains a fallback. Never call the unsupported refresh endpoint.
+    if (fyersAuthSessionStoreConfiguration.store) {
+      try {
+        const encryptedSession=await fyersAuthSessionStoreConfiguration.store.read();
+        if (encryptedSession && restoreSessionCookie(encryptedSession,{
+          appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY
+        })) {
+          console.info('[FYERS_OAUTH] encrypted access session restored from durable store');
+          const market=ensureFyersMarketStarted();
+          console.info('[FYERS_OAUTH] market startup requested from durable access session:',JSON.stringify({status:market.status}));
+        } else {
+          console.info('[FYERS_OAUTH] no valid durable access session; waiting for browser cookie or official OAuth login');
+        }
+      } catch(error) {
+        console.error('[FYERS_OAUTH] durable access-session restore failed:',String(error?.message||error).slice(0,160));
+      }
+    } else {
+      console.warn('[FYERS_OAUTH] durable access-session store is unavailable; browser cookie fallback remains active:',fyersAuthSessionStoreConfiguration.mode);
+    }
+    console.info('[FYERS_OAUTH] startup ready; access session uses durable restore/browser cookie/OAuth; refresh-token API is not called');
+  })();
+  try {
+    return await fyersAuthRuntimeRestorePromise;
+  } finally {
+    fyersAuthRuntimeRestorePromise=null;
+  }
+}
+
 async function restoreFyersRuntimeAtStartup() {
   if (fyersRestSafetyStoreConfiguration.store) {
-    try {
-      const shared=await fyersRestSafetyStoreConfiguration.store.read();
-      if (shared) { restoreRestSafetyState(shared); restoreSocketRateLimitState(shared); }
-      sharedFyersSafetyStateReady=true;
-    } catch(error) {
+    const restoreStatus=await sharedSafetyStateRestorer.start();
+    if (!restoreStatus.ready) {
       sharedFyersSafetyStateReady=false;
-      console.error('[FYERS_DATA] startup cooldown restore failed; market socket remains held:',String(error?.message||error).slice(0,160));
+      console.warn('[FYERS_DATA] startup held until shared safety-state restore succeeds:',JSON.stringify({
+        status:restoreStatus.status,attempts:restoreStatus.attempts,retryAt:restoreStatus.retryAt,lastError:restoreStatus.lastError
+      }));
       return;
     }
   } else if (fyersRestSafetyStoreConfiguration.mode==='FAIL_CLOSED') {
     sharedFyersSafetyStateReady=false;
     console.error('[FYERS_DATA] startup held: shared cooldown store configuration is incomplete');
     return;
-  } else sharedFyersSafetyStateReady=true;
-
-  // FYERS currently disables its refresh-token endpoint for this app's compliance context.
-  // Restore the still-valid encrypted access session from Upstash after Render restarts;
-  // the browser cookie remains a fallback. Never call the unsupported refresh endpoint.
-  if (fyersAuthSessionStoreConfiguration.store) {
-    try {
-      const encryptedSession=await fyersAuthSessionStoreConfiguration.store.read();
-      if (encryptedSession && restoreSessionCookie(encryptedSession,{
-        appId:process.env.FYERS_APP_ID,appSecret:process.env.FYERS_SECRET_KEY
-      })) {
-        console.info('[FYERS_OAUTH] encrypted access session restored from durable store');
-        const market=ensureFyersMarketStarted();
-        console.info('[FYERS_OAUTH] market startup requested from durable access session:',JSON.stringify({status:market.status}));
-      } else {
-        console.info('[FYERS_OAUTH] no valid durable access session; waiting for browser cookie or official OAuth login');
-      }
-    } catch(error) {
-      console.error('[FYERS_OAUTH] durable access-session restore failed:',String(error?.message||error).slice(0,160));
-    }
   } else {
-    console.warn('[FYERS_OAUTH] durable access-session store is unavailable; browser cookie fallback remains active:',fyersAuthSessionStoreConfiguration.mode);
+    sharedFyersSafetyStateReady=true;
   }
-  console.info('[FYERS_OAUTH] startup ready; access session uses durable restore/browser cookie/OAuth; refresh-token API is not called');
+  await restoreFyersAuthSessionAtStartup();
 }
 
 function ensureFyersMarketStarted() {
@@ -2487,13 +2823,15 @@ const server = http.createServer(async (req,res) => {
         });
         for(const symbol of opportunityCycle.expiredClosedUnderlyings) recentlyClosedSetupByUnderlying.delete(symbol);
         const excludedUnderlyings=opportunityCycle.excludedUnderlyings;
+        const now=Date.now();
+        const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
         const result=evaluateRollingFnoUniverse({
           universe:snapshot.universe,ticks:snapshot.ticks,
           fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
-          topGainers:market.fno?.topGainers||[],now:Date.now(),
-          excludeSymbols:excludedUnderlyings
+          topGainers:market.fno?.topGainers||[],now,
+          excludeSymbols:excludedUnderlyings,
+          quoteSweep,requireQuoteSweep:true
         });
-        const now=Date.now();
         const symbolCoverage=(snapshot.universe||[]).map(item=>{
           const prior=fnoSymbolScanLedger.get(item.symbol)||null;
           const tick=snapshot.ticks.get(item.symbol)||null;
@@ -2536,9 +2874,9 @@ const server = http.createServer(async (req,res) => {
         // candidates merely because the active WebSocket slice just rotated and
         // its per-slice diagnostic counter was reset.
         const safeTop3=Array.isArray(result.top3)?result.top3:[];
-        return send(res,200,{...result,status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
+        return send(res,200,{...result,status:result.status==='WAITING_FOR_COMPLETE_LAYER1_SWEEP'?result.status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,layer1QuoteSweep:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED',layer2Ready:false},activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerMinute:scansPerMinute,scanRequestsPerFiveMinutes:REST_FIVE_MINUTE_REQUEST_LIMIT,scanPerSlice:snapshot.scanPerSlice,sliceScanTarget:snapshot.activeSymbols?.length||0,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
-          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},coverageSummary,symbolCoverage,
+          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,
           note:''+(snapshot.activeSymbols?.length||20)+'-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; history-backed strategy scans are paced at up to one per minute and no more than '+REST_FIVE_MINUTE_REQUEST_LIMIT+' app REST requests per rolling five minutes. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Coverage scannedCount means a same-session FYERS history response with a fresh underlying tick and a completed candle no older than 10 minutes at scan time; attempts are reported separately. Ten-strategy coverage counts only symbols with all ten named strategies in DETECTED or REJECTED status. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {
@@ -2610,18 +2948,21 @@ const server = http.createServer(async (req,res) => {
       ...buildHealthStatus({
         market, masterCurrent:isFnoMasterCurrent(), marketSessionOpen:isNseRegularSession(serverNow), sessionDate:getNseSessionDate(serverNow),
         loadedDate:fnoUniverseLoadedDate, brokerOrderIntegration:false, authStatus:getAuthStatus(),
-        scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
+        scanner:{...fnoStrategyScanStats,...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:serverNow}),scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS}, scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,
         rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,
         rest:getRestDiagnostics(), autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}, runtimeMemory:process.memoryUsage()
       }),
+      fnoQuoteSweep:publicQuoteSweep,
       workstationReadiness:buildWorkstationReadiness({
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:getAuthStatus(),market,
-        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS},
+        masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
+        quoteSweep:publicQuoteSweep,
         rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(serverNow),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
+      sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
       monitoring:runtimeMonitor?.snapshot()||{status:'STARTING',alerts:[]}
     });
   }
@@ -2633,24 +2974,40 @@ const server = http.createServer(async (req,res) => {
       await fnoTopGainersSnapshotRestorePromise;
       const publicMarket=getSessionMarketData();
       const serverNow=Date.now();
+      const publicQuoteSweepSnapshot=fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false};
+      const publicLatestComplete=publicQuoteSweepSnapshot.latestComplete;
+      const publicQuoteSweep=publicLatestComplete
+        ? {...publicQuoteSweepSnapshot,latestComplete:(({
+            moverSymbols:ignoredMoverSymbols,
+            bullishMoverSymbols:ignoredBullishMovers,
+            bearishMoverSymbols:ignoredBearishMovers,
+            ...safeLatestComplete
+          })=>safeLatestComplete)(publicLatestComplete)}
+        : publicQuoteSweepSnapshot;
+      const publicMarketForReadiness={...publicMarket,fno:{...publicMarket.fno,layer1MoverQueue:null}};
+      const publicReadiness=buildWorkstationReadiness({
+        now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarketForReadiness,
+        masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
+        quoteSweep:publicQuoteSweep,
+        rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
+      });
+      if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
         auth:{status:'NOT_AUTHENTICATED',tokenStored:false},
+        sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
+        fnoQuoteSweep:publicQuoteSweep,
         marketData:{
           socketStatus:publicMarket.socketStatus,
-          fno:publicMarket.fno,
+          fno:{...publicMarket.fno,layer1MoverQueue:null},
           fnoTickCoverage:publicMarket.fnoTickCoverage,
           indices:{},selectedUnderlying:null,
           selectedOption:null,selectedOptionSymbol:null,
           optionSubscription:{status:'SESSION_REQUIRED'}
         },
         marketSession:'NSE 09:15-15:30 Asia/Kolkata',
-        workstationReadiness:buildWorkstationReadiness({
-          now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarket,
-          masterCurrent:isFnoMasterCurrent(),scanner:{},autonomousEntry:{status:'NOT_STARTED'},
-          rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
-        }),
+        workstationReadiness:publicReadiness,
         marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
       });
     }
@@ -2667,9 +3024,9 @@ const server = http.createServer(async (req,res) => {
     const authSnapshot=getAuthStatus();
     const auth={...authSnapshot,status:authSnapshot.tokenStored&&market.socketStatus==='CONNECTED'?'AUTHENTICATED_SOCKET_CONNECTED':authSnapshot.status};
     const serverNow=Date.now();
-    const scannerStatus={...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
+    const scannerStatus={...fnoStrategyScanStats,...getScannerWorkDiagnostics({busy:fnoStrategyScanBusy,startedAt:fnoStrategyScanStats.workStartedAt,now:serverNow}),scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerSlice:getFnoUniverseSnapshot().scanPerSlice,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,simultaneous:false};
     const coverageAudit=buildFnoCoverageAudit({universe:getFnoUniverseSnapshot().universe||[],ledger:fnoSymbolScanLedger,now:serverNow});
-    const readinessScanner={...scannerStatus,coverageSummary:{
+    const readinessScanner={...scannerStatus,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0,coverageSummary:{
       universeCount:coverageAudit.universeCount,
       tenStrategyEvaluatedCount:coverageAudit.tenStrategyEvaluatedCount,
       tenStrategyTarget:coverageAudit.tenStrategyTarget,
@@ -2681,10 +3038,12 @@ const server = http.createServer(async (req,res) => {
     const workstationReadiness=buildWorkstationReadiness({
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
       masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
+      quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     return send(res,200,{
-    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness,
+    app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness, sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
+    fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
     fnoMaster:{status:isFnoMasterCurrent()?'CURRENT':'REFRESH_PENDING',sessionDate:getNseSessionDate(),loadedDate:fnoUniverseLoadedDate},
     configuration:{
       appIdConfigured:Boolean(process.env.FYERS_APP_ID?.trim()),
@@ -3000,7 +3359,9 @@ runtimeSupervisor=createRuntimeSupervisor({
       socketBackoffActive:Boolean(market.socketRateLimit?.backoffActive),
       socketStatus:market.socketStatus,
       masterCurrent:isFnoMasterCurrent(),
-      scannerTimerActive:Boolean(fnoStrategyScanTimer),
+      scannerTimerActive:Boolean(fnoStrategyScanTimer&&(!fnoQuoteSweepRunner||fnoQuoteSweepTimer)),
+      quoteSweepTimerActive:Boolean(fnoQuoteSweepTimer),
+      quoteSweepStatus:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED'},
       scannerLastPollAt:fnoStrategyScanStats.lastPollAt,
       scannerHeartbeatStaleAfterMs:30_000,
       workerStatus:(durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'}).status,
@@ -3022,6 +3383,8 @@ runtimeSupervisor=createRuntimeSupervisor({
     if(actions.includes('RESTART_FNO_SCANNER') && isFnoMasterCurrent()) {
       if (fnoStrategyScanTimer) clearInterval(fnoStrategyScanTimer);
       fnoStrategyScanTimer=null;
+      if (fnoQuoteSweepTimer) clearInterval(fnoQuoteSweepTimer);
+      fnoQuoteSweepTimer=null;
       fnoStrategyScanStats.status='RECOVERING_STALE_HEARTBEAT';
       startFnoStrategyScanner();
       console.warn('[RUNTIME_SUPERVISOR] stale F&O scanner heartbeat recovered:',JSON.stringify({

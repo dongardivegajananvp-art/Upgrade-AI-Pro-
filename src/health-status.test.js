@@ -40,3 +40,13 @@ test('closed NSE session keeps stock market readiness at WAIT even when feed tic
   assert.ok(result.marketPipelineReadiness.blockers.includes('NSE_MARKET_CLOSED'));
   assert.equal(result.orders,'DISABLED');
 });
+
+test('health status exposes async scanner work age separately from scheduler status',()=>{
+  const result=buildHealthStatus({market:readyMarket(),masterCurrent:true,marketSessionOpen:true,
+    authStatus:{tokenStored:true},scanner:{status:'RUNNING',workInFlight:true,
+      workStartedAt:'2026-12-19T05:00:00.000Z',workAgeMs:95_000}});
+  assert.equal(result.scanner.status,'RUNNING');
+  assert.equal(result.scanner.workInFlight,true);
+  assert.equal(result.scanner.workStartedAt,'2026-12-19T05:00:00.000Z');
+  assert.equal(result.scanner.workAgeMs,95_000);
+});

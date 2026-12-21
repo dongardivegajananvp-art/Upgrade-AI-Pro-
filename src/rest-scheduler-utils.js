@@ -353,6 +353,31 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedCharts[0].index;
   }
+  // Preserve interactive chart/Top-5 work, then finish an active Layer 1 quote
+  // sweep before alternating the scarce background lane with Layer 2 history.
+  // Five quote batches can then complete inside the 10-minute manifest freshness
+  // window without increasing the shared four-per-five-minute or 60s limits.
+  const urgentInteractive = eligible.filter(({ job }) =>
+    Number(job.priority || 0) >= REST_PRIORITY.CHART
+  );
+  if (urgentInteractive.length) {
+    urgentInteractive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return urgentInteractive[0].index;
+  }
+  // Finish the current Layer 1 quote manifest before Layer 2 history fanout.
+  // The strategy scanner derives its mover set only from a COMPLETE current-session
+  // manifest, so no Layer 2 stock-history jobs should be enqueued during this sweep.
+  // Entry/option-chain and aged critical work remain ahead; all REST budgets apply.
+  const activeQuoteSweeps = eligible.filter(({ job }) =>
+    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
+    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep')
+  );
+  if (activeQuoteSweeps.length) {
+    activeQuoteSweeps.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return activeQuoteSweeps[0].index;
+  }
+
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');
   if (interactive.length) {
     interactive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
@@ -449,6 +474,9 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // Preserve it across one full five-minute governor window plus a one-minute
   // scheduling margin; this changes queue lifetime only, not the REST quota.
   if (sourceKey.startsWith('fno-top-gainers-screener')) return 360_000;
+  // A 218-stock quote sweep uses five governed quote batches; keep each batch
+  // queued across one full shared REST window without changing dispatch quotas.
+  if (sourceKey.startsWith('fno-quote-sweep')) return 360_000;
   // Official Top 5 strategy scans must survive a full shared REST window,
   // while the remaining 213-symbol rotation keeps the background deadline.
   if (sourceKey.startsWith('fno-top5-scanner-5m')) return 360_000;

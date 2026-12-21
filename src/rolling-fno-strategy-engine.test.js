@@ -198,3 +198,105 @@ test('deterministic 218-symbol engine simulation evaluates all valid symbols and
   assert.ok(result.candidates.every(row=>row.symbol!==universe[216].symbol&&row.symbol!==universe[217].symbol));
   assert.equal(new Set(result.candidates.map(row=>[row.symbol,row.strategy,row.side,row.lastCompletedCandleTime].join('|'))).size,432);
 });
+
+function makeLayer1QuoteSweep(now,changePercent=4.2) {
+  const sessionDate=new Date(now+19_800_000).toISOString().slice(0,10);
+  return {
+    sweepId:'nse:test',sessionDate,status:'COMPLETE',
+    completedAt:new Date(now-1_000).toISOString(),
+    universeCount:1,checkedCount:1,unknownCount:0,bullishCount:changePercent>=3?1:0,bearishCount:changePercent<=-3?1:0,
+    records:[{
+      symbol:'NSE:AAA-EQ',status:'VALID',changePercent,ltp:100,
+      receivedAtMs:now-2_000,exchangeSessionDate:sessionDate,
+      timestampSemantics:'FYERS_TT_SESSION_DATE_ONLY',source:'FYERS_QUOTES'
+    }]
+  };
+}
+
+test('Layer 2 uses COMPLETE Layer 1 ±3% quote pool and requires independent fresh WebSocket confirmation',()=>{
+  const now=Date.parse('2026-12-19T09:15:30+05:30'),symbol='NSE:AAA-EQ';
+  const quoteSweep=makeLayer1QuoteSweep(now,4.2);
+  const tick={symbol,price:100,changePercent:4.1,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),now,quoteSweep,requireQuoteSweep:true
+  });
+  assert.equal(result.layer1MoverCount,1);
+  assert.equal(result.moverCount,1);
+  assert.equal(result.evaluations[0].changePercent,4.2);
+  assert.equal(result.evaluations[0].status,'DATA_UNAVAILABLE_NO_TRADE');
+  assert.match(result.evaluations[0].reason,/completed 5-minute candle history is missing/i);
+});
+
+test('COMPLETE Layer1 mover reaches all independent Layer2 strategy candidates after fresh WebSocket confirmation',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z'),symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const quoteSweep={
+    sweepId:'nse:layer2-test',sessionDate:'2026-11-26',status:'COMPLETE',
+    completedAt:new Date(now-1_000).toISOString(),universeCount:1,checkedCount:1,unknownCount:0,
+    bullishCount:1,bearishCount:0,records:[{
+      symbol,status:'VALID',changePercent:4.2,ltp:151,receivedAtMs:now-2_000,
+      exchangeSessionDate:'2026-11-26',timestampSemantics:'FYERS_TT_SESSION_DATE_ONLY',source:'FYERS_QUOTES'
+    }]
+  };
+  const tick={symbol,price:151,changePercent:4.1,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,quoteSweep,requireQuoteSweep:true,
+    topGainers:[{symbol,fresh:true}]
+  });
+  assert.equal(result.layer1MoverCount,1);
+  assert.equal(result.moverCount,1);
+  assert.ok(result.candidateCount>1);
+  assert.ok(result.candidates.some(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'));
+  assert.ok(result.candidates.some(item=>item.strategy==='EMA20_EMA50_TREND'));
+  assert.ok(result.candidates.every(item=>item.changePercent===4.2));
+});
+
+test('Layer 2 keeps Layer 1 movers UNKNOWN until a separate fresh WebSocket tick arrives',()=>{
+  const now=Date.parse('2026-12-19T09:15:30+05:30'),symbol='NSE:AAA-EQ';
+  const quoteSweep=makeLayer1QuoteSweep(now,4.2);
+  const tick={symbol,price:100,changePercent:4.1,exchangeTime:now/1000-30,receivedAt:now-30_000};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),now,quoteSweep,requireQuoteSweep:true
+  });
+  assert.equal(result.layer1MoverCount,1);
+  assert.equal(result.moverCount,0);
+  assert.equal(result.waitingForFreshWebsocketCount,1);
+  assert.equal(result.evaluations[0].status,'WAITING_FOR_FRESH_WEBSOCKET_TICK');
+});
+
+test('Layer 2 rejects a fresh WebSocket mover when its signed ±3% direction disagrees with Layer 1',()=>{
+  const now=Date.parse('2026-12-19T09:15:30+05:30'),symbol='NSE:AAA-EQ';
+  const quoteSweep=makeLayer1QuoteSweep(now,4.2);
+  const tick={symbol,price:100,changePercent:-4.1,exchangeTime:now/1000-1,receivedAt:now};
+  const result=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),now,quoteSweep,requireQuoteSweep:true
+  });
+  assert.equal(result.moverMismatchCount,1);
+  assert.equal(result.candidateCount,0);
+  assert.equal(result.evaluations[0].status,'LAYER1_WEBSOCKET_MOVER_MISMATCH');
+});
+
+test('Layer 2 fails closed on PARTIAL or stale Layer 1 sweep and never treats UNKNOWN as a non-mover',()=>{
+  const now=Date.parse('2026-12-19T09:15:30+05:30'),symbol='NSE:AAA-EQ';
+  const tick={symbol,price:100,changePercent:4.1,exchangeTime:now/1000-1,receivedAt:now};
+  const partial={...makeLayer1QuoteSweep(now),status:'PARTIAL'};
+  const blocked=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),now,quoteSweep:partial,requireQuoteSweep:true
+  });
+  assert.equal(blocked.status,'WAITING_FOR_COMPLETE_LAYER1_SWEEP');
+  assert.equal(blocked.candidateCount,0);
+  assert.equal(blocked.evaluations[0].status,'LAYER1_SWEEP_NOT_READY');
+  const stale={...makeLayer1QuoteSweep(now),completedAt:new Date(now-11*60_000).toISOString(),
+    records:[{...makeLayer1QuoteSweep(now).records[0],receivedAtMs:now-11*60_000}]};
+  const expired=evaluateRollingFnoUniverse({
+    universe:[{symbol}],ticks:new Map([[symbol,tick]]),now,quoteSweep:stale,requireQuoteSweep:true
+  });
+  assert.equal(expired.status,'WAITING_FOR_COMPLETE_LAYER1_SWEEP');
+  assert.equal(expired.candidateCount,0);
+});
+

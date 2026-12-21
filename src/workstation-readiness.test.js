@@ -15,7 +15,8 @@ const readyInput=()=>({
     optionSubscription:{symbol:'NSE:ABC26DECC100CE'}
   },
   masterCurrent:true,
-  scanner:{status:'RUNNING',lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
+  quoteSweep:{status:'COMPLETE',layer2Ready:true,latestComplete:{universeCount:218,checkedCount:218,bullishCount:12,bearishCount:8,ageMs:60_000}},
+  scanner:{status:'RUNNING',rotationIntervalMs:1_200_000,activeSymbolCount:20,lastSymbol:'NSE:ABC-EQ',lastScanAt:new Date(now-60_000).toISOString(),
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
@@ -23,15 +24,35 @@ const readyInput=()=>({
   brokerOrderIntegration:false
 });
 
-test('workstation readiness is READY only when feed, master, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
+test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
   const result=buildWorkstationReadiness(readyInput());
   assert.equal(result.status,'READY');
   assert.equal(result.readyForScanning,true);
   assert.equal(result.tradeEvidenceStatus,'FRESH_UNDERLYING_AND_OPTION_TICKS');
+  assert.equal(result.checks.layer1QuoteSweep.status,'READY');
+  assert.match(result.checks.layer1QuoteSweep.detail,/rolling 5-batch, non-simultaneous/);
+  assert.equal(result.checks.websocketRotation.status,'OBSERVING');
+  assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');
   assert.equal(result.checks.entry.status,'RUNNING');
   assert.equal(result.brokerOrders,'DISABLED');
   assert.deepEqual(result.blockers,[]);
+});
+
+test('missing, partial or stale Layer1 quote sweep blocks scanning readiness',()=>{
+  for(const quoteSweep of [
+    {status:'NOT_CONFIGURED',layer2Ready:false},
+    {status:'PARTIAL_UNKNOWN',layer2Ready:false,activeSweep:null},
+    {status:'STALE_COMPLETE',layer2Ready:false,latestComplete:null},
+    {status:'COMPLETE',layer2Ready:true,latestComplete:{universeCount:218,checkedCount:217,ageMs:1000}}
+  ]) {
+    const input=readyInput();
+    input.quoteSweep=quoteSweep;
+    const result=buildWorkstationReadiness(input);
+    assert.equal(result.status,'DEGRADED');
+    assert.equal(result.readyForScanning,false);
+    assert.ok(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'));
+  }
 });
 
 test('missing daily FYERS authentication is surfaced as the only user action and blocks readiness',()=>{
@@ -159,4 +180,41 @@ test('durable candidate with a missed lease-renewal window is blocked',()=>{
   assert.equal(result.status,'DEGRADED');
   assert.equal(result.checks.entry.status,'LEASE_HEARTBEAT_STALE');
   assert.ok(result.blockers.includes('AUTONOMOUS_ENTRY_PROCESSING_STALE'));
+});
+
+test('readiness reports Layer 1 mover allocation, pending, queued and first-fresh-tick counts',()=>{
+  const input=readyInput();
+  input.market.fno.layer1MoverQueue={
+    poolCount:100,bullishMoverCount:60,bearishMoverCount:40,
+    allocatedCount:65,subscribedCount:60,pendingCount:5,queuedCount:35,
+    firstFreshTickCount:45,awaitingFirstFreshTickCount:15,directionMismatchCount:4,symbolCap:100
+  };
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'OBSERVING_FRESH_MOVERS');
+  assert.equal(result.checks.layer1MoverQueue.poolCount,100);
+  assert.equal(result.checks.layer1MoverQueue.allocatedCount,65);
+  assert.equal(result.checks.layer1MoverQueue.subscribedCount,60);
+  assert.equal(result.checks.layer1MoverQueue.pendingCount,5);
+  assert.equal(result.checks.layer1MoverQueue.queuedCount,35);
+  assert.equal(result.checks.layer1MoverQueue.firstFreshTickCount,45);
+  assert.equal(result.checks.layer1MoverQueue.awaitingFirstFreshTickCount,15);
+  assert.equal(result.checks.layer1MoverQueue.directionMismatchCount,4);
+  assert.match(result.checks.layer1MoverQueue.detail,/bull 60 \/ bear 40.*awaiting first fresh 15.*direction mismatch 4/);
+});
+
+test('mover queue readiness remains blocked until Layer 1 is COMPLETE',()=>{
+  const input=readyInput();
+  input.quoteSweep={status:'PARTIAL_UNKNOWN',layer2Ready:false};
+  input.market.fno.layer1MoverQueue={poolCount:50,subscribedCount:50,firstFreshTickCount:50};
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'WAITING_FOR_COMPLETE_SWEEP');
+  assert.match(result.checks.layer1MoverQueue.detail,/COMPLETE 218\/218/);
+});
+
+test('critical subscription overflow is visible and blocks mover queue readiness',()=>{
+  const input=readyInput();
+  input.market.fno.layer1MoverQueue={poolCount:50,subscribedCount:0,queuedCount:50,firstFreshTickCount:0,overflowCritical:true,symbolCap:100};
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.layer1MoverQueue.status,'CRITICAL_CAPACITY_BLOCKED');
+  assert.match(result.checks.layer1MoverQueue.detail,/exceed the FYERS 100-symbol cap/);
 });

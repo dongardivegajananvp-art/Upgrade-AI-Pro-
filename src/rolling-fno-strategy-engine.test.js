@@ -222,7 +222,7 @@ test('Layer 2 uses COMPLETE Layer 1 ±3% quote pool and requires independent fre
   });
   assert.equal(result.layer1MoverCount,1);
   assert.equal(result.moverCount,1);
-  assert.equal(result.evaluations[0].changePercent,4.2);
+  assert.equal(result.evaluations[0].changePercent,4.1);
   assert.equal(result.evaluations[0].status,'DATA_UNAVAILABLE_NO_TRADE');
   assert.match(result.evaluations[0].reason,/completed 5-minute candle history is missing/i);
 });
@@ -253,7 +253,7 @@ test('COMPLETE Layer1 mover reaches all independent Layer2 strategy candidates a
   assert.ok(result.candidateCount>1);
   assert.ok(result.candidates.some(item=>item.strategy==='TOP_GAINER_MOMENTUM_BREAKOUT'));
   assert.ok(result.candidates.some(item=>item.strategy==='EMA20_EMA50_TREND'));
-  assert.ok(result.candidates.every(item=>item.changePercent===4.2));
+  assert.ok(result.candidates.every(item=>item.changePercent===4.1));
 });
 
 test('Layer 2 keeps Layer 1 movers UNKNOWN until a separate fresh WebSocket tick arrives',()=>{

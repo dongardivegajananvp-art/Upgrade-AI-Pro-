@@ -47,7 +47,7 @@ export function buildWorkstationReadiness({
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
   const layer1Sweep=quoteSweep?.latestComplete||null;
   const layer1SweepReady=quoteSweep?.layer2Ready===true&&Number(layer1Sweep?.universeCount)===218&&
-    Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=10*60_000;
+    Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=20*60_000;
   const moverQueue=fno.layer1MoverQueue||{};
   const moverPoolCount=Math.max(0,Number(moverQueue.poolCount)||0);
   const moverAllocatedCount=Math.max(0,Number(moverQueue.allocatedCount)||0);

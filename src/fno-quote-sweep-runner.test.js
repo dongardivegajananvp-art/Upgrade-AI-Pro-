@@ -50,7 +50,7 @@ function createMemoryStore() {
           prior.validCount===prior.requestedCount&&prior.unknownCount===0&&prior.records.every(row=>{
             const received=Number(row?.receivedAtMs);
             return row?.status==='VALID'&&Number.isFinite(received)&&received>0&&
-              received<=nowMs&&nowMs-received<=maxAgeMs;
+              received<=nowMs&&nowMs-received<=maxAgeMs&&typeof row.receivedAt==='string';
           });
         if(priorFresh)throw new Error('BATCH_CHECKPOINT_CONFLICT');
         value.batchResults.splice(priorIndex,1,structuredClone(batchResult));

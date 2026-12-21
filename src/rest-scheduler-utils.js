@@ -354,10 +354,9 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
   }
 
   // Once a stock scan has waited 30s, give it the next eligible shared slot
-  // ahead of a generic chart refresh. This prevents the live F&O scanner from
-  // starving behind repeatedly aged chart requests. Entry, official option-chain
-  // discovery, and retained Active Setup option charts remain ahead; all shared
-  // REST budgets and the 60s pacing limit still apply.
+  // ahead of unaged generic chart refreshes. Aged selected chart history is served
+  // by the 15s promotion above; Entry, option-chain, Top Gainers and Top-5 remain
+  // ahead. All shared REST budgets and the 60s pacing limit still apply.
   const agedStockScans = eligible.filter(({ job }) =>
     getRestRequestClass(job) === 'STOCK_SCANNER' &&
     Number.isFinite(Number(job.enqueuedAt)) &&

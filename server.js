@@ -143,7 +143,9 @@ const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunn
     if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
     return {ready:true,status:'READY'};
   },
-  maxAgeMs:10*60_000,
+  // Layer 1 is a same-session mover-membership snapshot; Layer 2 revalidates each mover with a fresh signed WS tick.
+  // Keep it available long enough for the paced 1-symbol/minute history queue to evaluate the full mover pool.
+  maxAgeMs:20*60_000,
   logger:console
 }):null;
 

@@ -64,11 +64,11 @@ function createMemoryStore() {
   };
 }
 
-function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null}={}) {
+function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null,maxAgeMs=10*60_000}={}) {
   return createFnoQuoteSweepRunner({
     store,getQuotes,getUniverse,getSessionDate:()=>sessionDate,
     getDispatchReadiness,now:()=>nowRef.value,idFactory:()=> 'nse:test-sweep',
-    maxAgeMs:10*60_000,logger
+    maxAgeMs,logger
   });
 }
 
@@ -111,6 +111,18 @@ test('new durable sweep diagnostics log the actual universe without throwing',as
   assert.equal(payload.universeCount,218);
   assert.equal(payload.firstSymbol,universe[0]);
   assert.equal(payload.lastSymbol,universe.at(-1));
+});
+
+test('20-minute Layer 1 membership window spans a 15-minute paced mover scan and then expires',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,maxAgeMs:20*60_000,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  nowRef.value=initialNow+15*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
+  nowRef.value=initialNow+21*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
+  assert.equal(runner.getLatestComplete(nowRef.value),null);
 });
 
 test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instead of starving Layer 2',async()=>{

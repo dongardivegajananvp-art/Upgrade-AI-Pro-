@@ -34,7 +34,8 @@ export function createFnoQuoteSweepRunner({
   now = Date.now,
   idFactory = () => 'nse:' + randomUUID(),
   maxAgeMs = DEFAULT_MAX_AGE_MS,
-  refreshIntervalMs = 5 * 60_000
+  refreshIntervalMs = 5 * 60_000,
+  logger = null
 } = {}) {
   const storeContract = value => value && typeof value.startSweep === 'function' &&
     typeof value.loadActiveSweep === 'function' && typeof value.clearActiveSweep === 'function' && typeof value.loadSweep === 'function' &&
@@ -219,6 +220,11 @@ export function createFnoQuoteSweepRunner({
             const completed = new Set(current.batchResults.map(batch => batch.batchIndex));
             const nextBatch = batches.find(batch => !completed.has(batch.batchIndex));
             if (nextBatch) {
+              const batchStartedAt = now();
+              logger?.info?.('[FNO_QUOTE_SWEEP] batch request started:', JSON.stringify({
+                sweepId:current.sweep.sweepId,batchIndex:nextBatch.batchIndex,batchCount:batches.length,
+                requestedCount:nextBatch.symbols.length,completedBatchCount:current.batchResults.length
+              }));
               const response = await getQuotes(nextBatch.symbols, 'fno-quote-sweep');
               const batchResult = evaluateFnoQuoteBatch({
                 batchIndex: nextBatch.batchIndex,
@@ -227,7 +233,13 @@ export function createFnoQuoteSweepRunner({
                 now: now(),
                 sessionDate
               });
-              await sessionStore.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
+              const checkpoint = await sessionStore.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
+              logger?.info?.('[FNO_QUOTE_SWEEP] batch checkpoint persisted:', JSON.stringify({
+                sweepId:current.sweep.sweepId,batchIndex:batchResult.batchIndex,batchCount:batches.length,
+                requestedCount:batchResult.requestedCount,validCount:batchResult.validCount,unknownCount:batchResult.unknownCount,
+                checkpointSaved:checkpoint?.saved===true,idempotent:checkpoint?.idempotent===true,
+                elapsedMs:Math.max(0,now()-batchStartedAt)
+              }));
               current.batchResults = [...current.batchResults.filter(row => row.batchIndex !== batchResult.batchIndex), batchResult]
                 .sort((a, b) => a.batchIndex - b.batchIndex);
               lastBatchAt = isoNow(now());
@@ -247,7 +259,12 @@ export function createFnoQuoteSweepRunner({
               const manifest=staleAtFinalization
                 ? {...manifestBase,status:'PARTIAL'}
                 : manifestBase;
-              await sessionStore.saveManifest({ sweepId: current.sweep.sweepId, manifest });
+              const manifestSave = await sessionStore.saveManifest({ sweepId: current.sweep.sweepId, manifest });
+              logger?.info?.('[FNO_QUOTE_SWEEP] manifest finalized:', JSON.stringify({
+                sweepId:current.sweep.sweepId,status:manifest.status,universeCount:manifest.universeCount,
+                checkedCount:manifest.checkedCount,unknownCount:manifest.unknownCount,batchCount:manifest.batchCount,
+                staleAtFinalization,publishedLatest:manifestSave?.publishedLatest===true
+              }));
               activeSweep = null;
               if (manifest.status === 'COMPLETE') {
                 latestComplete = manifest;
@@ -264,6 +281,10 @@ export function createFnoQuoteSweepRunner({
       lastError = null;
     } catch (error) {
       lastError = String(error?.message || error).slice(0, 180);
+      logger?.warn?.('[FNO_QUOTE_SWEEP] batch attempt failed; checkpoint remains resumable:', JSON.stringify({
+        status:'WAITING_OR_RETRYING',error:lastError,activeSweepId:activeSweep?.sweep?.sweepId||null,
+        completedBatchCount:activeSweep?.batchResults?.length||0
+      }));
       lastStatus = 'WAITING_OR_RETRYING';
     } finally {
       busy = false;

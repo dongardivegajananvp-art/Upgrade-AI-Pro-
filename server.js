@@ -143,7 +143,8 @@ const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunn
     if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
     return {ready:true,status:'READY'};
   },
-  maxAgeMs:10*60_000
+  maxAgeMs:10*60_000,
+  logger:console
 }):null;
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));

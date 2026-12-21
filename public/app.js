@@ -698,7 +698,10 @@ async function refreshUniverseScan() {
     }
     container.replaceChildren();
     const lastScanAt=data.scanner?.lastScanAt?new Date(data.scanner.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'WAITING';
-    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.sliceScanTarget||data.sliceSize||20)+' SLICE · RATE '+(data.scanPerMinute||1)+'/MIN · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · BEST-CASE FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
+    const workAgeMs=Math.max(0,Number(data.scanner?.workAgeMs)||0);
+    const workAgeLabel=workAgeMs>=60000?Math.floor(workAgeMs/60000)+'m '+Math.floor((workAgeMs%60000)/1000)+'s':Math.floor(workAgeMs/1000)+'s';
+    const workState=data.scanner?.workInFlight===true?'WORK IN FLIGHT '+workAgeLabel:'WORK IDLE';
+    status.textContent=(data.universeCount||0)+' F&O · HISTORY SCANS '+(data.scanner?.sliceScannedCount||0)+'/'+(data.sliceScanTarget||data.sliceSize||20)+' SLICE · RATE '+(data.scanPerMinute||1)+'/MIN · SOCKET SLICE '+(data.sliceSize||20)+' · VERIFIED HISTORY '+(data.coverageSummary?.completedHistoryCount||0)+'/'+(data.universeCount||0)+' · ATTEMPTS '+(data.coverageSummary?.attemptedCount||0)+' · 10-STRATEGY CHECKS '+(data.coverageSummary?.tenStrategyEvaluatedCount||0)+'/'+(data.universeCount||0)+' · CANDLES '+(data.candleReceivedThisSlice||0)+' · BEST-CASE FULL PASS '+(data.fullCycleMinutes??'—')+' MIN · LAST '+lastScanAt+' · '+workState+' · REST-GOVERNED'+(data.marketSession==='CLOSED'?' · MARKET CLOSED · SCANNER PAUSED':'');
     const note=document.createElement('div');note.className='empty-inline';
     const rotationDwellMinutes=Number(data.rotationIntervalMs);
     const rotationDwellLabel=Number.isFinite(rotationDwellMinutes)&&rotationDwellMinutes>0?(rotationDwellMinutes/60000).toFixed(1)+' minutes':'NOT REPORTED';

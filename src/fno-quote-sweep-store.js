@@ -168,7 +168,8 @@ if manifest.status=='COMPLETE' then
       if batch.requestedSymbols[j]~=expected[j] or type(record)~='table' or record.symbol~=expected[j] or
          record.status~='VALID' or not ltp or ltp<=0 or ltp==math.huge or ltp==-math.huge or
          not change or change==math.huge or change==-math.huge or not received or received<=0 or
-         received==math.huge or received==-math.huge or record.exchangeSessionDate~=meta.sessionDate or
+         received==math.huge or received==-math.huge or type(record.receivedAt)~='string' or record.receivedAt=='' or
+         record.exchangeSessionDate~=meta.sessionDate or
          record.timestampSemantics~='FYERS_TT_SESSION_DATE_ONLY' or record.source~='FYERS_QUOTES' then
         return cjson.encode({ok=false,reason='INVALID_BATCH_CHECKPOINT'})
       end

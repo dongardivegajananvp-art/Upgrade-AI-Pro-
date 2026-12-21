@@ -362,7 +362,18 @@ export function createFnoQuoteSweepRunner({
           lastStatus='ORPHAN_ACTIVE_POINTER_CLEARED';
           return snapshot();
         }
-        activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults, staleBatchCount:0 };
+        const freshBatchResults=restored.batchResults.filter(batch=>
+          isFreshBatchCheckpoint(batch,now(),maxAgeMs,sessionDate));
+        activeSweep = {
+          sweep:restored.sweep,batchResults:freshBatchResults,
+          staleBatchCount:Math.max(0,restored.sweep.expectedBatchCount-freshBatchResults.length)
+        };
+        if(activeSweep.staleBatchCount>0) {
+          logger?.warn?.('[FNO_QUOTE_SWEEP] restart restored fresh checkpoints and queued stale batches for refresh:',JSON.stringify({
+            sweepId:restored.sweep.sweepId,retainedFreshBatchCount:freshBatchResults.length,
+            pendingBatchCount:activeSweep.staleBatchCount,maxAgeMs
+          }));
+        }
         lastStatus = 'RESUMED_AFTER_RESTART';
       } else {
         lastStatus = latestComplete ? 'COMPLETE' : 'WAITING_FOR_FIRST_COMPLETE_SWEEP';

@@ -370,7 +370,8 @@ test('official Top Gainers screener request survives one full shared REST window
 
 test('Layer 1 F&O quote-sweep batches survive the full manifest freshness horizon without increasing quota',()=>{
   assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep'),900_000);
-  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m'),90_000);
+  assert.equal(getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m'),360_000,
+    'rotating scanner history must survive one governed REST window plus margin');
 });
 
 

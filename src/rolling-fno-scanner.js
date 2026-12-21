@@ -223,7 +223,11 @@ export function getFnoScanSliceKey(activeSymbols) {
 // A retryable final-slot failure is still unfinished work. Do not mark the
 // slice complete while its last symbol is waiting for a fresh tick or REST retry.
 export function isFnoScanSliceComplete(cursor, scanLimit, retryPending = false, priorityPending = false) {
-  return Number(cursor) >= Number(scanLimit) && retryPending !== true && priorityPending !== true;
+  const limit=Number(scanLimit);
+  // An empty fresh-mover pool is not a completed slice. It means Layer 1 / the
+  // current WebSocket ticks have not supplied any eligible movers yet.
+  return Number.isFinite(limit) && limit > 0 &&
+    Number(cursor) >= limit && retryPending !== true && priorityPending !== true;
 }
 
 export function shouldResetFnoScanCursor(previousRotation, nextRotation, previousSliceKey, nextSliceKey) {

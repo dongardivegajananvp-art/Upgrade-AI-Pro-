@@ -615,3 +615,176 @@ test('queued Entry history requests refresh their range at actual REST dispatch 
   assert.match(entryHistory,/fyersGet\(DATA_BASE, '\/history', \(\) =>/);
 });
 
+
+
+test('active Layer 1 quote sweep completes before Layer 2 history without bypassing REST limits', () => {
+  const start = Date.parse('2026-12-19T03:45:00.000Z');
+  const jobs = [
+    ...Array.from({length:5}, (_,index)=>({id:'quote-'+index,priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep-batch',sequence:index+1})),
+    ...Array.from({length:5}, (_,index)=>({id:'history-'+index,priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:index+6}))
+  ];
+  const recent = [];
+  const quoteDispatches = [];
+  let now = start;
+  while (jobs.length) {
+    const wait = Math.max(
+      getRestRequestWindowWaitMs(recent, now, 2, 60_000),
+      getRestFiveMinuteWindowWaitMs(recent, now, REST_FIVE_MINUTE_REQUEST_LIMIT),
+      getRestRequestWindowWaitMs(recent, now, 1, 60_000, Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1)
+    );
+    if (wait > 0) {
+      now += wait;
+      continue;
+    }
+    const index = findFairRestQueueIndex(jobs, recent, now, () => true);
+    assert.notEqual(index, -1);
+    const [job] = jobs.splice(index, 1);
+    recent.push({at:new Date(now).toISOString(),priority:job.priority,source:job.source});
+    if (job.source.startsWith('fno-quote-sweep')) quoteDispatches.push(now);
+    now += 60_000;
+  }
+  assert.equal(quoteDispatches.length, 5);
+  assert.ok(quoteDispatches[4] - start <= 5 * 60_000,
+    'all five 218-stock quote batches should dispatch within five minutes');
+  assert.ok(recent.every((request,index) => {
+    const at = Date.parse(request.at);
+    const prior = recent.slice(0,index).filter(item => at - Date.parse(item.at) < 5 * 60_000);
+    return prior.length < REST_FIVE_MINUTE_REQUEST_LIMIT;
+  }), 'the four-per-five-minute rolling cap must remain intact');
+});
+
+test('Entry, option-chain and interactive chart work remain ahead of the Layer 1 quote sweep', () => {
+  const now = Date.parse('2026-12-19T03:45:00.000Z');
+  const jobs = [
+    {id:'quote',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep-batch',sequence:1},
+    {id:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2},
+    {id:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:3},
+    {id:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-history',sequence:4}
+  ];
+  assert.equal(jobs[findFairRestQueueIndex(jobs,[],now,()=>true)].id,'entry');
+  const withoutEntry = jobs.filter(job=>job.id!=='entry');
+  assert.equal(withoutEntry[findFairRestQueueIndex(withoutEntry,[],now,()=>true)].id,'option');
+  const withoutOption = withoutEntry.filter(job=>job.id!=='option');
+  assert.equal(withoutOption[findFairRestQueueIndex(withoutOption,[],now,()=>true)].id,'chart');
+});
+
+
+
+
+
+test('integrated Layer 1 sweep completes before serial Layer 2 mover history under shared REST limits', async () => {
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const gateAt=server.indexOf("if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready)");
+  const snapshotAt=server.indexOf("const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;");
+  const layer2At=server.indexOf("setLayer1MoverPrioritySymbols(layer1MoverSymbols");
+  assert.ok(snapshotAt>=0&&gateAt>snapshotAt&&layer2At>gateAt,
+    'Layer 2 waits for the first COMPLETE sweep, but may continue on a still-fresh prior manifest during refresh');
+
+  const start=Date.UTC(2026,11,19,4,0,0);
+  const movers=Array.from({length:100},(_,index)=>'NSE:MOVER'+String(index+1).padStart(3,'0')+'-EQ');
+  // The production quote runner queues only its next batch; it does not place
+  // all five batches into the six-minute background queue at once.
+  const queue=[{
+    id:'quote-0',kind:'quote',priority:REST_PRIORITY.SCANNER,
+    source:'fno-quote-sweep-batch',sequence:1,enqueuedAt:start,
+    maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep-batch')
+  }];
+  queue.push(
+    {id:'chart',kind:'chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:6,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.CHART,'chart-history')},
+    {id:'option',kind:'option',priority:REST_PRIORITY.OPTION_CHAIN,source:'option-chain',sequence:7,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.OPTION_CHAIN,'option-chain')},
+    {id:'entry',kind:'entry',priority:REST_PRIORITY.ENTRY,source:'entry-history',sequence:8,enqueuedAt:start,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.ENTRY,'entry-history')}
+  );
+  const recent=[];
+  const dispatched=[];
+  const evaluated=[];
+  let now=start;
+  let moverCursor=0;
+  let sequence=9;
+  const addHistory=()=>queue.push({
+    id:'history-'+moverCursor,kind:'history',symbol:movers[moverCursor],
+    priority:REST_PRIORITY.SCANNER,source:'fno-scanner-5m',sequence:sequence++,
+    enqueuedAt:now,maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-scanner-5m')
+  });
+  while((queue.length||moverCursor<movers.length)&&now-start<3*60*60_000) {
+    for(let i=queue.length-1;i>=0;i--) {
+      if(isRestQueueExpired(queue[i].enqueuedAt,now,queue[i].maxQueueAgeMs)) {
+        const [expired]=queue.splice(i,1);
+        dispatched.push({id:expired.id,status:'EXPIRED',at:now});
+      }
+    }
+    const quotePending=queue.some(job=>job.kind==='quote');
+    if(!quotePending&&moverCursor<movers.length&&!queue.some(job=>job.kind==='history')) addHistory();
+    const waitFor=job=>Math.max(
+      getRestRequestWindowWaitMs(recent,now,getRestTotalWindowLimit(job.priority),60_000),
+      getRestFiveMinuteWindowWaitMs(recent,now,REST_FIVE_MINUTE_REQUEST_LIMIT),
+      Number(job.priority)<REST_PRIORITY.CHART
+        ? getRestRequestWindowWaitMs(recent,now,1,60_000,Number.NEGATIVE_INFINITY,REST_PRIORITY.CHART-1)
+        : 0
+    );
+    const index=findFairRestQueueIndex(queue,recent,now,job=>waitFor(job)===0);
+    if(index<0) {
+      const waits=queue.filter(job=>!isRestQueueExpired(job.enqueuedAt,now,job.maxQueueAgeMs))
+        .map(waitFor).filter(wait=>wait>0);
+      const nextExpiry=queue.filter(job=>!isRestQueueExpired(job.enqueuedAt,now,job.maxQueueAgeMs))
+        .map(job=>job.enqueuedAt+job.maxQueueAgeMs-now).filter(wait=>wait>0);
+      const advance=Math.min(...waits,...nextExpiry,60_000);
+      now+=Number.isFinite(advance)?Math.max(1,advance):60_000;
+      continue;
+    }
+    const [job]=queue.splice(index,1);
+    recent.push({at:new Date(now).toISOString(),path:job.kind==='option'?'/options-chain-v3':job.kind==='quote'?'/quotes':'/history',
+      source:job.source,priority:job.priority});
+    dispatched.push({id:job.id,status:'DISPATCHED',at:now});
+    if(job.kind==='history') {
+      evaluated.push(job.symbol);
+      moverCursor++;
+    }
+    if(job.kind==='quote' && dispatched.filter(row=>row.id.startsWith('quote-')&&row.status==='DISPATCHED').length<5) {
+      const nextQuote=dispatched.filter(row=>row.id.startsWith('quote-')&&row.status==='DISPATCHED').length;
+      queue.push({
+        id:'quote-'+nextQuote,kind:'quote',priority:REST_PRIORITY.SCANNER,
+        source:'fno-quote-sweep-batch',sequence:sequence++,enqueuedAt:now,
+        maxQueueAgeMs:getRestQueueMaxAgeMs(REST_PRIORITY.SCANNER,'fno-quote-sweep-batch')
+      });
+    }
+    now+=1;
+  }
+  const quoteRows=dispatched.filter(row=>row.id.startsWith('quote-')&&row.status==='DISPATCHED');
+  assert.equal(quoteRows.length,5,'all five quote batches must dispatch');
+  assert.ok(quoteRows.at(-1).at-start<10*60_000,
+    'the 218-stock Layer 1 manifest must complete before its 10-minute freshness limit');
+  assert.equal(evaluated.length,100,'all 100 fresh subscribed mover fixtures must reach history evaluation');
+  assert.equal(new Set(evaluated).size,100,'no mover may be evaluated twice in this coverage pass');
+  for(const id of ['entry','option','chart']) {
+    const row=dispatched.find(item=>item.id===id);
+    assert.ok(row&&row.status==='DISPATCHED',id+' work must not be lost or expire');
+  }
+  assert.ok(recent.every((request,index)=>{
+    const at=Date.parse(request.at);
+    const prior=recent.slice(0,index).filter(item=>at-Date.parse(item.at)<5*60_000);
+    return prior.length<REST_FIVE_MINUTE_REQUEST_LIMIT;
+  }),'the shared four-per-five-minute governor must remain intact');
+  const expiredCritical=dispatched.filter(row=>
+    row.status==='EXPIRED' &&
+    (row.id.startsWith('quote-') || ['entry','option','chart'].includes(row.id))
+  );
+  assert.deepEqual(expiredCritical,[],
+    'Layer 1 quote batches and urgent Entry/option-chain/chart work must not expire');
+});
+
+test('five Layer 1 quote batches fit inside the 10-minute manifest age under the unchanged REST limits', () => {
+  const start=Date.UTC(2026,11,19,4,0,0);
+  const dispatchOffsets=[0,60_000,120_000,180_000,300_000];
+  const requests=[];
+  for(const offset of dispatchOffsets) {
+    const at=start+offset;
+    const wait=getRestFiveMinuteWindowWaitMs(requests,at,REST_FIVE_MINUTE_REQUEST_LIMIT);
+    assert.equal(wait,0, 'the guarded schedule should admit each quote batch at its planned dispatch time');
+    requests.push({at:new Date(at).toISOString(),path:'/quotes',source:'fno-quote-sweep',priority:REST_PRIORITY.SCANNER});
+  }
+  assert.equal(dispatchOffsets.at(-1)-dispatchOffsets[0],5*60_000);
+  assert.ok(dispatchOffsets.at(-1)-dispatchOffsets[0] < 10*60_000,
+    'the five-batch 218-stock quote manifest completes inside its 10-minute freshness window');
+  assert.equal(getRestFiveMinuteWindowWaitMs(requests,start+240_000,REST_FIVE_MINUTE_REQUEST_LIMIT),60_000,
+    'the fifth request is held until the oldest request exits the rolling five-minute window');
+});

@@ -33,7 +33,8 @@ export function createFnoQuoteSweepRunner({
   getDispatchReadiness = () => ({ ready: true }),
   now = Date.now,
   idFactory = () => 'nse:' + randomUUID(),
-  maxAgeMs = DEFAULT_MAX_AGE_MS
+  maxAgeMs = DEFAULT_MAX_AGE_MS,
+  refreshIntervalMs = 5 * 60_000
 } = {}) {
   const storeContract = value => value && typeof value.startSweep === 'function' &&
     typeof value.loadActiveSweep === 'function' && typeof value.clearActiveSweep === 'function' && typeof value.loadSweep === 'function' &&
@@ -113,6 +114,13 @@ export function createFnoQuoteSweepRunner({
         bullishCount: complete.bullishCount,
         bearishCount: complete.bearishCount,
         coveragePercent: complete.coveragePercent,
+        moverSymbols:complete.records.filter(row=>Math.abs(Number(row.changePercent))>=3)
+          .sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent)))
+          .map(row=>row.symbol),
+        bullishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)>=3)
+          .sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).map(row=>row.symbol),
+        bearishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)<=-3)
+          .sort((a,b)=>Number(a.changePercent)-Number(b.changePercent)).map(row=>row.symbol),
         simultaneous: false,
         ageMs: timestamp - Date.parse(complete.completedAt)
       } : null,
@@ -122,6 +130,15 @@ export function createFnoQuoteSweepRunner({
 
   async function loadOrCreateActiveSweep(universe, sessionDate, timestamp, sessionStore = storeForSession(sessionDate)) {
     const pointer = await sessionStore.loadActiveSweep();
+    if (!pointer.active) {
+      const previousComplete = latestCompleteForLayer2(timestamp);
+      const previousCompletedAt = Date.parse(previousComplete?.completedAt || '');
+      const refreshDelay = Math.max(60_000, Math.min(Number(refreshIntervalMs) || 5 * 60_000, maxAgeMs));
+      if (previousComplete && Number.isFinite(previousCompletedAt) &&
+          timestamp - previousCompletedAt < refreshDelay) {
+        return { waiting: true, reason: 'LAYER1_REFRESH_INTERVAL_NOT_DUE' };
+      }
+    }
     if (pointer.active) {
       const restored = await sessionStore.loadSweep({ sweepId: pointer.sweepId });
       if (!restored.restored || restored.sweep.status !== 'RUNNING') {
@@ -190,6 +207,10 @@ export function createFnoQuoteSweepRunner({
           const current = await loadOrCreateActiveSweep(universe, sessionDate, timestamp, sessionStore);
           if (!current) {
             lastStatus = 'ACTIVE_SWEEP_UNAVAILABLE';
+          } else if(current.waiting) {
+            // Keep the last fresh COMPLETE mover manifest available to Layer 2.
+            // Do not immediately launch another five-batch sweep and starve history scans.
+            lastStatus='COMPLETE';
           } else if(current.finalized) {
             lastStatus=current.reason==='MASTER_CHANGED'?'MASTER_CHANGED_PARTIAL_SWEEP_FINALIZED':
               current.reason==='STALE_BATCH_CHECKPOINT'?'STALE_ACTIVE_SWEEP_PARTIAL_FINALIZED':'ORPHAN_ACTIVE_POINTER_CLEARED';

@@ -98,6 +98,44 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
 });
 
+test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instead of starving Layer 2',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  assert.equal(calls.length,5);
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  for(let i=0;i<4;i++) {
+    const status=await runner.runOneBatch();
+    assert.equal(status.status,'COMPLETE');
+    assert.equal(status.layer2Ready,true);
+    nowRef.value+=60_000;
+  }
+  assert.equal(calls.length,5,'a fresh complete manifest must not trigger an immediate replacement sweep');
+  nowRef.value=completedAt+5*60_000;
+  const next=await runner.runOneBatch();
+  assert.equal(next.status,'RUNNING');
+  assert.equal(calls.length,6,'the next sweep starts when the refresh interval expires');
+});
+
+test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh sweep runs',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  nowRef.value=completedAt+5*60_000;
+  const refresh=await runner.runOneBatch();
+  assert.ok(refresh.activeSweep,'the next Layer 1 refresh should be active');
+  assert.equal(refresh.layer2Ready,true,'the previous complete manifest remains usable while all rows are fresh');
+  assert.ok(refresh.latestComplete.ageMs<=10*60_000);
+  assert.equal(calls.length,6,'one refresh batch was dispatched without discarding the previous complete manifest');
+});
+
 test('active sweep resumes after process restart without repeating completed quote batches',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow},firstCalls=[];
   const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{firstCalls.push(symbols);return {d:providerRows(symbols)};}});
@@ -197,4 +235,15 @@ test('latest COMPLETE quote sweep expires by session age and cannot qualify stal
   nowRef.value+=11*60_000;
   assert.equal(runner.getLatestComplete(nowRef.value),null);
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
+});
+
+test('COMPLETE manifest snapshot exposes both bullish and bearish Layer 1 mover pools',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const complete=runner.snapshot(nowRef.value).latestComplete;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  assert.equal(complete.moverSymbols.length,218);
+  assert.equal(complete.bullishMoverSymbols.length,1);
+  assert.equal(complete.bearishMoverSymbols.length,217);
 });

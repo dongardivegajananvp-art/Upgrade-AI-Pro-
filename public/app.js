@@ -967,8 +967,6 @@ async function refresh() {
       ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
     const reportedSessionDate=String(s.marketClock?.sessionDate||'');
     serverNseSessionDate=/^\d{4}-\d{2}-\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
-    const reportedServerNow=Number(s.marketClock?.serverNow);
-    
     const statusFeed=document.querySelector('#feed');
     if(statusFeed) statusFeed.title='';
     const restState = s.rest || {};

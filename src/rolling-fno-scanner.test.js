@@ -193,7 +193,8 @@ test('retryable final symbol keeps the active slice open until its retry succeed
   assert.equal(isFnoScanSliceComplete(20,20,false),true);
   assert.equal(isFnoScanSliceComplete(20,20,false,true),false);
   assert.equal(isFnoScanSliceComplete(0,0,false,true),false);
-  assert.equal(isFnoScanSliceComplete(0,0,false,false),true);
+  assert.equal(isFnoScanSliceComplete(0,0,false,false),false);
+  assert.equal(isFnoScanSliceComplete(1,0,false,false),false);
 });
 
 test('scanner cursor resets when active slice membership changes without a rotation-index change',()=>{

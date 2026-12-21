@@ -38,6 +38,7 @@ function isFreshBatchCheckpoint(batch, timestamp, maxAgeMs, sessionDate) {
       Number.isFinite(Number(row?.changePercent))&&
       Number.isFinite(receivedAtMs)&&receivedAtMs>0&&receivedAtMs<=Number(timestamp)&&
       Number(timestamp)-receivedAtMs<=Number(maxAgeMs)&&
+      typeof row.receivedAt==='string'&&Date.parse(row.receivedAt)===receivedAtMs&&
       row.exchangeSessionDate===String(sessionDate)&&
       row.timestampSemantics==='FYERS_TT_SESSION_DATE_ONLY'&&row.source==='FYERS_QUOTES';
   });

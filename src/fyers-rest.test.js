@@ -482,7 +482,7 @@ test('only the exact stale completed-candle condition uses boundary-aligned retr
   assert.equal(isStaleCompletedEntryCandleError('Entry history requires at least 50 completed candles'),false);
 });
 
-test('Entry follow-up reservations block every non-Entry REST lane and release at the earliest expiry', () => {
+test('pending Entry follow-up does not idle REST; queued Entry history wins the next safe slot', () => {
   const now = Date.UTC(2026, 11, 16, 5, 0, 0);
   const reservations = [
     { expiresAtMs: now + 45_000 },
@@ -490,17 +490,16 @@ test('Entry follow-up reservations block every non-Entry REST lane and release a
     { expiresAtMs: now - 1 }
   ];
   for (const priority of [
-    REST_PRIORITY.SCANNER,
-    REST_PRIORITY.RESEARCH,
-    REST_PRIORITY.CHART,
-    REST_PRIORITY.TOP5_SCANNER,
-    REST_PRIORITY.TOP_GAINERS,
-    REST_PRIORITY.OPTION_CHAIN
+    REST_PRIORITY.SCANNER,REST_PRIORITY.RESEARCH,REST_PRIORITY.CHART,
+    REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.TOP_GAINERS,REST_PRIORITY.OPTION_CHAIN
   ]) {
-    assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, priority), 45_000);
+    assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, priority), 0);
   }
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs(reservations, now, REST_PRIORITY.ENTRY), 0);
-  assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([], now, REST_PRIORITY.SCANNER), 0);
+  const jobs = [
+    {id:'scanner',priority:REST_PRIORITY.SCANNER,sequence:1},
+    {id:'entry-followup',priority:REST_PRIORITY.ENTRY,sequence:2}
+  ];
+  assert.equal(findFairRestQueueIndex(jobs, [], now, () => true), 1);
 });
 
 test('REST dispatch diagnostics expose each independent wait without changing the strictest wait', () => {

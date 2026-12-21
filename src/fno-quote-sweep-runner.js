@@ -206,8 +206,8 @@ export function createFnoQuoteSweepRunner({
     }
     activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
     logger?.info?.('[FNO_QUOTE_SWEEP] new durable sweep created:', JSON.stringify({
-      sweepId,universeCount:symbols.length,batchCount:restored.sweep.expectedBatchCount,
-      firstSymbol:symbols[0]||null,lastSymbol:symbols.at(-1)||null,startedAt
+      sweepId,universeCount:universe.length,batchCount:restored.sweep.expectedBatchCount,
+      firstSymbol:universe[0]||null,lastSymbol:universe.at(-1)||null,startedAt
     }));
     return activeSweep;
   }

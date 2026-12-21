@@ -140,7 +140,12 @@ const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunn
     if(!sharedFyersSafetyStateReady)return {ready:false,status:'WAITING_FOR_SHARED_SAFETY_STATE'};
     const rest=getRestDiagnostics();
     if(rest.cooldownActive)return {ready:false,status:'REST_COOLDOWN_ACTIVE'};
-    if(rest.recoveryProbeRequired)return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
+    if(rest.recoveryProbeRequired) {
+      const recoveryProbeGate=getRestDispatchReadiness(REST_PRIORITY.SCANNER,'/data/quotes',now,'fno-quote-sweep');
+      if(recoveryProbeGate.blockers?.includes('RECOVERY_PROBE_REQUIRED')) {
+        return {ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'};
+      }
+    }
     return {ready:true,status:'READY'};
   },
   // Layer 1 is a same-session mover-membership snapshot; Layer 2 revalidates each mover with a fresh signed WS tick.

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createFnoQuoteSweepRunner } from './fno-quote-sweep-runner.js';
 import { buildFnoQuoteBatches } from './fno-quote-sweep.js';
 
@@ -338,4 +339,12 @@ test('COMPLETE manifest snapshot exposes both bullish and bearish Layer 1 mover 
   assert.equal(complete.moverSymbols.length,218);
   assert.equal(complete.bullishMoverSymbols.length,1);
   assert.equal(complete.bearishMoverSymbols.length,217);
+});
+
+
+test('server permits only the guarded Layer 1 quote batch to satisfy restart REST recovery',async()=>{
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(source,/getRestDispatchReadiness\(REST_PRIORITY\.SCANNER,'\/data\/quotes',now,'fno-quote-sweep'\)/);
+  assert.match(source,/recoveryProbeGate\.blockers\?\.includes\('RECOVERY_PROBE_REQUIRED'\)/);
+  assert.doesNotMatch(source,/if\(rest\.recoveryProbeRequired\)return \{ready:false,status:'REST_RECOVERY_PROBE_REQUIRED'\}/);
 });

@@ -4,6 +4,7 @@ on:
     branches: [main, "integration/**"]
   pull_request:
     branches: [main, "integration/**"]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 permissions:
   contents: read
 jobs:

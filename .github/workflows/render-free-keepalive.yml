@@ -49,12 +49,16 @@ jobs:
             cf_ray=$(grep -i '^CF-Ray:' "$headers" | tail -n1 | cut -d: -f2- | xargs || true)
             echo "Keepalive attempt ${attempt}/3 failed: HTTP ${status}; server=${server_header:-unknown}; cf-ray=${cf_ray:-none}; retry-after=${retry_after:-none}"
             rm -f "$headers" "$body"
+            if [ "$status" = "429" ]; then
+              echo "Rate-limited by the upstream edge; stopping immediately to avoid amplifying throttling. Defer recovery to the next scheduled keepalive."
+              exit 1
+            fi
             if [ "$attempt" -eq 3 ]; then
               echo "Render health check did not recover after three bounded attempts."
               exit 1
             fi
             case "$status" in
-              429|500|502|503|504|000) ;;
+              500|502|503|504|000) ;;
               *)
                 echo "Non-retryable HTTP response; stopping without another request."
                 exit 1

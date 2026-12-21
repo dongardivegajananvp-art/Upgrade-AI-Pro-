@@ -1013,3 +1013,16 @@ test('active setup UI shows persisted Layer 3 research mode, targetR and fallbac
  assert.ok(app.includes('card.append(title,status,levels,research,observed,paperAction,view)'));
 });
 
+
+
+test('chart countdown keeps a fixed 4:01 display and uses the synchronized server clock sample', async()=>{
+  const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+  const css=await readFile(new URL('../public/style.css',import.meta.url),'utf8');
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(app,/getServerClockOffsetMs\(serverNowMs,requestStartedAtMs,responseReceivedAtMs\)/);
+  assert.match(app,/serverClockOffsetMs=sampleOffset/);
+  assert.match(css,/data-metric="countdown" b\\{display:inline-block;min-width:4\\.5ch/);
+  assert.match(css,/font-family:ui-monospace,SFMono-Regular,Menlo,monospace/);
+  assert.match(server,/const market=getMarketData\\(\\);\\s*const serverNow=Date\\.now\\(\\);\\s*return send\\(res,200,\\{serverNow,socketStatus/);
+  assert.match(server,/marketClock:\\{serverNow:responseServerNow/);
+});

@@ -50,8 +50,28 @@ function fakeUpstash() {
           else {
             const requested=JSON.parse(args[1]);
             if(!Array.isArray(expected)||!Array.isArray(requested)||expected.length!==requested.length||expected.some((symbol,index)=>symbol!==requested[index]))result=JSON.stringify({ok:false,reason:'BATCH_MEMBERSHIP_MISMATCH'});
-            else if(data.has(keys[1]))result=JSON.stringify(data.get(keys[1])===args[2]?{ok:true,saved:false,idempotent:true}:{ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
-            else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
+            else if(data.has(keys[1])) {
+              if(data.get(keys[1])===args[2])result=JSON.stringify({ok:true,saved:false,idempotent:true});
+              else {
+                let oldBatch=null;
+                try{oldBatch=JSON.parse(data.get(keys[1]));}catch{}
+                const nowMs=Number(args[4]),maxAgeMs=Number(args[5]);
+                let oldFresh=Boolean(oldBatch&&Array.isArray(oldBatch.records)&&Array.isArray(oldBatch.requestedSymbols)&&
+                  oldBatch.batchIndex===index&&oldBatch.records.length===expected.length&&
+                  oldBatch.requestedSymbols.length===expected.length&&oldBatch.requestedCount===expected.length&&
+                  oldBatch.validCount===expected.length&&oldBatch.unknownCount===0&&nowMs>0&&maxAgeMs>0);
+                if(oldFresh)oldFresh=oldBatch.records.every((record,j)=>{
+                  const received=Number(record?.receivedAtMs);
+                  return oldBatch.requestedSymbols[j]===expected[j]&&record?.symbol===expected[j]&&
+                    record?.status==='VALID'&&Number.isFinite(received)&&received>0&&
+                    received<=nowMs&&nowMs-received<=maxAgeMs&&
+                    record.exchangeSessionDate===meta.sessionDate&&
+                    record.timestampSemantics==='FYERS_TT_SESSION_DATE_ONLY'&&record.source==='FYERS_QUOTES';
+                });
+                if(oldFresh)result=JSON.stringify({ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
+                else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true,replacedStale:true});}
+              }
+            } else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
           }
         }
       } else if(script.includes('SAVE_FNO_QUOTE_SWEEP_MANIFEST_V1')) {
@@ -100,7 +120,7 @@ test('persists sweep metadata and five ordered batch checkpoints, then restores 
   const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
   const batches=Array.from({length:5},(_,i)=>({batchIndex:i,symbols:universe.slice(i*50,Math.min((i+1)*50,218))}));
   assert.equal((await store.startSweep({sweepId:'sweep-218',universe,startedAtMs:1797656400000})).created,true);
-  for(const batch of batches)await store.saveBatch({sweepId:'sweep-218',batchResult:quoteBatch(batch.batchIndex,batch.symbols)});
+  for(const batch of batches)await store.saveBatch({sweepId:'sweep-218',batchResult:quoteBatch(batch.batchIndex,batch.symbols),nowMs:1797656400000,maxAgeMs:20*60_000});
   const restored=await createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl}).loadSweep({sweepId:'sweep-218'});
   assert.equal(restored.restored,true);
   assert.equal(restored.restoredBatchCount,5);
@@ -136,10 +156,28 @@ test('batch checkpoints are idempotent only for exact replay and reject altered 
   const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
   const symbols=universe.slice(0,50),batch=quoteBatch(0,symbols);
   await store.startSweep({sweepId:'sweep-idempotent',universe,startedAtMs:1797656400000});
-  assert.equal((await store.saveBatch({sweepId:'sweep-idempotent',batchResult:batch})).saved,true);
-  assert.equal((await store.saveBatch({sweepId:'sweep-idempotent',batchResult:batch})).idempotent,true);
-  await assert.rejects(store.saveBatch({sweepId:'sweep-idempotent',batchResult:{...batch,requestedSymbols:[...symbols].reverse()}}),/BATCH_MEMBERSHIP_MISMATCH/);
-  await assert.rejects(store.saveBatch({sweepId:'sweep-idempotent',batchResult:{...batch,validCount:49}}),/BATCH_CHECKPOINT_CONFLICT/);
+  assert.equal((await store.saveBatch({sweepId:'sweep-idempotent',batchResult:batch,nowMs:1797656400000,maxAgeMs:20*60_000})).saved,true);
+  assert.equal((await store.saveBatch({sweepId:'sweep-idempotent',batchResult:batch,nowMs:1797656400000,maxAgeMs:20*60_000})).idempotent,true);
+  await assert.rejects(store.saveBatch({sweepId:'sweep-idempotent',batchResult:{...batch,requestedSymbols:[...symbols].reverse()},nowMs:1797656400000,maxAgeMs:20*60_000}),/BATCH_MEMBERSHIP_MISMATCH/);
+  await assert.rejects(store.saveBatch({sweepId:'sweep-idempotent',batchResult:{...batch,validCount:49},nowMs:1797656400000,maxAgeMs:20*60_000}),/BATCH_CHECKPOINT_CONFLICT/);
+});
+
+
+test('a stale quote batch checkpoint can be replaced atomically but a fresh one remains immutable',async()=>{
+  const redis=fakeUpstash(),store=createUpstashFnoQuoteSweepStore({...base,fetchImpl:redis.fetchImpl});
+  const symbols=universe.slice(0,50);
+  const original=quoteBatch(0,symbols);
+  await store.startSweep({sweepId:'stale-replace',universe,startedAtMs:1797656400000});
+  assert.equal((await store.saveBatch({sweepId:'stale-replace',batchResult:original,nowMs:1797656400000,maxAgeMs:20*60_000})).saved,true);
+  const changedFresh={...original,records:original.records.map(row=>({...row,ltp:101}))};
+  await assert.rejects(store.saveBatch({sweepId:'stale-replace',batchResult:changedFresh,nowMs:1797656400000,maxAgeMs:20*60_000}),/BATCH_CHECKPOINT_CONFLICT/);
+  const refreshedAt=1797656400000+20*60_000+1;
+  const refreshed={...original,records:original.records.map(row=>({...row,ltp:102,receivedAtMs:refreshedAt,receivedAt:new Date(refreshedAt).toISOString()}))};
+  const saved=await store.saveBatch({sweepId:'stale-replace',batchResult:refreshed,nowMs:refreshedAt,maxAgeMs:20*60_000});
+  assert.equal(saved.saved,true);
+  assert.equal(saved.replacedStale,true);
+  const restored=await store.loadSweep({sweepId:'stale-replace'});
+  assert.equal(restored.batchResults[0].records[0].ltp,102);
 });
 
 test('unknown or malformed batches cannot be mistaken for an existing checkpoint',async()=>{
@@ -162,7 +200,7 @@ test('COMPLETE manifest is published only after all five batch checkpoints exist
   await assert.rejects(store.saveManifest({sweepId:'complete',manifest:validManifest('complete')}),/MISSING_BATCH_CHECKPOINT/);
   for(let i=0;i<5;i++) {
     const symbols=universe.slice(i*50,Math.min((i+1)*50,218));
-    await store.saveBatch({sweepId:'complete',batchResult:quoteBatch(i,symbols)});
+    await store.saveBatch({sweepId:'complete',batchResult:quoteBatch(i,symbols),nowMs:1797656400000,maxAgeMs:20*60_000});
   }
   const published=await store.saveManifest({sweepId:'complete',manifest:validManifest('complete')});
   assert.equal(published.publishedLatest,true);
@@ -178,7 +216,7 @@ test('latest pointer never intentionally targets a missing manifest and newer co
     await store.startSweep({sweepId:id,universe,startedAtMs});
     for(let i=0;i<5;i++) {
       const symbols=universe.slice(i*50,Math.min((i+1)*50,218));
-      await store.saveBatch({sweepId:id,batchResult:quoteBatch(i,symbols)});
+      await store.saveBatch({sweepId:id,batchResult:quoteBatch(i,symbols),nowMs:1797656400000,maxAgeMs:20*60_000});
     }
     const saved=await store.saveManifest({sweepId:id,manifest:{...validManifest(id),startedAtMs}});
     assert.equal(saved.publishedLatest,id==='newer');

@@ -2006,7 +2006,7 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     console.info('[AUTONOMOUS_ENTRY] independent option feed pin requested:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol
     }));
-    if (reservation.reserved) console.info('[AUTONOMOUS_ENTRY] REST follow-up slot reserved:',JSON.stringify({
+    if (reservation.reserved) console.info('[AUTONOMOUS_ENTRY] REST follow-up window tracked:',JSON.stringify({
       key,underlying:pending.underlying,contract:pending.contract.symbol,
       maxHoldMs:AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS,expiresAt:new Date(reservation.expiresAtMs).toISOString(),
       reason:reservation.reason

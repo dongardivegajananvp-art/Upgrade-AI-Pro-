@@ -2637,8 +2637,8 @@ const server = http.createServer(async (req,res) => {
     // A chart-only poll reads the in-process FYERS WebSocket snapshot. It does
     // not call FYERS REST, persist Top Gainers, or run setup/order side effects.
     if(url.searchParams.get('view')==='chart') {
-      const serverNow=Date.now();
       const market=getMarketData();
+      const serverNow=Date.now();
       return send(res,200,{serverNow,socketStatus:market.socketStatus,selectedUnderlying:market.selectedUnderlying});
     }
     await fnoTopGainersSnapshotRestorePromise;
@@ -3009,6 +3009,7 @@ const server = http.createServer(async (req,res) => {
         rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
       });
       if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
+      const responseServerNow=Date.now();
       return send(res,200,{
         app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS',
         feed:{status:'MISSING',fresh:false,actionable:false,reason:'A valid FYERS session is required'},
@@ -3025,7 +3026,7 @@ const server = http.createServer(async (req,res) => {
         },
         marketSession:'NSE 09:15-15:30 Asia/Kolkata',
         workstationReadiness:publicReadiness,
-        marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
+        marketClock:{serverNow:responseServerNow,sessionDate:getNseSessionDate(responseServerNow),sessionOpen:isNseRegularSession(responseServerNow),signalWindowOpen:isNseSignalWindow(responseServerNow),timezone:'Asia/Kolkata'}
       });
     }
     await fnoTopGainersSnapshotRestorePromise;
@@ -3058,6 +3059,7 @@ const server = http.createServer(async (req,res) => {
       quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
       rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
+    const responseServerNow=Date.now();
     return send(res,200,{
     app:'Upgrade AI Pro', exchange:'NSE', provider:'FYERS', feed, selectedUnderlyingFeed, auth, marketData:market, rest:restStatus, workstationReadiness, sharedSafetyStateRestore:getSharedSafetyStateRestoreStatus(),
     fnoQuoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
@@ -3071,7 +3073,7 @@ const server = http.createServer(async (req,res) => {
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
     fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...scannerStatus}, autonomousEntry:entryStatus, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
-    marketClock:{serverNow,sessionDate:getNseSessionDate(serverNow),sessionOpen:isNseRegularSession(serverNow),signalWindowOpen:isNseSignalWindow(serverNow),timezone:'Asia/Kolkata'}
+    marketClock:{serverNow:responseServerNow,sessionDate:getNseSessionDate(responseServerNow),sessionOpen:isNseRegularSession(responseServerNow),signalWindowOpen:isNseSignalWindow(responseServerNow),timezone:'Asia/Kolkata'}
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/fyers/login') {

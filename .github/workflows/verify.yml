@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, "integration/**", "feat/**", "fix/**"]
   pull_request:
-    branches: [main, "integration/**"]
+    branches: [main, "integration/**", "feat/**", "fix/**"]
     types: [opened, synchronize, reopened, ready_for_review, edited]
 permissions:
   contents: read

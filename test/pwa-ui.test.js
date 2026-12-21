@@ -466,7 +466,7 @@ test('live candle summary is rendered only after the matching fresh tick updates
   assert.match(app, /\['CANDLE WINDOW', time \+ '–' \+ endTime \+ ' IST'\]/);
   assert.match(app, /\['LAST EXCHANGE TICK', exchangeTickTime\]/);
   assert.match(app, /function showPremiumPrice\(value\)[\s\S]*minimumFractionDigits:2[\s\S]*maximumFractionDigits:2/);
-  assert.match(app, /#setup-entry').textContent='₹'\+showPremiumPrice\(fixed.entry\)/);
+  assert.ok(app.includes("document.querySelector('#setup-entry').textContent='₹'+showPremiumPrice(fixed.entry);"));
   assert.match(flow, /if \(chartViewMode==='UNDERLYING' && selectedSymbol && underlyingTick\?\.symbol === selectedSymbol && underlyingTick\.fresh\) \{[\s\S]*?chartLiveCandle = getLiveCandleForInterval\(underlyingTick, chartInterval\);[\s\S]*?renderChartViewport\(\);/);
 });
 

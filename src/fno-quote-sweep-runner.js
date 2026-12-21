@@ -25,6 +25,24 @@ function isoNow(timestamp) {
   return new Date(timestamp).toISOString();
 }
 
+function isFreshBatchCheckpoint(batch, timestamp, maxAgeMs, sessionDate) {
+  const requested=Array.isArray(batch?.requestedSymbols)?batch.requestedSymbols:[];
+  const records=Array.isArray(batch?.records)?batch.records:[];
+  if(!requested.length||records.length!==requested.length||
+    Number(batch?.requestedCount)!==requested.length||
+    Number(batch?.validCount)!==requested.length||Number(batch?.unknownCount)!==0) return false;
+  return records.every((row,index)=>{
+    const receivedAtMs=Number(row?.receivedAtMs);
+    return row?.symbol===requested[index]&&row?.status==='VALID'&&
+      Number.isFinite(Number(row?.ltp))&&Number(row.ltp)>0&&
+      Number.isFinite(Number(row?.changePercent))&&
+      Number.isFinite(receivedAtMs)&&receivedAtMs>0&&receivedAtMs<=Number(timestamp)&&
+      Number(timestamp)-receivedAtMs<=Number(maxAgeMs)&&
+      row.exchangeSessionDate===String(sessionDate)&&
+      row.timestampSemantics==='FYERS_TT_SESSION_DATE_ONLY'&&row.source==='FYERS_QUOTES';
+  });
+}
+
 export function createFnoQuoteSweepRunner({
   store,
   getQuotes,
@@ -105,7 +123,8 @@ export function createFnoQuoteSweepRunner({
         status: activeSweep.sweep.status,
         expectedBatchCount: activeSweep.sweep.expectedBatchCount,
         completedBatchCount: activeSweep.batchResults.length,
-        remainingBatchCount: Math.max(0, activeSweep.sweep.expectedBatchCount - activeSweep.batchResults.length)
+        remainingBatchCount: Math.max(0, activeSweep.sweep.expectedBatchCount - activeSweep.batchResults.length),
+        staleBatchCount: Math.max(0, Number(activeSweep.staleBatchCount)||0)
       } : null,
       latestComplete: complete ? {
         sweepId: complete.sweepId,
@@ -171,29 +190,27 @@ export function createFnoQuoteSweepRunner({
         activeSweep = null;
         return {finalized:true,reason:'MASTER_CHANGED'};
       }
-      const checkpointTimestamps=restored.batchResults.flatMap(batch=>(batch.records||[])
-        .filter(row=>row?.status==='VALID').map(row=>Number(row.receivedAtMs)));
-      const checkpointStale=checkpointTimestamps.some(receivedAtMs=>!Number.isFinite(receivedAtMs)||
-        receivedAtMs<=0||receivedAtMs>timestamp||timestamp-receivedAtMs>maxAgeMs);
-      if(checkpointStale) {
-        const partial=buildFnoQuoteSweepSnapshot({
-          sweepId:restored.sweep.sweepId,sessionDate:restored.sweep.sessionDate,
-          universe:restored.sweep.symbols,batchResults:restored.batchResults,
-          startedAt:restored.sweep.startedAt,completedAt:isoNow(timestamp)
-        });
-        await sessionStore.saveManifest({sweepId:restored.sweep.sweepId,manifest:{...partial,status:'PARTIAL',completedAt:isoNow(timestamp)}});
-        const checkpointAges=checkpointTimestamps.map(receivedAtMs=>timestamp-receivedAtMs);
-        logger?.warn?.('[FNO_QUOTE_SWEEP] active sweep finalized partial:', JSON.stringify({
-          reason:'STALE_BATCH_CHECKPOINT',sweepId:restored.sweep.sweepId,
-          completedBatchCount:restored.batchResults.length,staleCheckpointCount:checkpointAges.filter(age=>!Number.isFinite(age)||age<0||age>maxAgeMs).length,
+      const freshBatchResults=restored.batchResults.filter(batch=>
+        isFreshBatchCheckpoint(batch,timestamp,maxAgeMs,sessionDate));
+      const staleBatchIndices=restored.batchResults
+        .filter(batch=>!isFreshBatchCheckpoint(batch,timestamp,maxAgeMs,sessionDate))
+        .map(batch=>batch.batchIndex);
+      activeSweep = {
+        sweep:restored.sweep,
+        batchResults:freshBatchResults,
+        staleBatchCount:Math.max(0,restored.sweep.expectedBatchCount-freshBatchResults.length)
+      };
+      if(staleBatchIndices.length) {
+        const checkpointAges=restored.batchResults.flatMap(batch=>(batch.records||[])
+          .filter(row=>row?.status==='VALID').map(row=>timestamp-Number(row.receivedAtMs)));
+        logger?.warn?.('[FNO_QUOTE_SWEEP] stale batch checkpoints queued for in-place refresh:',JSON.stringify({
+          sweepId:restored.sweep.sweepId,staleBatchIndices,
+          retainedFreshBatchCount:freshBatchResults.length,
+          pendingBatchCount:Math.max(0,restored.sweep.expectedBatchCount-freshBatchResults.length),
           oldestCheckpointAgeMs:checkpointAges.length?Math.max(...checkpointAges):null,
-          newestCheckpointAgeMs:checkpointAges.length?Math.min(...checkpointAges):null,
           maxAgeMs
         }));
-        activeSweep=null;
-        return {finalized:true,reason:'STALE_BATCH_CHECKPOINT'};
       }
-      activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
       return activeSweep;
     }
 
@@ -204,7 +221,7 @@ export function createFnoQuoteSweepRunner({
     if (!restored.restored || restored.sweep.status !== 'RUNNING') {
       throw new Error('New F&O quote sweep could not be restored after creation');
     }
-    activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+    activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults, staleBatchCount:0 };
     logger?.info?.('[FNO_QUOTE_SWEEP] new durable sweep created:', JSON.stringify({
       sweepId,universeCount:universe.length,batchCount:restored.sweep.expectedBatchCount,
       firstSymbol:universe[0]||null,lastSymbol:universe.at(-1)||null,startedAt
@@ -258,47 +275,59 @@ export function createFnoQuoteSweepRunner({
                 now: now(),
                 sessionDate
               });
-              const checkpoint = await sessionStore.saveBatch({ sweepId: current.sweep.sweepId, batchResult });
+              const checkpointAt=now();
+              const checkpoint = await sessionStore.saveBatch({
+                sweepId:current.sweep.sweepId,batchResult,nowMs:checkpointAt,maxAgeMs
+              });
               logger?.info?.('[FNO_QUOTE_SWEEP] batch checkpoint persisted:', JSON.stringify({
                 sweepId:current.sweep.sweepId,batchIndex:batchResult.batchIndex,batchCount:batches.length,
                 requestedCount:batchResult.requestedCount,validCount:batchResult.validCount,unknownCount:batchResult.unknownCount,
                 checkpointSaved:checkpoint?.saved===true,idempotent:checkpoint?.idempotent===true,
+                replacedStale:checkpoint?.replacedStale===true,
                 elapsedMs:Math.max(0,now()-batchStartedAt)
               }));
-              current.batchResults = [...current.batchResults.filter(row => row.batchIndex !== batchResult.batchIndex), batchResult]
-                .sort((a, b) => a.batchIndex - b.batchIndex);
+              const updatedBatchResults=[...current.batchResults.filter(row=>row.batchIndex!==batchResult.batchIndex),batchResult];
+              current.batchResults=updatedBatchResults
+                .filter(row=>isFreshBatchCheckpoint(row,now(),maxAgeMs,sessionDate))
+                .sort((a,b)=>a.batchIndex-b.batchIndex);
+              current.staleBatchCount=Math.max(0,batches.length-current.batchResults.length);
               lastBatchAt = isoNow(now());
             }
 
             if (current.batchResults.length === batches.length) {
               const completedAtMs=now();
-              const manifestBase=buildFnoQuoteSweepSnapshot({
-                sweepId: current.sweep.sweepId, sessionDate,
-                universe: current.sweep.symbols, batchResults: current.batchResults,
-                startedAt: current.sweep.startedAt, completedAt: isoNow(completedAtMs)
-              });
-              const receiptTimes=current.batchResults.flatMap(batch=>(batch.records||[])
-                .filter(row=>row?.status==='VALID').map(row=>Number(row.receivedAtMs)));
-              const staleAtFinalization=receiptTimes.some(receivedAtMs=>!Number.isFinite(receivedAtMs)||
-                receivedAtMs<=0||receivedAtMs>completedAtMs||completedAtMs-receivedAtMs>maxAgeMs);
-              const manifest=staleAtFinalization
-                ? {...manifestBase,status:'PARTIAL'}
-                : manifestBase;
-              const manifestSave = await sessionStore.saveManifest({ sweepId: current.sweep.sweepId, manifest });
-              logger?.info?.('[FNO_QUOTE_SWEEP] manifest finalized:', JSON.stringify({
-                sweepId:current.sweep.sweepId,status:manifest.status,universeCount:manifest.universeCount,
-                checkedCount:manifest.checkedCount,unknownCount:manifest.unknownCount,batchCount:manifest.batchCount,
-                staleAtFinalization,publishedLatest:manifestSave?.publishedLatest===true
-              }));
-              activeSweep = null;
-              if (manifest.status === 'COMPLETE') {
-                latestComplete = manifest;
-                lastStatus = 'COMPLETE';
+              const stillFresh=current.batchResults.filter(batch=>
+                isFreshBatchCheckpoint(batch,completedAtMs,maxAgeMs,sessionDate));
+              if(stillFresh.length!==batches.length) {
+                current.batchResults=stillFresh;
+                current.staleBatchCount=batches.length-stillFresh.length;
+                lastStatus='REFRESHING_STALE_BATCHES';
+                logger?.warn?.('[FNO_QUOTE_SWEEP] batches aged during finalization; keeping sweep active for refresh:',JSON.stringify({
+                  sweepId:current.sweep.sweepId,completedBatchCount:stillFresh.length,
+                  pendingBatchCount:current.staleBatchCount,maxAgeMs
+                }));
               } else {
-                lastStatus = staleAtFinalization?'STALE_SWEEP_PARTIAL':'PARTIAL_UNKNOWN';
+                const manifest=buildFnoQuoteSweepSnapshot({
+                  sweepId:current.sweep.sweepId,sessionDate,
+                  universe:current.sweep.symbols,batchResults:stillFresh,
+                  startedAt:current.sweep.startedAt,completedAt:isoNow(completedAtMs)
+                });
+                const manifestSave=await sessionStore.saveManifest({sweepId:current.sweep.sweepId,manifest});
+                logger?.info?.('[FNO_QUOTE_SWEEP] manifest finalized:',JSON.stringify({
+                  sweepId:current.sweep.sweepId,status:manifest.status,universeCount:manifest.universeCount,
+                  checkedCount:manifest.checkedCount,unknownCount:manifest.unknownCount,batchCount:manifest.batchCount,
+                  staleAtFinalization:false,publishedLatest:manifestSave?.publishedLatest===true
+                }));
+                activeSweep=null;
+                if(manifest.status==='COMPLETE') {
+                  latestComplete=manifest;
+                  lastStatus='COMPLETE';
+                } else {
+                  lastStatus='PARTIAL_UNKNOWN';
+                }
               }
             } else {
-              lastStatus = 'RUNNING';
+              lastStatus='RUNNING';
             }
           }
         }
@@ -332,7 +361,7 @@ export function createFnoQuoteSweepRunner({
           lastStatus='ORPHAN_ACTIVE_POINTER_CLEARED';
           return snapshot();
         }
-        activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults };
+        activeSweep = { sweep: restored.sweep, batchResults: restored.batchResults, staleBatchCount:0 };
         lastStatus = 'RESUMED_AFTER_RESTART';
       } else {
         lastStatus = latestComplete ? 'COMPLETE' : 'WAITING_FOR_FIRST_COMPLETE_SWEEP';

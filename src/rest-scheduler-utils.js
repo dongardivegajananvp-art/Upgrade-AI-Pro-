@@ -523,9 +523,11 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
   // dispatch and be validated at response time. This changes queue lifetime only,
   // never the shared 60s/4-per-5m dispatch limits.
   if (sourceKey.startsWith('fno-quote-sweep')) return 900_000;
-  // Official Top 5 strategy scans must survive a full shared REST window,
-  // while the remaining 213-symbol rotation keeps the background deadline.
-  if (sourceKey.startsWith('fno-top5-scanner-5m')) return 360_000;
+  // Official Top 5 and rotating F&O strategy scans must survive one full
+  // shared REST window plus scheduling margin. Their history is fetched only
+  // after governed dispatch, and the scanner revalidates the exchange tick
+  // after the response; retaining the queue does not relax freshness or quota.
+  if (sourceKey.startsWith('fno-top5-scanner-5m') || sourceKey === 'fno-scanner-5m') return 360_000;
   // Option-chain discovery is current-at-dispatch data (unlike candle history), so
   // preserve the queued request across one full shared rolling REST window plus margin.
   // The caller revalidates the underlying exchange tick after the response before
@@ -559,8 +561,8 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
 }
 
 // When a coalesced queued request is promoted to a higher-priority caller,
-// extend its queue deadline to the promoted class' allowance. Keep its original
-// enqueue time so the request does not gain an artificial fresh TTL.
+// apply the promoted class' queue lifetime. Keep its original enqueue time so
+// promotion does not give stale work an artificial fresh TTL.
 export function promoteRestQueueJob(existing, priority, source = '') {
   if (!existing || typeof existing !== 'object') return existing;
   const nextPriority=Number(priority)||0;
@@ -569,10 +571,7 @@ export function promoteRestQueueJob(existing, priority, source = '') {
     ...existing,
     priority:nextPriority,
     source:String(source||existing.source||'UNCLASSIFIED'),
-    maxQueueAgeMs:Math.max(
-      Math.max(0,Number(existing.maxQueueAgeMs)||0),
-      getRestQueueMaxAgeMs(nextPriority,source)
-    )
+    maxQueueAgeMs:getRestQueueMaxAgeMs(nextPriority,source)
   };
 }
 

@@ -7,7 +7,7 @@ import { calculateEmaOverlay, calculateSmaOverlay, calculateVwapOverlay, calcula
 import { buildCompletedVolumeBars } from './chart-volume-pane.js';
 import { buildOptionPriceLevelMarkers } from './chart-option-levels.js';
 import { normalizeWorkstationState } from './workstation-state.js';
-import { getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
+import { getChartReferenceNowMs, getServerClockOffsetMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange } from './chart-candle-utils.js';
 import { getChartCandleGaps } from './chart-candle-gaps.js';
 import { CHART_LIVE_POLL_INTERVAL_MS, getLiveCandleCountdown, getLiveCandleForInterval, isFreshSelectedChartTick, hasLiveChartCandleChanged } from './chart-live-poll.js';
 import { calculatePaperAnalytics, calculatePaperTradeAmounts, calculatePaperJournalSessionSummary, filterPaperTradesForNseSession, getNseSessionDate } from './paper-journal-view.js';
@@ -16,11 +16,11 @@ let serverNseSessionDate = '';
 let serverClockOffsetMs = 0;
 let serverClockOffsetKnown = false;
 function syncServerClock(serverNowMs, requestStartedAtMs, responseReceivedAtMs) {
-  const serverNow=Number(serverNowMs), started=Number(requestStartedAtMs), received=Number(responseReceivedAtMs);
-  if(!Number.isFinite(serverNow)||serverNow<=0||!Number.isFinite(started)||!Number.isFinite(received)||received<started) return false;
-  // Estimate the server/client offset at the request midpoint to avoid adding the full network RTT as clock drift.
-  const sampleOffset=serverNow-(started+(received-started)/2);
-  serverClockOffsetMs=serverClockOffsetKnown ? serverClockOffsetMs*0.25+sampleOffset*0.75 : sampleOffset;
+  const sampleOffset=getServerClockOffsetMs(serverNowMs,requestStartedAtMs,responseReceivedAtMs);
+  if(sampleOffset===null)return false;
+  // The server timestamp is captured immediately before the response is sent.
+  // Replace the old sample instead of slowly blending a stale device-clock offset.
+  serverClockOffsetMs=sampleOffset;
   serverClockOffsetKnown=true;
   return true;
 }
@@ -964,7 +964,7 @@ async function refresh() {
     // Use the server's NSE session clock for all live/closed UI decisions.
     // Browser/device clock skew must not falsely pause the workstation banner.
     const serverSessionOpen=typeof s.marketClock?.sessionOpen==='boolean'
-      ? s.marketClock.sessionOpen : isNseRegularSession(Date.now());
+      ? s.marketClock.sessionOpen : isNseRegularSession(serverClockOffsetKnown?getChartClockNowMs():Date.now());
     const reportedSessionDate=String(s.marketClock?.sessionDate||'');
     serverNseSessionDate=/^\d{4}-\d{2}-\d{2}$/.test(reportedSessionDate)?reportedSessionDate:'';
     const statusFeed=document.querySelector('#feed');

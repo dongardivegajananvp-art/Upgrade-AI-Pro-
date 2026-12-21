@@ -47,7 +47,13 @@ function fakeUpstash() {
         else {
           const index=Number(args[0]),expected=meta.batches[index]?.symbols;
           if(!expected)result=JSON.stringify({ok:false,reason:'INVALID_BATCH_INDEX'});
-          else if(JSON.stringify(expected)!==args[1])result=JSON.stringify({ok:false,reason:'BATCH_MEMBERSHIP_MISMATCH'});
+          else {
+            const requested=JSON.parse(args[1]);
+            if(!Array.isArray(expected)||!Array.isArray(requested)||expected.length!==requested.length||expected.some((symbol,index)=>symbol!==requested[index]))result=JSON.stringify({ok:false,reason:'BATCH_MEMBERSHIP_MISMATCH'});
+            else if(data.has(keys[1]))result=JSON.stringify(data.get(keys[1])===args[2]?{ok:true,saved:false,idempotent:true}:{ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
+            else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
+          }
+          /* structural comparison mirrors the Lua guard; JSON whitespace is irrelevant */
           else if(data.has(keys[1]))result=JSON.stringify(data.get(keys[1])===args[2]?{ok:true,saved:false,idempotent:true}:{ok:false,reason:'BATCH_CHECKPOINT_CONFLICT'});
           else {data.set(keys[1],args[2]);result=JSON.stringify({ok:true,saved:true});}
         }

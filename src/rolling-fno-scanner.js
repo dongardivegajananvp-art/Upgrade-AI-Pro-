@@ -231,6 +231,13 @@ export function shouldResetFnoScanCursor(previousRotation, nextRotation, previou
 }
 
 
+// Drain every currently eligible fresh Top-5 candidate before normal mover rotation.
+// Explicit retries retain precedence; no REST pacing or freshness rule is changed.
+export function shouldUseTopGainerPriority({prioritySymbol=null,normalSymbol=null,retryPending=false}={}) {
+  return Boolean(prioritySymbol) && retryPending !== true &&
+    (prioritySymbol !== normalSymbol || Boolean(normalSymbol));
+}
+
 export function buildFnoScanCandidates(activeSymbols=[],topGainerSymbols=[],retrySymbols=[]) {
  const active=[...new Set((Array.isArray(activeSymbols)?activeSymbols:[]).filter(Boolean))];
  const gainers=[...new Set((Array.isArray(topGainerSymbols)?topGainerSymbols:[]).filter(Boolean))];

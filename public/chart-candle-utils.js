@@ -101,3 +101,13 @@ export function getRobustChartPriceRange(candles = [], extraLevels = []) {
     ? { min, max }
     : { min: candlePrices[0], max: candlePrices[candlePrices.length - 1] };
 }
+
+
+// Estimate server-minus-device clock offset at the request midpoint. The
+// server timestamp is emitted immediately before the response is sent, so
+// this keeps chart countdowns aligned without trusting the device wall clock.
+export function getServerClockOffsetMs(serverNowMs, requestStartedAtMs, responseReceivedAtMs) {
+  const serverNow=Number(serverNowMs), started=Number(requestStartedAtMs), received=Number(responseReceivedAtMs);
+  if(!Number.isFinite(serverNow)||serverNow<=0||!Number.isFinite(started)||!Number.isFinite(received)||received<started) return null;
+  return serverNow-(started+(received-started)/2);
+}

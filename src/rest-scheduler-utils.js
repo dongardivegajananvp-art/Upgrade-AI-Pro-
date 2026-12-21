@@ -328,6 +328,16 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return agedRetainedOptionCharts[0].index;
   }
 
+  // Official Top Gainers and Top-5 candidate scans outrank aged background Layer 1 work.
+  // They remain below manual Entry and official option-chain verification above, and
+  // still pass the same shared pacing and rolling-window eligibility checks.
+  const urgentMarketData = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.TOP_GAINERS);
+  if (urgentMarketData.length) {
+    urgentMarketData.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
+      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
+    return urgentMarketData[0].index;
+  }
+
   // Once a stock scan has waited 30s, give it the next eligible shared slot
   // ahead of a generic chart refresh. This prevents the live F&O scanner from
   // starving behind repeatedly aged chart requests. Entry, official option-chain

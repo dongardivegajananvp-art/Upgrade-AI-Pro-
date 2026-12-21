@@ -64,11 +64,11 @@ function createMemoryStore() {
   };
 }
 
-function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe}={}) {
+function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null}={}) {
   return createFnoQuoteSweepRunner({
     store,getQuotes,getUniverse,getSessionDate:()=>sessionDate,
     getDispatchReadiness,now:()=>nowRef.value,idFactory:()=> 'nse:test-sweep',
-    maxAgeMs:10*60_000
+    maxAgeMs:10*60_000,logger
   });
 }
 
@@ -96,6 +96,21 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(status.latestComplete.bullishCount,1);
   assert.equal(status.latestComplete.bearishCount,217);
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
+});
+
+test('new durable sweep diagnostics log the actual universe without throwing',async()=>{
+  const store=createMemoryStore(),logs=[];
+  const runner=createRunner({store,getQuotes:async(symbols)=>({d:providerRows(symbols)}),logger:{
+    info:(...args)=>logs.push(args),warn:(...args)=>logs.push(args)
+  }});
+  const status=await runner.runOneBatch();
+  assert.equal(status.status,'RUNNING');
+  const diagnostic=logs.find(([message])=>String(message).includes('new durable sweep created'));
+  assert.ok(diagnostic,'new sweep creation diagnostic must be emitted');
+  const payload=JSON.parse(diagnostic[1]);
+  assert.equal(payload.universeCount,218);
+  assert.equal(payload.firstSymbol,universe[0]);
+  assert.equal(payload.lastSymbol,universe.at(-1));
 });
 
 test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instead of starving Layer 2',async()=>{

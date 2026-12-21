@@ -7,7 +7,7 @@ export const FNO_MOVER_THRESHOLD_PERCENT = 3;
 
 // Evaluate every official NSE F&O underlying independently from its own verified
 // FYERS tick and cached completed candles. Missing data is explicitly BLOCKED.
-export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), fiveMinute = new Map(), daily = new Map(), fifteenMinute = new Map(), now = Date.now(), topGainers = [], excludeSymbols = [], quoteSweep = null, requireQuoteSweep = false, quoteSweepMaxAgeMs = 10 * 60_000 } = {}) {
+export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), fiveMinute = new Map(), daily = new Map(), fifteenMinute = new Map(), now = Date.now(), topGainers = [], excludeSymbols = [], quoteSweep = null, requireQuoteSweep = false, quoteSweepMaxAgeMs = 20 * 60_000 } = {}) {
   const gainers = new Set(topGainers.filter(item => !requireQuoteSweep || item?.fresh === true).map(item => item?.symbol).filter(Boolean));
   const excluded = new Set(excludeSymbols.map(value => String(value||'').trim()).filter(Boolean));
   const quoteRows = new Map();
@@ -65,7 +65,11 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     const tick = ticks.get(symbol) || null;
     const fresh = isFreshFnoTick(tick, now);
     const quoteRow = requireQuoteSweep ? quoteRows.get(symbol) : null;
-    const changePercent = requireQuoteSweep ? quoteRow?.changePercent : tick?.changePercent;
+    const quoteChangePercent = requireQuoteSweep ? Number(quoteRow?.changePercent) : null;
+    const liveChangePercent = Number(tick?.changePercent);
+    // A retained Layer 1 row defines candidate membership only. When a fresh WS tick exists,
+    // use its current daily change for the ±3% gate and display; never act on an old quote value.
+    const changePercent = requireQuoteSweep ? (fresh ? liveChangePercent : quoteChangePercent) : tick?.changePercent;
     const hasChangePercent = changePercent !== null && changePercent !== undefined &&
       !(typeof changePercent === 'string' && changePercent.trim() === '') && Number.isFinite(Number(changePercent));
     if (!hasChangePercent) {
@@ -93,7 +97,6 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
       continue;
     }
     if(requireQuoteSweep) {
-      const liveChangePercent=Number(tick?.changePercent);
       if(!Number.isFinite(liveChangePercent) || Math.abs(liveChangePercent)<FNO_MOVER_THRESHOLD_PERCENT ||
           Math.sign(liveChangePercent)!==Math.sign(Number(changePercent))) {
         moverMismatchCount++;

@@ -70,7 +70,7 @@ test('workstation readiness panel and official screener Top 5 status are visible
   assert.match(server,/workstationReadiness:buildWorkstationReadiness/);
   assert.match(server,/getFyersTopGainersScreener/);
   assert.match(marketSocket,/setFnoTopGainerPrioritySymbols/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v59/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v60/);
 });
 
 test('top five gainer cards show price direction independently from tick freshness', () => {
@@ -694,7 +694,7 @@ test('order controls are explicitly paper-only and require fresh quote entry/exi
 });
 
 test('underlying chart automatically reconciles completed history without synthetic candles or scanner coupling', () => {
-  assert.match(app, /import \{ getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
+  assert.match(app, /import \{ getChartReferenceNowMs, getNextChartHistoryRefreshAt, mergeCompletedChartCandles, getChartPanForAnchor, getRobustChartPriceRange \} from '\.\/chart-candle-utils\.js'/);
   assert.match(app, /async function refreshCompletedChartHistory\(tokenStored\)/);
   assert.match(app, /void refreshCompletedChartHistory\(Boolean\(s\.auth\?\.tokenStored\)\)/);
   assert.match(app, /chartViewMode !== 'UNDERLYING'/);
@@ -704,7 +704,9 @@ test('underlying chart automatically reconciles completed history without synthe
   assert.match(app, /chartHistoryRefreshRunning/);
   assert.match(app, /chartGestureActive\) renderChartViewport\(\)/);
   assert.match(app, /historyCaughtUp/);
-  assert.match(app, /Date.now\(\) \+ 15_000/);
+  assert.match(app, /getChartClockNowMs\(\) \+ 15_000/);
+  assert.match(app, /const now = getChartClockNowMs\(\)/);
+  assert.match(app, /intervalSeconds, now: chartNow, maxCandles: 2000/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
   assert.match(serviceWorker, /upgrade-ai-pro-shell-v59/);

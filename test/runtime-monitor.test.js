@@ -197,3 +197,27 @@ test('runtime monitor reports the rolling Top Gainers fallback distinctly from a
  assert.ok(result.alerts.some(a=>a.code==='FNO_TOP_GAINERS_ROLLING_FALLBACK_ACTIVE'));
  assert.equal(result.alerts.some(a=>a.code==='FNO_TOP_GAINERS_SCREENER_NOT_READY'),false);
 });
+
+
+test('completed mover slice waiting for the governed socket rotation is not reported as scanner-down or stale',()=>{
+  const input=healthy();
+  input.now=Date.parse('2026-11-30T05:40:00Z');
+  input.scanner={
+    status:'SLICE_SCAN_COMPLETE_WAITING_FOR_ROTATION',
+    lastPollAt:'2026-11-30T05:40:00.000Z',
+    lastScanAt:'2026-11-30T05:02:30.000Z',
+    lastReason:'All history-scan slots for the active WebSocket slice are consumed; waiting for the next official 20-symbol rotation'
+  };
+  const result=buildRuntimeMonitorReport(input);
+  assert.equal(result.alerts.some(a=>a.code==='FNO_SCANNER_NO_RECENT_COMPLETED_SCAN'),false);
+  assert.equal(result.alerts.some(a=>a.code==='FNO_SCANNER_NOT_RUNNING'),false);
+});
+
+test('coverage durability and Layer 1 sweep waits remain live scheduler states without hiding scan freshness',()=>{
+  for (const status of ['WAITING_FOR_COVERAGE_DURABILITY_RETRY','WAITING_FOR_LAYER1_QUOTE_SWEEP','FYERS_REST_COOLDOWN_CACHE_MODE']) {
+    const input=healthy();
+    input.scanner={status,lastPollAt:'2026-11-30T05:00:00.000Z'};
+    const result=buildRuntimeMonitorReport(input);
+    assert.equal(result.alerts.some(a=>a.code==='FNO_SCANNER_NOT_RUNNING'),false,status);
+  }
+});

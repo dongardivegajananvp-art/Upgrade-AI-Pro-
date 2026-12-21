@@ -36,12 +36,23 @@ test('Top Gainers screener intersects official F&O universe and ranks by verifie
   assert.equal(result.status,'FRESH');
   assert.equal(result.source,'FYERS_STANDARD_SCREENERS_TOP_GAINERS');
   assert.equal(result.universeCount,6);
-  assert.equal(result.matchedFnoCount,4);
+  assert.equal(result.matchedFnoCount,2);
   assert.deepEqual(result.items.map(row=>row.symbol),[
-    'NSE:360ONE-EQ','NSE:ABB-EQ','NSE:RELIANCE-EQ','NSE:TCS-EQ'
+    'NSE:360ONE-EQ','NSE:ABB-EQ'
   ]);
+  assert.ok(result.items.every(row=>row.changePercent>=3));
   assert.equal(result.items[0].rank,1);
   assert.equal(result.items[0].actionable,false);
+});
+
+
+test('official Top Gainers screener excludes positive movers below the +3% threshold',()=>{
+  const underThreshold={...payload,data:{...payload.data,body:[
+    ['NSE:ABB-EQ',100,2.99,10000],['NSE:360ONE-EQ',300,3.0,5000],['NSE:RELIANCE-EQ',200,2.5,20000]
+  ]}};
+  const result=normalizeFnoTopGainersScreenerResponse(underThreshold,symbols,now);
+  assert.equal(result.status,'FRESH');
+  assert.deepEqual(result.items.map(row=>row.symbol),['NSE:360ONE-EQ']);
 });
 
 test('Top Gainers screener fails closed on stale timestamps or missing response columns',()=>{

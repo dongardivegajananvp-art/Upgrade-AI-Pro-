@@ -561,8 +561,8 @@ export function getRestQueueMaxAgeMs(priority = 0, source = '') {
 }
 
 // When a coalesced queued request is promoted to a higher-priority caller,
-// extend its queue deadline to the promoted class' allowance. Keep its original
-// enqueue time so the request does not gain an artificial fresh TTL.
+// apply the promoted class' queue lifetime. Keep its original enqueue time so
+// promotion does not give stale work an artificial fresh TTL.
 export function promoteRestQueueJob(existing, priority, source = '') {
   if (!existing || typeof existing !== 'object') return existing;
   const nextPriority=Number(priority)||0;
@@ -571,10 +571,7 @@ export function promoteRestQueueJob(existing, priority, source = '') {
     ...existing,
     priority:nextPriority,
     source:String(source||existing.source||'UNCLASSIFIED'),
-    maxQueueAgeMs:Math.max(
-      Math.max(0,Number(existing.maxQueueAgeMs)||0),
-      getRestQueueMaxAgeMs(nextPriority,source)
-    )
+    maxQueueAgeMs:getRestQueueMaxAgeMs(nextPriority,source)
   };
 }
 

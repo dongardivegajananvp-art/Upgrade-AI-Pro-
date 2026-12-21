@@ -130,9 +130,58 @@ function notifyConfirmedEntry(row) {
   playEntryAlertSound();
   showEntryAlertNotification(row);
 }
+const inAppEntryAlertIds=new Set();
+function showInAppEntryBanner(row) {
+  const banner=document.querySelector('#entry-alert-banner');
+  if(!banner||!row?.id||inAppEntryAlertIds.has(String(row.id)))return;
+  inAppEntryAlertIds.add(String(row.id));
+  const underlying=String(row.underlying||'NSE STOCK').replace(/^NSE:/,'').replace(/-EQ$/,'');
+  const heading=document.createElement('strong');
+  heading.textContent='ENTRY CONFIRMED · '+underlying+' · MANUAL BUY REQUIRED';
+  const detail=document.createElement('span');
+  detail.textContent=String(row.contract||'OPTION')+' · ENTRY ₹'+showNumber(row.entry)+' · SL ₹'+showNumber(row.stopLoss)+' · TARGET ₹'+showNumber(row.target);
+  const actions=document.createElement('div');
+  actions.className='entry-alert-actions';
+  const view=document.createElement('button');
+  view.type='button';view.textContent='VIEW EXACT OPTION';
+  view.addEventListener('click',()=>void viewActiveOptionChart(row));
+  const dismiss=document.createElement('button');
+  dismiss.type='button';dismiss.textContent='DISMISS';
+  dismiss.addEventListener('click',()=>{banner.hidden=true;});
+  actions.append(view,dismiss);
+  banner.replaceChildren(heading,detail,actions);
+  banner.hidden=false;
+}
 const entryAlertButton=document.querySelector('#entry-alert-enable');
+function decodeVapidPublicKey(value) {
+  const padding='='.repeat((4-(value.length%4))%4);
+  const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');
+  const raw=atob(base64);
+  return Uint8Array.from(raw,char=>char.charCodeAt(0));
+}
+async function enableBackgroundPush() {
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)||Notification.permission!=='granted')return false;
+  const configResponse=await fetch('/api/entry-notifications/config',{cache:'no-store'});
+  const config=await configResponse.json();
+  if(!configResponse.ok||!config.enabled||!config.publicKey)return false;
+  const registration=await navigator.serviceWorker.ready;
+  let subscription=await registration.pushManager.getSubscription();
+  if(!subscription) subscription=await registration.pushManager.subscribe({
+    userVisibleOnly:true,applicationServerKey:decodeVapidPublicKey(config.publicKey)
+  });
+  const saved=await fetch('/api/entry-notifications/subscription',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({subscription:subscription.toJSON()})
+  });
+  if(!saved.ok) {
+    const result=await saved.json().catch(()=>({}));
+    throw new Error(result.reason||result.status||'Background push subscription could not be saved');
+  }
+  return true;
+}
 if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
-  let soundReady=false,notificationReady=false;
+  entryAlertButton.disabled=true;
+  let soundReady=false,notificationReady=false,pushReady=false;
   const AudioContextType=window.AudioContext||window.webkitAudioContext;
   if(AudioContextType) {
     try { if(!entryAlertAudioContext)entryAlertAudioContext=new AudioContextType();await entryAlertAudioContext.resume();soundReady=entryAlertAudioContext.state==='running'; } catch {}
@@ -140,17 +189,25 @@ if(entryAlertButton)entryAlertButton.addEventListener('click',async()=>{
   if('Notification' in window) {
     try { notificationReady=Notification.permission==='granted'||await Notification.requestPermission()==='granted'; } catch {}
   }
+  if(notificationReady) {
+    try { pushReady=await enableBackgroundPush(); }
+    catch(error) { entryAlertButton.title='Background push setup failed: '+String(error.message||error).slice(0,120); }
+  }
   entryAlertsEnabled=soundReady||notificationReady;
   if(entryAlertsEnabled) {
-    entryAlertButton.textContent=notificationReady?'TAB ALERTS ON':'TAB SOUND ON';
+    entryAlertButton.textContent=pushReady?'BACKGROUND PUSH ON':notificationReady?'TAB ALERTS ON':'TAB SOUND ON';
     entryAlertButton.dataset.state='enabled';
     if(soundReady)playEntryAlertSound();
-    entryAlertButton.title=notificationReady?'Sound and browser notifications are active while this workstation tab is running. Background push is not configured.':'In-tab sound is active; browser notification permission was not granted. Background push is not configured.';
+    if(pushReady) entryAlertButton.title='Background push subscription saved. Entry events are durably queued and retried; manual BUY confirmation is still required.';
+    else if(notificationReady) entryAlertButton.title='Browser notifications are enabled for this active workstation. Background push is not configured; keep the tab running.';
+    else entryAlertButton.title='In-tab sound is active; browser notification permission was not granted.';
+    for(const row of entryAlertTracker.observe(activeSetups,{consume:true}))notifyConfirmedEntry(row);
   } else {
-    entryAlertButton.textContent='ENABLE TAB ALERTS';
+    entryAlertButton.textContent='ENABLE ENTRY ALERTS';
     entryAlertButton.dataset.state='blocked';
-    entryAlertButton.title='Allow notifications and audio for alerts while this workstation tab is running. Background push is not configured.';
+    entryAlertButton.title='Allow browser notifications and audio to receive setup alerts.';
   }
+  entryAlertButton.disabled=false;
 });
 
 let closedSetupResults = [];
@@ -368,7 +425,10 @@ function mergeActiveSetups(rows=[]) {
   saveActiveSetups();renderActiveSetups();
 }
 function applyServerActiveSetups(rows=[], durabilityStatus='') {
-  for(const row of entryAlertTracker.observe(rows))notifyConfirmedEntry(row);
+  for(const row of entryAlertTracker.observe(rows,{consume:entryAlertsEnabled})) {
+    showInAppEntryBanner(row);
+    if(entryAlertsEnabled)notifyConfirmedEntry(row);
+  }
   if (String(durabilityStatus).startsWith('DURABLE_LEDGER_')) {
     // In durable mode the server ledger is authoritative; do not merge stale
     // browser-local ACTIVE rows back into the restored server snapshot.
@@ -400,7 +460,8 @@ function registerTriggeredSetup(setup,underlying,contract) {
   if(!(entry>0&&stopLoss>0&&stopLoss<entry&&target>entry&&risk>0&&reward/risk>=2))return {ok:false,reason:'Fixed Entry/SL/Target failed minimum 1:2 risk validation'};
   const row={id,underlying,contract,strategy:setup.strategy||'VERIFIED_STRATEGY',optionSide:setup.contractDetails?.side||setup.optionSide||null,strike:Number(setup.contractDetails?.strike)||null,expiry:Number(setup.contractDetails?.expiry)||null,lotSize:Number(setup.contractDetails?.lotSize)||null,entry,stopLoss,target,rr:Number((reward/risk).toFixed(4)),entryAt,setupCandleTime:Number(setup.underlyingCandleTime)||null,status:'ACTIVE',feedStatus:'WAITING_FOR_TICK',lastObservedPrice:null,exitPrice:null,closedAt:null};
   activeSetups.push(row);
-  if(entryAlertTracker.mark(row))notifyConfirmedEntry(row);
+  showInAppEntryBanner(row);
+  if(entryAlertsEnabled&&entryAlertTracker.mark(row))notifyConfirmedEntry(row);
   // After an entry is retained, let the independent scanner hand off the next
   // eligible underlying instead of remaining pinned to the just-triggered one.
   userSelectedSymbol=false;lastAutoTop3CandidateKey=null;
@@ -1140,6 +1201,25 @@ document.addEventListener('visibilitychange', () => {
 if (document.hidden) startBackgroundHeartbeat();
 else startStatusPolling();
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+const entryAlertStatusNode=document.querySelector('#entry-alert-status');
+async function refreshEntryNotificationStatus() {
+  if(!entryAlertStatusNode)return;
+  try {
+    const response=await fetch('/api/entry-notifications/status',{cache:'no-store'});
+    if(!response.ok) {
+      entryAlertStatusNode.textContent=response.status===401?'ENTRY PUSH · CONNECT FYERS':'ENTRY PUSH · STATUS UNAVAILABLE';
+      return;
+    }
+    const status=await response.json();
+    if(!status.enabled) entryAlertStatusNode.textContent='BACKGROUND PUSH · '+String(status.configuration||'NOT CONFIGURED').replaceAll('_',' ');
+    else if(!status.subscriptionCount) entryAlertStatusNode.textContent='PUSH READY · ENABLE ON THIS DEVICE';
+    else entryAlertStatusNode.textContent='PUSH '+status.subscriptionCount+' DEVICE · '+status.pendingCount+' PENDING · '+status.deliveredCount+' DELIVERED · '+status.deadLetterCount+' FAILED';
+  } catch {
+    entryAlertStatusNode.textContent='ENTRY PUSH · STATUS CHECK RETRYING';
+  }
+}
+void refreshEntryNotificationStatus();
+setInterval(()=>void refreshEntryNotificationStatus(),15_000);
 
 function readTopGainersSnapshot() {
   try { return normalizeTopGainersSnapshot(JSON.parse(localStorage.getItem(TOP_GAINERS_SNAPSHOT_KEY) || 'null')); }

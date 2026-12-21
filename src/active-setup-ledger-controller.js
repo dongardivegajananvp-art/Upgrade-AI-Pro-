@@ -93,7 +93,7 @@ export function createActiveSetupLedgerController({
         return { ok: false, reason: 'DURABLE_LEDGER_NOT_READY', revision };
       }
       try {
-        const result = await store.replace({ expectedRevision: revision, setups });
+        const result = await store.replace({ expectedRevision: revision, setups, reason });
         if (!result?.ok) {
           degraded = true;
           restored = false;

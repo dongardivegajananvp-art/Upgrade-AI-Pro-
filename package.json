@@ -16,6 +16,7 @@
     "backtest:option-queue": "node src/backtest-option-export-queue.js"
   },
   "dependencies": {
-    "fyers-api-v3": "2.5.0"
+    "fyers-api-v3": "2.5.0",
+    "web-push": "3.6.7"
   }
 }

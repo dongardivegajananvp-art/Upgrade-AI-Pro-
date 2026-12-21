@@ -963,11 +963,11 @@ test('retained active setup levels are mirrored into the top Entry/SL/Target/RR 
 
 
 test('live market banner uses the server-authoritative NSE session clock, not device clock',()=>{
-  assert.match(server,/marketClock:\{serverNow,sessionDate:getNseSessionDate\(serverNow\),sessionOpen:isNseRegularSession\(serverNow\),signalWindowOpen:isNseSignalWindow\(serverNow\),timezone:'Asia\/Kolkata'\}/);
+  assert.match(server,/marketClock:\\{serverNow:responseServerNow,sessionDate:getNseSessionDate\\(responseServerNow\\),sessionOpen:isNseRegularSession\\(responseServerNow\\),signalWindowOpen:isNseSignalWindow\\(responseServerNow\\),timezone:'Asia\\/Kolkata'\\}/);
   assert.match(server,/serverClock:\{epochMs:serverNow,iso:new Date\(serverNow\)\.toISOString\(\),ist:new Date\(serverNow\)\.toLocaleString\('en-IN',\{timeZone:'Asia\/Kolkata',hour12:false\}\),timezone:'Asia\/Kolkata'\}/);
   assert.match(server,/marketSessionOpen:isNseRegularSession\(serverNow\), sessionDate:getNseSessionDate\(serverNow\)/);
   assert.match(server,/signalWindowOpen:isNseSignalWindow\(serverNow\)/);
-  assert.match(app,/const serverSessionOpen=typeof s\.marketClock\?\.sessionOpen==='boolean'[\s\S]*?s\.marketClock\.sessionOpen : isNseRegularSession\(Date\.now\(\)/);
+  assert.match(app,/const serverSessionOpen=typeof s\\.marketClock\\?\\.sessionOpen==='boolean'[\\s\\S]*?s\\.marketClock\\.sessionOpen : isNseRegularSession\\(serverClockOffsetKnown\\?getChartClockNowMs\\(\\):Date\\.now\\(\\)/);
   assert.match(app,/function tickStatusText\(md, sessionOpen = isNseRegularSession\(Date\.now\(\)\)\)/);
   assert.match(app,/const nseSessionOpen = serverSessionOpen/);
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);

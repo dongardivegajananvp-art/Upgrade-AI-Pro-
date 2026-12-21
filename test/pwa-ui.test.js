@@ -1019,10 +1019,10 @@ test('chart countdown keeps a fixed 4:01 display and uses the synchronized serve
   const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
   const css=await readFile(new URL('../public/style.css',import.meta.url),'utf8');
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(app,/getServerClockOffsetMs\(serverNowMs,requestStartedAtMs,responseReceivedAtMs\)/);
-  assert.match(app,/serverClockOffsetMs=sampleOffset/);
-  assert.match(css,/data-metric="countdown" b\\{display:inline-block;min-width:4\\.5ch/);
-  assert.match(css,/font-family:ui-monospace,SFMono-Regular,Menlo,monospace/);
-  assert.match(server,/const market=getMarketData\\(\\);\\s*const serverNow=Date\\.now\\(\\);\\s*return send\\(res,200,\\{serverNow,socketStatus/);
-  assert.match(server,/marketClock:\\{serverNow:responseServerNow/);
+  assert.ok(app.includes('const sampleOffset=getServerClockOffsetMs(serverNowMs,requestStartedAtMs,responseReceivedAtMs);'));
+  assert.ok(app.includes('serverClockOffsetMs=sampleOffset;'));
+  assert.ok(css.includes('.live-candle-metric[data-metric="countdown"] b{display:inline-block;min-width:4.5ch;'));
+  assert.ok(css.includes('font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'));
+  assert.ok(server.includes('const market=getMarketData();\\n      const serverNow=Date.now();\\n      return send(res,200,{serverNow,socketStatus:'));
+  assert.ok(server.includes('marketClock:{serverNow:responseServerNow'));
 });

@@ -2203,14 +2203,14 @@ function persistVerifiedFnoTopGainers(market, now = Date.now()) {
   if (!store || fnoTopGainersSnapshotPersistBusy || !isNseRegularSession(now) || !isFnoMasterCurrent()) return;
   if (now - fnoTopGainersSnapshotLastPersistAt < 15_000) return;
   const fno = market?.fno || {};
-  const items = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.slice(0, 5) : [];
+  const items = Array.isArray(fno.observedTopGainers) ? fno.observedTopGainers.filter(item => Number.isFinite(Number(item?.changePercent)) && Math.abs(Number(item.changePercent)) >= FNO_MOVER_THRESHOLD_PERCENT).sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent))).slice(0, 5) : [];
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const sessionDate = getNseSessionDate(now);
   if (items.length !== 5 || !Number.isFinite(maxAge) || maxAge <= 0 ||
       !items.every(item => item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol || '')) &&
         Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
         item.changePercent !== null && item.changePercent !== undefined &&
-        String(item.changePercent).trim() !== '' && Number.isFinite(Number(item.changePercent)) &&
+        String(item.changePercent).trim() !== '' && Number.isFinite(Number(item.changePercent)) && Math.abs(Number(item.changePercent)) >= FNO_MOVER_THRESHOLD_PERCENT &&
         Number.isFinite(Number(item.ageSeconds)) && Number(item.ageSeconds) >= 0 &&
         Number(item.ageSeconds) <= maxAge && Number(item.exchangeTime) > 0 &&
         new Date(Number(item.exchangeTime) * 1000 + 19_800_000).toISOString().slice(0, 10) === sessionDate)) return;

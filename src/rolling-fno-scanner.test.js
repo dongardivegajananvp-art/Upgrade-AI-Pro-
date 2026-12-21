@@ -4,10 +4,17 @@ import { readFile } from 'node:fs/promises';
 import { SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE } from './socket-subscription-utils.js';
 import {
   buildRollingFnoLeaderboard, buildFnoRotationSlice, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE,
-  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger
+  getNextFnoRotationIndex, getFnoScanBatchSize, getNextFreshFnoScanSymbol, getFreshTopGainerSymbols, FNO_SYMBOL_RESCAN_COOLDOWN_MS, FNO_SOCKET_ROTATION_INTERVAL_MS, FNO_SOCKET_CONTROL_OPERATION_INTERVAL_MS, FNO_TOP_GAINER_PIN_COUNT, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS, FNO_ROTATION_UNSUBSCRIBE_OPERATIONS, FNO_ROTATION_TRANSITION_OPERATIONS, FNO_ROTATION_ACTIVATION_DELAY_MS, FNO_SCAN_MAX_REQUESTS_PER_FIVE_MINUTES, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, buildFnoScanCandidates, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanWaitDiagnostics, getFnoScanCursorFromLedger, shouldUseTopGainerPriority
 } from './rolling-fno-scanner.js';
 
 const universe=Array.from({length:218},(_,i)=>({symbol:`NSE:STOCK${String(i).padStart(3,'0')}-EQ`}));
+
+test('eligible fresh Top-5 candidates drain before normal mover rotation, while retries stay first',()=>{
+  assert.equal(shouldUseTopGainerPriority({prioritySymbol:'NSE:TOP1-EQ',normalSymbol:'NSE:MOVER-EQ'}),true);
+  assert.equal(shouldUseTopGainerPriority({prioritySymbol:'NSE:TOP1-EQ',normalSymbol:'NSE:TOP1-EQ'}),true);
+  assert.equal(shouldUseTopGainerPriority({prioritySymbol:null,normalSymbol:'NSE:MOVER-EQ'}),false);
+  assert.equal(shouldUseTopGainerPriority({prioritySymbol:'NSE:TOP1-EQ',normalSymbol:'NSE:MOVER-EQ',retryPending:true}),false);
+});
 
 test('218-symbol F&O rotation covers the full universe in twenty-symbol slices',()=>{
   const visited=new Set();

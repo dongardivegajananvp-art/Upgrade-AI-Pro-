@@ -583,11 +583,13 @@ test('official Top Gainers and Top-5 scans preempt aged Layer 1 sweeps but remai
   assert.equal(withEntry[findFairRestQueueIndex(withEntry,[],now,()=>true)].id,'entry');
 });
 
-test('aged selected underlying chart history is served before Layer 1 while fresh chart work does not preempt it',()=>{
+test('aged Layer 1 sweep gets next slot after 90s while younger sweeps yield to selected chart',()=>{
   const now=Date.UTC(2026,11,21,5,40,0);
   const scan={id:'aged-stock-scan',priority:REST_PRIORITY.SCANNER,source:'fno-quote-sweep',sequence:1,enqueuedAt:now-90_000};
   const chart={id:'selected-stock-chart',priority:REST_PRIORITY.CHART,source:'chart-history',sequence:2,enqueuedAt:now-20_000};
-  assert.equal([scan,chart][findFairRestQueueIndex([scan,chart],[],now,()=>true)].id,'selected-stock-chart');
+  assert.equal([scan,chart][findFairRestQueueIndex([scan,chart],[],now,()=>true)].id,'aged-stock-scan');
+  const youngScan={...scan,enqueuedAt:now-60_000};
+  assert.equal([youngScan,chart][findFairRestQueueIndex([youngScan,chart],[],now,()=>true)].id,'selected-stock-chart');
   const youngChart={...chart,enqueuedAt:now-10_000};
   assert.equal([scan,youngChart][findFairRestQueueIndex([scan,youngChart],[],now,()=>true)].id,'aged-stock-scan');
   const withGainers=[scan,chart,{id:'gainers',priority:REST_PRIORITY.TOP_GAINERS,source:'fno-top-gainers-screener',sequence:3,enqueuedAt:now-60_000}];

@@ -113,12 +113,12 @@ test('default Layer 1 runner keeps a complete manifest fresh through 20 minutes,
   const store=createMemoryStore(),nowRef={value:initialNow};
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
   for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
-  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
-  nowRef.value=completedAt+15*60_000;
+  const oldestQuoteAt=Math.min(...store._state().latestComplete.records.map(row=>Number(row.receivedAtMs)));
+  nowRef.value=oldestQuoteAt+15*60_000;
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
-  nowRef.value=completedAt+20*60_000;
+  nowRef.value=oldestQuoteAt+20*60_000;
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
-  nowRef.value=completedAt+20*60_000+1;
+  nowRef.value=oldestQuoteAt+20*60_000+1;
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
 });
 
@@ -372,7 +372,7 @@ function buildReadinessForSweepAge(ageMs) {
     masterCurrent:true,
     scanner:{status:'RUNNING',lastScanAt:timestamp,lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10},
     autonomousEntry:{status:'RUNNING',durable:true,busy:false,lastLeaseRenewedAt:timestamp},
-    quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs}},
+    quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs,oldestQuoteAgeMs:ageMs}},
     rest:{cooldownActive:false,recoveryProbeRequired:false},
     paperJournalStatus:'READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
   });

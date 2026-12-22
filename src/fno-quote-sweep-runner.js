@@ -5,7 +5,9 @@ import {
   buildFnoQuoteSweepSnapshot
 } from './fno-quote-sweep.js';
 
-const DEFAULT_MAX_AGE_MS = 10 * 60_000;
+// Match the 20-minute Layer 1 readiness horizon so a fresh completed manifest
+// remains eligible for Layer 2 while its governed refresh batches are queued.
+const DEFAULT_MAX_AGE_MS = 20 * 60_000;
 
 function normalizeUniverse(universe) {
   if (!Array.isArray(universe)) return [];

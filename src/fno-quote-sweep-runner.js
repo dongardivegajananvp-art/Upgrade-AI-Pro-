@@ -145,7 +145,10 @@ export function createFnoQuoteSweepRunner({
         bearishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)<=-3)
           .sort((a,b)=>Number(a.changePercent)-Number(b.changePercent)).map(row=>row.symbol),
         simultaneous: false,
-        ageMs: timestamp - Date.parse(complete.completedAt)
+        ageMs: timestamp - Date.parse(complete.completedAt),
+        // The manifest is five paced batches, so its oldest quote predates completion.
+        // Layer 2 freshness is governed by the oldest constituent quote, not completion time.
+        oldestQuoteAgeMs: Math.max(...complete.records.map(row=>timestamp-Number(row.receivedAtMs)))
       } : null,
       layer2Ready: Boolean(complete)
     };

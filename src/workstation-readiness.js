@@ -46,8 +46,9 @@ export function buildWorkstationReadiness({
   const workerProcessingLong=autonomousEntry.busy===true&&processAgeMs>180_000&&!workerProcessingStale;
   const workerReady=READY_WORKER_STATES.has(workerState)&&autonomousEntry.durable===true&&!workerProcessingStale;
   const layer1Sweep=quoteSweep?.latestComplete||null;
+  const layer1QuoteAgeMs=Number(layer1Sweep?.oldestQuoteAgeMs??layer1Sweep?.ageMs);
   const layer1SweepReady=quoteSweep?.layer2Ready===true&&Number(layer1Sweep?.universeCount)===218&&
-    Number(layer1Sweep?.checkedCount)===218&&Number(layer1Sweep?.ageMs)>=0&&Number(layer1Sweep?.ageMs)<=20*60_000;
+    Number(layer1Sweep?.checkedCount)===218&&Number.isFinite(layer1QuoteAgeMs)&&layer1QuoteAgeMs>=0&&layer1QuoteAgeMs<=20*60_000;
   const moverQueue=fno.layer1MoverQueue||{};
   const moverPoolCount=Math.max(0,Number(moverQueue.poolCount)||0);
   const moverAllocatedCount=Math.max(0,Number(moverQueue.allocatedCount)||0);
@@ -108,7 +109,7 @@ export function buildWorkstationReadiness({
     layer1QuoteSweep:{
       status:layer1SweepReady?'READY':String(quoteSweep?.status||'NOT_CONFIGURED'),
       detail:layer1SweepReady
-        ? 'COMPLETE '+layer1Sweep.checkedCount+'/218 · bullish '+String(layer1Sweep.bullishCount||0)+' · bearish '+String(layer1Sweep.bearishCount||0)+' · age '+Math.floor(layer1Sweep.ageMs/1000)+'s · rolling 5-batch, non-simultaneous'
+        ? 'COMPLETE '+layer1Sweep.checkedCount+'/218 · bullish '+String(layer1Sweep.bullishCount||0)+' · bearish '+String(layer1Sweep.bearishCount||0)+' · oldest quote age '+Math.floor(layer1QuoteAgeMs/1000)+'s · rolling 5-batch, non-simultaneous'
         : quoteSweep?.activeSweep
           ? 'Checkpointed '+String(quoteSweep.activeSweep.completedBatchCount)+'/'+String(quoteSweep.activeSweep.expectedBatchCount)+' batches; Layer 2 remains blocked until all 218 rows are valid'
           : 'No fresh COMPLETE 218-stock quote sweep; PARTIAL/UNKNOWN is never treated as non-movers'

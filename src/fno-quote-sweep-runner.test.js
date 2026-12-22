@@ -75,7 +75,7 @@ function createMemoryStore() {
   };
 }
 
-function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null,maxAgeMs=10*60_000}={}) {
+function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null,maxAgeMs=20*60_000}={}) {
   return createFnoQuoteSweepRunner({
     store,getQuotes,getUniverse,getSessionDate:()=>sessionDate,
     getDispatchReadiness,now:()=>nowRef.value,idFactory:()=> 'nse:test-sweep',
@@ -107,6 +107,19 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(status.latestComplete.bullishCount,1);
   assert.equal(status.latestComplete.bearishCount,217);
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
+});
+
+test('default Layer 1 runner keeps a complete manifest fresh through 20 minutes, then expires it',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const oldestQuoteAt=Math.min(...store._state().latestComplete.records.map(row=>Number(row.receivedAtMs)));
+  nowRef.value=oldestQuoteAt+15*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  nowRef.value=oldestQuoteAt+20*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  nowRef.value=oldestQuoteAt+20*60_000+1;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
 });
 
 test('new durable sweep diagnostics log the actual universe without throwing',async()=>{
@@ -170,7 +183,7 @@ test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh
   const refresh=await runner.runOneBatch();
   assert.ok(refresh.activeSweep,'the next Layer 1 refresh should be active');
   assert.equal(refresh.layer2Ready,true,'the previous complete manifest remains usable while all rows are fresh');
-  assert.ok(refresh.latestComplete.ageMs<=10*60_000);
+  assert.ok(refresh.latestComplete.ageMs<=20*60_000);
   assert.equal(calls.length,6,'one refresh batch was dispatched without discarding the previous complete manifest');
 });
 
@@ -193,7 +206,7 @@ test('restart restore excludes expired checkpoints and keeps the same sweep resu
   const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
   const first=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls.push(symbols);return {d:providerRows(symbols)};}});
   await first.runOneBatch();
-  nowRef.value+=11*60_000;
+  nowRef.value+=21*60_000;
   const restarted=createRunner({store,nowRef,getQuotes:async(symbols)=>{calls.push(symbols);return {d:providerRows(symbols)};}});
   const restored=await restarted.restore();
   assert.equal(restored.status,'RESUMED_AFTER_RESTART');
@@ -239,7 +252,7 @@ test('an expired batch checkpoint is refreshed in place without discarding the d
   await runner.runOneBatch();
   assert.equal(calls.length,1);
   const sweepId=store._state().activeSweepId;
-  nowRef.value+=11*60_000;
+  nowRef.value+=21*60_000;
   const status=await runner.runOneBatch();
   assert.equal(calls.length,2,'the expired batch is fetched again');
   assert.deepEqual(calls[1],calls[0],'only the stale batch is refreshed');
@@ -307,7 +320,7 @@ test('a sweep that ages while a quote request is in flight stays resumable and r
   const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
     calls.push(symbols);
-    if(calls.length===5)nowRef.value+=11*60_000;
+    if(calls.length===5)nowRef.value+=21*60_000;
     return {d:providerRows(symbols)};
   }});
   for(let i=0;i<4;i++){await runner.runOneBatch();nowRef.value+=60_000;}
@@ -326,7 +339,7 @@ test('latest COMPLETE quote sweep expires by session age and cannot qualify stal
   const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
   for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
   assert.ok(runner.getLatestComplete(nowRef.value));
-  nowRef.value+=11*60_000;
+  nowRef.value+=21*60_000;
   assert.equal(runner.getLatestComplete(nowRef.value),null);
   assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
 });
@@ -359,7 +372,7 @@ function buildReadinessForSweepAge(ageMs) {
     masterCurrent:true,
     scanner:{status:'RUNNING',lastScanAt:timestamp,lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10},
     autonomousEntry:{status:'RUNNING',durable:true,busy:false,lastLeaseRenewedAt:timestamp},
-    quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs}},
+    quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs,oldestQuoteAgeMs:ageMs}},
     rest:{cooldownActive:false,recoveryProbeRequired:false},
     paperJournalStatus:'READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
   });

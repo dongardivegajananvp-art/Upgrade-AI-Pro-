@@ -5,7 +5,9 @@ import {
   buildFnoQuoteSweepSnapshot
 } from './fno-quote-sweep.js';
 
-const DEFAULT_MAX_AGE_MS = 10 * 60_000;
+// Match the 20-minute Layer 1 readiness horizon so a fresh completed manifest
+// remains eligible for Layer 2 while its governed refresh batches are queued.
+const DEFAULT_MAX_AGE_MS = 20 * 60_000;
 
 function normalizeUniverse(universe) {
   if (!Array.isArray(universe)) return [];
@@ -143,7 +145,10 @@ export function createFnoQuoteSweepRunner({
         bearishMoverSymbols:complete.records.filter(row=>Number(row.changePercent)<=-3)
           .sort((a,b)=>Number(a.changePercent)-Number(b.changePercent)).map(row=>row.symbol),
         simultaneous: false,
-        ageMs: timestamp - Date.parse(complete.completedAt)
+        ageMs: timestamp - Date.parse(complete.completedAt),
+        // The manifest is five paced batches, so its oldest quote predates completion.
+        // Layer 2 freshness is governed by the oldest constituent quote, not completion time.
+        oldestQuoteAgeMs: Math.max(...complete.records.map(row=>timestamp-Number(row.receivedAtMs)))
       } : null,
       layer2Ready: Boolean(complete)
     };

@@ -109,6 +109,19 @@ test('one governed quote request is checkpointed per runner poll and five batche
   assert.equal(runner.getLatestComplete(nowRef.value).status,'COMPLETE');
 });
 
+test('default Layer 1 runner keeps a complete manifest fresh through 20 minutes, then expires it',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  nowRef.value=completedAt+15*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  nowRef.value=completedAt+20*60_000;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,true);
+  nowRef.value=completedAt+20*60_000+1;
+  assert.equal(runner.snapshot(nowRef.value).layer2Ready,false);
+});
+
 test('new durable sweep diagnostics log the actual universe without throwing',async()=>{
   const store=createMemoryStore(),logs=[];
   const runner=createRunner({store,getQuotes:async(symbols)=>({d:providerRows(symbols)}),logger:{

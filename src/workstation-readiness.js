@@ -103,7 +103,7 @@ export function buildWorkstationReadiness({
         : screenerStatus==='NO_FNO_MATCHES_IN_RETURNED_ROWS'
           ? 'No positive F&O symbols appeared in '+(Number(fno.topGainerScreenerRowsReceived)||0)+' returned all-stock screener rows; this is not proof across all 218 stocks'
           : screenerStatus==='FALLBACK_ACTIVE'
-            ? (Array.isArray(fno.observedTopGainers)?fno.observedTopGainers.length:0)+' rolling same-session F&O rows; observed '+(Number(fno.observedCount)||0)+'/218; partial and non-simultaneous because FYERS screener endpoint returned HTTP 404'
+            ? (Array.isArray(fno.observedTopGainers)?fno.observedTopGainers.length:0)+' rolling same-session F&O rows; observed '+(Number(fno.observedCount)||0)+'/218; partial and non-simultaneous while the official screener is unavailable'
             : fno.topGainerScreenerError||'Official F&O Top Gainers screener is not fresh'
     },
     layer1QuoteSweep:{

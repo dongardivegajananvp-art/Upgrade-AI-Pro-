@@ -30,7 +30,10 @@ test('Top Gainers enforces the ±3% mover threshold before truncating screener, 
   ];
   const screener=resolveTopGainersView({topGainerScreenerStatus:'FRESH',screenedTopGainers:mixed,maxObservationAgeSeconds:3600,observedTopGainers:mixed.map(item=>({...item,ageSeconds:5}))},null,marketOpen);
   assert.equal(screener.mode,'SCREENER');
-  assert.deepEqual(screener.items.map(item=>item.changePercent),[3.01]);
+  assert.deepEqual(screener.items.map(item=>item.changePercent),[-4.2,3.01]);
+  assert.equal(screener.includesRollingMovers,true);
+  assert.equal(screener.rollingMoverCount,1);
+  assert.equal(screener.items[0].moverSource,'ROLLING_FNO_OBSERVATION');
   const rolling=resolveTopGainersView({topGainerScreenerStatus:'ERROR',maxObservationAgeSeconds:3600,observedTopGainers:mixed.map(item=>({...item,ageSeconds:5}))},null,marketOpen);
   assert.equal(rolling.mode,'ROLLING_PARTIAL');
   assert.deepEqual(rolling.items.map(item=>item.changePercent),[-4.2,3.01]);

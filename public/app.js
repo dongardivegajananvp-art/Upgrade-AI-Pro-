@@ -1290,7 +1290,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
   const status = document.querySelector('#movers-status');
   if (view.mode === 'SCREENER') {
     const updated=view.updatedAt?new Date(view.updatedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})+' IST':'TIME UNKNOWN';
-    status.textContent='FYERS ALL-STOCK SCREENER · F&O +3% TOP '+view.items.length+' FROM '+view.matchedCount+' ELIGIBLE MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · LIVE TICKS '+view.freshTickCount+'/'+view.items.length+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
+    status.textContent=(view.includesRollingMovers?'FYERS TOP GAINERS + ROLLING ±3% MOVERS':'FYERS ALL-STOCK SCREENER · POSITIVE +3% TOP')+' '+view.items.length+' · '+view.matchedCount+' OFFICIAL F&O MATCHES / '+Number(fno.topGainerScreenerRowsReceived||0)+' ROWS · '+view.freshTickCount+'/'+view.items.length+' DISPLAYED FRESH TICKS'+(view.includesRollingMovers?' · '+view.rollingMoverCount+' ROLLING · NON-SIMULTANEOUS':'')+' · UPDATED '+updated+' · NOT A TRADE SIGNAL';
   } else if (view.mode === 'SCREENER_EMPTY') {
     status.textContent='FYERS SCREENER VERIFIED · NO F&O MATCH IN RETURNED 500 ROWS · NO PRIORITY SYMBOLS';
   } else if (view.mode === 'ROLLING' || view.mode === 'ROLLING_PARTIAL') {
@@ -1351,9 +1351,11 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     button.dataset.direction = direction;
     button.dataset.rank = String(index + 1);
     button.title = itemLiveFresh
-      ? 'Fresh FYERS WebSocket tick for screener-ranked F&O stock · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
-      : view.mode === 'SCREENER'
-        ? 'Official FYERS screener rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
+      ? 'Fresh FYERS WebSocket tick for NSE F&O mover · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
+      : view.mode === 'SCREENER' && item.moverSource === 'ROLLING_FNO_OBSERVATION'
+        ? 'Rolling same-session ±3% F&O mover observation · NON-SIMULTANEOUS · NOT ACTIONABLE'
+        : view.mode === 'SCREENER'
+          ? 'Official FYERS positive Top Gainers rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
         : view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE'
         : view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE'
         : view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE'
@@ -1373,6 +1375,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     freshness.className = 'mover-freshness';
     freshness.dataset.state = itemLiveFresh ? 'fresh' : 'stale';
     freshness.textContent = itemLiveFresh ? 'FRESH FYERS TICK'
+      : view.mode === 'SCREENER' && item.moverSource === 'ROLLING_FNO_OBSERVATION' ? 'ROLLING ±3% OBSERVED · NOT ACTIONABLE'
       : view.mode === 'SCREENER' ? 'SCREENER RANK · WAITING LIVE TICK'
       : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE'
       : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE'

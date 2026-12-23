@@ -77,6 +77,21 @@ test('rolling leaderboard excludes stale and old-session observations from live 
 });
 
 
+test('rolling observations rank bullish and bearish ±3% movers by absolute daily change',()=>{
+  const now=Date.parse('2026-11-23T05:00:00Z');
+  const rows=[
+    {symbol:'NSE:UP35-EQ',price:103.5,changePercent:3.5},
+    {symbol:'NSE:DOWN55-EQ',price:94.5,changePercent:-5.5},
+    {symbol:'NSE:UP40-EQ',price:104,changePercent:4.0}
+  ];
+  const ticks=new Map(rows.map(row=>[row.symbol,{...row,exchangeTime:now/1000,receivedAt:now}]));
+  const result=buildRollingFnoLeaderboard({
+    universe:rows.map(({symbol})=>({symbol})),ticks,now,slotCount:20,rotationIntervalMs:60_000,limit:5
+  });
+  assert.deepEqual(result.observations.map(row=>row.changePercent),[-5.5,4.0,3.5]);
+  assert.deepEqual(result.topGainers.map(row=>row.changePercent),[4.0,3.5,-5.5]);
+});
+
 test('invalid-price observations cannot crowd valid stocks out of the rolling Top 5',()=>{
   const now=Date.parse('2026-11-23T05:00:00Z');
   const rows=[

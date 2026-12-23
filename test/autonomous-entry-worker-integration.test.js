@@ -44,10 +44,14 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
     'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
   const researchWarmup=server.slice(server.indexOf('function startAutonomousEntryResearchWarmup'),server.indexOf('function releaseAutonomousCandidate'));
-  assert.match(researchWarmup,/getFiveMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'/,
-    'Layer 3 research must prewarm a full fresh 5m history, not rely on the 2-candle Entry window');
-  assert.match(researchWarmup,/getFifteenMinuteHistory\([\s\S]*?REST_PRIORITY\.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50/,
-    'Layer 3 research must prewarm 50 completed 15m candles while the option feed is pending');
+  assert.match(researchWarmup,/getCachedResearchHistories\\(startedAt\\)/,
+    'optional Layer 3 research must reuse verified in-process history snapshots');
+  assert.match(researchWarmup,/cached\\.fiveMinute\\.get\\(pending\\.underlying\\)/);
+  assert.match(researchWarmup,/cached\\.fifteenMinute\\.get\\(pending\\.underlying\\)/);
+  assert.doesNotMatch(researchWarmup,/getFiveMinuteHistory\\(|getFifteenMinuteHistory\\(/,
+    'optional research must not enqueue duplicate FYERS REST history requests for each strategy candidate');
+  assert.match(researchWarmup,/restRequests:0/,
+    'the optional research snapshot must remain REST-free');
   assert.match(evaluator,/pending\.researchWarmupResult/,
     'the final Layer 3 evaluation may consume only an already completed research warmup');
   assert.match(evaluator,/getFiveMinuteEntryHistoryFreshness\(fiveCandles,warmupCheckedAt,50\)/,

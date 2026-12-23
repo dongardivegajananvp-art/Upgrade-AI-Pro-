@@ -94,7 +94,7 @@ function renderJournalState(payload) {
   if (window.__upgradeAiProAppReady && payload.status === 'PAPER_JOURNAL_READY') return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = 'PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';
+  heading.textContent = 'MANUAL FYERS TRADE JOURNAL · PENDING';
   panel.append(heading);
   const line = document.createElement('div');
   line.textContent = 'STATUS · ' + String(payload.status || 'UNKNOWN');

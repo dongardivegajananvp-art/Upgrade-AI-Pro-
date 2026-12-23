@@ -273,7 +273,7 @@ test('broker order polling is absent and the UI is manual-FYERS-only', () => {
   assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
-  assert.match(app, /MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL · '\+manualJournalStatus/);
   assert.match(app, /No simulated or broker orders are sent by this app/);
 });
 
@@ -742,9 +742,9 @@ test('stock option panel exposes exact subscription state, exchange tick age and
 });
 
 test('manual trade journal stays pending until actual FYERS fills are recorded',()=>{
- assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
- assert.match(app,/Only actual user-confirmed FYERS fills will be recorded/);
- assert.match(app,/Legacy simulated trades are archived and hidden/);
+ assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
+ assert.match(app,/Record only fills you have actually executed and confirmed in FYERS/);
+ assert.match(app,/never converts monitor-only target\/SL hits into journal exits/);
  assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
 });test('stock and F&O feed status is independent of all index market data', () => {
   assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
@@ -813,7 +813,7 @@ test('workstation keeps manual trade journal notice visible and offers stock lis
   assert.match(app, /fnoSearchInput\.addEventListener\('input'/);
   assert.match(server, /status:query\?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST'/);
   assert.match(app, /paper-journal-panel/);
-  assert.match(app, /MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL/);
   assert.doesNotMatch(app, /TODAY’S PAPER TRADES/);
 });test('anonymous workstation exposes only safe Top Gainers and verified NSE chart history', () => {
   const statusStart = server.indexOf("if (req.method === 'GET' && url.pathname === '/api/status')");
@@ -941,7 +941,7 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
 });
 
 test('manual journal is explicitly pending and legacy simulated records stay hidden',()=>{
-  assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
   assert.match(app,/Only actual user-confirmed FYERS fills will be recorded/);
   assert.match(app,/Legacy simulated trades are archived and hidden/);
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);

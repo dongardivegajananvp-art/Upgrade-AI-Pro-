@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 
-test('confirmed chart Entry is retained in the authoritative server ledger before Paper BUY can use it', () => {
+test('confirmed chart Entry is retained in the authoritative server ledger before manual FYERS execution', () => {
   const helperStart=server.indexOf('async function retainVerifiedEvaluatedSetup(');
   const helperEnd=server.indexOf('function getAutonomousEntryCandidates(',helperStart);
   assert.ok(helperStart>=0 && helperEnd>helperStart);

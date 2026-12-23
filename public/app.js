@@ -363,7 +363,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
     }],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
-    ['PAPER ONLY',readiness.checks?.paper]
+    ['MANUAL FYERS ONLY',readiness.checks?.manualExecution]
   ];
   container.replaceChildren();
   for(const [label,check] of rows) {

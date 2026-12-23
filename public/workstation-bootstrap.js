@@ -119,8 +119,7 @@ function start() {
       searchTimer = setTimeout(() => { void loadSearch(); }, 250);
     });
   }
-  void loadJournal();
-  window.setInterval(() => { void loadJournal(); }, 10000);
+  loadJournal();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();

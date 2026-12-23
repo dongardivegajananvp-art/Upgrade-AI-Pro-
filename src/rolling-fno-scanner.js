@@ -93,7 +93,11 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
     observed.push(row);
     if (fresh) freshObserved.push(row);
   }
-  observed.sort((a, b) => Number(b.changePercent) - Number(a.changePercent));
+  // Layer 1's observation list is the ±3% mover board, not a gainers-only
+  // ranking. Rank both bullish and bearish movers by absolute daily change.
+  observed.sort((a, b) => Math.abs(Number(b.changePercent)) - Math.abs(Number(a.changePercent)) ||
+    Number(b.changePercent) - Number(a.changePercent));
+  // The pinned Top Gainers priority queue remains positive-direction ranked.
   freshObserved.sort((a, b) => Number(b.changePercent) - Number(a.changePercent));
   return {
     observedCount: observed.length,

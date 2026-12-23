@@ -106,6 +106,17 @@ test('no positive F&O gainers is a valid screened state and does not fabricate a
   assert.equal(result.blockers.includes('TOP_GAINERS_NOT_FRESH'),false);
 });
 
+test('rolling Top Gainers fallback does not assume a fixed provider HTTP error',()=>{
+  const input=readyInput();
+  input.market.fno.topGainerScreenerStatus='FALLBACK_ACTIVE';
+  input.market.fno.observedTopGainers=[{symbol:'NSE:ABC-EQ',changePercent:-3.5}];
+  input.market.fno.observedCount=20;
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.topGainers.status,'ROLLING_FALLBACK_PARTIAL');
+  assert.match(result.checks.topGainers.detail,/partial and non-simultaneous while the official screener is unavailable/);
+  assert.doesNotMatch(result.checks.topGainers.detail,/HTTP 404/);
+});
+
 test('market closed and broker order routing are always reported distinctly',()=>{
   const input=readyInput();
   input.marketSessionOpen=false;

@@ -881,7 +881,7 @@ test('Top Gainers ranks the rolling same-session F&O observation list and persis
 
 
 test('paper order control replaces the disabled-order placeholder and binds only to a verified active setup',()=>{
-  assert.match(html,/id="paper-order-button" type="button" disabled>PAPER ORDER/);
+  assert.match(html,/id="manual-execution-button" type="button" disabled>WAITING FOR VERIFIED MANUAL FYERS SETUP/);
   assert.doesNotMatch(html,/ORDERS DISABLED/);
   assert.match(app,/function renderSelectedPaperOrderButton\(\)/);
   assert.match(app,/row\.contract===selectedContractSymbol/);

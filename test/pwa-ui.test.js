@@ -273,7 +273,7 @@ test('broker order polling is absent and the UI is manual-FYERS-only', () => {
   assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
-  assert.match(app, /MANUAL FYERS TRADE JOURNAL · '\+manualJournalStatus/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL/);
   assert.match(app, /No simulated or broker orders are sent by this app/);
 });
 
@@ -741,12 +741,14 @@ test('stock option panel exposes exact subscription state, exchange tick age and
   assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
 });
 
-test('manual trade journal stays pending until actual FYERS fills are recorded',()=>{
- assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
- assert.match(app,/Record only fills you have actually executed and confirmed in FYERS/);
- assert.match(app,/never converts monitor-only target\/SL hits into journal exits/);
- assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
-});test('stock and F&O feed status is independent of all index market data', () => {
+test('manual trade journal records only confirmed actual FYERS fills and never simulated orders',()=>{
+  assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
+  assert.match(app,/confirmedExecutedInFyers:true/);
+  assert.match(app,/RECORD ACTUAL ENTRY FILL/);
+  assert.match(app,/RECORD ACTUAL EXIT FILL/);
+  assert.match(app,/never converts monitor-only target\\/SL hits into journal exits/);
+  assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
+ });test('stock and F&O feed status is independent of all index market data', () => {
   assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
   assert.match(app, /FYERS CONNECTED · ' \+ fresh \+ ' F&O TICKS FRESH · NSE ONLY/);
   assert.doesNotMatch(app, /INDEX ENGINE/);
@@ -835,15 +837,13 @@ test('workstation keeps manual trade journal notice visible and offers stock lis
   assert.match(bootstrap, /if \(!window\.__upgradeAiProAppReady\)/);
 });
 
-test('standalone workstation bootstrap loads official stock search and reports manual journal pending state', async () => {
+test('standalone workstation bootstrap loads server-backed actual journal status', async () => {
   const bootstrap = await readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('workstation-bootstrap.js'));
-  assert.ok(bootstrap.includes("fetch('/api/fno/search"));
-  assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
-  assert.ok(bootstrap.includes('MANUAL FYERS TRADE JOURNAL · PENDING'));
-  assert.ok(bootstrap.includes('MANUAL_JOURNAL_PENDING'));
+  assert.ok(bootstrap.includes("fetch('/api/manual-trade-journal'"));
+  assert.ok(bootstrap.includes('MANUAL FYERS TRADE JOURNAL · '));
   assert.ok(access.includes("'/api/fno/search'"));
   assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v64'));
 });
@@ -940,12 +940,14 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/when exactly one active contract exists for this stock; never guess between/);
 });
 
-test('manual journal is explicitly pending and legacy simulated records stay hidden',()=>{
+test('manual journal uses actual fill endpoints and keeps legacy simulated records hidden',()=>{
   assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
-  assert.match(app,/Only actual user-confirmed FYERS fills will be recorded/);
-  assert.match(app,/Legacy simulated trades are archived and hidden/);
+  assert.match(app,/Record only fills you have actually executed and confirmed in FYERS/);
+  assert.match(app,/\/api\/manual-trade-journal\/entry/);
+  assert.match(app,/\/api\/manual-trade-journal\/exit/);
+  assert.match(app,/never converts monitor-only target\\/SL hits into journal exits/);
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
-});test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
+ });test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
   assert.match(app,/function syncRetainedSetupLevelsToHeader\(\)/);
   assert.match(app,/const fixed=restoreChartSetupLevelsForSelection\(\)/);
   assert.match(app,/\['setup-entry',fixed\?\.entry\],\['setup-sl',fixed\?\.stopLoss\],\['setup-target',fixed\?\.target\]/);

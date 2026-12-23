@@ -339,17 +339,18 @@ test('verified chart snapshot survives reload with bounded valid candles and rej
   assert.equal(normalizeChartSnapshot({symbol:'NSE:ABC-EQ',candles:[]}),null);
 });
 
-test('same-day Paper Journal rows show risk and reward in rupees, not points', () => {
-  const journalStart=app.indexOf('function renderPaperJournal');
-  const journalEnd=app.indexOf('function showNumber',journalStart);
-  const renderer=app.slice(journalStart,journalEnd);
-  assert.ok(journalStart>=0&&journalEnd>journalStart);
-  assert.match(renderer,/RISK ₹'\+showOptionalNumber\(money\.riskAmount,2\)/);
-  assert.match(renderer,/REWARD ₹'\+showOptionalNumber\(money\.rewardAmount,2\)/);
-  assert.match(renderer,/formatPaperRiskReward\(money\)/);
-  assert.match(renderer,/money\.quantity!==null/);
-  assert.match(renderer,/money\.pnlAmount===null/);
-  assert.match(renderer,/unpricedClosedCount/);
+test('active setup risk and reward are displayed in rupees, not points', () => {
+  const setupStart=app.indexOf('function renderActiveSetups');
+  const setupEnd=app.indexOf('function renderClosedSetupResults',setupStart);
+  const renderer=app.slice(setupStart,setupEnd);
+  assert.ok(setupStart>=0&&setupEnd>setupStart);
+  assert.match(renderer,/calculatePaperTradeAmounts/);
+  assert.match(renderer,/RISK ₹/);
+  assert.match(renderer,/REWARD ₹/);
+  assert.match(renderer,/formatPaperRiskReward\(amounts\)/);
+  assert.match(renderer,/amounts\.quantity!==null/);
+  assert.match(renderer,/OFFICIAL LOT SIZE \/ AMOUNT PENDING/);
+  assert.doesNotMatch(renderer,/PAPER BUY|PAPER SELL/);
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
@@ -834,14 +835,15 @@ test('workstation keeps manual trade journal notice visible and offers stock lis
   assert.match(bootstrap, /if \(!window\.__upgradeAiProAppReady\)/);
 });
 
-test('standalone workstation bootstrap loads official stock search and reports journal authentication state', async () => {
+test('standalone workstation bootstrap loads official stock search and reports manual journal pending state', async () => {
   const bootstrap = await readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('workstation-bootstrap.js'));
   assert.ok(bootstrap.includes("fetch('/api/fno/search"));
   assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
-  assert.ok(bootstrap.includes('AUTHENTICATION_REQUIRED'));
+  assert.ok(bootstrap.includes('MANUAL FYERS TRADE JOURNAL · PENDING'));
+  assert.ok(bootstrap.includes('MANUAL_JOURNAL_PENDING'));
   assert.ok(access.includes("'/api/fno/search'"));
   assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v64'));
 });
@@ -880,14 +882,14 @@ test('Top Gainers ranks the rolling same-session F&O observation list and persis
 });
 
 
-test('paper order control replaces the disabled-order placeholder and binds only to a verified active setup',()=>{
+test('manual execution control copies only a verified active setup to FYERS',()=>{
   assert.match(html,/id="manual-execution-button" type="button" disabled>WAITING FOR VERIFIED MANUAL FYERS SETUP/);
-  assert.doesNotMatch(html,/ORDERS DISABLED/);
-  assert.match(app,/function renderSelectedPaperOrderButton\(\)/);
+  assert.doesNotMatch(html,/PAPER ORDER|PAPER BUY|PAPER SELL/);
+  assert.match(app,/function renderManualExecutionButton\(\)/);
   assert.match(app,/row\.contract===selectedContractSymbol/);
-  assert.match(app,/submitPaperAction\(setup,trade\?\.status==='OPEN'\?'exit':'enter',button\)/);
-  assert.match(app,/PAPER ORDERS ONLY · REAL ORDER ROUTING OFF/);
-  assert.match(html,/All in-app orders are simulated paper trades/);
+  assert.match(app,/copyManualExecutionDetails\(setup,button\)/);
+  assert.match(app,/MANUAL FYERS EXECUTION ONLY · NO SIMULATED OR BROKER ORDERS/);
+  assert.match(html,/No simulated or broker orders are sent/);
 });
 
 test('live candle tick updates mutate the existing SVG instead of rebuilding the full chart',()=>{
@@ -995,13 +997,13 @@ test('System Readiness View/Hide collapses only detail rows and persists the use
   assert.match(css,/\.readiness-toggle/);
 });
 
-test('active setup UI shows persisted Layer 3 research mode, targetR and fallback rationale',async()=>{
+test('active setup UI shows persisted Layer 3 research mode, targetR and manual copy control',async()=>{
  const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
  assert.ok(app.includes("research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')"));
  assert.ok(app.includes('row.entryResearchMode'));
  assert.ok(app.includes('row.targetRationale'));
  assert.ok(app.includes('row.entryResearchFallbackReason'));
- assert.ok(app.includes('card.append(title,status,levels,research,observed,paperAction,view)'));
+ assert.ok(app.includes('card.append(title,status,levels,research,observed,manualCopy,view)'));
 });
 
 

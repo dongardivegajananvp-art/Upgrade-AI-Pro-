@@ -99,26 +99,9 @@ function renderJournalState(payload) {
   const line = document.createElement('div');
   line.textContent = 'STATUS · ' + String(payload.status || 'UNKNOWN');
   panel.append(line);
-  const journal = payload.journal;
-  if (journal?.ready) {
-    const trades = Array.isArray(journal.trades) ? journal.trades : [];
-    const summary = document.createElement('div');
-    summary.textContent = 'LEGACY SIMULATED RECORDS ARE ARCHIVED AND HIDDEN · NO PAPER OR BROKER ORDERS';
-    panel.append(summary);
-  } else if (payload.status === 'AUTHENTICATION_REQUIRED') {
-    const note = document.createElement('div');
-    note.textContent = 'This browser needs its FYERS session cookie to view the private paper journal.';
-    panel.append(note);
-    const link = document.createElement('a');
-    link.href = '/api/fyers/login';
-    link.className = 'connect';
-    link.textContent = 'CONNECT FYERS';
-    panel.append(link);
-  } else {
-    const note = document.createElement('div');
-    note.textContent = String(payload.reason || 'Only actual user-confirmed FYERS fills will be recorded. Manual journal implementation is pending.');
-    panel.append(note);
-  }
+  const note = document.createElement('div');
+  note.textContent = 'Only actual user-confirmed FYERS fills will be recorded. Legacy simulated records are archived and hidden. Manual journal implementation is pending; no simulated or broker orders are sent.';
+  panel.append(note);
 }
 
 async function loadJournal() {

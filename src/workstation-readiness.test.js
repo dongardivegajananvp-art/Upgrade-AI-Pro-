@@ -20,7 +20,7 @@ const readyInput=()=>({
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
-  paperJournalStatus:'PAPER_JOURNAL_READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
+  activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
   brokerOrderIntegration:false
 });
 

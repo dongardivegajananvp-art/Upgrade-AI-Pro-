@@ -35,6 +35,8 @@ test('workstation readiness is READY when feed, master, Layer1 sweep, Top 5, all
   assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');
   assert.equal(result.checks.entry.status,'RUNNING');
+  assert.equal(result.checks.manualExecution.status,'MANUAL_FYERS_ONLY');
+  assert.match(result.checks.manualExecution.detail,/execute manually in FYERS/);
   assert.equal(result.brokerOrders,'DISABLED');
   assert.deepEqual(result.blockers,[]);
 });

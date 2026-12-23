@@ -174,11 +174,11 @@ export function buildWorkstationReadiness({
         :rest.recoveryProbeRequired?'REST recovery probe required'
         :'REST safety governor active; limits remain enforced'
     },
-    paper:{
-      status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING'
-        :['READY','PAPER_JOURNAL_READY'].includes(String(paperJournalStatus))?'READY':String(paperJournalStatus||'UNKNOWN'),
-      detail:brokerOrderIntegration?'Real broker order integration must remain disabled'
-        :'Paper-only mode · real broker orders disabled'
+    manualExecution:{
+      status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING':'MANUAL_FYERS_ONLY',
+      detail:brokerOrderIntegration
+        ?'Broker order integration must remain disabled'
+        :'No simulated or broker orders are sent by this app; user verifies the signal and executes manually in FYERS'
     }
   };
   const hardFailures=[];

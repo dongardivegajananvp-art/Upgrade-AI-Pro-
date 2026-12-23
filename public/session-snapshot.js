@@ -44,18 +44,7 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
     item && /^NSE:[A-Z0-9&._-]+-EQ$/.test(String(item.symbol||'')) &&
     Number.isFinite(Number(item.price)) && Number(item.price)>0 &&
     Number.isFinite(Number(item.changePercent)) && Number(item.changePercent) >= TOP_GAINER_MIN_CHANGE_PERCENT
-  ).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).slice(0,5).map(item=>({...item,fresh:item.fresh===true,actionable:false})) : [];
-  if(inSession && fno.topGainerScreenerStatus==='FRESH' && screened.length) {
-    return {mode:'SCREENER',items:screened,source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
-      updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0,
-      matchedCount:Number(fno.topGainerScreenerMatchedCount)||screened.length,
-      freshTickCount:Number(fno.topGainerScreenerFreshTickCount)||0};
-  }
-
-  // Primary screener unavailable/empty? Fall back to actual same-session FYERS
-  // WebSocket observations across the rotating official F&O universe. This is
-  // explicitly a rolling, non-simultaneous ranking, never a synthetic quote or
-  // an actionable signal. Show 1-4 valid rows as PARTIAL instead of hiding them.
+  ).sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).slice(0,5).map(item=>({...item,moverSource:'OFFICIAL_FYERS_TOP_GAINERS',fresh:item.fresh===true,actionable:false})) : [];
   const maxAge = Number(fno.maxObservationAgeSeconds);
   const today = new Date(Number(now) + 19_800_000).toISOString().slice(0, 10);
   const observed = Array.isArray(fno.observedTopGainers) && Number.isFinite(maxAge) && maxAge > 0

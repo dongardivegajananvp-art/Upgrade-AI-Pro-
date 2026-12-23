@@ -178,7 +178,7 @@ export function buildWorkstationReadiness({
       status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING':'MANUAL_FYERS_ONLY',
       detail:brokerOrderIntegration
         ?'Broker order integration must remain disabled'
-        :'No simulated or broker orders are sent by this app; user verifies the signal and executes manually in FYERS'
+        :'No simulated or broker orders are sent by this app; user must execute manually in FYERS after verifying the signal'
     }
   };
   const hardFailures=[];

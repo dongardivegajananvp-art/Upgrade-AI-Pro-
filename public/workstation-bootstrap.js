@@ -91,7 +91,7 @@ async function loadSearch() {
 function renderJournalState(payload) {
   const panel = byId('paper-journal-panel');
   if (!panel) return;
-  if (window.__upgradeAiProAppReady && payload.status === 'PAPER_JOURNAL_READY') return;
+  if (window.__upgradeAiProAppReady) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
   heading.textContent = 'MANUAL FYERS TRADE JOURNAL · PENDING';

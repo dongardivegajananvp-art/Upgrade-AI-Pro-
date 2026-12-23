@@ -1280,7 +1280,7 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
   console.info('[SETUP_EVAL] confirmed chart setup durably retained:',JSON.stringify({
     id:stored.id,underlying:stored.underlying,contract:stored.contract,strategy:stored.strategy,
     entry:stored.entry,stopLoss:stored.stopLoss,target:stored.target,rr:stored.rr,
-    source:'SERVER_VERIFIED_CHART_EVALUATION',paperBuy:'MANUAL_USER_CLICK_ONLY',broker:'NONE'
+    source:'SERVER_VERIFIED_CHART_EVALUATION',manualExecution:'USER_CONFIRMED_MANUAL_FYERS_ONLY',broker:'NONE'
   }));
   return {ok:true,retained:true,row:stored};
 }

@@ -15,7 +15,7 @@ test('confirmed chart Entry is retained in the authoritative server ledger befor
   assert.match(helper,/normalizeActiveSetup/);
   assert.match(helper,/enqueueDurableLedgerMutation/);
   assert.match(helper,/row\.status==='ACTIVE'&&row\.contract===verified\.symbol/);
-  assert.match(helper,/paperBuy:'MANUAL_USER_CLICK_ONLY'/);
+  assert.match(helper,/manualExecution:'USER_CONFIRMED_MANUAL_FYERS_ONLY'/);
 });
 
 test('chart setup evaluation commits SETUP_CONFIRMED server-side before returning it to the workstation', () => {

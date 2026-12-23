@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chooseDirectionalOption } from '../src/option-selection.js';
 import { evaluateNineStrategies } from '../src/strategy-engine.js';
 import { assessFeed, buildRiskPlan, canAdvanceSetup } from '../src/safety.js';
-import { createPaperJournal } from '../src/paper-trading-journal.js';
+import { readFile } from 'node:fs/promises';
 
 const now = Date.parse('2026-12-07T04:35:00.000Z'); // 10:05 IST
 const candle = (time, open, high, low, close) => ({ time, open, high, low, close, volume: 1000 });
@@ -98,7 +98,7 @@ test('canonical final Entry gates independently require fresh underlying and opt
     underlyingTick, optionTick, contractVerified: true,
     candlesComplete: true, strategyConfirmed: true, riskPlan, now
   });
-  assert.equal(eligible.status, 'SETUP_ELIGIBLE_PAPER_ONLY');
+  assert.equal(eligible.status, 'SETUP_ELIGIBLE_MANUAL_EXECUTION_ONLY');
 
   const staleUnderlying = canAdvanceSetup({
     underlyingTick: { ...underlyingTick, receivedAt: now - 11_000, exchangeTime: (now - 11_000) / 1000 },
@@ -110,32 +110,21 @@ test('canonical final Entry gates independently require fresh underlying and opt
 });
 
 
-test('verified 2R Entry can be recorded idempotently in the durable Paper Journal from a fresh option quote',async()=>{
+test('verified 2R Entry remains manual FYERS execution only and simulated order routes are disabled',async()=>{
   const result=evaluate();
   assert.equal(result.status,'SETUP_CONFIRMED');
-  const quote={...optionTick,price:12.05,fresh:true};
-  const setup={id:'setup-e2e-1',underlying:'NSE:ABC-EQ',contract:contract.symbol,sessionDate:'2026-12-07',
-    strategy:result.strategy,optionSide:'CE',strike:100,expiry:contract.expiry,lotSize:contract.lotSize,
-    entry:result.entry,stopLoss:result.stopLoss,target:result.target,rr:result.rr};
-  let stored={revision:0,trades:[]};
-  const store={
-    async load(){return structuredClone(stored);},
-    async replace({expectedRevision,trades}){
-      if(expectedRevision!==stored.revision)return {ok:false,reason:'PAPER_JOURNAL_REVISION_CONFLICT'};
-      stored={revision:stored.revision+1,trades:structuredClone(trades)};
-      return {ok:true,...structuredClone(stored)};
-    }
-  };
-  const journal=createPaperJournal({store});
-  await journal.restore();
-  const opened=await journal.openFromFreshQuote(setup,quote,{now});
-  assert.equal(opened.created,true);
-  assert.equal(opened.trade.contract,contract.symbol);
-  assert.equal(opened.trade.entryPrice,12.05);
-  assert.equal(opened.trade.quantity,contract.lotSize);
-  assert.equal(opened.trade.broker,'NONE');
-  assert.equal(opened.journal.trades.length,1);
-  const duplicate=await journal.openFromFreshQuote(setup,quote,{now});
-  assert.equal(duplicate.created,false);
-  assert.equal(duplicate.journal.trades.length,1);
+  const riskPlan=buildRiskPlan({entry:result.entry,stopLoss:result.stopLoss,target:result.target,tickSize:contract.tickSize});
+  const eligible=canAdvanceSetup({
+    underlyingTick,optionTick,contractVerified:true,candlesComplete:true,
+    strategyConfirmed:true,riskPlan,now
+  });
+  assert.equal(eligible.status,'SETUP_ELIGIBLE_MANUAL_EXECUTION_ONLY');
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const routeStart=server.indexOf("if (req.method === 'POST' && (url.pathname === '/api/paper-journal/enter'");
+  const routeEnd=server.indexOf("if (req.method === 'GET' && url.pathname === '/api/active-setups')",routeStart);
+  assert.ok(routeStart>=0&&routeEnd>routeStart);
+  const route=server.slice(routeStart,routeEnd);
+  assert.match(route,/PAPER_TRADING_DISABLED/);
+  assert.match(route,/send\(res,410/);
+  assert.doesNotMatch(route,/paperJournal\\.openFromFreshQuote|paperJournal\\.exitAtFreshQuote/);
 });

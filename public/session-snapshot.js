@@ -64,6 +64,25 @@ export function resolveTopGainersView(fno = {}, snapshot = null, now = Date.now(
       Number(b.exchangeTime)-Number(a.exchangeTime)).slice(0,5)
       .map((item,index)=>({...item,rank:index+1,fresh:item.fresh===true,actionable:false}))
     : [];
+  if(inSession && fno.topGainerScreenerStatus==='FRESH' && screened.length) {
+    // FYERS's official Top Gainers endpoint is positive-only by design. Merge
+    // independently observed same-session ±3% F&O movers so bearish candidates
+    // remain visible even while the official positive screener is healthy.
+    const screenedSymbols=new Set(screened.map(item=>item.symbol));
+    const rollingOnly=observed.filter(item=>!screenedSymbols.has(item.symbol))
+      .map(item=>({...item,moverSource:'ROLLING_FNO_OBSERVATION',actionable:false}));
+    const combined=[...screened,...rollingOnly]
+      .sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent)) ||
+        Number(b.changePercent)-Number(a.changePercent))
+      .slice(0,5);
+    return {mode:'SCREENER',items:combined,source:fno.topGainerScreenerSource||'FYERS_STANDARD_SCREENERS_TOP_GAINERS',
+      updatedAt:Number(fno.topGainerScreenerUpdatedAt)||null,ageSeconds:Number(fno.topGainerScreenerAgeSeconds)||0,
+      matchedCount:Number(fno.topGainerScreenerMatchedCount)||screened.length,
+      freshTickCount:combined.filter(item=>item.fresh===true).length,
+      rollingMoverCount:rollingOnly.length,includesRollingMovers:rollingOnly.length>0,
+      observedCount:Number(fno.observedCount)||observed.length,universeCount:Number(fno.universeCount)||0,
+      nonSimultaneous:rollingOnly.length>0};
+  }
   if(inSession && observed.length) {
     return {
       mode:observed.length===5?'ROLLING':'ROLLING_PARTIAL',

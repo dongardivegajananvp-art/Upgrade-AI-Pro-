@@ -90,22 +90,28 @@ async function loadSearch() {
 
 function renderJournalState(payload) {
   const panel = byId('paper-journal-panel');
-  if (!panel) return;
-  if (window.__upgradeAiProAppReady) return;
+  if (!panel || window.__upgradeAiProAppReady) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = 'MANUAL FYERS TRADE JOURNAL · PENDING';
+  heading.textContent = 'MANUAL FYERS TRADE JOURNAL · ' + String(payload.status || 'CHECKING');
   panel.append(heading);
   const line = document.createElement('div');
   line.textContent = 'STATUS · ' + String(payload.status || 'UNKNOWN');
   panel.append(line);
   const note = document.createElement('div');
-  note.textContent = 'Only actual user-confirmed FYERS fills will be recorded. Legacy simulated records are archived and hidden. Manual journal implementation is pending; no simulated or broker orders are sent.';
+  note.textContent = 'Record only actual user-confirmed entry and exit fills from FYERS. The app does not send broker orders or infer journal exits from monitored target/SL levels.';
   panel.append(note);
 }
 
-function loadJournal() {
-  renderJournalState({ status: 'MANUAL_JOURNAL_PENDING' });
+async function loadJournal() {
+  try {
+    const response = await fetch('/api/manual-trade-journal', { cache: 'no-store', credentials: 'same-origin' });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.reason || payload.status || 'Manual journal unavailable');
+    renderJournalState(payload);
+  } catch (error) {
+    renderJournalState({ status: 'UNAVAILABLE · ' + String(error.message || error).slice(0, 90) });
+  }
 }
 
 function start() {

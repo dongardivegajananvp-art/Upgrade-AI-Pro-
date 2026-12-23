@@ -374,7 +374,7 @@ function buildReadinessForSweepAge(ageMs) {
     autonomousEntry:{status:'RUNNING',durable:true,busy:false,lastLeaseRenewedAt:timestamp},
     quoteSweep:{status:ageMs>20*60_000?'STALE_COMPLETE':'COMPLETE',layer2Ready:ageMs<=20*60_000,latestComplete:{universeCount:218,checkedCount:218,ageMs,oldestQuoteAgeMs:ageMs}},
     rest:{cooldownActive:false,recoveryProbeRequired:false},
-    paperJournalStatus:'READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
+    activeSetupLedgerStatus:'DURABLE_LEDGER_READY',brokerOrderIntegration:false
   });
 }
 

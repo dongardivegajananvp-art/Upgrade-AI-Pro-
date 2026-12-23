@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createManualTradeJournal,createUpstashManualTradeJournalStore} from './manual-trade-journal.js';
 const sessionDate='2026-12-23';
-const setup={id:'setup-1',sessionDate,underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',optionSide:'CE',lotSize:25,status:'ACTIVE'};
+const setup={id:'setup-1',sessionDate,underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'EMA20_EMA50_TREND',optionSide:'CE',lotSize:25,stopLoss:90,target:120,status:'ACTIVE'};
 function memoryStore(){let data={revision:0,trades:[]};return{async load(){return structuredClone(data)},async replace({expectedRevision,trades}){if(expectedRevision!==data.revision)return{ok:false,reason:'MANUAL_JOURNAL_REVISION_CONFLICT',revision:data.revision};data={revision:data.revision+1,trades:structuredClone(trades)};return{ok:true,...structuredClone(data)}}};}
 test('manual journal records only an explicitly confirmed actual FYERS fill and calculates rupee P&L',async()=>{
  const store=memoryStore(),journal=createManualTradeJournal({store,sessionDate,now:()=>Date.parse('2026-12-23T04:00:00Z')});await journal.restore();
@@ -30,7 +30,7 @@ test('manual journal storage is session-scoped and rejects malformed or simulate
  const commands=[];
  const store=createUpstashManualTradeJournalStore({url:'https://redis.example',token:'secret',sessionDate,fetchImpl:async(url,init)=>{commands.push(JSON.parse(init.body));return{ok:true,status:200,async json(){return{result:JSON.stringify({ok:true,revision:0,trades:[]})}}};}});
  await store.load();assert.match(commands[0][3],new RegExp(sessionDate));
- const invalid={id:'MANUAL:x',setupId:'x',sessionDate,underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'S',lotSize:25,quantity:25,entryPrice:100,entryAt:'2026-12-23T04:00:00Z',status:'OPEN',fillSource:'SIMULATED',broker:'NONE',brokerOrderId:null,exitPrice:null,exitAt:null,pnlAmount:null};
+ const invalid={id:'MANUAL:x',setupId:'x',sessionDate,underlying:'NSE:ABC-EQ',contract:'NSE:ABC26DEC100CE',strategy:'S',lotSize:25,quantity:25,entryPrice:100,stopLoss:90,target:120,entryAt:'2026-12-23T04:00:00Z',status:'OPEN',fillSource:'SIMULATED',broker:'NONE',brokerOrderId:null,exitPrice:null,exitAt:null,pnlAmount:null};
  await assert.rejects(()=>store.replace({expectedRevision:0,trades:[invalid]}),/Only user-confirmed/);
 });
 test('manual journal uses optimistic concurrency and restores another device update',async()=>{

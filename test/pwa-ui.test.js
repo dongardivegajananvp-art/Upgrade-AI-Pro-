@@ -746,7 +746,7 @@ test('manual trade journal records only confirmed actual FYERS fills and never s
   assert.match(app,/confirmedExecutedInFyers:true/);
   assert.match(app,/RECORD ACTUAL ENTRY FILL/);
   assert.match(app,/RECORD ACTUAL EXIT FILL/);
-  assert.match(app,/never converts monitor-only target\\/SL hits into journal exits/);
+  assert.ok(app.includes('never converts monitor-only target/SL hits into journal exits'));
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
  });test('stock and F&O feed status is independent of all index market data', () => {
   assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
@@ -945,7 +945,7 @@ test('manual journal uses actual fill endpoints and keeps legacy simulated recor
   assert.match(app,/Record only fills you have actually executed and confirmed in FYERS/);
   assert.match(app,/\/api\/manual-trade-journal\/entry/);
   assert.match(app,/\/api\/manual-trade-journal\/exit/);
-  assert.match(app,/never converts monitor-only target\\/SL hits into journal exits/);
+  assert.ok(app.includes('never converts monitor-only target/SL hits into journal exits'));
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
  });test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
   assert.match(app,/function syncRetainedSetupLevelsToHeader\(\)/);

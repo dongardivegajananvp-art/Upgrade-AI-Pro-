@@ -1351,9 +1351,11 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     button.dataset.direction = direction;
     button.dataset.rank = String(index + 1);
     button.title = itemLiveFresh
-      ? 'Fresh FYERS WebSocket tick for screener-ranked F&O stock · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
-      : view.mode === 'SCREENER'
-        ? 'Official FYERS screener rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
+      ? 'Fresh FYERS WebSocket tick for NSE F&O mover · ' + direction.toUpperCase() + ' ' + pct.toFixed(2) + '% · NOT AN ENTRY'
+      : view.mode === 'SCREENER' && item.moverSource === 'ROLLING_FNO_OBSERVATION'
+        ? 'Rolling same-session ±3% F&O mover observation · NON-SIMULTANEOUS · NOT ACTIONABLE'
+        : view.mode === 'SCREENER'
+          ? 'Official FYERS positive Top Gainers rank · waiting for a fresh exact-symbol WebSocket tick · NOT ACTIONABLE'
         : view.mode === 'ROLLING' ? 'Rolling same-session FYERS observation · NOT ACTIONABLE'
         : view.mode === 'LIVE' ? 'Rolling FYERS session observation · ' + Number(item.ageSeconds).toFixed(0) + 's old · NOT ACTIONABLE'
         : view.mode === 'LAST_SESSION' ? 'LAST SESSION SNAPSHOT · NOT LIVE OR ACTIONABLE'

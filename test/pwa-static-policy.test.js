@@ -32,8 +32,10 @@ test('frontend pauses full polling while hidden but keeps an authenticated light
   assert.match(app,/fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
 });
 
-test('paper journal is polled independently and broker account feeds are absent',()=>{
-  assert.match(app,/fetch\('\/api\/paper-journal'/);
+test('manual journal notice is local-only and broker account feeds are absent',()=>{
+  assert.doesNotMatch(app,/fetch\('\/api\/paper-journal'/);
+  assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.doesNotMatch(app,/submitPaperAction|PAPER BUY|PAPER SELL/);
   assert.doesNotMatch(app,/getAccountFeedPath|getNextAccountFeed|refreshAccount/);
   assert.doesNotMatch(app,/\/api\/(?:positions|orderbook)/);
 });
@@ -42,9 +44,9 @@ test('chart modules required by app are included in the versioned offline shell'
   assert.ok(worker.includes('/chart-candle-gaps.js'));
 });
 
-test('paper journal session date and live candle countdown use the server clock',()=>{
+test('NSE session date and live candle countdown use the server clock',()=>{
   assert.match(app,/serverNseSessionDate=\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\//);
-  assert.match(app,/const sessionDate=serverNseSessionDate/);
   assert.match(app,/function syncServerClock\(serverNowMs, requestStartedAtMs, responseReceivedAtMs\)/);
   assert.match(app,/getLiveCandleCountdown\(c\.time, serverClockOffsetKnown \? getChartClockNowMs\(\) : NaN/);
+  assert.match(app,/const now = getChartClockNowMs\(\)/);
 });

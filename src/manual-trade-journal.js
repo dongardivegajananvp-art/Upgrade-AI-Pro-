@@ -4,7 +4,7 @@ const OPTION=/^NSE:[A-Z0-9&._-]+(?:CE|PE)$/;
 const clone=value=>JSON.parse(JSON.stringify(value));
 function required(value,name,max=256){const s=String(value??'').trim();if(!s||s.length>max)throw new TypeError(name+' is required');return s;}
 function positive(value,name){const n=Number(value);if(!Number.isFinite(n)||n<=0)throw new TypeError(name+' must be a positive finite number');return n;}
-function validDate(value){const s=String(value??'');const d=new Date(s+'T00:00:00Z');return /^\\d{4}-\\d{2}-\\d{2}$/.test(s)&&!Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
+function validDate(value){const s=String(value??'');const d=new Date(s+'T00:00:00Z');return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s)&&!Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function istDate(value){const n=Date.parse(value);return Number.isFinite(n)?new Date(n+19_800_000).toISOString().slice(0,10):'';}
 function validateRows(rows,sessionDate){
  if(!Array.isArray(rows)||rows.length>MAX_ROWS)throw new TypeError('Manual journal rows must be a bounded array');

@@ -33,7 +33,7 @@ test('frontend pauses full polling while hidden but keeps an authenticated light
 });
 
 test('manual journal uses authenticated server storage and broker account feeds are absent',()=>{
-  assert.doesNotMatch(app,/fetch\\('\/api\/paper-journal'/);
+  assert.doesNotMatch(app,/\\/api\\/paper-journal/);
   assert.match(app,/fetch\('\/api\/manual-trade-journal'/);
   assert.match(app,/\/api\/manual-trade-journal\/entry/);
   assert.match(app,/\/api\/manual-trade-journal\/exit/);

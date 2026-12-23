@@ -1375,6 +1375,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     freshness.className = 'mover-freshness';
     freshness.dataset.state = itemLiveFresh ? 'fresh' : 'stale';
     freshness.textContent = itemLiveFresh ? 'FRESH FYERS TICK'
+      : view.mode === 'SCREENER' && item.moverSource === 'ROLLING_FNO_OBSERVATION' ? 'ROLLING ±3% OBSERVED · NOT ACTIONABLE'
       : view.mode === 'SCREENER' ? 'SCREENER RANK · WAITING LIVE TICK'
       : view.mode === 'ROLLING' ? 'ROLLING OBSERVED · NOT ACTIONABLE'
       : view.mode === 'LIVE' ? 'OBSERVED ' + Number(item.ageSeconds).toFixed(0) + 's · NOT ACTIONABLE'

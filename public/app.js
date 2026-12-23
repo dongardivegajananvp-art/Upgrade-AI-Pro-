@@ -692,7 +692,8 @@ function renderPaperJournal(){
  for(const trade of trades){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.7;';
   const title=document.createElement('strong');title.textContent=trade.underlying+' · '+trade.contract+' · '+trade.status;card.append(title);
-  const details=document.createElement('div');details.textContent='ACTUAL ENTRY ₹'+showPremiumPrice(trade.entryPrice)+' · QTY '+trade.quantity+' · LOT '+trade.lotSize;card.append(details);
+  const amounts=calculatePaperTradeAmounts({entryPrice:trade.entryPrice,stopLoss:trade.stopLoss,target:trade.target,quantity:trade.quantity,status:trade.status,pnlPoints:trade.status==='CLOSED'?Number((Number(trade.exitPrice)-Number(trade.entryPrice)).toFixed(4)):null});
+  const details=document.createElement('div');details.textContent='ACTUAL ENTRY ₹'+showPremiumPrice(trade.entryPrice)+' · QTY '+trade.quantity+' · LOT '+trade.lotSize+' · RISK ₹'+showOptionalNumber(amounts.riskAmount,2)+' · REWARD ₹'+showOptionalNumber(amounts.rewardAmount,2)+' · '+formatPaperRiskReward(amounts);card.append(details);
   if(trade.status==='OPEN'){
    const fill=makeField('Actual exit fill ₹','number','0.01',0.01),confirm=makeConfirm('I confirm this exit was actually executed in FYERS.');
    const button=makeButton('RECORD ACTUAL EXIT FILL');

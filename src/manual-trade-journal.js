@@ -19,7 +19,7 @@ function validateRows(rows,sessionDate){
   if(row.sessionDate!==sessionDate||!validDate(row.sessionDate))throw new TypeError('Manual fill belongs to a different NSE session');
   const lotSize=Number(row.lotSize),quantity=Number(row.quantity);
   if(!Number.isSafeInteger(lotSize)||lotSize<=0||!Number.isSafeInteger(quantity)||quantity<=0||quantity%lotSize!==0)throw new TypeError('Actual filled quantity must be a positive multiple of the official option lot size');
-  const entryPrice=positive(row.entryPrice,'actual entry fill price');
+  const entryPrice=positive(row.entryPrice,'actual entry fill price'),stopLoss=positive(row.stopLoss,'verified setup stop loss'),target=positive(row.target,'verified setup target');
   const entryAt=required(row.entryAt,'entry fill timestamp');
   if(istDate(entryAt)!==sessionDate)throw new TypeError('Entry fill timestamp must belong to the current NSE session');
   const status=String(row.status||'');
@@ -34,7 +34,7 @@ function validateRows(rows,sessionDate){
    if(Number(row.pnlAmount)!==pnlAmount)throw new TypeError('Realized P&L does not match actual entry/exit fills and quantity');
   }
   if(row.fillSource!=='USER_CONFIRMED_FYERS_FILL'||row.broker!=='FYERS_MANUAL'||row.brokerOrderId!=null)throw new TypeError('Only user-confirmed manual FYERS fills without broker API order state are accepted');
-  return {...row,id,setupId,underlying,contract,lotSize,quantity,entryPrice,status,exitPrice,exitAt,pnlAmount,brokerOrderId:null};
+  return {...row,id,setupId,underlying,contract,lotSize,quantity,entryPrice,stopLoss,target,status,exitPrice,exitAt,pnlAmount,brokerOrderId:null};
  });
 }
 export const LOAD_MANUAL_JOURNAL_SCRIPT=`
@@ -86,7 +86,7 @@ export function createManualTradeJournal({store,sessionDate,now=()=>Date.now()}=
   if(!Number.isSafeInteger(lotSize)||lotSize<=0||!Number.isSafeInteger(quantity)||quantity<=0||quantity%lotSize!==0)throw new Error('Enter actual filled quantity in official lot-size multiples');
   if(trades.some(row=>row.setupId===setupId))throw new Error('An actual fill is already journaled for this setup');
   const entryPrice=positive(fill.entryPrice,'actual entry fill price'),entryAt=new Date(Number(now())).toISOString();
-  const row={id:'MANUAL:'+setupId,setupId,sessionDate,underlying,contract,strategy:String(setup.strategy||'').slice(0,100),optionSide:setup.optionSide||null,strike:setup.strike??null,expiry:setup.expiry??null,lotSize,quantity,entryPrice,entryAt,exitPrice:null,exitAt:null,pnlAmount:null,status:'OPEN',fillSource:'USER_CONFIRMED_FYERS_FILL',broker:'FYERS_MANUAL',brokerOrderId:null};
+  const row={id:'MANUAL:'+setupId,setupId,sessionDate,underlying,contract,strategy:String(setup.strategy||'').slice(0,100),optionSide:setup.optionSide||null,strike:setup.strike??null,expiry:setup.expiry??null,lotSize,quantity,entryPrice,stopLoss:Number(setup.stopLoss),target:Number(setup.target),entryAt,exitPrice:null,exitAt:null,pnlAmount:null,status:'OPEN',fillSource:'USER_CONFIRMED_FYERS_FILL',broker:'FYERS_MANUAL',brokerOrderId:null};
   const saved=await persist(validateRows([...trades,row],sessionDate));return{created:true,trade:clone(row),journal:saved};
  });}
  async function addExit(setupId,fill){return serial(async()=>{

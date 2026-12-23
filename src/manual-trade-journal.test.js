@@ -8,7 +8,7 @@ test('manual journal records only an explicitly confirmed actual FYERS fill and 
  const store=memoryStore(),journal=createManualTradeJournal({store,sessionDate,now:()=>Date.parse('2026-12-23T04:00:00Z')});await journal.restore();
  await assert.rejects(()=>journal.addEntry(setup,{entryPrice:100,quantity:25}),/confirmation/);
  const opened=await journal.addEntry(setup,{confirmedExecutedInFyers:true,entryPrice:100,quantity:25});
- assert.equal(opened.trade.status,'OPEN');assert.equal(opened.trade.entryPrice,100);assert.equal(opened.trade.broker,'FYERS_MANUAL');assert.equal(opened.trade.brokerOrderId,null);
+ assert.equal(opened.trade.status,'OPEN');assert.equal(opened.trade.entryPrice,100);assert.equal(opened.trade.stopLoss,setup.stopLoss);assert.equal(opened.trade.target,setup.target);assert.equal(opened.trade.broker,'FYERS_MANUAL');assert.equal(opened.trade.brokerOrderId,null);
  const closed=await journal.addExit(setup.id,{confirmedExecutedInFyers:true,exitPrice:108});
  assert.equal(closed.trade.status,'CLOSED');assert.equal(closed.trade.pnlAmount,200);assert.equal(closed.trade.quantity,25);
 });

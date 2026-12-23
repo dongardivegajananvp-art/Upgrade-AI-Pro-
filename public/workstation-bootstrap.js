@@ -116,7 +116,7 @@ function renderJournalState(payload) {
     panel.append(link);
   } else {
     const note = document.createElement('div');
-    note.textContent = String(payload.reason || 'Waiting for durable journal restore. No paper trade is assumed.');
+    note.textContent = String(payload.reason || 'Only actual user-confirmed FYERS fills will be recorded. Manual journal implementation is pending.');
     panel.append(note);
   }
 }

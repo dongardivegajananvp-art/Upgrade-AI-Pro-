@@ -78,6 +78,9 @@ test('top five gainer cards show price direction independently from tick freshne
     assert.ok(css.includes('.mover-card[data-state="' + state + '"]') || css.includes('.mover-card .mover-change[data-direction="' + state + '"]'));
   }
   assert.match(app, /button\.dataset\.state = cardState/);
+  assert.match(app, /view\.includesRollingMovers/);
+  assert.match(html, /TOP F&amp;O MOVERS ±3%/);
+  assert.match(app, /ROLLING_FNO_OBSERVATION/);
   assert.match(app, /button\.dataset\.direction = direction/);
   assert.match(app, /name\.className = 'mover-name'/);
   assert.match(app, /name\.dataset\.direction = direction/);

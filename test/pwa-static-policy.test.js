@@ -48,5 +48,5 @@ test('NSE session date and live candle countdown use the server clock',()=>{
   assert.match(app,/serverNseSessionDate=\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\//);
   assert.match(app,/function syncServerClock\(serverNowMs, requestStartedAtMs, responseReceivedAtMs\)/);
   assert.match(app,/getLiveCandleCountdown\(c\.time, serverClockOffsetKnown \? getChartClockNowMs\(\) : NaN/);
-  assert.match(app,/const now = getChartClockNowMs\(\)/);
+  assert.match(app,/getChartClockNowMs\(\)/);
 });

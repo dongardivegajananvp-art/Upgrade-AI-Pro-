@@ -22,6 +22,6 @@ export function canAdvanceSetup({underlyingTick,optionTick,contractVerified,cand
  const underlying=assessFeed(underlyingTick,now),option=assessFeed(optionTick,now);
  if(!underlying.fresh||!option.fresh)return{status:'DATA_UNAVAILABLE_NO_TRADE',reason:'Both underlying and option ticks must be fresh'};
  if(!contractVerified||!candlesComplete||!strategyConfirmed||riskPlan?.status!=='RISK_PLAN_VALID'||riskPlan.rr<MIN_REWARD_RISK)return{status:'NO_TRADE',reason:'Contract, completed candles, strategy, and 1:2 risk plan must all verify'};
- return{status:'SETUP_ELIGIBLE_PAPER_ONLY',reason:'All data gates passed; this application supports paper simulation only and has no broker execution capability'};
+ return{status:'SETUP_ELIGIBLE_MANUAL_EXECUTION_ONLY',reason:'All data gates passed; no simulated or broker order is sent. The user must verify the live price and execute manually in FYERS.'};
 }
 

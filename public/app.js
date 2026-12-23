@@ -363,7 +363,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
     }],
     ['ACTIVE SETUPS',readiness.checks?.activeSetups],
     ['REST SAFETY',readiness.checks?.rest],
-    ['PAPER ONLY',readiness.checks?.paper]
+    ['MANUAL FYERS ONLY',readiness.checks?.manualExecution]
   ];
   container.replaceChildren();
   for(const [label,check] of rows) {
@@ -380,7 +380,7 @@ function renderWorkstationReadiness(readiness, sharedSafetyRestore = null, auton
   if(readiness.userAction==='FYERS_DAILY_2FA_LOGIN_REQUIRED') {
     action.textContent='ACTION REQUIRED · FYERS daily 2FA login is required by the broker. Tap CONNECT FYERS; the app will then resume its own feed, scanner and Entry checks.';
   } else {
-    action.textContent='TRADE EVIDENCE · '+String(readiness.tradeEvidenceStatus||'WAITING')+' · PAPER ONLY · REAL BROKER ORDERS DISABLED';
+    action.textContent='TRADE EVIDENCE · '+String(readiness.tradeEvidenceStatus||'WAITING')+' · MANUAL FYERS EXECUTION ONLY · NO IN-APP ORDERS';
   }
 }
 
@@ -553,42 +553,40 @@ function updateOptionChartLiveStatus(market,contract) {
     if(panel) panel.textContent='OPTION CHART · LIVE TICK '+(tick?'STALE':'NOT PINNED')+' · NO LIVE CANDLE IS SYNTHESIZED';
   }
 }
-let paperJournalCache=null,paperJournalRefreshAt=0,paperJournalRefreshBusy=false;
-async function refreshPaperJournal(force=false){
- if(paperJournalRefreshBusy||(!force&&Date.now()-paperJournalRefreshAt<5000))return;
- paperJournalRefreshBusy=true;paperJournalRefreshAt=Date.now();
- try{const response=await fetch('/api/paper-journal',{cache:'no-store'});paperJournalCache=await response.json();renderPaperJournal();renderActiveSetups();}
- catch{const panel=document.getElementById('paper-journal-panel');if(panel)panel.textContent='PAPER JOURNAL · WAITING FOR DURABLE STORAGE';}
- finally{paperJournalRefreshBusy=false;}
-}
-async function submitPaperAction(setup,action,button){
- const original=button.textContent;button.disabled=true;button.textContent=action==='enter'?'VERIFYING FRESH QUOTE…':'VERIFYING EXIT QUOTE…';
+function refreshPaperJournal(){renderPaperJournal();}
+async function copyManualExecutionDetails(setup,button){
+ if(!setup||setup.status!=='ACTIVE'||!setup.contract)return;
+ const details=[
+  'UPGRADE AI PRO · MANUAL FYERS EXECUTION',
+  'Underlying: '+String(setup.underlying||'—'),
+  'Option contract: '+String(setup.contract||'—'),
+  'Side: '+String(setup.optionSide||'—'),
+  'Entry reference: ₹'+showPremiumPrice(setup.entry),
+  'Stop Loss: ₹'+showPremiumPrice(setup.stopLoss),
+  'Target: ₹'+showPremiumPrice(setup.target),
+  'RR: 1:'+showNumber(setup.rr,2),
+  'Official lot size: '+String(Number(setup.lotSize)>0?setup.lotSize:'VERIFY IN FYERS'),
+  'No order has been sent. Verify the live contract and price, then execute manually in FYERS.'
+ ].join('\n');
  try{
-  const response=await fetch('/api/paper-journal/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({setupId:setup.id,manualConfirmation:true,actionSource:'USER_CLICK'})});
-  const result=await response.json();
-  if(!response.ok)throw new Error(result.reason||result.status||'Paper action rejected');
-  paperJournalCache={status:'PAPER_JOURNAL_READY',mode:'PAPER_ONLY',broker:'NONE',journal:result.journal};
-  renderPaperJournal();renderActiveSetups();
+  if(!navigator.clipboard?.writeText)throw new Error('Clipboard API unavailable');
+  await navigator.clipboard.writeText(details);
+  if(button){button.textContent='COPIED · OPEN FYERS';button.title='Contract and levels copied. No order was sent; place manually in FYERS.';}
  }catch(error){
-  button.disabled=false;button.textContent=original;button.title=String(error.message||'Paper action rejected');
-  const note=document.createElement('div');note.textContent='PAPER ONLY · '+button.title;note.style.cssText='font-size:10px;color:#ffbd83;margin-top:5px;';button.parentNode?.append(note);
+  if(button)button.title='Could not copy automatically. Contract: '+setup.contract+' · No order was sent; execute manually in FYERS.';
  }
 }
-
-function renderSelectedPaperOrderButton(){
- const button=document.getElementById('paper-order-button');if(!button)return;
+function renderManualExecutionButton(){
+ const button=document.getElementById('manual-execution-button');if(!button)return;
  const setup=activeSetups.find(row=>row&&row.status==='ACTIVE'&&row.underlying===selectedSymbol&&row.contract===selectedContractSymbol);
- const journal=paperJournalCache?.journal;
- const trade=setup?(journal?.trades||[]).find(row=>row.setupId===setup.id):null;
- button.disabled=!journal?.ready||!setup||Boolean(trade&&trade.status!=='OPEN');
- if(!journal?.ready)button.textContent='PAPER ORDER · JOURNAL RESTORING';
- else if(!selectedContractSymbol)button.textContent='PAPER ORDER · VERIFY OPTION';
- else if(!setup)button.textContent='WAITING FOR ACTIVE PAPER SETUP';
- else if(trade?.status==='OPEN')button.textContent='PAPER SELL · EXIT';
- else if(trade)button.textContent='PAPER TRADE CLOSED';
- else button.textContent='PAPER BUY · ENTER';
- button.title=setup?'Paper action uses this exact retained setup and server-verified fresh option quote.':'Paper order is available only for the exact active strategy setup and verified option contract.';
- button.onclick=setup&&journal?.ready&&(!trade||trade.status==='OPEN')?()=>void submitPaperAction(setup,trade?.status==='OPEN'?'exit':'enter',button):null;
+ button.disabled=!setup;
+ if(!selectedContractSymbol)button.textContent='SELECT VERIFIED OPTION';
+ else if(!setup)button.textContent='WAITING FOR VERIFIED ACTIVE SETUP';
+ else button.textContent='COPY CONTRACT + LEVELS FOR FYERS';
+ button.title=setup
+  ?'Copies the verified contract and risk levels. No simulated or broker order is sent; execute manually in FYERS.'
+  :'A matching verified active setup is required before copying execution details.';
+ button.onclick=setup?()=>void copyManualExecutionDetails(setup,button):null;
 }
 function syncRetainedSetupLevelsToHeader(){
  const fixed=restoreChartSetupLevelsForSelection();
@@ -608,9 +606,9 @@ function renderActiveSetups(){
  panel.replaceChildren();
  syncRetainedSetupLevelsToHeader();
  renderOptionSetupLevels();
- const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · MANUAL BUY ONLY';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const mode=document.createElement('div');mode.textContent='PAPER ORDERS ONLY · REAL ORDER ROUTING OFF  |  SETUP DETECTION AUTOMATIC · PAPER BUY ONLY ON YOUR CLICK';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
- if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderSelectedPaperOrderButton();return;}
+ const heading=document.createElement('strong');heading.textContent='TODAY’S ACTIVE SETUPS · MONITORED UNTIL SL / TARGET · MANUAL FYERS EXECUTION';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
+ const mode=document.createElement('div');mode.textContent='MANUAL FYERS EXECUTION ONLY · NO SIMULATED OR BROKER ORDERS ARE SENT BY THIS APP';mode.style.cssText='font-size:10px;color:#9fb1c9;margin-bottom:8px;';panel.append(mode);
+ if(!activeSetups.length){const empty=document.createElement('div');empty.textContent='No triggered setup is currently retained.';empty.style.fontSize='11px';panel.append(empty);renderClosedSetupResults(panel);renderManualExecutionButton();return;}
  for(const row of [...activeSetups].reverse()){
   const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.6;';
   const title=document.createElement('strong');title.textContent=(row.underlying||'NSE STOCK')+' · '+(row.optionSide||'OPTION')+(row.strike?' '+showNumber(row.strike,2):'')+' · '+(row.contract||'OPTION');
@@ -624,18 +622,16 @@ function renderActiveSetups(){
   research.textContent='ENTRY RESEARCH · '+researchMode.replaceAll('_',' ')+' · LAYER 2 '+String(row.layer2ResearchStatus||'NOT_REPORTED')+' · TARGET '+targetR+' · '+String(row.entryResearchFallbackReason||row.targetRationale||'No additional research note');
   research.style.color='#9fb1c9';
   const observed=document.createElement('div');observed.textContent=row.lastObservedPrice!=null?'LAST VERIFIED OPTION ₹'+showPremiumPrice(row.lastObservedPrice)+(row.exitPrice!=null?' · EXIT ₹'+showPremiumPrice(row.exitPrice):''):'Waiting for fresh option tick to monitor exit';observed.style.color='#9fb1c9';
-  const paperTrade=(paperJournalCache?.journal?.trades||[]).find(trade=>trade.setupId===row.id);
-  const paperAction=document.createElement('button');paperAction.type='button';
-  const action=paperTrade?.status==='OPEN'?'exit':'enter';
-  paperAction.textContent=paperTrade?(paperTrade.status==='OPEN'?'PAPER SELL':'PAPER CLOSED'):'PAPER BUY';
-  paperAction.disabled=!paperJournalCache?.journal?.ready||row.status!=='ACTIVE'||Boolean(paperTrade&&paperTrade.status!=='OPEN');
-  paperAction.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
-  if(!paperAction.disabled&&row.status==='ACTIVE')paperAction.addEventListener('click',()=>void submitPaperAction(row,action,paperAction));
+  const manualCopy=document.createElement('button');manualCopy.type='button';
+  manualCopy.textContent='COPY FOR FYERS';
+  manualCopy.disabled=row.status!=='ACTIVE'||!row.contract;
+  manualCopy.style.cssText='margin-top:6px;margin-right:6px;padding:7px 12px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;cursor:pointer;';
+  if(!manualCopy.disabled)manualCopy.addEventListener('click',()=>void copyManualExecutionDetails(row,manualCopy));
   const view=document.createElement('button');view.type='button';view.textContent='VIEW CHART';view.style.cssText='margin-top:6px;padding:7px 12px;border:1px solid #3b82f6;border-radius:7px;background:#12213a;color:#bfdbfe;font-weight:700;font-size:10px;cursor:pointer;';view.addEventListener('click',()=>void viewActiveOptionChart(row));
-  card.append(title,status,levels,research,observed,paperAction,view);panel.append(card);
+  card.append(title,status,levels,research,observed,manualCopy,view);panel.append(card);
  }
  renderClosedSetupResults(panel);
- renderSelectedPaperOrderButton();
+ renderManualExecutionButton();
 }
 function renderClosedSetupResults(panel){
  if(!Array.isArray(closedSetupResults)||!closedSetupResults.length)return;
@@ -655,39 +651,13 @@ function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
  if(!panel){panel=document.createElement('section');panel.id='paper-journal-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const active=document.getElementById('active-setups-panel');if(active?.parentNode)active.parentNode.insertBefore(panel,active.nextSibling);}
  panel.replaceChildren();
- const heading=document.createElement('strong');heading.textContent='TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY';heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';panel.append(heading);
- const journal=paperJournalCache?.journal;
- if(!journal?.ready){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · '+(paperJournalCache?.status||'RESTORE PENDING')+' · NO BROKER CONNECTION';panel.append(wait);return;}
- const allTrades=Array.isArray(journal.trades)?journal.trades:[];
- const sessionDate=serverNseSessionDate;
- if(!sessionDate){const wait=document.createElement('div');wait.textContent='PAPER JOURNAL · SERVER NSE SESSION DATE UNAVAILABLE · WAITING FOR SERVER CLOCK';panel.append(wait);return;}
- const trades=filterPaperTradesForNseSession(allTrades,sessionDate);
- const summary=calculatePaperJournalSessionSummary(allTrades,activeSetups,sessionDate);
- const stats=document.createElement('div');
- stats.textContent=sessionDate+' · TRADES '+summary.totalTrades+' · RUNNING '+summary.openTrades+' · CLOSED '+summary.closedTrades+
-  ' · REALIZED ₹'+showNumber(summary.realizedPnl,2)+' · LIVE ₹'+showNumber(summary.unrealizedPnl,2)+
-  ' · TOTAL '+(summary.complete?'':'PARTIAL · ')+ '₹'+showNumber(summary.totalKnownPnl,2)+
-  (summary.unpricedOpenCount?' · '+summary.unpricedOpenCount+' OPEN POSITION(S) WAITING FOR FRESH QUOTE':'')+
-  (summary.unpricedClosedCount?' · '+summary.unpricedClosedCount+' CLOSED TRADE(S) AMOUNT UNAVAILABLE':'');
- stats.style.cssText='font-size:11px;line-height:1.9;color:#9fb1c9;';
- panel.append(stats);
- const note=document.createElement('div');note.textContent='ONLY TODAY’S PAPER TRADES ARE SHOWN · REALIZED P&L USES THE RECORDED OPTION CONTRACT QUANTITY. OLDER SAVED TRADES REMAIN IN DURABLE HISTORY BUT ARE HIDDEN HERE.';note.style.cssText='font-size:10px;color:#9fb1c9;margin:4px 0 8px;';panel.append(note);
- if(!trades.length){const empty=document.createElement('div');empty.textContent='NO PAPER TRADES RECORDED TODAY';empty.style.cssText='font-size:11px;color:#9fb1c9;padding:8px 0;';panel.append(empty);return;}
- for(const trade of [...trades].reverse()){
-  const money=calculatePaperTradeAmounts(trade);
-  const row=document.createElement('div');row.style.cssText='border-top:1px solid #263951;padding:7px 0;font-size:10px;line-height:1.7;';
-  const setup=activeSetups.find(item=>String(item?.id)===String(trade.setupId));
-  const mark=Number(setup?.lastObservedPrice),observedAt=Date.parse(setup?.lastObservedAt||'');
-  const freshMark=trade.status==='OPEN'&&money.quantity!==null&&Number.isFinite(Number(trade.entryPrice))&&setup?.feedStatus==='FRESH'&&Number.isFinite(mark)&&mark>0&&Number.isFinite(observedAt)&&Date.now()-observedAt>=0&&Date.now()-observedAt<=10_000;
-  const livePnl=freshMark?Number(((mark-Number(trade.entryPrice))*money.quantity).toFixed(2)):null;
-  const pnl=trade.status==='OPEN'?(freshMark?'RUNNING · LIVE ₹'+showNumber(mark)+' · UNREALIZED '+(livePnl>=0?'+':'-')+'₹'+showNumber(Math.abs(livePnl),2):'RUNNING · WAITING FOR FRESH QUOTE / VERIFIED QUANTITY · P&L UNAVAILABLE'):money.pnlAmount===null?'CLOSED · REALIZED P&L UNAVAILABLE · VERIFIED QUANTITY REQUIRED':'CLOSED · REALIZED P&L ₹'+showNumber(money.pnlAmount,2);
-  row.textContent=trade.underlying+' · '+trade.contract+' · '+(trade.status==='OPEN'?'RUNNING PAPER TRADE':trade.status.replaceAll('_',' '))+
-   ' · ENTRY ₹'+showPremiumPrice(trade.entryPrice)+' · SL ₹'+showPremiumPrice(trade.stopLoss)+' · TARGET ₹'+showPremiumPrice(trade.target)+
-   ' · RISK ₹'+showOptionalNumber(money.riskAmount,2)+' · REWARD ₹'+showOptionalNumber(money.rewardAmount,2)+
-   ' · '+formatPaperRiskReward(money)+' · '+pnl;
-  row.dataset.tradeStatus=trade.status==='OPEN'?'running':'closed';
-  panel.append(row);
- }
+ const heading=document.createElement('strong');
+ heading.textContent='MANUAL FYERS TRADE JOURNAL · PENDING';
+ heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';
+ const note=document.createElement('div');
+ note.textContent='Only actual user-confirmed FYERS fills will be recorded here. Legacy simulated trades are archived and hidden. No simulated or broker orders are sent by this app.';
+ note.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';
+ panel.append(heading,note);
 }
 function showOptionalNumber(value,digits=2) {
   return value===null||value===undefined||value===''?'—':showNumber(value,digits);
@@ -2625,7 +2595,7 @@ async function autoSelectDirectionalOption(optionSide) {
   const status=document.querySelector('#option-status');
   const expiry=document.querySelector('#expiry-select').value;
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
-  renderOptionIdentity(null,requestedUnderlying);renderSelectedPaperOrderButton();
+  renderOptionIdentity(null,requestedUnderlying);renderManualExecutionButton();
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='AUTO'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent='AUTO-SELECTING '+optionSide+' · VERIFYING FYERS MASTER';
   let retryStatus=0;
@@ -2639,7 +2609,7 @@ async function autoSelectDirectionalOption(optionSide) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||selectedOptionSide!==requestedSide||document.querySelector('#expiry-select').value!==expiry)return;
     if(!response.ok||result.status!=='AUTO_CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason||'Automatic option selection failed');
     selectedContractSymbol=result.contract.symbol;
-    renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
+    renderOptionIdentity(result.contract,requestedUnderlying);renderManualExecutionButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger=null; setupRetryAfter=0; chartSetupLevels=null; renderChartViewport(true);
     const strikeSelect=document.querySelector('#strike-select');
@@ -2670,7 +2640,7 @@ async function selectOptionContract(symbol) {
   const requestedUnderlying=selectedSymbol,requestedSymbol=symbol;
   const status = document.querySelector('#option-status');
   selectedContractSymbol=null; setupOptionTrigger=null; setupRetryAfter=0; setupEvaluationDone=true;
-  renderOptionIdentity(null,requestedUnderlying);renderSelectedPaperOrderButton();
+  renderOptionIdentity(null,requestedUnderlying);renderManualExecutionButton();
   optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
   status.textContent = 'VERIFYING EXACT CONTRACT IN FYERS MASTER';
   let retryStatus=0;
@@ -2683,7 +2653,7 @@ async function selectOptionContract(symbol) {
     if(requestGeneration!==optionSelectionGeneration||selectedSymbol!==requestedUnderlying||document.querySelector('#strike-select').value!==requestedSymbol)return;
     if (!response.ok || result.status !== 'CONTRACT_VERIFIED_SUBSCRIPTION_REQUESTED') throw new Error(result.reason || 'Contract master verification failed');
     selectedContractSymbol = result.contract.symbol;
-    renderOptionIdentity(result.contract,requestedUnderlying);renderSelectedPaperOrderButton();
+    renderOptionIdentity(result.contract,requestedUnderlying);renderManualExecutionButton();
     optionSelectionRetryAt=0; optionSelectionRetrySymbol=null; optionSelectionRetryMode='MANUAL'; optionSelectionRetrySide=null; optionSelectionRetryExpiry=null;
     setupOptionTrigger = null; setupRetryAfter = 0;
     chartSetupLevels = null; renderChartViewport(true);

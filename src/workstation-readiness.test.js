@@ -20,11 +20,11 @@ const readyInput=()=>({
     lastStrategyTotalCount:10,lastStrategyEvaluatedCount:10,lastStrategyBlockedCount:0,coverageSummary:{universeCount:218,tenStrategyEvaluatedCount:218,tenStrategyTarget:10}},
   autonomousEntry:{status:'RUNNING',durable:true,busy:false,queueDepth:0,lastResult:'DURABLE_QUEUE_EMPTY'},
   rest:{status:'READY',cooldownActive:false,recoveryProbeRequired:false},
-  paperJournalStatus:'PAPER_JOURNAL_READY',activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
+  activeSetupLedgerStatus:'DURABLE_LEDGER_READY',
   brokerOrderIntegration:false
 });
 
-test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
+test('workstation readiness is READY when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and manual execution gates pass',()=>{
   const result=buildWorkstationReadiness(readyInput());
   assert.equal(result.status,'READY');
   assert.equal(result.readyForScanning,true);
@@ -35,6 +35,8 @@ test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5
   assert.match(result.checks.websocketRotation.detail,/20\.0 min · rolling, not simultaneous/);
   assert.equal(result.checks.strategies.status,'READY');
   assert.equal(result.checks.entry.status,'RUNNING');
+  assert.equal(result.checks.manualExecution.status,'MANUAL_FYERS_ONLY');
+  assert.match(result.checks.manualExecution.detail,/execute manually in FYERS/);
   assert.equal(result.brokerOrders,'DISABLED');
   assert.deepEqual(result.blockers,[]);
 });
@@ -142,13 +144,14 @@ test('ten-strategy readiness exposes the precise scanner wait reason and uncount
   assert.match(result.checks.strategies.detail,/RECOVERY_PROBE_REQUIRED/);
 });
 
-test('missing or restoring Paper Journal blocks a false READY state',()=>{
+test('legacy paper journal state does not block manual FYERS signal readiness',()=>{
   for(const status of ['PAPER_JOURNAL_STORAGE_NOT_CONFIGURED','PAPER_JOURNAL_RESTORE_PENDING','PAPER_JOURNAL_UNAVAILABLE']){
     const input=readyInput();
     input.paperJournalStatus=status;
     const result=buildWorkstationReadiness(input);
-    assert.equal(result.status,'DEGRADED');
-    assert.ok(result.blockers.includes('PAPER_JOURNAL_NOT_READY'));
+    assert.equal(result.status,'READY');
+    assert.equal(result.checks.manualExecution.status,'MANUAL_FYERS_ONLY');
+    assert.ok(!result.blockers.includes('PAPER_JOURNAL_NOT_READY'));
   }
 });
 

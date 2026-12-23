@@ -10,7 +10,6 @@ export function buildWorkstationReadiness({
   autonomousEntry = {},
   quoteSweep = {},
   rest = {},
-  paperJournalStatus = 'UNKNOWN',
   activeSetupLedgerStatus = 'UNKNOWN',
   brokerOrderIntegration = false
 } = {}) {
@@ -175,11 +174,11 @@ export function buildWorkstationReadiness({
         :rest.recoveryProbeRequired?'REST recovery probe required'
         :'REST safety governor active; limits remain enforced'
     },
-    paper:{
-      status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING'
-        :['READY','PAPER_JOURNAL_READY'].includes(String(paperJournalStatus))?'READY':String(paperJournalStatus||'UNKNOWN'),
-      detail:brokerOrderIntegration?'Real broker order integration must remain disabled'
-        :'Paper-only mode · real broker orders disabled'
+    manualExecution:{
+      status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING':'MANUAL_FYERS_ONLY',
+      detail:brokerOrderIntegration
+        ?'Broker order integration must remain disabled'
+        :'No simulated or broker orders are sent by this app; user must execute manually in FYERS after verifying the signal'
     }
   };
   const hardFailures=[];
@@ -195,7 +194,6 @@ export function buildWorkstationReadiness({
   if(activeSetupLedgerStatus!=='DURABLE_LEDGER_READY') hardFailures.push('ACTIVE_SETUP_LEDGER_NOT_READY');
   if(!workerReady) hardFailures.push(workerProcessingStale?'AUTONOMOUS_ENTRY_PROCESSING_STALE':'AUTONOMOUS_ENTRY_WORKER_NOT_READY');
   if(rest.cooldownActive||rest.recoveryProbeRequired) hardFailures.push('FYERS_REST_NOT_READY');
-  if(checks.paper.status!=='READY') hardFailures.push('PAPER_JOURNAL_NOT_READY');
   if(brokerOrderIntegration) hardFailures.push('BROKER_ORDER_ROUTING_ENABLED');
   const systemStatus=!marketSessionOpen?'MARKET_CLOSED'
     :hardFailures.length?'DEGRADED':'READY';

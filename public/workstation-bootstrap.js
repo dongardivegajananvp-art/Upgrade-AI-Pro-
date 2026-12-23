@@ -91,50 +91,21 @@ async function loadSearch() {
 function renderJournalState(payload) {
   const panel = byId('paper-journal-panel');
   if (!panel) return;
-  if (window.__upgradeAiProAppReady && payload.status === 'PAPER_JOURNAL_READY') return;
+  if (window.__upgradeAiProAppReady) return;
   panel.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = 'PAPER TRADING JOURNAL · TODAY ONLY · NO REAL ORDERS';
+  heading.textContent = 'MANUAL FYERS TRADE JOURNAL · PENDING';
   panel.append(heading);
   const line = document.createElement('div');
   line.textContent = 'STATUS · ' + String(payload.status || 'UNKNOWN');
   panel.append(line);
-  const journal = payload.journal;
-  if (journal?.ready) {
-    const trades = Array.isArray(journal.trades) ? journal.trades : [];
-    const summary = document.createElement('div');
-    summary.textContent = 'DURABLE JOURNAL READY · ' + trades.length + ' SAVED TRADES · PAPER ONLY';
-    panel.append(summary);
-  } else if (payload.status === 'AUTHENTICATION_REQUIRED') {
-    const note = document.createElement('div');
-    note.textContent = 'This browser needs its FYERS session cookie to view the private paper journal.';
-    panel.append(note);
-    const link = document.createElement('a');
-    link.href = '/api/fyers/login';
-    link.className = 'connect';
-    link.textContent = 'CONNECT FYERS';
-    panel.append(link);
-  } else {
-    const note = document.createElement('div');
-    note.textContent = String(payload.reason || 'Waiting for durable journal restore. No paper trade is assumed.');
-    panel.append(note);
-  }
+  const note = document.createElement('div');
+  note.textContent = 'Only actual user-confirmed FYERS fills will be recorded. Legacy simulated records are archived and hidden. Manual journal implementation is pending; no simulated or broker orders are sent.';
+  panel.append(note);
 }
 
-async function loadJournal() {
-  if (journalBusy) return;
-  journalBusy = true;
-  try {
-    const response = await fetch('/api/paper-journal', { cache: 'no-store', credentials: 'same-origin' });
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) payload.status = 'AUTHENTICATION_REQUIRED';
-    if (!response.ok && !payload.status) payload.status = 'HTTP_' + response.status;
-    renderJournalState(payload);
-  } catch (error) {
-    renderJournalState({ status: 'JOURNAL_CHECK_FAILED', reason: String(error.message || error) });
-  } finally {
-    journalBusy = false;
-  }
+function loadJournal() {
+  renderJournalState({ status: 'MANUAL_JOURNAL_PENDING' });
 }
 
 function start() {
@@ -148,8 +119,7 @@ function start() {
       searchTimer = setTimeout(() => { void loadSearch(); }, 250);
     });
   }
-  void loadJournal();
-  window.setInterval(() => { void loadJournal(); }, 10000);
+  loadJournal();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();

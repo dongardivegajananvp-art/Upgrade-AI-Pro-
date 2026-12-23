@@ -51,8 +51,6 @@ import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/o
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
 import { createUpstashPushSubscriptionStore, createEntryPushNotificationService } from './src/entry-push-notifications.js';
-import { createPaperJournal } from './src/paper-trading-journal.js';
-import { createUpstashPaperJournalStore } from './src/paper-trading-journal-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
 import { findReservedEntryFollowupOwner } from './src/autonomous-entry-followup-priority.js';
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
@@ -213,9 +211,6 @@ let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
 let entryPushService = null;
 let entryPushServiceStatus = 'NOT_CONFIGURED';
-let paperJournal = null;
-let paperJournalStatus = 'PAPER_JOURNAL_NOT_INITIALIZED';
-let paperJournalRestorePromise = null;
 let activeSetupLedgerRestorePromise = null;
 let activeSetupLedgerRestoreRetryAt = 0;
 let activeSetupLedgerRestoreAttempt = 0;
@@ -1043,33 +1038,7 @@ function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   durableLedgerMutationQueue=run.catch(()=>{});
   return run;
 }
-function initializePaperJournal() {
-  if (paperJournal || paperJournalRestorePromise) return true;
-  const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
-  const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
-  if (!url || !token) { paperJournalStatus='PAPER_JOURNAL_STORAGE_NOT_CONFIGURED'; return false; }
-  try {
-    const store=createUpstashPaperJournalStore({url,token});
-    paperJournal=createPaperJournal({store});
-    paperJournalStatus='PAPER_JOURNAL_RESTORE_PENDING';
-    paperJournalRestorePromise=paperJournal.restore().then(snapshot=>{
-      paperJournalStatus='PAPER_JOURNAL_READY';
-      console.info('[PAPER_JOURNAL] independent journal restored:',JSON.stringify({revision:snapshot.revision,trades:snapshot.trades.length,broker:'NONE'}));
-      return snapshot;
-    }).catch(error=>{
-      paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';
-      console.error('[PAPER_JOURNAL] restore failed; no memory fallback:',String(error?.message||error).slice(0,160));
-      return null;
-    });
-    return true;
-  } catch(error) {
-    paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';
-    console.error('[PAPER_JOURNAL] initialization failed:',String(error?.message||error).slice(0,160));
-    return false;
-  }
-}
 function initializeDurableActiveSetupLedger() {
-  initializePaperJournal();
   const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
   const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
   if (!url && !token) return false;
@@ -1192,7 +1161,7 @@ function updateActiveSetupLifecycle(market) {
       .then(result=>{
         if (!result.ok) activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
         else for (const item of terminalUpdates) console.info('[OPPORTUNITY_CYCLE] terminal setup durably committed before option pin release:',JSON.stringify({id:item.id,underlying:item.setup.underlying,contract:item.setup.contract,status:item.updated.status,revision:result.revision}));
-        if (result.ok && paperJournal?.state().ready) void paperJournal.syncSetups([...activeSetupLedger.values(),...terminalUpdates.map(item=>item.updated)]).catch(error=>{paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';console.error('[PAPER_JOURNAL] terminal commit sync failed:',String(error?.message||error).slice(0,140));});
+        // Legacy simulated trades are archived; live setup lifecycle never mutates them.
       }).catch(error=>{
         activeSetupLedgerDurabilityStatus='DURABLE_LEDGER_UNAVAILABLE';
         console.error('[ACTIVE_SETUPS] terminal lifecycle persistence failed; setup remains active and pinned:',String(error?.message||error).slice(0,180));
@@ -1203,12 +1172,7 @@ function updateActiveSetupLifecycle(market) {
     const activeContractsKey=activeContracts.join('|');
     if(activeContractsKey!==lastPinnedActiveSetupContractsKey){setActiveTradeOptionSymbols(activeContracts);lastPinnedActiveSetupContractsKey=activeContractsKey;}
   }
-  if (paperJournal?.state().ready) {
-    void paperJournal.syncSetups([...activeSetupLedger.values()]).catch(error=>{
-      paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';
-      console.error('[PAPER_JOURNAL] lifecycle sync failed:',String(error?.message||error).slice(0,140));
-    });
-  }
+  // Legacy simulated journal is read-only and never synchronized from live market data.
   market.activeSetups=[...activeSetupLedger.values()].map(row=>({...row}));
   market.activeSetupLedgerDurability={status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null};
   return market;
@@ -1316,7 +1280,7 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
   console.info('[SETUP_EVAL] confirmed chart setup durably retained:',JSON.stringify({
     id:stored.id,underlying:stored.underlying,contract:stored.contract,strategy:stored.strategy,
     entry:stored.entry,stopLoss:stored.stopLoss,target:stored.target,rr:stored.rr,
-    source:'SERVER_VERIFIED_CHART_EVALUATION',paperBuy:'MANUAL_USER_CLICK_ONLY',broker:'NONE'
+    source:'SERVER_VERIFIED_CHART_EVALUATION',manualExecution:'USER_CONFIRMED_MANUAL_FYERS_ONLY',broker:'NONE'
   }));
   return {ok:true,retained:true,row:stored};
 }
@@ -2645,61 +2609,26 @@ const server = http.createServer(async (req,res) => {
     return send(res,200,getSessionMarketData());
   }
   if (req.method === 'GET' && url.pathname === '/api/paper-journal') {
-    if (paperJournalRestorePromise) await paperJournalRestorePromise;
-    const journal=paperJournal?.state()||null;
-    return send(res,paperJournalStatus==='PAPER_JOURNAL_READY'?200:503,{status:paperJournalStatus,mode:'PAPER_ONLY',broker:'NONE',journal});
+    return send(res,410,{
+      status:'LEGACY_PAPER_JOURNAL_ARCHIVED',
+      mode:'MANUAL_FYERS_EXECUTION_ONLY',
+      broker:'NONE',
+      journal:null,
+      reason:'Paper simulation is disabled. Legacy simulated records are archived and excluded from live readiness; manual trade journal records are pending implementation.'
+    });
   }
   if (req.method === 'POST' && (url.pathname === '/api/paper-journal/enter' || url.pathname === '/api/paper-journal/exit')) {
-    const action=url.pathname.endsWith('/enter')?'PAPER_BUY':'PAPER_SELL';
-    let setupId='';
-    const rejectPaperAction=(httpStatus,status,reason=null,details={})=>{
-      const safeReason=reason===null?null:String(reason).slice(0,180);
-      console.warn('[PAPER_JOURNAL] manual paper action rejected:',JSON.stringify({
-        action,status,setupId:setupId||null,reason:safeReason,...details,broker:'NONE'
-      }));
-      return send(res,httpStatus,{
-        status,...(safeReason?{reason:safeReason}:{}),...details,
-        mode:'PAPER_ONLY',broker:'NONE'
-      });
-    };
-    try {
-      if (!hasFyersSession || !getAuthStatus().tokenStored) return rejectPaperAction(401,'FYERS_SESSION_REQUIRED','Restore the existing FYERS browser session before paper trading');
-      if (paperJournalRestorePromise) await paperJournalRestorePromise;
-      if (paperJournalStatus!=='PAPER_JOURNAL_READY' || !paperJournal?.state().ready) return rejectPaperAction(503,'PAPER_JOURNAL_NOT_READY','Durable paper journal is not ready; no paper order was recorded');
-      const now=Date.now();
-      if (!isNseSignalWindow(now)) return rejectPaperAction(409,'OUTSIDE_NSE_SESSION_NO_TRADE','Paper entry/exit requires the regular NSE session and fresh exchange quotes');
-      if (!(await waitForCurrentFnoMaster({loadPromise:fnoUniverseLoadPromise,isCurrent:isFnoMasterCurrent}))) return rejectPaperAction(503,'OFFICIAL_FNO_MASTER_NOT_READY','Current-session official NSE F&O master is required');
-      const body=await readJson(req);
-      if(body.manualConfirmation!==true||body.actionSource!=='USER_CLICK') return rejectPaperAction(403,'MANUAL_USER_CONFIRMATION_REQUIRED','Paper BUY/SELL is accepted only from an explicit user-click action');
-      setupId=String(body.setupId||'').trim();
-      if (!setupId) return rejectPaperAction(400,'PAPER_SETUP_ID_REQUIRED','A current active setup ID is required');
-      resetActiveSetupSessionIfNeeded(now);
-      const setup=activeSetupLedger.get(setupId);
-      if (!setup || setup.sessionDate!==getNseSessionDate(now)) return rejectPaperAction(404,'ACTIVE_SETUP_NOT_FOUND','The requested setup is not in the current server-side NSE session ledger');
-      if (setup.status!=='ACTIVE') return rejectPaperAction(409,'SETUP_NOT_ACTIVE','Only a currently active retained setup can be paper-entered or manually exited');
-      const contract=getVerifiedOptionContract(setup.contract);
-      const expectedUnderlying=String(setup.underlying).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
-      if (!contract || contract.symbol!==setup.contract || contract.underlying!==expectedUnderlying ||
-          !['CE','PE'].includes(contract.side) || !(Number(contract.lotSize)>0) || !(Number(contract.tickSize)>0))
-        return rejectPaperAction(409,'OFFICIAL_OPTION_CONTRACT_NOT_VERIFIED','Exact option contract no longer matches the current official NSE F&O master');
-      const underlyingTick=getMarketTick(setup.underlying,now);
-      const optionTick=getMarketTick(setup.contract,now);
-      if (!isFreshFnoTick(underlyingTick,now)) return rejectPaperAction(409,'UNDERLYING_TICK_STALE_NO_TRADE','Fresh underlying FYERS tick is required',{contract:setup.contract});
-      if (!isFreshFnoTick(optionTick,now) || optionTick.symbol!==contract.symbol) return rejectPaperAction(409,'OPTION_TICK_STALE_NO_TRADE','Fresh exact option-contract FYERS tick is required',{contract:setup.contract});
-      let result;
-      if (url.pathname==='/api/paper-journal/enter') {
-        const plan=validateFixedRiskPlan({entry:optionTick.price,stopLoss:setup.stopLoss,target:setup.target,minRR:2,tickSize:contract.tickSize});
-        if (!plan.ok) return rejectPaperAction(409,'LIVE_QUOTE_RISK_PLAN_REJECTED',plan.reason||'Fresh option quote no longer supports the retained minimum 1:2 risk plan',{rr:plan.rr??null,contract:contract.symbol});
-        result=await paperJournal.openFromFreshQuote({...setup,lotSize:contract.lotSize},optionTick,{now});
-      } else {
-        result=await paperJournal.exitAtFreshQuote(setupId,optionTick,{now});
-      }
-      paperJournalStatus='PAPER_JOURNAL_READY';
-      console.info('[PAPER_JOURNAL] manual paper action committed:',JSON.stringify({action,setupId,contract:contract.symbol,price:optionTick.price,created:result.created??null,closed:result.closed??null,broker:'NONE'}));
-      return send(res,200,{status:action==='PAPER_BUY'?(result.created?'PAPER_ENTRY_RECORDED':'PAPER_ENTRY_ALREADY_EXISTS'):(result.closed?'PAPER_EXIT_RECORDED':'PAPER_TRADE_ALREADY_CLOSED'),mode:'PAPER_ONLY',broker:'NONE',trade:result.trade,journal:result.journal});
-    } catch(error) {
-      return rejectPaperAction(409,'PAPER_ACTION_REJECTED_NO_TRADE',String(error?.message||'Paper action failed'));
-    }
+    console.warn('[MANUAL_EXECUTION] rejected legacy paper-journal action:',JSON.stringify({
+      path:url.pathname,
+      reason:'PAPER_TRADING_DISABLED_MANUAL_FYERS_EXECUTION_ONLY',
+      brokerOrders:'DISABLED'
+    }));
+    return send(res,410,{
+      status:'PAPER_TRADING_DISABLED',
+      mode:'MANUAL_FYERS_EXECUTION_ONLY',
+      broker:'NONE',
+      reason:'UPGRADE AI PRO does not simulate or place orders. Verify the signal and execute manually in FYERS.'
+    });
   }
   if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {
@@ -2975,7 +2904,7 @@ const server = http.createServer(async (req,res) => {
         masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
         quoteSweep:publicQuoteSweep,
-        rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
+        rest:getRestDiagnostics(),manualExecutionStatus:'MANUAL_FYERS_ONLY',activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(serverNow),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
@@ -3006,7 +2935,7 @@ const server = http.createServer(async (req,res) => {
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarketForReadiness,
         masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
         quoteSweep:publicQuoteSweep,
-        rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
+        rest:getRestDiagnostics(),manualExecutionStatus:'MANUAL_FYERS_ONLY',brokerOrderIntegration:false
       });
       if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
       const responseServerNow=Date.now();
@@ -3057,7 +2986,7 @@ const server = http.createServer(async (req,res) => {
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
       masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
       quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
-      rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
+      rest:restStatus,manualExecutionStatus:'MANUAL_FYERS_ONLY',activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     const responseServerNow=Date.now();
     return send(res,200,{
@@ -3072,7 +3001,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...scannerStatus}, autonomousEntry:entryStatus, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
+    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...scannerStatus}, autonomousEntry:entryStatus, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, manualExecution:{status:'MANUAL_FYERS_ONLY',brokerOrders:'DISABLED'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
     marketClock:{serverNow:responseServerNow,sessionDate:getNseSessionDate(responseServerNow),sessionOpen:isNseRegularSession(responseServerNow),signalWindowOpen:isNseSignalWindow(responseServerNow),timezone:'Asia/Kolkata'}
     });
   }
@@ -3443,7 +3372,7 @@ runtimeMonitor=createRuntimeMonitor({
   intervalMs:15_000
 });
 // Restore the paper journal independently of FYERS login, F&O master loading, or market hours.
-initializePaperJournal();
+// Legacy simulated journal is archived and is never initialized.
 let premarketBootstrapTimer = null;
 let premarketBootstrapLastLogAt = 0;
 function startPremarketBootstrapScheduler() {

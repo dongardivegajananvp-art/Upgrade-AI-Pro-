@@ -19,7 +19,9 @@ test('live broker order enable switches and API routes do not exist',()=>{
   assert.match(socket,/socketEventHandlerInstances\.add\(socket\)/);
 });
 
-test('setup eligibility is explicitly paper-only, not broker-order eligible',()=>{
-  assert.match(safety,/SETUP_ELIGIBLE_PAPER_ONLY/);
+test('setup eligibility is manual-FYERS-only, never paper or broker-order eligible',()=>{
+  assert.match(safety,/SETUP_ELIGIBLE_MANUAL_EXECUTION_ONLY/);
+  assert.match(safety,/execute manually in FYERS/);
+  assert.doesNotMatch(safety,/SETUP_ELIGIBLE_PAPER_ONLY/);
   assert.doesNotMatch(safety,/SETUP_ELIGIBLE_ORDER_DISABLED/);
 });

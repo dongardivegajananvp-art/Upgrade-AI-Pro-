@@ -55,7 +55,7 @@ test('mocked Entry pipeline reaches eligible setup only with fresh ticks, verifi
   assert.equal(result.identity.status,'CONTRACT_IDENTITY_VERIFIED');
   assert.equal(result.riskPlan.status,'RISK_PLAN_VALID');
   assert.equal(result.riskPlan.rr,2);
-  assert.equal(result.decision.status,'SETUP_ELIGIBLE_PAPER_ONLY');
+  assert.equal(result.decision.status,'SETUP_ELIGIBLE_MANUAL_EXECUTION_ONLY');
 });
 
 test('mocked Entry pipeline fails closed for missing or stale underlying and option ticks', () => {

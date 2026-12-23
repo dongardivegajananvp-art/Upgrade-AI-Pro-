@@ -10,7 +10,6 @@ export function buildWorkstationReadiness({
   autonomousEntry = {},
   quoteSweep = {},
   rest = {},
-  paperJournalStatus = 'UNKNOWN',
   activeSetupLedgerStatus = 'UNKNOWN',
   brokerOrderIntegration = false
 } = {}) {

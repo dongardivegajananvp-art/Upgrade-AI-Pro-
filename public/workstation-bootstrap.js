@@ -104,20 +104,8 @@ function renderJournalState(payload) {
   panel.append(note);
 }
 
-async function loadJournal() {
-  if (journalBusy) return;
-  journalBusy = true;
-  try {
-    const response = await fetch('/api/paper-journal', { cache: 'no-store', credentials: 'same-origin' });
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) payload.status = 'AUTHENTICATION_REQUIRED';
-    if (!response.ok && !payload.status) payload.status = 'HTTP_' + response.status;
-    renderJournalState(payload);
-  } catch (error) {
-    renderJournalState({ status: 'JOURNAL_CHECK_FAILED', reason: String(error.message || error) });
-  } finally {
-    journalBusy = false;
-  }
+function loadJournal() {
+  renderJournalState({ status: 'MANUAL_JOURNAL_PENDING' });
 }
 
 function start() {

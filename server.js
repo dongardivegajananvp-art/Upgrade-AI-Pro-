@@ -1392,58 +1392,39 @@ function startAutonomousEntryResearchWarmup(pending) {
   if(pending.researchWarmupPromise)return pending.researchWarmupPromise;
   const startedAt=Date.now();
   pending.researchWarmupStartedAtMs=startedAt;
-  pending.researchWarmupStatus='PENDING';
-  const fiveMinutePromise=getFiveMinuteHistory(
-    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-5m-research-revalidation'
-  ).then(history=>({
-    candles:Array.isArray(history?.candles)?history.candles:[],
-    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
-    error:null
-  })).catch(error=>({
-    candles:[],lastCompletedCandleTime:null,
-    error:String(error?.message||error).slice(0,140)
+  pending.researchWarmupStatus='CACHE_SNAPSHOT';
+  // Research is advisory: the Entry path already performs its own fresh,
+  // bounded underlying/option 5m reads. Reuse only verified in-process
+  // history caches here; do not enqueue duplicate 5m/15m REST requests for
+  // every strategy candidate while the shared FYERS governor is busy.
+  // Strategy 3 still obtains its required 21-candle 15m context in
+  // evaluateAutonomousCandidate when the cached context is insufficient.
+  const cached=getCachedResearchHistories(startedAt);
+  const fiveMinuteValue=cached.fiveMinute.get(pending.underlying)||null;
+  const fifteenMinuteValue=cached.fifteenMinute.get(pending.underlying)||null;
+  const toSnapshot=(value,missingReason)=>({
+    candles:Array.isArray(value?.candles)?value.candles:[],
+    lastCompletedCandleTime:Number(value?.lastCompletedCandleTime)||Number(value?.candles?.at(-1)?.time)||null,
+    error:Array.isArray(value?.candles)&&value.candles.length?null:missingReason,
+    source:value?.source||null,
+    strategyContext:null
+  });
+  pending.researchWarmupReadyAtMs=Date.now();
+  pending.researchWarmupResult={
+    fiveMinute:toSnapshot(fiveMinuteValue,'No cached verified 5-minute research history; use the conservative 2R Entry path'),
+    fifteenMinute:toSnapshot(fifteenMinuteValue,'No cached verified 15-minute research history; use the conservative 2R Entry path')
+  };
+  pending.researchWarmupStatus='CACHE_SNAPSHOT_READY';
+  pending.researchWarmupPromise=Promise.resolve(pending.researchWarmupResult);
+  console.info('[AUTONOMOUS_ENTRY] optional cached research snapshot captured:',JSON.stringify({
+    underlying:pending.underlying,contract:pending.contract?.symbol||null,
+    fiveMinuteCandles:pending.researchWarmupResult.fiveMinute.candles.length,
+    fifteenMinuteCandles:pending.researchWarmupResult.fifteenMinute.candles.length,
+    fiveMinuteSource:pending.researchWarmupResult.fiveMinute.source,
+    fifteenMinuteSource:pending.researchWarmupResult.fifteenMinute.source,
+    restRequests:0,elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
+    entryNotBlocked:true
   }));
-  const fifteenMinutePromise=getFifteenMinuteHistory(
-    pending.underlying,startedAt,REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m-research-revalidation',50
-  ).then(history=>({
-    candles:Array.isArray(history?.candles)?history.candles:[],
-    lastCompletedCandleTime:Number(history?.lastCompletedCandleTime)||null,
-    error:null,strategyContext:null
-  })).catch(async error=>{
-    let strategyContext=null,contextError=null;
-    if(pending.candidate?.strategy==='FIFTEEN_MIN_TREND_5M_PULLBACK') {
-      try {
-        const fallback=await getFifteenMinuteHistory(
-          pending.underlying,Date.now(),REST_PRIORITY.SETUP_MONITOR,'autonomous-entry-15m',21
-        );
-        strategyContext=Array.isArray(fallback?.candles)?fallback.candles:[];
-      } catch(contextFailure) {
-        contextError=String(contextFailure?.message||contextFailure).slice(0,100);
-      }
-    }
-    return {
-      candles:[],lastCompletedCandleTime:null,
-      error:String(error?.message||error).slice(0,140),
-      strategyContext,contextError
-    };
-  });
-  pending.researchWarmupPromise=Promise.all([fiveMinutePromise,fifteenMinutePromise]).then(([fiveMinute,fifteenMinute])=>{
-    pending.researchWarmupReadyAtMs=Date.now();
-    pending.researchWarmupResult={fiveMinute,fifteenMinute};
-    pending.researchWarmupStatus='READY';
-    console.info('[AUTONOMOUS_ENTRY] optional multi-timeframe research context prewarmed:',JSON.stringify({
-      underlying:pending.underlying,contract:pending.contract?.symbol||null,
-      fiveMinuteCandles:fiveMinute.candles.length,fifteenMinuteCandles:fifteenMinute.candles.length,
-      fiveMinuteError:fiveMinute.error||null,fifteenMinuteError:fifteenMinute.error||null,
-      elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
-      priority:'SETUP_MONITOR',entryNotBlocked:true
-    }));
-    return pending.researchWarmupResult;
-  }).catch(error=>{
-    pending.researchWarmupStatus='UNAVAILABLE';
-    pending.researchWarmupError=String(error?.message||error).slice(0,160);
-    return null;
-  });
   return pending.researchWarmupPromise;
 }
 

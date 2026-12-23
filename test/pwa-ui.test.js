@@ -274,7 +274,7 @@ test('broker order polling is absent and the UI is manual-FYERS-only', () => {
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
   assert.match(app, /MANUAL FYERS TRADE JOURNAL/);
-  assert.match(app, /No simulated or broker orders are sent by this app/);
+  assert.match(app, /The app does not send broker orders/);
 });
 
 

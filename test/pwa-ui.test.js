@@ -264,7 +264,7 @@ test('verified history chart survives option-chain and research failures', () =>
 });
 
 
-test('broker order and account polling are absent; paper journal is independent', () => {
+test('broker order polling is absent and the UI is manual-FYERS-only', () => {
   assert.equal(app.includes('/api/positions'), false);
   assert.equal(app.includes('/api/orderbook'), false);
   assert.equal(app.includes('/api/execution/'), false);
@@ -273,8 +273,8 @@ test('broker order and account polling are absent; paper journal is independent'
   assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
-  assert.match(app, /refreshPaperJournal/);
-  assert.match(app, /TODAY’S PAPER TRADES · P&L ₹ · PAPER ONLY/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.match(app, /No simulated or broker orders are sent by this app/);
 });
 
 

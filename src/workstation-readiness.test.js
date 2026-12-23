@@ -24,7 +24,7 @@ const readyInput=()=>({
   brokerOrderIntegration:false
 });
 
-test('workstation readiness is READY only when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and paper-only gates pass',()=>{
+test('workstation readiness is READY when feed, master, Layer1 sweep, Top 5, all 10 strategies, Entry, REST and manual execution gates pass',()=>{
   const result=buildWorkstationReadiness(readyInput());
   assert.equal(result.status,'READY');
   assert.equal(result.readyForScanning,true);

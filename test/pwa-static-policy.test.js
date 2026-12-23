@@ -32,9 +32,11 @@ test('frontend pauses full polling while hidden but keeps an authenticated light
   assert.match(app,/fetch\('\/api\/status', \{ cache: 'no-store' \}\)/);
 });
 
-test('manual journal notice is local-only and broker account feeds are absent',()=>{
-  assert.doesNotMatch(app,/fetch\('\/api\/paper-journal'/);
-  assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
+test('manual journal uses authenticated server storage and broker account feeds are absent',()=>{
+  assert.equal(app.includes('/api/paper-journal'),false);
+  assert.ok(app.includes("fetch('/api/manual-trade-journal'"));
+  assert.ok(app.includes('/api/manual-trade-journal/entry'));
+  assert.ok(app.includes('/api/manual-trade-journal/exit'));
   assert.doesNotMatch(app,/submitPaperAction|PAPER BUY|PAPER SELL/);
   assert.doesNotMatch(app,/getAccountFeedPath|getNextAccountFeed|refreshAccount/);
   assert.doesNotMatch(app,/\/api\/(?:positions|orderbook)/);

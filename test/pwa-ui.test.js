@@ -70,7 +70,7 @@ test('workstation readiness panel and official screener Top 5 status are visible
   assert.match(server,/workstationReadiness:buildWorkstationReadiness/);
   assert.match(server,/getFyersTopGainersScreener/);
   assert.match(marketSocket,/setFnoTopGainerPrioritySymbols/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v65/);
 });
 
 test('top five gainer cards show price direction independently from tick freshness', () => {
@@ -102,7 +102,7 @@ test('options panel always identifies the selected underlying and exact verified
   assert.match(app,/option-underlying/);
   assert.match(app,/option-contract/);
   assert.match(css,/\.option-identity/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v65/);
 });
 
 test('verified option entry, stop and target are rendered as labelled chart arrows', () => {
@@ -120,7 +120,7 @@ test('PWA supports standalone desktop/mobile layout, responsive breakpoints, and
   assert.ok(css.includes('@media(min-width:1200px)'));
   assert.ok(css.includes('@media(min-width:701px) and (max-width:1100px)'));
   assert.ok(css.includes('@media(max-width:700px)'));
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v65/);
   assert.match(serviceWorker, /addEventListener\('push'/);
   assert.match(serviceWorker, /addEventListener\('notificationclick'/);
   assert.match(server, /\/api\/entry-notifications\/subscription/);
@@ -160,7 +160,7 @@ test('chart supports direct TradingView-style zoom and pan without legacy zoom b
   assert.match(app, /addEventListener\('dblclick'/);
   assert.match(app, /chartPan/);
   assert.match(css, /touch-action:none/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v65/);
 });
 
 test('vertical chart drag pans the price viewport and persists it without disabling live candle follow', () => {
@@ -273,8 +273,8 @@ test('broker order polling is absent and the UI is manual-FYERS-only', () => {
   assert.doesNotMatch(fyersRest, /postFyersOrderSync|patchFyersPositionProtection|buildFyersPositionProtectionRequest|getFyersPositions|getFyersOrderbook|orders\/sync|account-positions|account-orderbook/);
   assert.match(server, /url\.pathname === '\/api\/positions' \|\| url\.pathname === '\/api\/orderbook'.*send\(res,410/);
   assert.doesNotMatch(server, /\/api\/orders|\/api\/execution\//);
-  assert.match(app, /MANUAL FYERS TRADE JOURNAL · PENDING/);
-  assert.match(app, /No simulated or broker orders are sent by this app/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL/);
+  assert.match(app, /The app does not send broker orders/);
 });
 
 
@@ -354,7 +354,7 @@ test('active setup risk and reward are displayed in rupees, not points', () => {
 });
 
 test('PWA offline shell caches the last-session snapshot module and bumps its cache version', () => {
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v65/);
   assert.match(serviceWorker, /'\/session-snapshot\.js'/);
   assert.match(serviceWorker, /'\/entry-alerts\.js'/);
 });
@@ -454,7 +454,7 @@ test('chart requests ten completed NSE trading sessions and renders day partitio
 test('ten-session chart cache preserves up to 800 verified five-minute candles', () => {
   const snapshotSource = app.includes('normalizeChartSnapshot');
   assert.ok(snapshotSource);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v65/);
 });
 
 test('live candle summary is rendered only after the matching fresh tick updates the chart candle', () => {
@@ -712,7 +712,7 @@ test('order controls only copy manual FYERS details; simulated and broker routes
   assert.match(app, /intervalSeconds, now: chartNow, maxCandles: 2000/);
   assert.match(app, /CATCH-UP PENDING/);
   assert.match(serviceWorker, /chart-candle-utils\.js/);
-  assert.match(serviceWorker, /upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker, /upgrade-ai-pro-shell-v65/);
 });
 
 
@@ -741,12 +741,14 @@ test('stock option panel exposes exact subscription state, exchange tick age and
   assert.match(flow,/WAITING FOR EXACT OPTION TICK/);
 });
 
-test('manual trade journal stays pending until actual FYERS fills are recorded',()=>{
- assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
- assert.match(app,/Only actual user-confirmed FYERS fills will be recorded/);
- assert.match(app,/Legacy simulated trades are archived and hidden/);
- assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
-});test('stock and F&O feed status is independent of all index market data', () => {
+test('manual trade journal records only confirmed actual FYERS fills and never simulated orders',()=>{
+  assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
+  assert.match(app,/confirmedExecutedInFyers:true/);
+  assert.match(app,/RECORD ACTUAL ENTRY FILL/);
+  assert.match(app,/RECORD ACTUAL EXIT FILL/);
+  assert.ok(app.includes('never converts monitor-only target/SL hits into journal exits'));
+  assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
+ });test('stock and F&O feed status is independent of all index market data', () => {
   assert.match(app, /const freshFnoCount = Number\(md\.fno\?\.freshCount\) \|\| 0/);
   assert.match(app, /FYERS CONNECTED · ' \+ fresh \+ ' F&O TICKS FRESH · NSE ONLY/);
   assert.doesNotMatch(app, /INDEX ENGINE/);
@@ -763,7 +765,7 @@ test('overall F&O feed health is independent from selected-underlying readiness 
   assert.match(server,/selectedUnderlyingFeed, auth, marketData/);
   assert.match(server,/AUTHENTICATED_SOCKET_CONNECTED/);
   assert.match(html,/FYERS FEED · CHECKING STATUS/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v65/);
 });
 
 
@@ -771,7 +773,7 @@ test('F&O live tick coverage is distinct from rolling top-gainer observation cov
   assert.match(app,/function renderMovers\(fno, feedCoverage = \{\}, now = Date\.now\(\), sessionOpen = isNseRegularSession\(now\)\)/);
   assert.match(app,/renderMovers\(md\.fno \|\| \{\}, md\.fnoTickCoverage \|\| \{\}, Number\(s\.marketClock\?\.serverNow\)\|\|Date\.now\(\), serverSessionOpen\)/);
   assert.match(app,/const rotationFreshCount = Number\(feedCoverage\.fresh\)/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v65/);
 });
 
 test('Top Gainers snapshot rejects blank or missing change-percent values', () => {
@@ -801,7 +803,7 @@ test('official NSE F&O search is type-to-search and never auto-lists all stocks'
   assert.doesNotMatch(app,/void runFnoSymbolSearch\(\);/);
   assert.match(bootstrap,/if \(!query\)[\s\S]*?TYPE A STOCK SYMBOL OR COMPANY NAME/);
   assert.doesNotMatch(bootstrap,/void loadSearch\(\);\s*void loadJournal/);
-  assert.match(serviceWorker,/upgrade-ai-pro-shell-v64/);
+  assert.match(serviceWorker,/upgrade-ai-pro-shell-v65/);
 });
 
 test('workstation keeps manual trade journal notice visible and offers stock list plus fresh-tick chart fallback', async () => {
@@ -813,7 +815,7 @@ test('workstation keeps manual trade journal notice visible and offers stock lis
   assert.match(app, /fnoSearchInput\.addEventListener\('input'/);
   assert.match(server, /status:query\?'OFFICIAL_FNO_MASTER_MATCHES':'OFFICIAL_FNO_MASTER_LIST'/);
   assert.match(app, /paper-journal-panel/);
-  assert.match(app, /MANUAL FYERS TRADE JOURNAL · PENDING/);
+  assert.match(app, /MANUAL FYERS TRADE JOURNAL/);
   assert.doesNotMatch(app, /TODAY’S PAPER TRADES/);
 });test('anonymous workstation exposes only safe Top Gainers and verified NSE chart history', () => {
   const statusStart = server.indexOf("if (req.method === 'GET' && url.pathname === '/api/status')");
@@ -835,17 +837,15 @@ test('workstation keeps manual trade journal notice visible and offers stock lis
   assert.match(bootstrap, /if \(!window\.__upgradeAiProAppReady\)/);
 });
 
-test('standalone workstation bootstrap loads official stock search and reports manual journal pending state', async () => {
+test('standalone workstation bootstrap loads server-backed actual journal status', async () => {
   const bootstrap = await readFile(new URL('../public/workstation-bootstrap.js', import.meta.url), 'utf8');
   const access = await readFile(new URL('../src/api-access.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('workstation-bootstrap.js'));
-  assert.ok(bootstrap.includes("fetch('/api/fno/search"));
-  assert.ok(bootstrap.includes('upgrade-ai-pro:select-symbol'));
-  assert.ok(bootstrap.includes('MANUAL FYERS TRADE JOURNAL · PENDING'));
-  assert.ok(bootstrap.includes('MANUAL_JOURNAL_PENDING'));
+  assert.ok(bootstrap.includes("fetch('/api/manual-trade-journal'"));
+  assert.ok(bootstrap.includes('MANUAL FYERS TRADE JOURNAL · '));
   assert.ok(access.includes("'/api/fno/search'"));
-  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v64'));
+  assert.ok(serviceWorker.includes('upgrade-ai-pro-shell-v65'));
 });
 
 
@@ -940,12 +940,14 @@ test('fixed setup Entry/SL/Target remain visible in the option panel and survive
   assert.match(app,/when exactly one active contract exists for this stock; never guess between/);
 });
 
-test('manual journal is explicitly pending and legacy simulated records stay hidden',()=>{
-  assert.match(app,/MANUAL FYERS TRADE JOURNAL · PENDING/);
-  assert.match(app,/Only actual user-confirmed FYERS fills will be recorded/);
-  assert.match(app,/Legacy simulated trades are archived and hidden/);
+test('manual journal uses actual fill endpoints and keeps legacy simulated records hidden',()=>{
+  assert.match(app,/MANUAL FYERS TRADE JOURNAL/);
+  assert.match(app,/Record only fills you have actually executed and confirmed in FYERS/);
+  assert.match(app,/\/api\/manual-trade-journal\/entry/);
+  assert.match(app,/\/api\/manual-trade-journal\/exit/);
+  assert.ok(app.includes('never converts monitor-only target/SL hits into journal exits'));
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
-});test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
+ });test('retained active setup levels are mirrored into the top Entry/SL/Target/RR header',()=>{
   assert.match(app,/function syncRetainedSetupLevelsToHeader\(\)/);
   assert.match(app,/const fixed=restoreChartSetupLevelsForSelection\(\)/);
   assert.match(app,/\['setup-entry',fixed\?\.entry\],\['setup-sl',fixed\?\.stopLoss\],\['setup-target',fixed\?\.target\]/);

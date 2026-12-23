@@ -59,6 +59,7 @@ import { compactActiveSetupLedgerRows } from './src/active-setup-ledger-compacti
 import { createFyersRestSafetyStoreFromEnv } from './src/fyers-rest-safety-store.js';
 import { createFyersAuthSessionStoreFromEnv } from './src/fyers-auth-session-store.js';
 import { getEntryCandleBoundaryRetryDelayMs, getEntryCandleRetryDelayMs, isStaleCompletedEntryCandleError } from './src/entry-candle-retry.js';
+import { createManualTradeJournal, createUpstashManualTradeJournalStore } from './src/manual-trade-journal.js';
 import { normalizeFnoTopGainersScreenerResponse, isFnoTopGainersScreenerFresh, getFnoTopGainersScreenerRetryDecision, FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS } from './src/fno-top-gainers-screener.js';
 
 const fyersRestSafetyStoreConfiguration = createFyersRestSafetyStoreFromEnv(process.env, { appId: process.env.FYERS_APP_ID });
@@ -2629,6 +2630,39 @@ const server = http.createServer(async (req,res) => {
       broker:'NONE',
       reason:'UPGRADE AI PRO does not simulate or place orders. Verify the signal and execute manually in FYERS.'
     });
+  }
+  if (url.pathname.startsWith('/api/manual-trade-journal')) {
+    const sessionDate=getNseSessionDate();
+    const storageUrl=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
+    const storageToken=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
+    if(!storageUrl||!storageToken) return send(res,503,{status:'MANUAL_JOURNAL_STORAGE_UNAVAILABLE',reason:'Durable manual journal requires both Upstash REST settings'});
+    try {
+      const store=createUpstashManualTradeJournalStore({url:storageUrl,token:storageToken,sessionDate});
+      const journal=createManualTradeJournal({store,sessionDate});
+      await journal.restore();
+      if(req.method==='GET'&&url.pathname==='/api/manual-trade-journal') {
+        return send(res,200,{status:'MANUAL_JOURNAL_READY',mode:'MANUAL_FYERS_EXECUTION_ONLY',brokerOrders:'DISABLED',...journal.state()});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/manual-trade-journal/entry') {
+        const body=await readJson(req,4096);
+        const setup=activeSetupLedger.get(String(body.setupId||''));
+        if(!setup) return send(res,404,{status:'VERIFIED_ACTIVE_SETUP_NOT_FOUND',reason:'A current-session verified active setup is required'});
+        const result=await journal.addEntry(setup,{confirmedExecutedInFyers:body.confirmedExecutedInFyers,entryPrice:body.entryPrice,quantity:body.quantity});
+        return send(res,200,{status:'MANUAL_FYERS_FILL_RECORDED',mode:'MANUAL_FYERS_EXECUTION_ONLY',brokerOrders:'DISABLED',...result});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/manual-trade-journal/exit') {
+        const body=await readJson(req,4096);
+        const result=await journal.addExit(body.setupId,{confirmedExecutedInFyers:body.confirmedExecutedInFyers,exitPrice:body.exitPrice});
+        return send(res,200,{status:'MANUAL_FYERS_EXIT_FILL_RECORDED',mode:'MANUAL_FYERS_EXECUTION_ONLY',brokerOrders:'DISABLED',...result});
+      }
+      return send(res,404,{status:'NOT_FOUND'});
+    } catch(error) {
+      const message=String(error?.message||error).slice(0,180);
+      const conflict=message.includes('REVISION_CONFLICT');
+      const invalid=/required|positive|lot-size|confirmed|different NSE session|active setup|already journaled|already closed|no actual manual entry|Only verified NSE|current-session/i.test(message);
+      console.warn('[MANUAL_JOURNAL] request rejected:',JSON.stringify({path:url.pathname,status:conflict?'CONFLICT':invalid?'INVALID':'UNAVAILABLE',reason:message}));
+      return send(res,conflict?409:invalid?400:503,{status:conflict?'MANUAL_JOURNAL_CONFLICT':invalid?'MANUAL_JOURNAL_INVALID_FILL':'MANUAL_JOURNAL_UNAVAILABLE',reason:message});
+    }
   }
   if (req.method === 'GET' && url.pathname === '/api/active-setups') { resetActiveSetupSessionIfNeeded(); return send(res,200,{setups:[...activeSetupLedger.values()].map(row=>({...row})),durability:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}}); }
   if (req.method === 'POST' && url.pathname === '/api/active-setups') {

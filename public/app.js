@@ -553,7 +553,33 @@ function updateOptionChartLiveStatus(market,contract) {
     if(panel) panel.textContent='OPTION CHART · LIVE TICK '+(tick?'STALE':'NOT PINNED')+' · NO LIVE CANDLE IS SYNTHESIZED';
   }
 }
-function refreshPaperJournal(){renderPaperJournal();}
+let manualJournalTrades=[];
+let manualJournalStatus='LOADING';
+let manualJournalMessage='';
+let manualJournalRefreshAt=0;
+let manualJournalRefreshRunning=false;
+async function refreshPaperJournal(force=false){
+ if(manualJournalRefreshRunning||(!force&&Date.now()-manualJournalRefreshAt<15000)){renderPaperJournal();return;}
+ manualJournalRefreshRunning=true;manualJournalRefreshAt=Date.now();
+ try{
+  const response=await fetch('/api/manual-trade-journal',{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.reason||data.status||'Manual journal unavailable');
+  manualJournalTrades=Array.isArray(data.trades)?data.trades:[];
+  manualJournalStatus='READY';manualJournalMessage='';
+ }catch(error){manualJournalStatus='UNAVAILABLE';manualJournalMessage=String(error?.message||error).slice(0,140);}
+ finally{manualJournalRefreshRunning=false;renderPaperJournal();}
+}
+async function submitManualJournalFill(path,payload,button){
+ if(button)button.disabled=true;
+ try{
+  const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+  const data=await response.json();if(!response.ok)throw new Error(data.reason||data.status||'Manual fill was not recorded');
+  manualJournalMessage=data.status==='MANUAL_FYERS_FILL_RECORDED'?'Actual FYERS entry fill recorded.':'Actual FYERS exit fill recorded.';
+  await refreshPaperJournal(true);
+ }catch(error){manualJournalMessage=String(error?.message||error).slice(0,160);renderPaperJournal();}
+ finally{if(button)button.disabled=false;}
+}
 async function copyManualExecutionDetails(setup,button){
  if(!setup||setup.status!=='ACTIVE'||!setup.contract)return;
  const details=[
@@ -651,13 +677,43 @@ function renderPaperJournal(){
  let panel=document.getElementById('paper-journal-panel');
  if(!panel){panel=document.createElement('section');panel.id='paper-journal-panel';panel.style.cssText='margin:10px 0;padding:10px;border:1px solid #31445f;border-radius:10px;background:#0c1828;color:#dceaff;';const active=document.getElementById('active-setups-panel');if(active?.parentNode)active.parentNode.insertBefore(panel,active.nextSibling);}
  panel.replaceChildren();
- const heading=document.createElement('strong');
- heading.textContent='MANUAL FYERS TRADE JOURNAL · PENDING';
- heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';
- const note=document.createElement('div');
- note.textContent='Only actual user-confirmed FYERS fills will be recorded here. Legacy simulated trades are archived and hidden. No simulated or broker orders are sent by this app.';
- note.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';
+ const heading=document.createElement('strong');heading.textContent='MANUAL FYERS TRADE JOURNAL · '+manualJournalStatus;heading.style.cssText='display:block;font-size:12px;margin-bottom:8px;';
+ const note=document.createElement('div');note.textContent='Record only fills you have actually executed and confirmed in FYERS. The app does not send broker orders and never converts monitor-only target/SL hits into journal exits. Today’s NSE session only.';note.style.cssText='font-size:11px;line-height:1.8;color:#9fb1c9;';
  panel.append(heading,note);
+ if(manualJournalMessage){const msg=document.createElement('div');msg.textContent=manualJournalMessage;msg.style.cssText='font-size:11px;color:#fbbf24;margin:6px 0;';panel.append(msg);}
+ if(manualJournalStatus!=='READY'){const state=document.createElement('div');state.textContent='Manual journal storage/session is not ready. No fills can be recorded.';state.style.cssText='font-size:11px;color:#fca5a5;margin-top:6px;';panel.append(state);return;}
+ const trades=[...manualJournalTrades].filter(row=>row.sessionDate===serverNseSessionDate);
+ const bySetup=new Map(trades.map(row=>[row.setupId,row]));
+ const makeField=(label,type,step,min)=>{const wrap=document.createElement('label');wrap.style.cssText='display:inline-flex;flex-direction:column;gap:3px;margin:5px 8px 5px 0;font-size:10px;color:#9fb1c9;';const title=document.createElement('span');title.textContent=label;const input=document.createElement('input');input.type=type;input.step=step||'any';if(min!==undefined)input.min=String(min);input.required=true;input.style.cssText='width:110px;padding:7px;border:1px solid #40536c;border-radius:6px;background:#101f32;color:#fff;font-size:12px;';wrap.append(title,input);return{wrap,input};};
+ const makeConfirm=text=>{const label=document.createElement('label');label.style.cssText='display:flex;gap:7px;align-items:center;margin:5px 0;font-size:10px;color:#dceaff;';const input=document.createElement('input');input.type='checkbox';input.required=true;const span=document.createElement('span');span.textContent=text;label.append(input,span);return{label,input};};
+ const makeButton=text=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='margin:5px 6px 5px 0;padding:7px 11px;border:1px solid #22a06b;border-radius:7px;background:#102a25;color:#a7f3d0;font-weight:700;font-size:10px;';return b;};
+ const heading2=document.createElement('strong');heading2.textContent='ACTUAL FILLS · TODAY';heading2.style.cssText='display:block;margin-top:10px;padding-top:8px;border-top:1px solid #31445f;font-size:11px;';panel.append(heading2);
+ if(!trades.length){const empty=document.createElement('div');empty.textContent='No actual FYERS fills recorded for this NSE session.';empty.style.cssText='font-size:11px;color:#9fb1c9;margin:6px 0;';panel.append(empty);}
+ for(const trade of trades){
+  const card=document.createElement('div');card.style.cssText='padding:8px 0;border-top:1px solid #263951;font-size:11px;line-height:1.7;';
+  const title=document.createElement('strong');title.textContent=trade.underlying+' · '+trade.contract+' · '+trade.status;card.append(title);
+  const details=document.createElement('div');details.textContent='ACTUAL ENTRY ₹'+showPremiumPrice(trade.entryPrice)+' · QTY '+trade.quantity+' · LOT '+trade.lotSize;card.append(details);
+  if(trade.status==='OPEN'){
+   const fill=makeField('Actual exit fill ₹','number','0.01',0.01),confirm=makeConfirm('I confirm this exit was actually executed in FYERS.');
+   const button=makeButton('RECORD ACTUAL EXIT FILL');
+   button.addEventListener('click',()=>{if(!fill.input.reportValidity()||!confirm.input.checked){confirm.label.style.color='#fca5a5';return;}void submitManualJournalFill('/api/manual-trade-journal/exit',{setupId:trade.setupId,exitPrice:fill.input.value,confirmedExecutedInFyers:true},button);});
+   card.append(fill.wrap,confirm.label,button);
+  }else{
+   const result=document.createElement('div');result.textContent='ACTUAL EXIT ₹'+showPremiumPrice(trade.exitPrice)+' · REALIZED P&L '+(Number(trade.pnlAmount)>=0?'+':'-')+'₹'+showNumber(Math.abs(Number(trade.pnlAmount)),2);result.style.color=Number(trade.pnlAmount)>=0?'#72e5c0':'#ff9a9a';card.append(result);
+  }
+  panel.append(card);
+ }
+ const eligible=activeSetups.filter(row=>row&&row.status==='ACTIVE'&&row.sessionDate===serverNseSessionDate&&!bySetup.has(row.id));
+ if(eligible.length){const entryHeading=document.createElement('strong');entryHeading.textContent='RECORD ACTUAL ENTRY FILL';entryHeading.style.cssText='display:block;margin-top:12px;padding-top:8px;border-top:1px solid #31445f;font-size:11px;';panel.append(entryHeading);}
+ for(const setup of eligible){
+  const card=document.createElement('div');card.style.cssText='padding:7px 0;border-top:1px solid #263951;font-size:11px;line-height:1.7;';
+  const title=document.createElement('strong');title.textContent=setup.underlying+' · '+setup.contract+' · '+setup.strategy;card.append(title);
+  const levels=document.createElement('div');levels.textContent='PLAN ENTRY ₹'+showPremiumPrice(setup.entry)+' · SL ₹'+showPremiumPrice(setup.stopLoss)+' · TARGET ₹'+showPremiumPrice(setup.target)+' · OFFICIAL LOT '+setup.lotSize;card.append(levels);
+  const price=makeField('Actual entry fill ₹','number','0.01',0.01),qty=makeField('Actual filled quantity','number',setup.lotSize,setup.lotSize),confirm=makeConfirm('I confirm this quantity was actually filled in FYERS.');
+  const button=makeButton('RECORD ACTUAL ENTRY FILL');
+  button.addEventListener('click',()=>{if(!price.input.reportValidity()||!qty.input.reportValidity()||!confirm.input.checked){confirm.label.style.color='#fca5a5';return;}void submitManualJournalFill('/api/manual-trade-journal/entry',{setupId:setup.id,entryPrice:price.input.value,quantity:qty.input.value,confirmedExecutedInFyers:true},button);});
+  card.append(price.wrap,qty.wrap,confirm.label,button);panel.append(card);
+ }
 }
 function showOptionalNumber(value,digits=2) {
   return value===null||value===undefined||value===''?'—':showNumber(value,digits);

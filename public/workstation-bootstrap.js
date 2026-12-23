@@ -103,7 +103,7 @@ function renderJournalState(payload) {
   if (journal?.ready) {
     const trades = Array.isArray(journal.trades) ? journal.trades : [];
     const summary = document.createElement('div');
-    summary.textContent = 'DURABLE JOURNAL READY · ' + trades.length + ' SAVED TRADES · PAPER ONLY';
+    summary.textContent = 'LEGACY SIMULATED RECORDS ARE ARCHIVED AND HIDDEN · NO PAPER OR BROKER ORDERS';
     panel.append(summary);
   } else if (payload.status === 'AUTHENTICATION_REQUIRED') {
     const note = document.createElement('div');

@@ -126,5 +126,5 @@ test('verified 2R Entry remains manual FYERS execution only and simulated order 
   const route=server.slice(routeStart,routeEnd);
   assert.match(route,/PAPER_TRADING_DISABLED/);
   assert.match(route,/send\(res,410/);
-  assert.doesNotMatch(route,/paperJournal\\.openFromFreshQuote|paperJournal\\.exitAtFreshQuote/);
+  assert.doesNotMatch(route,/openFromFreshQuote|exitAtFreshQuote/);
 });

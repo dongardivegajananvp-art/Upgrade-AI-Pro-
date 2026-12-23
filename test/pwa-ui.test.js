@@ -746,6 +746,7 @@ test('manual trade journal records only confirmed actual FYERS fills and never s
   assert.match(app,/confirmedExecutedInFyers:true/);
   assert.match(app,/RECORD ACTUAL ENTRY FILL/);
   assert.match(app,/RECORD ACTUAL EXIT FILL/);
+  assert.match(app,/RISK ₹/);assert.match(app,/REWARD ₹/);
   assert.ok(app.includes('never converts monitor-only target/SL hits into journal exits'));
   assert.doesNotMatch(app,/TODAY’S PAPER TRADES|PAPER ONLY|submitPaperAction/);
  });test('stock and F&O feed status is independent of all index market data', () => {

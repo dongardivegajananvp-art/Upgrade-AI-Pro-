@@ -3372,7 +3372,7 @@ runtimeMonitor=createRuntimeMonitor({
   intervalMs:15_000
 });
 // Restore the paper journal independently of FYERS login, F&O master loading, or market hours.
-initializePaperJournal();
+// Legacy simulated journal is archived and is never initialized.
 let premarketBootstrapTimer = null;
 let premarketBootstrapLastLogAt = 0;
 function startPremarketBootstrapScheduler() {

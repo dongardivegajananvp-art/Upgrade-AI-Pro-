@@ -51,8 +51,6 @@ import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/o
 import { createActiveSetupLedgerController } from './src/active-setup-ledger-controller.js';
 import { createUpstashActiveSetupLedgerStore } from './src/active-setup-ledger-store.js';
 import { createUpstashPushSubscriptionStore, createEntryPushNotificationService } from './src/entry-push-notifications.js';
-import { createPaperJournal } from './src/paper-trading-journal.js';
-import { createUpstashPaperJournalStore } from './src/paper-trading-journal-store.js';
 import { createAutonomousEntryQueueStoreFromEnv } from './src/autonomous-entry-queue-store.js';
 import { findReservedEntryFollowupOwner } from './src/autonomous-entry-followup-priority.js';
 import { createDurableAutonomousEntryWorker } from './src/autonomous-entry-durable-worker.js';
@@ -213,9 +211,6 @@ let activeSetupSessionDate = getNseSessionDate();
 let activeSetupLedgerController = null;
 let entryPushService = null;
 let entryPushServiceStatus = 'NOT_CONFIGURED';
-let paperJournal = null;
-let paperJournalStatus = 'PAPER_JOURNAL_NOT_INITIALIZED';
-let paperJournalRestorePromise = null;
 let activeSetupLedgerRestorePromise = null;
 let activeSetupLedgerRestoreRetryAt = 0;
 let activeSetupLedgerRestoreAttempt = 0;
@@ -1043,33 +1038,7 @@ function enqueueDurableLedgerMutation(mutator, reason, beforeCommit=null) {
   durableLedgerMutationQueue=run.catch(()=>{});
   return run;
 }
-function initializePaperJournal() {
-  if (paperJournal || paperJournalRestorePromise) return true;
-  const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
-  const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
-  if (!url || !token) { paperJournalStatus='PAPER_JOURNAL_STORAGE_NOT_CONFIGURED'; return false; }
-  try {
-    const store=createUpstashPaperJournalStore({url,token});
-    paperJournal=createPaperJournal({store});
-    paperJournalStatus='PAPER_JOURNAL_RESTORE_PENDING';
-    paperJournalRestorePromise=paperJournal.restore().then(snapshot=>{
-      paperJournalStatus='PAPER_JOURNAL_READY';
-      console.info('[PAPER_JOURNAL] independent journal restored:',JSON.stringify({revision:snapshot.revision,trades:snapshot.trades.length,broker:'NONE'}));
-      return snapshot;
-    }).catch(error=>{
-      paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';
-      console.error('[PAPER_JOURNAL] restore failed; no memory fallback:',String(error?.message||error).slice(0,160));
-      return null;
-    });
-    return true;
-  } catch(error) {
-    paperJournalStatus='PAPER_JOURNAL_UNAVAILABLE';
-    console.error('[PAPER_JOURNAL] initialization failed:',String(error?.message||error).slice(0,160));
-    return false;
-  }
-}
 function initializeDurableActiveSetupLedger() {
-  initializePaperJournal();
   const url=String(process.env.UPSTASH_REDIS_REST_URL||'').trim();
   const token=String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim();
   if (!url && !token) return false;
@@ -2935,7 +2904,7 @@ const server = http.createServer(async (req,res) => {
         masterCurrent:isFnoMasterCurrent(),scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},
         autonomousEntry:durableAutonomousEntryWorker?.snapshot()||autonomousEntryWorker?.snapshot()||{status:'NOT_STARTED'},
         quoteSweep:publicQuoteSweep,
-        rest:getRestDiagnostics(),paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
+        rest:getRestDiagnostics(),manualExecutionStatus:'MANUAL_FYERS_ONLY',activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
       }),
       schedule:{timezone:'Asia/Kolkata',signalWindow:'09:15-15:30',marketMonitoringWindow:'09:15-15:30',
         signalWindowOpen:isNseSignalWindow(serverNow),activeSetupMonitoring:'SERVER_SIDE_UNTIL_MARKET_CLOSE'},
@@ -2966,7 +2935,7 @@ const server = http.createServer(async (req,res) => {
         now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:{tokenStored:false},market:publicMarketForReadiness,
         masterCurrent:isFnoMasterCurrent(),scanner:{rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},autonomousEntry:{status:'NOT_STARTED'},
         quoteSweep:publicQuoteSweep,
-        rest:getRestDiagnostics(),paperJournalStatus,brokerOrderIntegration:false
+        rest:getRestDiagnostics(),manualExecutionStatus:'MANUAL_FYERS_ONLY',brokerOrderIntegration:false
       });
       if(publicReadiness.checks) delete publicReadiness.checks.layer1MoverQueue;
       const responseServerNow=Date.now();
@@ -3017,7 +2986,7 @@ const server = http.createServer(async (req,res) => {
       now:serverNow,marketSessionOpen:isNseRegularSession(serverNow),authStatus:authSnapshot,market,
       masterCurrent:isFnoMasterCurrent(),scanner:readinessScanner,autonomousEntry:entryStatus,
       quoteSweep:fnoQuoteSweepRunner?.snapshot(serverNow)||{status:'NOT_CONFIGURED',layer2Ready:false},
-      rest:restStatus,paperJournalStatus,activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
+      rest:restStatus,manualExecutionStatus:'MANUAL_FYERS_ONLY',activeSetupLedgerStatus:activeSetupLedgerDurabilityStatus,brokerOrderIntegration:false
     });
     const responseServerNow=Date.now();
     return send(res,200,{
@@ -3032,7 +3001,7 @@ const server = http.createServer(async (req,res) => {
       secretConfigured:Boolean(process.env.FYERS_SECRET_KEY?.trim()),
       refreshPinConfigured:Boolean(process.env.FYERS_PIN?.trim())
     },
-    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...scannerStatus}, autonomousEntry:entryStatus, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, paperJournal:{status:paperJournalStatus,broker:'NONE'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
+    fnoCoverage:market.fno,  scanner:{mode:'ROLLING_FNO_TEN_STRATEGY_EVALUATION',...scannerStatus}, autonomousEntry:entryStatus, activeSetupLedger:{status:activeSetupLedgerDurabilityStatus,revision:activeSetupLedgerController?.state().revision??null}, manualExecution:{status:'MANUAL_FYERS_ONLY',brokerOrders:'DISABLED'}, brokerOrderIntegration:false, strategyEngine:'TEN_STRATEGY_WITH_VERIFIED_MULTI_TIMEFRAME_RESEARCH · ROLLING F&O UNIVERSE EVALUATION · CACHED FYERS DATA ONLY', marketSession:'NSE 09:15-15:30 Asia/Kolkata',
     marketClock:{serverNow:responseServerNow,sessionDate:getNseSessionDate(responseServerNow),sessionOpen:isNseRegularSession(responseServerNow),signalWindowOpen:isNseSignalWindow(responseServerNow),timezone:'Asia/Kolkata'}
     });
   }

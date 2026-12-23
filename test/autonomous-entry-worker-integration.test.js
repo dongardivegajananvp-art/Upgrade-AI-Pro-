@@ -44,11 +44,11 @@ test('autonomous Entry reuses official option master, isolated socket pins and t
   assert.match(evaluator,/const layer2ResearchWasComplete=pending\.candidate\.researchStatus==='COMPLETE'/,
     'Layer 3 must distinguish a complete Layer 2 research snapshot from a price-only candidate');
   const researchWarmup=server.slice(server.indexOf('function startAutonomousEntryResearchWarmup'),server.indexOf('function releaseAutonomousCandidate'));
-  assert.match(researchWarmup,/getCachedResearchHistories\\(startedAt\\)/,
+  assert.match(researchWarmup,/getCachedResearchHistories\(startedAt\)/,
     'optional Layer 3 research must reuse verified in-process history snapshots');
-  assert.match(researchWarmup,/cached\\.fiveMinute\\.get\\(pending\\.underlying\\)/);
-  assert.match(researchWarmup,/cached\\.fifteenMinute\\.get\\(pending\\.underlying\\)/);
-  assert.doesNotMatch(researchWarmup,/getFiveMinuteHistory\\(|getFifteenMinuteHistory\\(/,
+  assert.match(researchWarmup,/cached\.fiveMinute\.get\(pending\.underlying\)/);
+  assert.match(researchWarmup,/cached\.fifteenMinute\.get\(pending\.underlying\)/);
+  assert.doesNotMatch(researchWarmup,/getFiveMinuteHistory\(|getFifteenMinuteHistory\(/,
     'optional research must not enqueue duplicate FYERS REST history requests for each strategy candidate');
   assert.match(researchWarmup,/restRequests:0/,
     'the optional research snapshot must remain REST-free');

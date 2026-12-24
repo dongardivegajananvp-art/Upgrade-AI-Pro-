@@ -3,13 +3,20 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { findReservedEntryFollowupOwner } from '../src/autonomous-entry-followup-priority.js';
 
-test('reserved Entry follow-up owner is selected ahead of other durable candidates',()=>{
+test('reserved Entry follow-up owner is selected when its exact option tick is fresh',()=>{
   const now=Date.parse('2026-12-18T07:35:00.000Z');
   const owner={key:'DRREDDY|EMA',pinActive:true,followupReservationUntilMs:now+150_000,contract:{symbol:'NSE:DRREDDY26DEC1400CE'}};
   const other={key:'SUNPHARMA|DAY_HIGH_LOW',pinActive:false,followupReservationUntilMs:0};
-  const selected=findReservedEntryFollowupOwner([[other.key,other],[owner.key,owner]],'SUNPHARMA|DAY_HIGH_LOW',now);
+  const selected=findReservedEntryFollowupOwner([[other.key,other],[owner.key,owner]],'SUNPHARMA|DAY_HIGH_LOW',now,pending=>pending.contract.symbol==='NSE:DRREDDY26DEC1400CE');
   assert.equal(selected.key,owner.key);
   assert.equal(selected.pending.contract.symbol,'NSE:DRREDDY26DEC1400CE');
+});
+
+test('a reserved owner with no fresh option tick does not block another candidate',()=>{
+  const now=Date.now();
+  const owner={pinActive:true,followupReservationUntilMs:now+150_000,contract:{symbol:'NSE:DRREDDY26DEC1400CE'}};
+  const selected=findReservedEntryFollowupOwner([['owner',owner]],'other',now,()=>false);
+  assert.equal(selected,null);
 });
 
 test('reserved Entry follow-up never yields to itself, expired pins or unreserved pins',()=>{
@@ -22,7 +29,7 @@ test('reserved Entry follow-up never yields to itself, expired pins or unreserve
   assert.equal(findReservedEntryFollowupOwner([['unreserved',unreserved]],'other',now),null);
 });
 
-test('durable worker yields before waiting on a different candidate option chain',async()=>{
+test('durable worker yields only after a different candidate has a fresh exact option tick',async()=>{
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
   const start=server.indexOf('async function processAutonomousEntryCandidate');
   const end=server.indexOf('function startAutonomousEntryWorker',start);
@@ -31,7 +38,6 @@ test('durable worker yields before waiting on a different candidate option chain
   const optionChainAt=processor.indexOf('getFyersOptionChain(candidate.symbol');
   assert.ok(yieldAt>=0&&optionChainAt>yieldAt);
   assert.match(processor,/WAITING_FOR_RESERVED_ENTRY_FOLLOWUP/);
-  assert.match(processor,/retryAfterMs:15_000/);
-  assert.match(server,/pending\.followupReservationUntilMs=reservation\.reserved\?Number\(reservation\.expiresAtMs\)\|\|0:0/);
+  assert.match(processor,/isFreshFnoTick\(getMarketTick\(pending\?\.contract\?\.symbol,now\),now\)/);
   assert.match(server,/pending\.followupReservationUntilMs=0/);
 });

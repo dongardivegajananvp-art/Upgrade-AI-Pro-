@@ -392,10 +392,45 @@ export function createFnoQuoteSweepRunner({
     }
   }
 
+
+  function latestFreshPartialForLayer2(timestamp = now()) {
+    const sessionDate = getSessionDate(timestamp);
+    if (!activeSweep || activeSweep.sweep?.sessionDate !== sessionDate) return null;
+    const universe = normalizeUniverse(activeSweep.sweep.symbols);
+    const batches = buildFnoQuoteBatches(universe, { batchSize: 50 });
+    const freshBatches = activeSweep.batchResults.filter(batch =>
+      isFreshBatchCheckpoint(batch, timestamp, maxAgeMs, sessionDate)
+    );
+    if (!freshBatches.length) return null;
+    const records = freshBatches
+      .sort((a,b)=>a.batchIndex-b.batchIndex)
+      .flatMap(batch=>batch.records);
+    const allowed = new Set(universe);
+    if (!records.length || records.some(row=>!allowed.has(row.symbol))) return null;
+    const symbols = new Set(records.map(row=>row.symbol));
+    if (symbols.size !== records.length) return null;
+    const oldestReceivedAtMs = Math.min(...records.map(row=>Number(row.receivedAtMs)));
+    if (!Number.isFinite(oldestReceivedAtMs) || timestamp-oldestReceivedAtMs>maxAgeMs) return null;
+    const bullish=records.filter(row=>Number(row.changePercent)>=3);
+    const bearish=records.filter(row=>Number(row.changePercent)<=-3);
+    return {
+      sweepId:activeSweep.sweep.sweepId,sessionDate,status:'PARTIAL',
+      startedAt:activeSweep.sweep.startedAt||null,
+      completedAt:isoNow(oldestReceivedAtMs),
+      universeCount:records.length,checkedCount:records.length,unknownCount:0,
+      bullishCount:bullish.length,bearishCount:bearish.length,
+      coveragePercent:Number((records.length/universe.length*100).toFixed(2)),
+      simultaneous:false,records,bullish,bearish,
+      batchCount:freshBatches.length,expectedBatchCount:batches.length,
+      source:'FRESH_COMPLETED_LAYER1_BATCHES_ONLY'
+    };
+  }
+
   return Object.freeze({
     restore,
     runOneBatch,
     snapshot,
-    getLatestComplete: latestCompleteForLayer2
+    getLatestComplete: latestCompleteForLayer2,
+    getLatestFreshPartial: latestFreshPartialForLayer2
   });
 }

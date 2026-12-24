@@ -66,6 +66,24 @@ test('socket mover allocation advances its queue cursor with the durable F&O rot
 });
 
 
+test('fresh official Top Gainers are not blocked while a new Layer 1 quote sweep is in progress', async () => {
+  const { shouldWaitForLayer1QuoteSweep } = await import('../src/fno-mover-priority-queue.js');
+  assert.equal(shouldWaitForLayer1QuoteSweep({
+    activeSweep:true,layer2Ready:false,layer2PartialReady:false,freshOfficialTopGainerCount:0
+  }),true,'without a fresh partial batch or verified official gainer, fail closed');
+  assert.equal(shouldWaitForLayer1QuoteSweep({
+    activeSweep:true,layer2Ready:false,layer2PartialReady:false,freshOfficialTopGainerCount:4
+  }),false,'fresh official Top Gainers must keep Layer 2/3 moving during the Layer 1 refresh');
+  assert.equal(shouldWaitForLayer1QuoteSweep({
+    activeSweep:false,layer2Ready:false,layer2PartialReady:false,freshOfficialTopGainerCount:0
+  }),false);
+  assert.equal(shouldWaitForLayer1QuoteSweep({
+    activeSweep:true,layer2Ready:true,layer2PartialReady:false,freshOfficialTopGainerCount:0
+  }),false);
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server,/shouldWaitForLayer1QuoteSweep\(/);
+});
+
 test('fresh official Top Gainers can enter Layer 3 without membership in an older Layer 1 mover list', async () => {
   const { getFreshOfficialTopGainerSymbols } = await import('../src/fno-mover-priority-queue.js');
   const now = Date.UTC(2026, 11, 24, 5, 18, 0);

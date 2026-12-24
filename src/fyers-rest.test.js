@@ -696,11 +696,12 @@ test('Entry, option-chain and interactive chart work remain ahead of the Layer 1
 
 test('integrated Layer 1 sweep completes before serial Layer 2 mover history under shared REST limits', async () => {
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  const gateAt=server.indexOf("if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready&&!layer1Sweep?.layer2PartialReady)");
   const snapshotAt=server.indexOf("const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;");
+  const gainersAt=server.indexOf("const freshTopGainers=getFreshOfficialTopGainerSymbols({",snapshotAt);
+  const gateAt=server.indexOf("if(shouldWaitForLayer1QuoteSweep({",gainersAt);
   const layer2At=server.indexOf("setLayer1MoverPrioritySymbols(layer1MoverSymbols");
-  assert.ok(snapshotAt>=0&&gateAt>snapshotAt&&layer2At>gateAt,
-    'Layer 2 waits only until at least one fresh completed Layer 1 batch exists; stale/incomplete batches remain excluded');
+  assert.ok(snapshotAt>=0&&gainersAt>snapshotAt&&gateAt>gainersAt&&layer2At>gateAt,
+    'fresh official Top Gainers are validated before the Layer 1 refresh wait gate; stale/incomplete candidates remain excluded');
 
   const start=Date.UTC(2026,11,19,4,0,0);
   const movers=Array.from({length:100},(_,index)=>'NSE:MOVER'+String(index+1).padStart(3,'0')+'-EQ');

@@ -50,6 +50,16 @@ export function allocateFnoMoverPrioritySubscriptions({
   };
 }
 
+export function shouldWaitForLayer1QuoteSweep({
+  activeSweep = false,
+  layer2Ready = false,
+  layer2PartialReady = false,
+  freshOfficialTopGainerCount = 0
+} = {}) {
+  return Boolean(activeSweep && !layer2Ready && !layer2PartialReady &&
+    !(Number(freshOfficialTopGainerCount) > 0));
+}
+
 export function getCompleteLayer1MoverSymbols(snapshot = {}) {
   const manifest=snapshot?.layer2Ready===true?snapshot.latestComplete:
     snapshot?.layer2PartialReady===true?snapshot.latestPartial:null;

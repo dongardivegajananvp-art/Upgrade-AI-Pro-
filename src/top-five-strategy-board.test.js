@@ -51,3 +51,13 @@ test('previously complete strategy rows expire after five minutes without a fres
   assert.equal(board.topFive[0].evaluatedCount,0);
   assert.ok(board.topFive[0].strategyLedger.every(row=>row.status==='STALE'));
 });
+
+
+test('top-five board exposes watch-only pre-arm state separately from ten-strategy confirmation',()=>{
+  const watch={status:'PRE_ARM',side:'LONG',trigger:'NEAR_LAST_COMPLETED_5M_HIGH',level:101,price:100.9,preArmBuffer:.2};
+  const board=buildTopFiveStrategyBoard({movers:[makeMover('NSE:A-EQ',4)],earlyWatchBySymbol:{'NSE:A-EQ':watch},now:1798105000000});
+  assert.deepEqual(board.topFive[0].earlyWatch,watch);
+  assert.equal(board.actionable,false);
+  assert.equal(board.topFive[0].evaluatedCount,0);
+  assert.equal(board.topFive[0].complete,false);
+});

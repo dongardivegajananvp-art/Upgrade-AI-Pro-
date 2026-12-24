@@ -137,6 +137,12 @@ test('new durable sweep diagnostics log the actual universe without throwing',as
   assert.equal(payload.lastSymbol,universe.at(-1));
 });
 
+test('production Layer 1 sweep cadence is slower than its 20-minute freshness ceiling',async()=>{
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(source,/maxAgeMs:20\*60_000/);
+  assert.match(source,/refreshIntervalMs:15\*60_000/);
+});
+
 test('20-minute Layer 1 membership window spans a 15-minute paced mover scan and then expires',async()=>{
   const store=createMemoryStore(),nowRef={value:initialNow};
   const runner=createRunner({store,nowRef,maxAgeMs:20*60_000,getQuotes:async(symbols)=>({d:providerRows(symbols)})});

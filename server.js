@@ -647,7 +647,11 @@ function startFnoStrategyScanner() {
       fnoStrategyScanStats.lastReason='All history-scan slots for the active WebSocket slice are consumed; waiting for the next official 20-symbol rotation';
       return;
     }
-    if (Date.now()<fnoStrategyScanNextAllowedAt) {
+    // A durable Entry candidate's explicit rediscovery retry is already a
+    // selected high-priority symbol. Let it enter the normal REST governor as
+    // soon as possible instead of waiting for the rotating scanner cadence.
+    // The REST min-gap, rolling-minute and five-minute limits remain authoritative.
+    if (Date.now()<fnoStrategyScanNextAllowedAt && !retryPendingActive) {
       fnoStrategyScanStats.status='WAITING_FOR_SCAN_INTERVAL';
       fnoStrategyScanStats.lastReason='Global scanner cadence: one new underlying history scan every '+Math.round(FNO_SCAN_MIN_INTERVAL_MS/1000)+' seconds';
       return;

@@ -324,3 +324,13 @@ test('Layer 1 durable quote sweep gates live Layer 2 candidates and remains gove
   assert.match(engine,/WAITING_FOR_FRESH_WEBSOCKET_TICK/);
   assert.match(engine,/LAYER1_WEBSOCKET_MOVER_MISMATCH/);
 });
+
+
+test('durable Entry rediscovery bypasses rotating scan cadence but remains under REST safety gates',async()=>{
+  const server=await read('../server.js');
+  const scanner=server.slice(server.indexOf('const retryCandidate=retryPendingActive'),server.indexOf('const symbol=retryCandidate',server.indexOf('const retryCandidate=retryPendingActive')));
+  assert.match(server,/if \(Date\.now\(\)<fnoStrategyScanNextAllowedAt && !retryPendingActive\)/);
+  assert.match(server,/getRestDispatchReadiness\(/);
+  const rest=await read('../src/fyers-rest.js');
+  assert.match(rest,/getRestFiveMinuteWindowWaitMs/);
+});

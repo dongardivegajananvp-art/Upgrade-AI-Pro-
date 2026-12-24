@@ -2111,7 +2111,12 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
     let selection,contract;
-    if(useOfficialMasterFastPath) {
+    const prearmedPending=matchingTopFivePrearm?activeTopFiveEarlyWatchPrearm:null;
+    if(prearmedPending) {
+      contract=prearmedPending.contract;
+      selection={status:'CANDIDATE_SELECTED',symbol:contract.symbol,side:contract.side,strike:contract.strike,
+        selection:'TOP5_EARLY_WATCH_PREARM',liquidity:null};
+    } else if(useOfficialMasterFastPath) {
       const selectionUnderlyingAt=Date.now();
       const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
       if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
@@ -2159,14 +2164,35 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
         contract.side!==selection.side || contract.side!==(candidate.side==='LONG'?'CE':'PE') ||
         !Number.isFinite(Number(contract.expiry)) || Number(contract.expiry)*1000 < now ||
         !(Number(contract.tickSize)>0) || !(Number(contract.lotSize)>0) || !contract.fyToken) {
+      if(prearmedPending)releaseTopFiveEarlyWatchPrearm('PREARMED_CONTRACT_FAILED_OFFICIAL_MASTER_REVALIDATION');
       return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Selected option candidate did not match the active official NSE contract master' };
     }
-    const pinKey=getSetupEvaluationPinKey(candidate.symbol,contract.symbol);
+    const pinKey=prearmedPending?.pinKey||getSetupEvaluationPinKey(candidate.symbol,contract.symbol);
     if(!pinKey) return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Verified NSE underlying/option feed-pin identity is invalid' };
-    pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
-      selectionSource:selection.selection||'FYERS_OPTION_CHAIN',selectionLiquidity:selection.liquidity||null,
-      entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
-      createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
+    if(prearmedPending) {
+      pending=prearmedPending;
+      pending.prearmCreatedAtMs=pending.createdAtMs;
+      pending.key=key;
+      pending.candidate=candidate;
+      pending.pinKey=pinKey;
+      pending.pinActive=true; // transfer the existing Top-5 pre-arm pin without a duplicate subscription
+      pending.selectionSource='TOP5_EARLY_WATCH_PREARM';
+      pending.selectionLiquidity=null;
+      pending.createdAt=new Date(now).toISOString();
+      pending.createdAtMs=now;
+      pending.lastResult='WAITING_FOR_FRESH_OPTION_TICK';
+      activeTopFiveEarlyWatchPrearm=null;
+      console.info('[AUTONOMOUS_ENTRY] Top Five pre-armed contract transferred to confirmed strategy candidate:',JSON.stringify({
+        key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
+        prearmAgeMs:now-pending.prearmCreatedAtMs,optionHistoryAlreadyWarming:Boolean(pending.optionHistoryWarmupPromise),
+        duplicatePinCreated:false
+      }));
+    } else {
+      pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
+        selectionSource:selection.selection||'FYERS_OPTION_CHAIN',selectionLiquidity:selection.liquidity||null,
+        entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
+        createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
+    }
     // Start the REST-free multi-timeframe research snapshot immediately after
     // exact contract verification, then warm both Entry histories in parallel
     // with socket pinning rather than waiting for the next worker wake.

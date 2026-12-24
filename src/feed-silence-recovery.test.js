@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { evaluateFeedSilenceRecovery, FEED_SILENCE_DEADLINE_MS, FEED_SILENCE_MAX_RECOVERIES, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
 
 const base = {
   sessionOpen:true, socketStatus:'CONNECTED', transportConnected:true,
   desiredCount:20, freshCount:0, pendingCount:0, connectedAt:1_000,
-  lastTickAt:0, cooldownUntil:0, nextAttemptAt:0, attempts:0, now:1_000+FEED_SILENCE_DEADLINE_MS
+  lastFreshTickAt:0, cooldownUntil:0, nextAttemptAt:0, attempts:0, now:1_000+FEED_SILENCE_DEADLINE_MS
 };
 
 test('recovers only after a connected stream has been silent for the full deadline',()=>{
@@ -26,8 +27,26 @@ test('waits for queued subscriptions and provider cooldowns before reconnecting'
   assert.equal(evaluateFeedSilenceRecovery({...base,cooldownUntil:base.now+1}).reason,'PROVIDER_COOLDOWN_ACTIVE');
 });
 
-test('uses the most recent successful tick as the silence baseline',()=>{
-  assert.equal(evaluateFeedSilenceRecovery({...base,lastTickAt:base.now-30_000}).reason,'FEED_SILENCE_DEADLINE_NOT_REACHED');
+test('uses the most recent fresh exchange tick as the silence baseline',()=>{
+  assert.equal(evaluateFeedSilenceRecovery({...base,lastFreshTickAt:base.now-30_000}).reason,'FEED_SILENCE_DEADLINE_NOT_REACHED');
+});
+
+test('repeated stale provider ticks do not reset the fresh-feed recovery deadline',()=>{
+  const decision=evaluateFeedSilenceRecovery({...base,lastTickAt:base.now-1_000});
+  assert.equal(decision.recover,true,
+    'receipt of a stale tick must not hide a feed that has supplied no fresh exchange tick for the full deadline');
+});
+
+test('fresh ticks reset the watchdog baseline even when stale messages also arrive',()=>{
+  const decision=evaluateFeedSilenceRecovery({...base,lastFreshTickAt:base.now-30_000,lastTickAt:base.now});
+  assert.equal(decision.reason,'FEED_SILENCE_DEADLINE_NOT_REACHED');
+});
+
+test('production socket watchdog uses only verified fresh ticks as its recovery baseline',async()=>{
+  const source=await readFile(new URL('./fyers-market-socket.js',import.meta.url),'utf8');
+  assert.match(source,/lastFreshTickAt: socketLastFreshTickAt/);
+  assert.match(source,/if\(isFresh\(tick,receivedAt\)\) socketLastFreshTickAt = tick\.receivedAt/);
+  assert.match(source,/silentForMs: Math\.max\(0, now - Math\.max\(Number\(socketConnectedAt\) \|\| 0, Number\(socketLastFreshTickAt\) \|\| 0\)\)/);
 });
 
 test('recovery is bounded and exponentially backed off',()=>{

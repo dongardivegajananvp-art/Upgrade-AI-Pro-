@@ -105,6 +105,7 @@ let socketLastClosedAt = null;
 let socketLastCloseDetail = null;
 let socketLastMessageAt = null;
 let socketLastTickAt = null;
+let socketLastFreshTickAt = null;
 let socketLastTickExchangeTime = null;
 let socketLastErrorAt = null;
 let socketReconnectCount = 0;
@@ -585,7 +586,7 @@ function startFeedSilenceWatchdog() {
       freshCount,
       pendingCount,
       connectedAt: socketConnectedAt,
-      lastTickAt: socketLastTickAt,
+      lastFreshTickAt: socketLastFreshTickAt,
       cooldownUntil: socketRateLimitUntil,
       nextAttemptAt: feedSilenceRecoveryNextAttemptAt,
       attempts: feedSilenceRecoveryAttempts,
@@ -607,7 +608,9 @@ function startFeedSilenceWatchdog() {
     console.warn('[FYERS_DATA] connected feed remained silent; requesting one bounded transport recovery:', JSON.stringify({
       attempt: feedSilenceRecoveryAttempts,
       maxAttempts: 3,
-      silentForMs: Math.max(0, now - Math.max(Number(socketConnectedAt) || 0, Number(socketLastTickAt) || 0)),
+      silentForMs: Math.max(0, now - Math.max(Number(socketConnectedAt) || 0, Number(socketLastFreshTickAt) || 0)),
+      lastFreshTickAt:socketLastFreshTickAt?new Date(socketLastFreshTickAt).toISOString():null,
+      freshTickAgeMs:socketLastFreshTickAt?Math.max(0,now-socketLastFreshTickAt):null,
       desiredCount: desired.length,
       freshCount,
       pendingCount,
@@ -710,6 +713,7 @@ function accept(item) {
     }
   }
   socketLastTickAt = tick.receivedAt;
+  if(isFresh(tick,receivedAt)) socketLastFreshTickAt = tick.receivedAt;
   socketLastTickExchangeTime = tick.exchangeTime;
   if (symbol === selectedOptionSymbol) {
     if (optionFirstTickLoggedFor !== symbol) {
@@ -1425,6 +1429,8 @@ export function getMarketData(now = Date.now()) {
       connectedAt: socketConnectedAt ? new Date(socketConnectedAt).toISOString() : null,
       lastConnectedAt: socketLastConnectedAt, lastClosedAt: socketLastClosedAt, lastCloseDetail:socketLastCloseDetail,
       lastMessageAt: socketLastMessageAt, lastTickAt: socketLastTickAt,
+      lastFreshTickAt:socketLastFreshTickAt?new Date(socketLastFreshTickAt).toISOString():null,
+      lastFreshTickAgeSeconds:socketLastFreshTickAt?Math.max(0,Math.floor((now-socketLastFreshTickAt)/1000)):null,
       lastTickExchangeTime: socketLastTickExchangeTime,
       lastTickAgeSeconds: socketLastTickAt ? Math.max(0, Math.floor((now - socketLastTickAt) / 1000)) : null,
       lastTickExchangeAgeSeconds: socketLastTickExchangeTime ? Math.max(0, Math.floor(now / 1000 - socketLastTickExchangeTime)) : null,

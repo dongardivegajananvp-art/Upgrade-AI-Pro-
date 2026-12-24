@@ -821,8 +821,8 @@ test('daily Screeners quota does not activate global REST cooldown or flush unre
   const block=source.slice(marker,globalBranch);
   assert.match(block,/globalCooldownApplied:false/);
   assert.match(block,/queuedRestJobsPreserved:true/);
-  assert.match(block,/settleRestJob\\(job,false/);
+  assert.match(block,/settleRestJob\(job,false/);
   assert.match(block,/continue;/);
-  assert.doesNotMatch(block,/cooldownUntil\\s*=/);
-  assert.doesNotMatch(block,/restQueue\\.splice/);
+  assert.doesNotMatch(block,/cooldownUntil\s*=/);
+  assert.doesNotMatch(block,/restQueue\.splice/);
 });

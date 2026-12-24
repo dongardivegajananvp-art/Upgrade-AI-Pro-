@@ -697,4 +697,4 @@ export function canAcceptStrategyTrade(activeTrades, candidateTrade) {
   if(duplicate)return{ok:false,reason:'Exact option contract already has an active trade'};
   return{ok:true};
 }
-export { STRATEGIES };
+

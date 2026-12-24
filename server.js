@@ -45,6 +45,7 @@ import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
 import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
+import { mergeAutonomousEntryCandidates } from './src/autonomous-entry-candidate-merge.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/option-feed-pin-timeout.js';
@@ -1323,25 +1324,32 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
 
 function getAutonomousEntryCandidates(now = Date.now()) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
-  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
-  if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
+  const pendingEntries=[...autonomousEntryPending.values()];
+  const pendingCandidates=mergeAutonomousEntryCandidates([],pendingEntries);
+  const includePending=scannerCandidates=>mergeAutonomousEntryCandidates(scannerCandidates,pendingEntries);
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return pendingCandidates;
+  if (!isNseSignalWindow(now)) return [];
+  // A pinned/contract-verified candidate must survive scanner candle rollover.
+  // Its own processor revalidates current session, master, ticks, histories,
+  // option candle and breakout; absence from the latest scanner list is not a
+  // reason to discard a still-pending option setup.
+  if (!isFnoMasterCurrent()) return pendingCandidates;
   const market = getMarketData(now);
-  // Stock candidates are gated by their own fresh tick and completed candles.
   const rest = getRestDiagnostics();
-  if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
+  if (rest.cooldownActive || rest.recoveryProbeRequired) return pendingCandidates;
   const snapshot = getFnoUniverseSnapshot();
-  if (!snapshot.universe.length) return [];
+  if (!snapshot.universe.length) return pendingCandidates;
   const histories = getCachedResearchHistories();
   const completeQuoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
   const partialQuoteSweep=completeQuoteSweep?null:(fnoQuoteSweepRunner?.getLatestFreshPartial(now)||null);
   const quoteSweep=completeQuoteSweep||partialQuoteSweep;
-  if(!quoteSweep)return [];
+  if(!quoteSweep)return pendingCandidates;
   // A partial Layer 1 sweep is usable only for symbols in fully completed,
   // fresh, durable batch checkpoints. Never pad missing symbols or infer coverage.
   const eligibleUniverse=partialQuoteSweep
     ? snapshot.universe.filter(item=>partialQuoteSweep.records.some(row=>row.symbol===item.symbol))
     : snapshot.universe;
-  if(!eligibleUniverse.length)return [];
+  if(!eligibleUniverse.length)return pendingCandidates;
   const latestCandleTimes = new Map(eligibleUniverse.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
@@ -1358,117 +1366,12 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     excludeSymbols:cycle.excludedUnderlyings,
     quoteSweep,requireQuoteSweep:true
   });
-  return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
+  const scannerCandidates=(result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({
       ...item,
       key:[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|')
     }));
-}
-
-function startAutonomousEntryUnderlyingHistoryWarmup(pending) {
-  if (!pending || pending.underlyingHistoryWarmupPromise) return pending?.underlyingHistoryWarmupPromise || null;
-  const startedAt=Date.now();
-  // Start the underlying's reserved Entry-history read as soon as its exact
-  // option subscription has been sent. The option tick can take time to arrive;
-  // warming this one history in parallel removes that REST wait from the
-  // critical path. getFiveMinuteEntryHistory reuses a still-fresh shared/cache
-  // payload and revalidates again at evaluation time, so stale data is never
-  // promoted to an actionable setup.
-  pending.underlyingHistoryWarmupStartedAtMs=startedAt;
-  pending.underlyingHistoryWarmupPromise=getFiveMinuteEntryHistory(
-    pending.underlying,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2
-  ).then(history=>{
-    pending.underlyingHistoryWarmupReadyAtMs=Date.now();
-    console.info('[AUTONOMOUS_ENTRY] underlying 5-minute history prewarmed while exact option feed is pending:',JSON.stringify({
-      underlying:pending.underlying,contract:pending.contract?.symbol||null,
-      candleTime:history.lastCompletedCandleTime||null,
-      ageSeconds:history.ageSeconds??null,
-      elapsedMs:pending.underlyingHistoryWarmupReadyAtMs-startedAt,
-      source:history.source||null
-    }));
-    return history;
-  }).catch(error=>{
-    pending.underlyingHistoryWarmupError=String(error?.message||error).slice(0,180);
-    console.warn('[AUTONOMOUS_ENTRY] underlying history prewarm did not produce a fresh completed candle; normal verified refresh remains enabled:',JSON.stringify({
-      underlying:pending.underlying,contract:pending.contract?.symbol||null,
-      reason:pending.underlyingHistoryWarmupError,
-      elapsedMs:Date.now()-startedAt
-    }));
-    return null;
-  });
-  return pending.underlyingHistoryWarmupPromise;
-}
-
-function startAutonomousEntryOptionHistoryWarmup(pending) {
-  if (!pending || pending.optionHistoryWarmupPromise) return pending?.optionHistoryWarmupPromise || null;
-  const startedAt=Date.now();
-  // The exact contract is already verified before its subscription is pinned.
-  // Fetch its completed 5m history alongside the underlying prewarm so a fresh
-  // option tick does not start a second serial REST wait before Entry evaluation.
-  pending.optionHistoryWarmupStartedAtMs=startedAt;
-  pending.optionHistoryWarmupPromise=getFiveMinuteEntryHistory(
-    pending.contract.symbol,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1
-  ).then(history=>{
-    pending.optionHistoryWarmupReadyAtMs=Date.now();
-    console.info('[AUTONOMOUS_ENTRY] exact-option 5-minute history prewarmed while option feed is pending:',JSON.stringify({
-      underlying:pending.underlying,contract:pending.contract.symbol,
-      candleTime:history.lastCompletedCandleTime||null,
-      ageSeconds:history.ageSeconds??null,
-      elapsedMs:pending.optionHistoryWarmupReadyAtMs-startedAt,
-      source:history.source||null
-    }));
-    return history;
-  }).catch(error=>{
-    pending.optionHistoryWarmupError=String(error?.message||error).slice(0,180);
-    console.warn('[AUTONOMOUS_ENTRY] exact-option history prewarm did not produce a fresh completed candle; normal verified refresh remains enabled:',JSON.stringify({
-      underlying:pending.underlying,contract:pending.contract.symbol,
-      reason:pending.optionHistoryWarmupError,
-      elapsedMs:Date.now()-startedAt
-    }));
-    return null;
-  });
-  return pending.optionHistoryWarmupPromise;
-}
-
-function startAutonomousEntryResearchWarmup(pending) {
-  if(!pending||pending.candidate?.researchStatus!=='COMPLETE')return null;
-  if(pending.researchWarmupPromise)return pending.researchWarmupPromise;
-  const startedAt=Date.now();
-  pending.researchWarmupStartedAtMs=startedAt;
-  pending.researchWarmupStatus='CACHE_SNAPSHOT';
-  // Research is advisory: the Entry path already performs its own fresh,
-  // bounded underlying/option 5m reads. Reuse only verified in-process
-  // history caches here; do not enqueue duplicate 5m/15m REST requests for
-  // every strategy candidate while the shared FYERS governor is busy.
-  // Strategy 3 still obtains its required 21-candle 15m context in
-  // evaluateAutonomousCandidate when the cached context is insufficient.
-  const cached=getCachedResearchHistories(startedAt);
-  const fiveMinuteValue=cached.fiveMinute.get(pending.underlying)||null;
-  const fifteenMinuteValue=cached.fifteenMinute.get(pending.underlying)||null;
-  const toSnapshot=(value,missingReason)=>({
-    candles:Array.isArray(value?.candles)?value.candles:[],
-    lastCompletedCandleTime:Number(value?.lastCompletedCandleTime)||Number(value?.candles?.at(-1)?.time)||null,
-    error:Array.isArray(value?.candles)&&value.candles.length?null:missingReason,
-    source:value?.source||null,
-    strategyContext:null
-  });
-  pending.researchWarmupReadyAtMs=Date.now();
-  pending.researchWarmupResult={
-    fiveMinute:toSnapshot(fiveMinuteValue,'No cached verified 5-minute research history; use the conservative 2R Entry path'),
-    fifteenMinute:toSnapshot(fifteenMinuteValue,'No cached verified 15-minute research history; use the conservative 2R Entry path')
-  };
-  pending.researchWarmupStatus='CACHE_SNAPSHOT_READY';
-  pending.researchWarmupPromise=Promise.resolve(pending.researchWarmupResult);
-  console.info('[AUTONOMOUS_ENTRY] optional cached research snapshot captured:',JSON.stringify({
-    underlying:pending.underlying,contract:pending.contract?.symbol||null,
-    fiveMinuteCandles:pending.researchWarmupResult.fiveMinute.candles.length,
-    fifteenMinuteCandles:pending.researchWarmupResult.fifteenMinute.candles.length,
-    fiveMinuteSource:pending.researchWarmupResult.fiveMinute.source,
-    fifteenMinuteSource:pending.researchWarmupResult.fifteenMinute.source,
-    restRequests:0,elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
-    entryNotBlocked:true
-  }));
-  return pending.researchWarmupPromise;
+  return includePending(scannerCandidates);
 }
 
 function releaseAutonomousCandidate(key) {
@@ -1828,8 +1731,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 async function processAutonomousEntryCandidate(candidate, context = {}) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) {
-    return {status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; Entry admission remains paused'};
+    return {retryable:true,retryAfterMs:30_000,status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; pending Entry candidate remains safely queued'};
   }
+  if (!isNseSignalWindow(now)) return {status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST'};
+  if (!isFnoMasterCurrent()) return {retryable:true,retryAfterMs:30_000,status:'WAITING_FOR_CURRENT_FNO_MASTER',reason:'Current official NSE F&O master is not ready; pending option setup remains queued'};
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
   const sessionDateAtStart = getNseSessionDate(now);

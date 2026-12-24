@@ -18,16 +18,24 @@ export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],
   const topFive=ranked.map((mover,index)=>{
     const evaluation=evaluationBySymbol.get(mover.symbol)||null;
     const coverageRow=coverageBySymbol.get(mover.symbol)||null;
-    const sourceLedger=Array.isArray(evaluation?.strategyLedger)&&evaluation.strategyLedger.length
-      ?evaluation.strategyLedger:Array.isArray(coverageRow?.strategyLedger)?coverageRow.strategyLedger:[];
+    const evaluationLedger=Array.isArray(evaluation?.strategyLedger)?evaluation.strategyLedger:[];
+    const scanAt=Date.parse(coverageRow?.lastScanAt||'');
+    const scanAgeMs=Number.isFinite(scanAt)?Math.max(0,now-scanAt):null;
+    const durableScanFresh=Boolean(coverageRow?.tickFreshAtScan===true&&
+      Number.isFinite(scanAgeMs)&&scanAgeMs<=5*60_000&&
+      Number(coverageRow?.lastCompletedCandleTime)>0);
+    const evaluationLedgerFresh=Boolean(evaluation?.fresh===true&&evaluationLedger.length>0);
+    const sourceLedger=evaluationLedgerFresh?evaluationLedger:
+      durableScanFresh&&Array.isArray(coverageRow?.strategyLedger)?coverageRow.strategyLedger:[];
     const ledgerByName=new Map(sourceLedger.map(row=>[row?.strategy,row]));
     const strategyLedger=STRATEGIES.map(strategy=>{
       const row=ledgerByName.get(strategy);
       if(row)return {strategy,status:String(row.status||'NOT_EVALUATED'),reason:row.reason||'No strategy reason reported',side:row.side||null};
       const reason=!mover.fresh?'Fresh current-session FYERS tick is unavailable':
+        !evaluationLedgerFresh&&!durableScanFresh&&coverageRow?.lastScanAt?'Previous strategy result is older than five minutes or lacked a fresh tick; re-evaluation is required':
         !coverageRow?.lastCompletedCandleTime?'No verified completed 5-minute strategy history is recorded':
         'This strategy has no current evaluation record';
-      return {strategy,status:'NOT_EVALUATED',reason,side:null};
+      return {strategy,status:coverageRow?.lastScanAt&&!durableScanFresh&&!evaluationLedgerFresh?'STALE':'NOT_EVALUATED',reason,side:null};
     });
     const evaluatedCount=strategyLedger.filter(row=>evaluatedStatuses.has(row.status)).length;
     const detectedCount=strategyLedger.filter(row=>row.status==='DETECTED').length;
@@ -41,7 +49,7 @@ export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],
       fresh:mover.fresh===true,exchangeTime:mover.exchangeTime||null,tickAgeSeconds,
       scanStatus:complete?'TEN_OF_TEN_EVALUATED':evaluatedCount?'PARTIALLY_EVALUATED':'WAITING_FOR_VERIFIED_HISTORY',
       evaluatedCount,detectedCount,blockedCount,complete,
-      lastScanAt,lastCompletedCandleTime:coverageRow?.lastCompletedCandleTime||evaluation?.lastCompletedCandleTime||null,
+      lastScanAt,lastScanAgeSeconds:scanAgeMs===null?null:Math.floor(scanAgeMs/1000),lastCompletedCandleTime:coverageRow?.lastCompletedCandleTime||evaluation?.lastCompletedCandleTime||null,
       strategyLedger
     };
   });

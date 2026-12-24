@@ -2173,6 +2173,22 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }));
   })().catch(error=>{
     fnoTopGainersScreenerLastError=String(error?.message||error).slice(0,180);
+    if(/(?:Standard|Free) plan limit of 50 requests\/day|50 requests\/day/i.test(fnoTopGainersScreenerLastError)) {
+      // FYERS has explicitly exhausted this account's daily Standard screener
+      // allowance. Retrying cannot recover within this NSE session and only
+      // creates more REST cooldown pressure; keep the independent rolling
+      // F&O quote-derived ranking available instead.
+      fnoTopGainersScreenerDisabledSessionDate=sessionDate;
+      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
+      if(fnoTopGainersScreenerRetryTimer) {
+        clearTimeout(fnoTopGainersScreenerRetryTimer);
+        fnoTopGainersScreenerRetryTimer=null;
+      }
+      console.warn('[FNO_TOP_GAINERS] FYERS Standard daily screener allowance exhausted; disabled for this NSE session; rolling quote-derived fallback remains active:',JSON.stringify({
+        reason:fnoTopGainersScreenerLastError,sessionDate,localSessionCallCount:fnoTopGainersScreenerCallCount
+      }));
+      return;
+    }
     if(/\b404\b/.test(fnoTopGainersScreenerLastError)) {
       fnoTopGainersScreenerDisabledSessionDate=sessionDate;
       fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;

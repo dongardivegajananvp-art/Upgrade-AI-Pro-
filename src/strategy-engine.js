@@ -59,7 +59,7 @@ export function analyzeSetupResearch({candles=[],fifteenMinuteCandles=[],tick,se
 
 
 const INTERVAL_SECONDS = 300;
-const STRATEGIES = Object.freeze([
+export const STRATEGIES = Object.freeze([
   'EMA20_EMA50_TREND',
   'TOP_GAINER_MOMENTUM_BREAKOUT',
   'FIFTEEN_MIN_TREND_5M_PULLBACK',

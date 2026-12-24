@@ -1835,13 +1835,13 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 }
 
 async function processAutonomousEntryCandidate(candidate, context = {}) {
+  const now = Date.now();
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) {
     return {retryable:true,retryAfterMs:30_000,status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; pending Entry candidate remains safely queued'};
   }
   if (!isNseSignalWindow(now)) return {status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST'};
   if (!isFnoMasterCurrent()) return {retryable:true,retryAfterMs:30_000,status:'WAITING_FOR_CURRENT_FNO_MASTER',reason:'Current official NSE F&O master is not ready; pending option setup remains queued'};
-  const now = Date.now();
   const key = String(context.key || candidate.key || '');
   const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);

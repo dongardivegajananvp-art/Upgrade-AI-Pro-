@@ -9,7 +9,7 @@ import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallba
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
-import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
+import { loadFnoEquityUniverse, getVerifiedOptionContract, getNearestVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -1908,38 +1908,54 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     };
   }
   const restState = getRestDiagnostics();
+  let useOfficialMasterFastPath=false;
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
-    // A candidate with an already-pinned exact option feed may continue only
-    // when both Entry histories were prewarmed and still pass the same strict
-    // completed-candle freshness checks. This path performs no upstream REST
-    // request; stale/missing caches remain blocked by the normal governor.
-    const warmedHistories=pendingAtStart?.pinActive
-      ? await Promise.all([
+    if (pendingAtStart?.contract) {
+      // A candidate with an already-pinned exact option feed may continue only
+      // when both Entry histories were prewarmed and still pass strict freshness.
+      // If its contract is verified but not pinned yet, allow the pin to proceed;
+      // history validation below remains fail-closed.
+      if(pendingAtStart.pinActive) {
+        const warmedHistories=await Promise.all([
           pendingAtStart.underlyingHistoryWarmupPromise||Promise.resolve(null),
           pendingAtStart.optionHistoryWarmupPromise||Promise.resolve(null)
-        ])
-      : [null,null];
-    const cacheDecision=getEntryCacheOnlyCooldownDecision({
-      cooldownActive:Boolean(restState.cooldownActive),
-      recoveryProbeRequired:Boolean(restState.recoveryProbeRequired),
-      pending:pendingAtStart,
-      underlyingHistory:warmedHistories[0],
-      optionHistory:warmedHistories[1],
-      now:Date.now(),
-      validateHistory:(candles,at,maxCandles)=>getFiveMinuteEntryHistoryFreshness(candles,at,maxCandles)
-    });
-    if(!cacheDecision.allowed) {
-      const deadline = Number(restState.cooldownUntil);
-      return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
-        feedPinned:Boolean(pendingAtStart?.pinActive),status:'FYERS_REST_RECOVERY_WAIT',
-        reason:cacheDecision.reason||'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
-    }
-    if(cacheDecision.mode==='CACHE_ONLY_VERIFIED') {
-      console.info('[AUTONOMOUS_ENTRY] verified cache-only evaluation allowed during REST cooldown:',JSON.stringify({
-        key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
-        underlyingCandleCount:warmedHistories[0]?.candles?.length||0,
-        optionCandleCount:warmedHistories[1]?.candles?.length||0,
-        mode:cacheDecision.mode,upstreamRestRequests:0
+        ]);
+        const cacheDecision=getEntryCacheOnlyCooldownDecision({
+          cooldownActive:Boolean(restState.cooldownActive),
+          recoveryProbeRequired:Boolean(restState.recoveryProbeRequired),
+          pending:pendingAtStart,
+          underlyingHistory:warmedHistories[0],
+          optionHistory:warmedHistories[1],
+          now:Date.now(),
+          validateHistory:(candles,at,maxCandles)=>getFiveMinuteEntryHistoryFreshness(candles,at,maxCandles)
+        });
+        if(!cacheDecision.allowed) {
+          const deadline = Number(restState.cooldownUntil);
+          return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
+            feedPinned:true,status:'FYERS_REST_RECOVERY_WAIT',
+            reason:cacheDecision.reason||'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+        }
+        console.info('[AUTONOMOUS_ENTRY] verified cache-only evaluation allowed during REST cooldown:',JSON.stringify({
+          key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
+          underlyingCandleCount:warmedHistories[0]?.candles?.length||0,
+          optionCandleCount:warmedHistories[1]?.candles?.length||0,
+          mode:cacheDecision.mode,upstreamRestRequests:0
+        }));
+      }
+    } else {
+      const fastUnderlyingTick=getMarketTick(candidate.symbol,Date.now());
+      if(!isFreshFnoTick(fastUnderlyingTick,Date.now())) {
+        const deadline=Number(restState.cooldownUntil);
+        return {retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-Date.now()):30_000,
+          status:'FYERS_REST_RECOVERY_WAIT',reason:'No verified cached option contract exists yet and the underlying tick is not fresh enough for official-master fast selection'};
+      }
+      // During a provider REST hold, select only an exact active contract from
+      // the current official NSE master. Fresh option tick, completed option
+      // candle and traded-volume checks still gate Entry; no REST quota is bypassed.
+      useOfficialMasterFastPath=true;
+      console.info('[AUTONOMOUS_ENTRY] REST cooldown: using official-master nearest-ITM contract fast path:',JSON.stringify({
+        key,underlying:candidate.symbol,side:candidate.side,underlyingPrice:fastUnderlyingTick.price,
+        source:'OFFICIAL_NSE_FNO_MASTER',upstreamRestRequests:0
       }));
     }
   }

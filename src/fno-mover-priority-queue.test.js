@@ -48,6 +48,22 @@ test('keeps bullish and bearish movers from a current COMPLETE manifest',()=>{
   assert.ok(bearish.every(symbol=>result.includes(symbol)));
 });
 
+test('accepts only explicitly fresh verified partial Layer 1 mover manifests',()=>{
+  const movers=['NSE:AAA-EQ','NSE:BBB-EQ'];
+  assert.deepEqual(getCompleteLayer1MoverSymbols({
+    layer2PartialReady:true,
+    latestPartial:{moverSymbols:movers}
+  }),movers);
+  assert.deepEqual(getCompleteLayer1MoverSymbols({
+    layer2PartialReady:false,
+    latestPartial:{moverSymbols:movers}
+  }),[]);
+  assert.deepEqual(getCompleteLayer1MoverSymbols({
+    layer2PartialReady:true,
+    latestPartial:null
+  }),[]);
+});
+
 test('PARTIAL, stale and missing manifests never create mover pins',()=>{
   assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:false,latestComplete:{moverSymbols:['NSE:ABC-EQ']}}),[]);
   assert.deepEqual(getCompleteLayer1MoverSymbols({layer2Ready:true,latestComplete:null}),[]);

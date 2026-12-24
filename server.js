@@ -272,6 +272,10 @@ let fnoStrategyScanWaitLoggedAt = 0;
 let fnoStrategyScanDispatchWaitLoggedAt = 0;
 const fnoResearchWarmupQueue = createResearchWarmupQueue({ maxSize: 500 });
 const autonomousEntryPending = new Map();
+let activeTopFiveEarlyWatchPrearm = null;
+let lastTopFiveEarlyWatchPrearmCheckAt = 0;
+const TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS = 300_000;
+const TOP_FIVE_EARLY_WATCH_PREARM_REFRESH_MS = 15_000;
 // Strategy candidates remain independent, but nearby candidates for the same
 // underlying share one short-lived discovery snapshot. Exact contract, live
 // option tick and completed option-candle gates are still checked per candidate.
@@ -1492,6 +1496,97 @@ function releaseAutonomousCandidate(key) {
   }));
   autonomousEntryPending.delete(key);
 }
+function releaseTopFiveEarlyWatchPrearm(reason='EARLY_WATCH_NO_LONGER_ACTIVE') {
+  const prearm=activeTopFiveEarlyWatchPrearm;
+  if(!prearm)return false;
+  if(prearm.pinKey)releaseSetupEvaluationSymbols(prearm.pinKey);
+  activeTopFiveEarlyWatchPrearm=null;
+  console.info('[AUTONOMOUS_ENTRY] Top Five early-watch option pre-arm released:',JSON.stringify({
+    underlying:prearm.underlying,side:prearm.side,contract:prearm.contract?.symbol||null,reason
+  }));
+  return true;
+}
+
+function prewarmTopFiveEarlyWatchContracts(topFive=[],now=Date.now()) {
+  if(now-lastTopFiveEarlyWatchPrearmCheckAt<TOP_FIVE_EARLY_WATCH_PREARM_REFRESH_MS)return;
+  lastTopFiveEarlyWatchPrearmCheckAt=now;
+  if(!isNseSignalWindow(now)||!isFnoMasterCurrent()) {
+    releaseTopFiveEarlyWatchPrearm('NSE_SESSION_OR_OFFICIAL_MASTER_NOT_READY');
+    return;
+  }
+  const watchCandidate=(Array.isArray(topFive)?topFive:[]).find(row=>
+    row?.fresh===true&&['PRE_ARM','WATCH'].includes(row.earlyWatch?.status)&&
+    ['LONG','SHORT'].includes(row.earlyWatch?.side));
+  if(!watchCandidate) {
+    releaseTopFiveEarlyWatchPrearm('NO_FRESH_TOP_FIVE_PREBREAKOUT_WATCH');
+    return;
+  }
+  const underlying=watchCandidate.symbol,side=watchCandidate.earlyWatch.side;
+  const key=[underlying,side].join('|');
+  const existingPending=[...autonomousEntryPending.values()].find(pending=>
+    pending?.underlying===underlying&&pending?.candidate?.side===side&&pending?.pinActive);
+  if(existingPending) {
+    if(activeTopFiveEarlyWatchPrearm?.key===key)releaseTopFiveEarlyWatchPrearm('CONFIRMED_ENTRY_CANDIDATE_ALREADY_OWNS_PIN');
+    return;
+  }
+  const current=activeTopFiveEarlyWatchPrearm;
+  if(current?.key===key&&current.expiresAt>now) {
+    const refresh=pinSetupEvaluationSymbols(current.pinKey,[underlying,current.contract.symbol],TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS);
+    if(refresh?.ok) {
+      releaseSetupEvaluationSymbols(current.pinKey); // balance the refresh ref-count while extending its TTL
+      current.expiresAt=now+TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS;
+      current.lastSeenAt=now;
+      current.earlyWatch=watchCandidate.earlyWatch;
+      if(watchCandidate.earlyWatch.status==='WATCH'&&!current.optionHistoryWarmupPromise) {
+        startAutonomousEntryUnderlyingHistoryWarmup(current);
+        startAutonomousEntryOptionHistoryWarmup(current);
+      }
+    }
+    return;
+  }
+  if(current)releaseTopFiveEarlyWatchPrearm('HIGHER_PRIORITY_OR_NEW_DIRECTIONAL_WATCH');
+  const underlyingTick=getMarketTick(underlying,now);
+  if(!isFreshFnoTick(underlyingTick,now))return;
+  let contract;
+  try {
+    contract=getNearestVerifiedOptionContract(underlying,Number(underlyingTick.price),side,now);
+  } catch(error) {
+    console.info('[AUTONOMOUS_ENTRY] Top Five early-watch contract pre-arm waiting for official master selection:',JSON.stringify({
+      underlying,side,reason:String(error?.message||error).slice(0,160)
+    }));
+    return;
+  }
+  const pinKey=getSetupEvaluationPinKey(underlying,contract.symbol);
+  if(!pinKey)return;
+  const pin=pinSetupEvaluationSymbols(pinKey,[underlying,contract.symbol],TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS);
+  if(!pin?.ok) {
+    console.info('[AUTONOMOUS_ENTRY] Top Five early-watch pre-arm waiting for paced socket pin capacity:',JSON.stringify({
+      underlying,side,contract:contract.symbol,reason:pin?.reason||'PIN_CAPACITY_UNAVAILABLE'
+    }));
+    return;
+  }
+  const prearm={
+    key,underlying,side,contract,pinKey,pinActive:true,
+    selectionSource:'TOP5_EARLY_WATCH_PREARM',
+    createdAtMs:now,expiresAt:now+TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS,lastSeenAt:now,
+    earlyWatch:watchCandidate.earlyWatch,
+    entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
+    lastResult:'WAITING_FOR_CONFIRMED_TEN_STRATEGY_TRIGGER'
+  };
+  activeTopFiveEarlyWatchPrearm=prearm;
+  if(watchCandidate.earlyWatch.status==='WATCH') {
+    startAutonomousEntryUnderlyingHistoryWarmup(prearm);
+    startAutonomousEntryOptionHistoryWarmup(prearm);
+  }
+  console.info('[AUTONOMOUS_ENTRY] Top Five intrabar option feed pre-armed from official NSE master:',JSON.stringify({
+    underlying,side,contract:contract.symbol,watchStatus:watchCandidate.earlyWatch.status,
+    trigger:watchCandidate.earlyWatch.trigger,level:watchCandidate.earlyWatch.level,
+    price:watchCandidate.earlyWatch.price,ttlMs:TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS,
+    restRequests:watchCandidate.earlyWatch.status==='WATCH'?1:0,
+    entryStillRequiresTenStrategyConfirmation:true
+  }));
+}
+
 
 async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()) {
   const sessionDateAtStart = getNseSessionDate(now);

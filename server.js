@@ -2057,11 +2057,12 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
-    // Start both Entry histories immediately after the exact contract is known,
-    // not on the next durable-worker wake. They run in parallel with socket pinning.
+    // Start the REST-free multi-timeframe research snapshot immediately after
+    // exact contract verification, then warm both Entry histories in parallel
+    // with socket pinning rather than waiting for the next worker wake.
+    startAutonomousEntryResearchWarmup(pending);
     startAutonomousEntryUnderlyingHistoryWarmup(pending);
     startAutonomousEntryOptionHistoryWarmup(pending);
-    startAutonomousEntryResearchWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,

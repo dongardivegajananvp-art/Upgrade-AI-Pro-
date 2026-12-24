@@ -4,7 +4,7 @@ import {
   getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, canAdmitRestHistoryToPriorityQueue, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
   getActiveAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
-  getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
+  getUnknownRateLimitCooldownUntil, classifyRestRateLimit, isLegacyScreenersDailyQuotaState,
   getSocketRateLimitBackoffMs, getSocketRateLimitCooldownState, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
   isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey

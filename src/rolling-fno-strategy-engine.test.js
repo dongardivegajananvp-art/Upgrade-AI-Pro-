@@ -324,3 +324,30 @@ test('Layer 2 fails closed on PARTIAL or stale Layer 1 sweep and never treats UN
   assert.equal(expired.candidateCount,0);
 });
 
+
+
+test('rolling scanner accepts only explicitly marked fresh completed Layer 1 batch subsets',()=>{
+  const now=Date.parse('2026-11-26T08:00:30Z');
+  const symbol='NSE:AAA-EQ';
+  const start=Date.parse('2026-11-26T03:45:00Z')/1000;
+  const candles=Array.from({length:50},(_,i)=>{
+    const open=100+i,close=open+1;
+    return {time:start+i*300,open,high:close+0.5,low:open-0.5,close,volume:100};
+  });
+  const tick={symbol,price:151,changePercent:4.2,exchangeTime:now/1000-1,receivedAt:now};
+  const row={symbol,status:'VALID',ltp:151,changePercent:4.2,receivedAt:new Date(now).toISOString(),
+    receivedAtMs:now,exchangeSessionDate:'2026-11-26',timestampSemantics:'FYERS_TT_SESSION_DATE_ONLY',source:'FYERS_QUOTES'};
+  const quoteSweep={status:'PARTIAL',source:'FRESH_COMPLETED_LAYER1_BATCHES_ONLY',sessionDate:'2026-11-26',
+    universeCount:1,checkedCount:1,unknownCount:0,completedAt:new Date(now).toISOString(),
+    records:[row],batchCount:1,expectedBatchCount:5};
+  const result=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,quoteSweep,requireQuoteSweep:true});
+  assert.equal(result.status,'PRICE_SETUPS_AVAILABLE');
+  assert.equal(result.evaluations[0].fresh,true);
+  assert.ok(result.candidateCount>0);
+  const unmarked={...quoteSweep,source:'UNVERIFIED_PARTIAL'};
+  const rejected=evaluateRollingFnoUniverse({universe:[{symbol}],ticks:new Map([[symbol,tick]]),
+    fiveMinute:new Map([[symbol,{candles}]]),now,quoteSweep:unmarked,requireQuoteSweep:true});
+  assert.equal(rejected.status,'WAITING_FOR_COMPLETE_LAYER1_SWEEP');
+  assert.equal(rejected.candidateCount,0);
+});

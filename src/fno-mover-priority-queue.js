@@ -142,3 +142,36 @@ export function buildLayer1MoverQueueDiagnostics({
     pendingSymbols:pending
   };
 }
+
+
+/**
+ * Select fresh official FYERS Top Gainers independently of the Layer 1
+ * quote-sweep mover manifest. The screener is Layer 2; it must be able to
+ * surface a newly qualifying stock that was not a +/-3% mover in an older
+ * completed Layer 1 sweep. Actionability still requires an official F&O
+ * universe symbol, a fresh exchange tick, and a positive >= threshold move.
+ */
+export function getFreshOfficialTopGainerSymbols({
+  topGainers = [],
+  ticks = new Map(),
+  universeSymbols = [],
+  now = Date.now(),
+  isFreshTick = () => false,
+  thresholdPercent = 3
+} = {}) {
+  const officialUniverse = new Set(unique(universeSymbols)
+    .map(symbol => symbol.trim().toUpperCase())
+    .filter(symbol => /^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)));
+  const threshold = Math.max(0, Number(thresholdPercent) || 3);
+  const fresh = [];
+  for (const item of Array.isArray(topGainers) ? topGainers : []) {
+    const symbol = String(item?.symbol || '').trim().toUpperCase();
+    if (item?.fresh !== true || !officialUniverse.has(symbol)) continue;
+    const tick = ticks instanceof Map ? ticks.get(symbol) : null;
+    const changePercent = Number(tick?.changePercent);
+    if (!tick || !Number.isFinite(changePercent) || changePercent < threshold ||
+        !isFreshTick(tick, now)) continue;
+    fresh.push(symbol);
+  }
+  return unique(fresh);
+}

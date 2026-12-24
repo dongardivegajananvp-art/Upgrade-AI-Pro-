@@ -75,11 +75,11 @@ function createMemoryStore() {
   };
 }
 
-function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null,maxAgeMs=20*60_000}={}) {
+function createRunner({store=createMemoryStore(),getQuotes,nowRef={value:initialNow},getDispatchReadiness=()=>({ready:true}),getUniverse=()=>universe,logger=null,maxAgeMs=20*60_000,refreshIntervalMs=15*60_000}={}) {
   return createFnoQuoteSweepRunner({
     store,getQuotes,getUniverse,getSessionDate:()=>sessionDate,
     getDispatchReadiness,now:()=>nowRef.value,idFactory:()=> 'nse:test-sweep',
-    maxAgeMs,logger
+    maxAgeMs,refreshIntervalMs,logger
   });
 }
 
@@ -158,17 +158,35 @@ test('a fresh COMPLETE manifest is reused before the next Layer 1 refresh instea
   for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
   assert.equal(calls.length,5);
   const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
-  for(let i=0;i<4;i++) {
-    const status=await runner.runOneBatch();
-    assert.equal(status.status,'COMPLETE');
-    assert.equal(status.layer2Ready,true);
-    nowRef.value+=60_000;
-  }
-  assert.equal(calls.length,5,'a fresh complete manifest must not trigger an immediate replacement sweep');
-  nowRef.value=completedAt+5*60_000;
+  nowRef.value=completedAt+14*60_000;
+  const beforeRefresh=await runner.runOneBatch();
+  assert.equal(beforeRefresh.status,'COMPLETE');
+  assert.equal(beforeRefresh.layer2Ready,true);
+  assert.equal(calls.length,5,'a fresh complete manifest must be reused during the 15-minute refresh interval');
+  nowRef.value=completedAt+15*60_000;
   const next=await runner.runOneBatch();
   assert.equal(next.status,'RUNNING');
-  assert.equal(calls.length,6,'the next sweep starts when the refresh interval expires');
+  assert.equal(next.layer2Ready,true,'the previous manifest remains usable while the next sweep begins');
+  assert.equal(calls.length,6,'the next sweep starts only when the 15-minute refresh interval expires');
+});
+
+test('Layer 1 refresh cadence leaves a 15-minute window for Layer 2 and Entry REST work',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push(symbols);
+    return {d:providerRows(symbols)};
+  }});
+  for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
+  const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
+  nowRef.value=completedAt+14*60_000;
+  const held=await runner.runOneBatch();
+  assert.equal(held.status,'COMPLETE');
+  assert.equal(calls.length,5);
+  nowRef.value=completedAt+15*60_000;
+  const refreshed=await runner.runOneBatch();
+  assert.equal(refreshed.activeSweep.completedBatchCount,1);
+  assert.equal(refreshed.layer2Ready,true);
+  assert.equal(calls.length,6);
 });
 
 test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh sweep runs',async()=>{
@@ -179,7 +197,7 @@ test('a fresh previous COMPLETE manifest remains Layer-2-ready while its refresh
   }});
   for(let i=0;i<5;i++){await runner.runOneBatch();nowRef.value+=60_000;}
   const completedAt=Date.parse(runner.snapshot(nowRef.value).latestComplete.completedAt);
-  nowRef.value=completedAt+5*60_000;
+  nowRef.value=completedAt+15*60_000;
   const refresh=await runner.runOneBatch();
   assert.ok(refresh.activeSweep,'the next Layer 1 refresh should be active');
   assert.equal(refresh.layer2Ready,true,'the previous complete manifest remains usable while all rows are fresh');

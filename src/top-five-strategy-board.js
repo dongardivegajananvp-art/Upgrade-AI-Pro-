@@ -3,7 +3,7 @@ import { STRATEGIES } from './strategy-engine.js';
 const isUsablePercent=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value));
 const evaluatedStatuses=new Set(['DETECTED','REJECTED']);
 
-export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],now=Date.now()}={}) {
+export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],earlyWatchBySymbol={},now=Date.now()}={}) {
   const evaluationBySymbol=new Map((Array.isArray(evaluations)?evaluations:[]).map(row=>[row?.symbol,row]));
   const coverageBySymbol=new Map((Array.isArray(coverage)?coverage:[]).map(row=>[row?.symbol,row]));
   const ranked=[...new Map((Array.isArray(movers)?movers:[])
@@ -51,6 +51,7 @@ export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],
       scanStatus:complete?'TEN_OF_TEN_EVALUATED':stale?'STALE_SCAN':evaluatedCount?'PARTIALLY_EVALUATED':'WAITING_FOR_VERIFIED_HISTORY',
       evaluatedCount,detectedCount,blockedCount,complete,
       lastScanAt,lastScanAgeSeconds:scanAgeMs===null?null:Math.floor(scanAgeMs/1000),lastCompletedCandleTime:coverageRow?.lastCompletedCandleTime||evaluation?.lastCompletedCandleTime||null,
+      earlyWatch:earlyWatchBySymbol instanceof Map?earlyWatchBySymbol.get(mover.symbol)||{status:'NO_WATCH'}:earlyWatchBySymbol?.[mover.symbol]||{status:'NO_WATCH',reason:'Fresh 5m/15m early-watch evidence is unavailable'},
       strategyLedger
     };
   });

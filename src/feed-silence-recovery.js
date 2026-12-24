@@ -12,7 +12,7 @@ export function evaluateFeedSilenceRecovery({
   freshCount = 0,
   pendingCount = 0,
   connectedAt = 0,
-  lastTickAt = 0,
+  lastFreshTickAt = 0,
   cooldownUntil = 0,
   nextAttemptAt = 0,
   attempts = 0,
@@ -28,7 +28,9 @@ export function evaluateFeedSilenceRecovery({
   if (Number(now) < Number(cooldownUntil)) return { recover: false, reason: 'PROVIDER_COOLDOWN_ACTIVE' };
   if (Number(attempts) >= Number(maxRecoveries)) return { recover: false, reason: 'RECOVERY_LIMIT_REACHED' };
   if (Number(now) < Number(nextAttemptAt)) return { recover: false, reason: 'RECOVERY_BACKOFF' };
-  const referenceAt = Math.max(Number(connectedAt) || 0, Number(lastTickAt) || 0);
+  // Repeated stale provider snapshots must not reset the recovery deadline.
+  // Only a verified fresh exchange tick proves that the live feed is healthy.
+  const referenceAt = Math.max(Number(connectedAt) || 0, Number(lastFreshTickAt) || 0);
   if (!referenceAt || Number(now) - referenceAt < Number(deadlineMs)) {
     return { recover: false, reason: 'FEED_SILENCE_DEADLINE_NOT_REACHED' };
   }

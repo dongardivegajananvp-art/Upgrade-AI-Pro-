@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectFifteenMinuteTrendPullback, needsFifteenMinuteTrendPullbackHistory, requiresDailyHistoryForStrategy } from './strategy-engine.js';
+import { STRATEGIES, detectNineStrategySetup, evaluateNineStrategies, buildFixedPremiumPlan, canAcceptStrategyTrade, confirmStrategyTriggerCandle, analyzeSetupResearch, analyzeEarlyWatch, validateStrategyOptionContract, detectOpeningRange, detectEmaTrend, detectTopGainerMomentum, detectDayHighLowRetest, detectDayLowReversal, detectDoublePattern, detectContinuation, detectFlagPriceStructure, detectFifteenMinuteTrendPullback, needsFifteenMinuteTrendPullbackHistory, requiresDailyHistoryForStrategy } from './strategy-engine.js';
 function fifteenMinuteHistory(now,side='LONG') {
   const end=Math.floor(Number(now)/900000)*900-900;
   const start=end-20*900;
@@ -1280,4 +1280,31 @@ test('5m trend pullback does not enqueue unnecessary daily-history warmup',()=>{
  rows[49]={...rows[49],open:100.4,high:101.2,low:100.2,close:101};
  assert.equal(needsFifteenMinuteTrendPullbackHistory(rows,now/1000),false);
  assert.equal(needsFifteenMinuteTrendPullbackHistory(rows,now/1000-700),false);
+});
+
+
+test('early watch pre-arms a direction before the 5m breakout and reports live intrabar breakouts',()=>{
+  const now=Date.parse('2026-12-24T05:00:00.000Z');
+  const makeRows=(interval,side)=>Array.from({length:50},(_,i)=>{
+    const end=Math.floor(now/interval)*interval-interval;
+    const time=end-(49-i)*interval;
+    const close=side==='LONG'?100+i*.5:200-i*.5;
+    return {time:time/1000,open:side==='LONG'?close-.05:close+.05,high:close+.2,low:close-.2,close,volume:1000};
+  });
+  for(const side of ['LONG','SHORT']) {
+    const five=makeRows(300_000,side),fifteen=makeRows(900_000,side),last=five.at(-1);
+    const level=side==='LONG'?last.high:last.low;
+    const probe=side==='LONG'?level-0.01:level+0.01;
+    const preTick={price:probe,exchangeTime:now/1000-1,receivedAt:now-500};
+    const preArm=analyzeEarlyWatch({candles:five,fifteenMinuteCandles:fifteen,tick:preTick,now});
+    assert.equal(preArm.status,'PRE_ARM');
+    assert.equal(preArm.side,side);
+    assert.ok(preArm.preArmBuffer>0);
+    assert.match(preArm.reason,/watch-only, not an Entry signal/);
+    const livePrice=side==='LONG'?level+0.1:level-0.1;
+    const live=analyzeEarlyWatch({candles:five,fifteenMinuteCandles:fifteen,
+      tick:{...preTick,price:livePrice},now});
+    assert.equal(live.status,'WATCH');
+    assert.equal(live.side,side);
+  }
 });

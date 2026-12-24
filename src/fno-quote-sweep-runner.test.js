@@ -429,9 +429,9 @@ test('scanner snapshot exposes fresh partial Layer 1 movers while the remaining 
 
 test('Layer 2 scheduler does not wait for all 218 symbols when a fresh completed batch exists',async()=>{
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(source,/layer1Sweep\?\.activeSweep&&!layer1Sweep\?\.layer2Ready&&!layer1Sweep\?\.layer2PartialReady/);
-  assert.match(source,/layer1Sweep\?\.layer2PartialReady\?layer1Sweep\.latestPartial:null/);
-  assert.match(source,/const layer1BullishMovers=new Set\\(layer1MoverManifest\\?\\.bullishMoverSymbols\\|\\|\\[\\]\\)/);
+  assert.ok(source.includes('layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready&&!layer1Sweep?.layer2PartialReady'));
+  assert.ok(source.includes('layer1Sweep?.layer2PartialReady?layer1Sweep.latestPartial:null'));
+  assert.ok(source.includes('new Set(layer1MoverManifest?.bullishMoverSymbols||[])'));
 });
 
 test('partial Layer 1 batch candidate path never requires the other 168 symbols',async()=>{

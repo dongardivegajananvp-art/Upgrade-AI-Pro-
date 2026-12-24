@@ -1,7 +1,7 @@
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './fno-master-retry.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFnoEquityUniverse, verifyOptionContractRow, loadFnoEquityUniverse, getVerifiedOptionContract } from './fyers-symbol-master.js';
+import { buildFnoEquityUniverse, verifyOptionContractRow, loadFnoEquityUniverse, getVerifiedOptionContract, selectNearestOptionContractRow } from './fyers-symbol-master.js';
 
 test('maps active F&O underlyings using official NSE cash ticker', () => {
   const now = Date.UTC(2026, 10, 19, 4, 0);
@@ -121,4 +121,26 @@ test('same-session persisted master 429 hold prevents a repeated public master d
     loadFnoEquityUniverse(now,{store,fetchImpl:async()=>{throw new Error('network fetch must remain blocked during durable 429 hold');}}),
     error=>error.status===429&&error.retryAt===retryAt&&error.attempt===2
   );
+});
+
+test('fast option selection uses the nearest active ITM contract from the official master',()=>{
+  const now=Date.UTC(2026,10,19,4,0),expiry=String(Math.floor((now+7*86400000)/1000));
+  const row=(strike,side,patch={})=>({symTicker:'NSE:SBIN26NOV'+strike+side,optType:side,underSym:'SBIN',
+    expiryDate:expiry,minLotSize:750,tickSize:0.05,strikePrice:strike,fyToken:String(strike)+side,tradeStatus:1,...patch});
+  const rows=[row(900,'CE'),row(1000,'CE'),row(1100,'CE'),row(900,'PE'),row(1000,'PE'),row(1100,'PE'),
+    row(1000,'CE',{tradeStatus:0}),row(1050,'CE',{underSym:'RELIANCE'})];
+  const call=selectNearestOptionContractRow(rows,'NSE:SBIN-EQ',1040,'LONG',now);
+  const put=selectNearestOptionContractRow(rows,'SBIN',1040,'SHORT',now);
+  assert.equal(call.strikePrice,1000);
+  assert.equal(call.optType,'CE');
+  assert.equal(put.strikePrice,1100);
+  assert.equal(put.optType,'PE');
+});
+
+test('fast option selection fails closed when no official active contract matches',()=>{
+  const now=Date.UTC(2026,10,19,4,0),expiry=String(Math.floor((now+7*86400000)/1000));
+  const rows=[{symTicker:'NSE:SBIN26NOV1000CE',optType:'CE',underSym:'SBIN',expiryDate:expiry,
+    minLotSize:750,tickSize:0.05,strikePrice:1000,fyToken:'123',tradeStatus:0}];
+  assert.equal(selectNearestOptionContractRow(rows,'SBIN',1000,'LONG',now),null);
+  assert.equal(selectNearestOptionContractRow(rows,'SBIN',1000,'SHORT',now),null);
 });

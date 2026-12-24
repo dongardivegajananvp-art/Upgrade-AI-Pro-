@@ -657,3 +657,18 @@ export function createRestQueueWakeSignal() {
     }
   };
 }
+
+
+export function isLegacyScreenersDailyQuotaState(state={}) {
+  if(state?.lastRateLimitKind!=='FYERS_DAILY_PLAN_LIMIT')return false;
+  const limitedAt=Date.parse(state.lastRateLimitAt||'');
+  if(!Number.isFinite(limitedAt))return false;
+  const latest=(Array.isArray(state.recentRequests)?state.recentRequests:[])
+    .filter(row=>row&&typeof row.path==='string'&&typeof row.source==='string'&&Number.isFinite(Date.parse(row.at||'')))
+    .sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).at(-1);
+  if(!latest)return false;
+  const requestAt=Date.parse(latest.at);
+  return Math.abs(limitedAt-requestAt)<=15_000&&
+    /(?:^|\\/)screeners(?:\\/|$)/i.test(latest.path)&&
+    latest.source==='fno-top-gainers-screener';
+}

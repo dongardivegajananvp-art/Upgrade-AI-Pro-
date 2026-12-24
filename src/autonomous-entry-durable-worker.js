@@ -186,7 +186,12 @@ export function createDurableAutonomousEntryWorker({
           emit('DURABLE_CANDIDATE_ENQUEUED', { key:item.candidateKey, queueDepth:result.queueDepth });
         }
       }
-      if (newCandidateInserted || capacityReached) {
+      // A scanner rediscovery can refer to a durable row that already exists
+      // in Redis (enqueue returns inserted:false). Wake the consumer on every
+      // non-empty scanner event so that row is revalidated immediately instead
+      // of waiting for its generic 60s restart-recovery retry timer.
+      const scannerHasCandidates=Array.isArray(candidates)&&candidates.length>0;
+      if (newCandidateInserted || capacityReached || scannerHasCandidates) {
         if (pumping) pendingPump = true;
         else void pump();
       }

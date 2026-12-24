@@ -14,7 +14,7 @@ function harness(overrides={}) {
   const pending=[];
   const store={
     leaseMs:30_000,
-    enqueue:async item=>{calls.enqueue.push(item);pending.push({...item,attempts:0});return {ok:true,inserted:true,queueDepth:pending.length};},
+    enqueue:async item=>{calls.enqueue.push(item);pending.push({...item,attempts:0});return {ok:true,inserted:overrides.enqueueInserted??true,queueDepth:pending.length};},
     claim:async args=>{calls.claim.push(args);const item=pending.shift();return item?{ok:true,item:{...item,status:'LEASED',attempts:(item.attempts||0)+1,leaseOwner:args.workerId,leaseUntil:args.now+30000},queueDepth:pending.length,hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null}:{ok:true,item:null,queueDepth:0,hasPending:false,nextWakeAt:null};},
     complete:async args=>{calls.complete.push(args);return {ok:true,item:{candidateKey:args.candidateKey,status:'COMPLETED'},queueDepth:pending.length,hasPending:pending.length>0,nextWakeAt:pending.length?pending[0].nextAttemptAt:null};},
     retry:async args=>{calls.retry.push(args);pending.push({candidateKey:args.candidateKey,nextAttemptAt:args.nextAttemptAt,attempts:1});return {ok:true,item:{...args,status:'PENDING'},queueDepth:pending.length,hasPending:true,nextWakeAt:args.nextAttemptAt};},
@@ -55,6 +55,20 @@ test('startup makes one durable claim and new scanner discovery triggers process
   assert.equal(worker.snapshot().activeCandidateKey,null);
   assert.ok(worker.snapshot().lastProcessStartedAt);
   assert.ok(worker.snapshot().lastCompletedAt);
+});
+
+test('scanner rediscovery wakes an already-enqueued durable candidate immediately', async()=>{
+  const {worker,calls}=harness({enqueueInserted:false});
+  worker.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.claim.length,1,'startup recovery makes one claim');
+  assert.equal(calls.process.length,0,'no candidate was ready before scanner rediscovery');
+  await worker.discover();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.enqueue.length,1);
+  assert.equal(calls.claim.length,2,'existing durable row is claimed on the scanner event without waiting for retry timer');
+  assert.equal(calls.process.length,1);
+  assert.equal(calls.complete.length,1);
 });
 
 test('retry persists exact deadline and wakes only at that deadline', async()=>{

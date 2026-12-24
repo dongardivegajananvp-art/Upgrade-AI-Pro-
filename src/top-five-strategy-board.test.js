@@ -13,7 +13,7 @@ test('top-five board ranks only fresh same-session ±3% movers and exposes all t
   const evaluations=movers.map(row=>({symbol:row.symbol,fresh:true,strategyLedger:fullLedger()}));
   const coverage=movers.map(row=>({symbol:row.symbol,tickFreshAtScan:true,lastScanAt:new Date(1798105000000-60_000).toISOString(),lastCompletedCandleTime:1798104300}));
   const board=buildTopFiveStrategyBoard({movers,evaluations,coverage,now:1798105000000});
-  assert.equal(board.status,'TOP_FIVE_READY');
+  assert.equal(board.status,'TOP_FIVE_OBSERVED');
   assert.equal(board.topFive.length,5);
   assert.deepEqual(board.topFive.map(row=>row.symbol),['NSE:E-EQ','NSE:B-EQ','NSE:A-EQ','NSE:C-EQ','NSE:D-EQ']);
   assert.equal(board.completeCount,5);

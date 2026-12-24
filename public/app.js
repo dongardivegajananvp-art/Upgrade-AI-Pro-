@@ -813,7 +813,7 @@ async function refreshUniverseScan() {
         const summary=document.createElement('summary');
         const pct=Number(stock.changePercent);
         const scanTime=stock.lastScanAt?new Date(stock.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'NOT SCANNED';
-        summary.textContent='#'+stock.rank+' '+stock.symbol+' · '+(pct>=0?'+':'')+pct.toFixed(2)+'% · '+stock.evaluatedCount+'/10 EVALUATED · '+stock.detectedCount+' DETECTED · '+(stock.complete?'10/10 COMPLETE':'INCOMPLETE');
+        summary.textContent='#'+stock.rank+' '+stock.symbol+' · '+(pct>=0?'+':'')+pct.toFixed(2)+'% · '+stock.evaluatedCount+'/10 EVALUATED · '+stock.detectedCount+' DETECTED · '+(stock.complete?'10/10 COMPLETE':stock.scanStatus||'INCOMPLETE');
         group.append(summary);
         const evidence=document.createElement('small');
         evidence.className='empty-inline';

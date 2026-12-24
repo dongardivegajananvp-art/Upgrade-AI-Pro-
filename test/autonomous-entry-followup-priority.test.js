@@ -38,6 +38,6 @@ test('durable worker yields only after a different candidate has a fresh exact o
   const optionChainAt=processor.indexOf('getFyersOptionChain(candidate.symbol');
   assert.ok(yieldAt>=0&&optionChainAt>yieldAt);
   assert.match(processor,/WAITING_FOR_RESERVED_ENTRY_FOLLOWUP/);
-  assert.match(processor,/isFreshFnoTick\(getMarketTick\(pending\?\.contract\?\.symbol,now\),now\)/);
+  assert.match(processor,/isFreshFnoTick\(getMarketTick\(pending\.contract\.symbol,now\),now\)/);
   assert.match(server,/pending\.followupReservationUntilMs=0/);
 });

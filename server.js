@@ -13,7 +13,7 @@ import { loadFnoEquityUniverse, getVerifiedOptionContract, getNearestVerifiedOpt
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
-import { evaluateNineStrategies, detectNineStrategySetup, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
+import { evaluateNineStrategies, detectNineStrategySetup, analyzeEarlyWatch, needsFifteenMinuteTrendPullbackHistory } from './src/strategy-engine.js';
 import { REST_PRIORITY, REST_FIVE_MINUTE_REQUEST_LIMIT } from './src/rest-scheduler-utils.js';
 import { getFiveMinuteHistory, getFiveMinuteEntryHistory, getFiveMinuteSessionHistory, getThreeMinuteSessionHistory, getFifteenMinuteHistory, deriveFifteenMinuteCandlesFromFiveMinute, getDailyHistory, getFyersQuotes, getFyersOptionChain, getFyersTopGainersScreener, getRestDiagnostics, getRestDispatchReadiness, getRestSafetyState, restoreRestSafetyState, getCachedResearchHistories, getCachedChartHistory, getFiveMinuteEntryHistoryFreshness, validateNseSymbol, cancelSupersededChartHistory, configureRestSafetyStore, reserveAutonomousEntryFollowupSlot, releaseAutonomousEntryFollowupSlot } from './src/fyers-rest.js';
 import { evaluateRollingFnoUniverse, FNO_MOVER_THRESHOLD_PERCENT } from './src/rolling-fno-strategy-engine.js';
@@ -2984,10 +2984,31 @@ const server = http.createServer(async (req,res) => {
             candleCount:prior?.candleCount||0,lastCompletedCandleTime:prior?.lastCompletedCandleTime||null,
             strategyLedger:prior?.strategyLedger||[]};
         });
+        const topFiveMovers=market.fno?.observedTopGainers||market.fno?.topGainers||[];
+        const earlyWatchBySymbol={};
+        for(const mover of topFiveMovers.slice(0,5)) {
+          if(mover?.fresh!==true||typeof mover.symbol!=='string')continue;
+          const fiveMinuteCandles=histories.fiveMinute.get(mover.symbol)?.candles||[];
+          let fifteenMinuteCandles=histories.fifteenMinute.get(mover.symbol)?.candles||[];
+          if(fifteenMinuteCandles.length<50) {
+            try {
+              fifteenMinuteCandles=deriveFifteenMinuteCandlesFromFiveMinute(
+                fiveMinuteCandles,now,1_800_000,50
+              );
+            } catch { fifteenMinuteCandles=[]; }
+          }
+          const tick=snapshot.ticks.get(mover.symbol)||getMarketTick(mover.symbol,now);
+          earlyWatchBySymbol[mover.symbol]=analyzeEarlyWatch({
+            candles:fiveMinuteCandles.slice(-50),
+            fifteenMinuteCandles:fifteenMinuteCandles.slice(-50),
+            tick,now
+          });
+        }
         const topFiveStrategyBoard=buildTopFiveStrategyBoard({
-          movers:market.fno?.observedTopGainers||market.fno?.topGainers||[],
-          evaluations:result.evaluations||[],coverage:symbolCoverage,now
+          movers:topFiveMovers,evaluations:result.evaluations||[],coverage:symbolCoverage,
+          earlyWatchBySymbol,now
         });
+        prewarmTopFiveEarlyWatchContracts(topFiveStrategyBoard.topFive,now);
         const coverageAudit=buildFnoCoverageAudit({universe:snapshot.universe||[],ledger:fnoSymbolScanLedger,now});
         const coverageSummary={
           universeCount:coverageAudit.universeCount,

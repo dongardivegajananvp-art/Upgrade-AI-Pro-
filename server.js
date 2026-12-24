@@ -671,7 +671,7 @@ function startFnoStrategyScanner() {
         ?'WAITING_FOR_SYMBOL_RESCAN_COOLDOWN':'WAITING_FOR_FRESH_FNO_TICKS';
       fnoStrategyScanStats.lastReason=waitingForCooldown
         ?'Fresh active-slice symbols were already scanned; next eligible rescan at '+(waitDiagnostics.nextEligibleAt||'the next cooldown boundary')
-        :'No active-slice symbol currently has a fresh official FYERS tick; missing='+waitDiagnostics.missingCount+', stale='+waitDiagnostics.staleCount;
+        :waitDiagnostics.freshCount===0?'No eligible Layer 1 mover or official Top Gainer candidate currently has a fresh official FYERS tick; missing='+waitDiagnostics.missingCount+', stale='+waitDiagnostics.staleCount:'Eligible scan candidates have fresh ticks but are not currently unscanned; fresh='+waitDiagnostics.freshCount+', cooling='+waitDiagnostics.freshCoolingCount+', next='+ (waitDiagnostics.nextEligibleAt||'unknown');
       const diagnosticNow=Date.now();
       if(diagnosticNow-fnoStrategyScanWaitLoggedAt>=30_000) {
         fnoStrategyScanWaitLoggedAt=diagnosticNow;
@@ -959,6 +959,18 @@ function startFnoStrategyScanner() {
           const heartbeatSnapshot=getFnoUniverseSnapshot();
           const heartbeatActive=heartbeatSnapshot.activeSymbols||[];
           const heartbeatFresh=heartbeatActive.filter(symbol=>isFreshFnoTick(heartbeatSnapshot.ticks.get(symbol),heartbeatAt)).length;
+          const heartbeatMoverQueue=heartbeatSnapshot.layer1MoverQueueDiagnostics||{};
+          const heartbeatSubscribedMovers=heartbeatMoverQueue.subscribedSymbols||[];
+          const heartbeatFreshSubscribedMovers=heartbeatSubscribedMovers.filter(symbol=>isFreshFnoTick(heartbeatSnapshot.ticks.get(symbol),heartbeatAt)).length;
+          const heartbeatMarket=getMarketData();
+          const heartbeatFreshTopGainers=getFreshOfficialTopGainerSymbols({
+            topGainers:heartbeatMarket.fno?.topGainers||[],
+            ticks:heartbeatSnapshot.ticks,
+            universeSymbols:(heartbeatSnapshot.universe||[]).map(item=>item.symbol),
+            now:heartbeatAt,
+            isFreshTick:isFreshFnoTick,
+            thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+          });
           const rest=getRestDiagnostics(heartbeatAt);
           fnoStrategyScanStats.lastHeartbeatLoggedAt=heartbeatAt;
           fnoStrategyScanStats.lastHeartbeatLoggedStatus=heartbeatStatus;
@@ -970,8 +982,13 @@ function startFnoStrategyScanner() {
             lastSymbol:fnoStrategyScanStats.lastSymbol,
             lastStatus:fnoStrategyScanStats.lastStatus,
             lastReason:fnoStrategyScanStats.lastReason,
-            activeCount:heartbeatActive.length,
-            freshActiveCount:heartbeatFresh,
+            socketActiveSliceCount:heartbeatActive.length,
+            freshSocketActiveSliceCount:heartbeatFresh,
+            layer1MoverAllocatedCount:heartbeatMoverQueue.allocatedCount||0,
+            layer1MoverSubscribedCount:heartbeatSubscribedMovers.length,
+            freshLayer1MoverTickCount:heartbeatFreshSubscribedMovers,
+            officialTopGainerCandidateCount:(heartbeatMarket.fno?.topGainers||[]).filter(item=>item?.fresh===true).length,
+            freshOfficialTopGainerCount:heartbeatFreshTopGainers.length,
             scanCursor:fnoStrategyScanCursor,
             sliceScannedCount:fnoStrategyScanStats.sliceScannedCount,
             strategyCheckCount:fnoStrategyScanStats.strategyCheckCount,

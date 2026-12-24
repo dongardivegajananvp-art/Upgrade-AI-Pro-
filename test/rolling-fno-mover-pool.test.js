@@ -63,3 +63,41 @@ test('socket mover allocation advances its queue cursor with the durable F&O rot
   assert.ok(first.queuedMoverSymbols.some(symbol=>next.selectedMoverSymbols.includes(symbol)),
     'movers outside the current 73-slot allocation must enter the next socket rotation');
 });
+
+
+test('fresh official Top Gainers can enter Layer 3 without membership in an older Layer 1 mover list', async () => {
+  const { getFreshOfficialTopGainerSymbols } = await import('../src/fno-mover-priority-queue.js');
+  const now = Date.UTC(2026, 11, 24, 5, 18, 0);
+  const symbol = 'NSE:LICHSGFIN-EQ';
+  const universeSymbols = [symbol, 'NSE:INOXWIND-EQ'];
+  const ticks = new Map([
+    [symbol, { symbol, price: 561.9, changePercent: 3.96, receivedAt: now, exchangeTime: now / 1000 }],
+    ['NSE:INOXWIND-EQ', { symbol: 'NSE:INOXWIND-EQ', price: 52.8, changePercent: 3.81, receivedAt: now - 20_000, exchangeTime: now / 1000 - 20 }]
+  ]);
+  const result = getFreshOfficialTopGainerSymbols({
+    topGainers: [{ symbol, fresh: true }],
+    ticks, universeSymbols, now,
+    isFreshTick: (tick, at) => at - tick.receivedAt <= 10_000
+  });
+  assert.deepEqual(result, [symbol],
+    'a fresh official +3.96% gainer is eligible even when not in the previous Layer 1 mover manifest');
+});
+
+test('official Top Gainer candidate lane still rejects stale, sub-threshold, unlisted, and non-fresh rows', async () => {
+  const { getFreshOfficialTopGainerSymbols } = await import('../src/fno-mover-priority-queue.js');
+  const now = Date.UTC(2026, 11, 24, 5, 18, 0);
+  const symbols = ['NSE:GOOD-EQ','NSE:STALE-EQ','NSE:LOW-EQ','NSE:NOTOFFICIAL-EQ','NSE:SCREENSTALE-EQ'];
+  const ticks = new Map([
+    [symbols[0], { changePercent: 3, receivedAt: now, exchangeTime: now / 1000 }],
+    [symbols[1], { changePercent: 5, receivedAt: now - 20_000, exchangeTime: now / 1000 - 20 }],
+    [symbols[2], { changePercent: 2.99, receivedAt: now, exchangeTime: now / 1000 }],
+    [symbols[3], { changePercent: 4, receivedAt: now, exchangeTime: now / 1000 }],
+    [symbols[4], { changePercent: 4, receivedAt: now, exchangeTime: now / 1000 }]
+  ]);
+  const result = getFreshOfficialTopGainerSymbols({
+    topGainers: symbols.map((symbol, index) => ({ symbol, fresh: index !== 4 })),
+    ticks, universeSymbols: symbols.slice(0, 3).concat(symbols[4]), now,
+    isFreshTick: (tick, at) => at - tick.receivedAt <= 10_000
+  });
+  assert.deepEqual(result, [symbols[0]]);
+});

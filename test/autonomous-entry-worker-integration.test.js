@@ -273,7 +273,7 @@ test('durable Entry candidates allow bounded option-chain and paced-feed acquisi
   assert.match(server,/getFiveMinuteEntryHistoryFreshness\(underlyingHistory\.candles,evaluationAt,2\)/);
 });
 
-test('durable candidate after restart queues its underlying for priority scanner rediscovery',async()=>{
+test('durable candidate after restart queues priority rediscovery and survives scanner candle rollover until expiry',async()=>{
   const server=await read('../server.js');
   const start=server.indexOf('isCandidateRediscoveryReady:');
   const end=server.indexOf('onCandidateNoLongerCurrent:',start);
@@ -281,6 +281,9 @@ test('durable candidate after restart queues its underlying for priority scanner
   assert.match(callback,/if\(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol\)/);
   assert.match(callback,/fnoStrategyScanRetrySymbol=underlying/);
   assert.match(callback,/fnoStrategyScanRetryAt=0/);
+  assert.match(callback,/return candidateExpired/);
+  assert.doesNotMatch(callback,/return scannerRevalidated\|\|candidateExpired/,'a newer scanner candle alone must not terminally drop an unresolved option-breakout candidate');
+  assert.match(callback,/newer completed candle only proves that the scanner ran again/);
 });
 test('FYERS screener HTTP 404 disables repeat calls for the current NSE session and activates rolling fallback',async()=>{
   const server=await read('../server.js');

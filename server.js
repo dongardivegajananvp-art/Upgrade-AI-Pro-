@@ -1829,7 +1829,10 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   const now = Date.now();
   const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
-  const reservedFollowupOwner=findReservedEntryFollowupOwner(autonomousEntryPending.entries(),key,now);
+  const reservedFollowupOwner=findReservedEntryFollowupOwner(
+    autonomousEntryPending.entries(),key,now,
+    pending=>Boolean(pending?.contract?.symbol&&isFreshFnoTick(getMarketTick(pending.contract.symbol,now),now))
+  );
   if(reservedFollowupOwner) {
     console.info('[AUTONOMOUS_ENTRY] durable worker yielding to reserved Entry follow-up:',JSON.stringify({
       candidateKey:key,reservedKey:reservedFollowupOwner.key,

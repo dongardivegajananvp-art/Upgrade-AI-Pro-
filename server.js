@@ -2056,10 +2056,10 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       selectionSource:selection.selection||'FYERS_OPTION_CHAIN',selectionLiquidity:selection.liquidity||null,
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
-    autonomousEntryPending.set(key,pending);
     // Start the REST-free multi-timeframe research snapshot immediately after
     // exact contract verification, then warm both Entry histories in parallel
     // with socket pinning rather than waiting for the next worker wake.
+    autonomousEntryPending.set(key,pending);
     startAutonomousEntryResearchWarmup(pending);
     startAutonomousEntryUnderlyingHistoryWarmup(pending);
     startAutonomousEntryOptionHistoryWarmup(pending);

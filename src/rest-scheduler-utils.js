@@ -294,7 +294,6 @@ export function getRestRequestClass(job = {}) {
 export const REST_SCANNER_AGING_PROMOTION_MS = 30_000;
 export const REST_CHART_AGING_PROMOTION_MS = 15_000;
 // A durable Layer 1 batch must not sit behind repeated selected-chart refreshes.
-export const REST_LAYER1_SWEEP_AGING_PROMOTION_MS = 90_000;
 export const REST_CLASS_FAIRNESS_WINDOW_MS = 5 * 60_000;
 
 export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Date.now(), isEligible = () => true, windowMs = 60_000) {
@@ -331,24 +330,10 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     return agedRetainedOptionCharts[0].index;
   }
 
-    // Layer 1 must finish its fresh 218-symbol quote manifest before Layer 2/3
-  // market-data scans. After a quote batch has waited 90s, give it the next
-  // governed shared slot; manual Entry and official option-chain discovery above
-  // remain ahead, and every request still passes the same REST budgets.
-  const agedLayer1Sweeps = eligible.filter(({ job }) =>
-    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
-    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep') &&
-    Number.isFinite(Number(job.enqueuedAt)) &&
-    current - Number(job.enqueuedAt) >= REST_LAYER1_SWEEP_AGING_PROMOTION_MS
-  );
-  if (agedLayer1Sweeps.length) {
-    agedLayer1Sweeps.sort((a, b) => Number(a.job.enqueuedAt) - Number(b.job.enqueuedAt) ||
-      Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return agedLayer1Sweeps[0].index;
-  }
-
-  // Official Top Gainers and Top-5 candidate histories are Layer 2/3 work.
-  // They retain their priority once no aged Layer 1 quote batch is waiting.
+    // Official Top Gainers and Top-5 candidate histories must not be held behind
+  // Layer 1 quote batches: once a fresh completed partial batch exists, Layer 2/3
+  // can make progress from that bounded subset. Entry and option-chain priorities
+  // remain above this lane; every request still passes all shared REST governors.
   const urgentMarketData = eligible.filter(({ job }) => Number(job.priority || 0) >= REST_PRIORITY.TOP5_SCANNER);
   if (urgentMarketData.length) {
     urgentMarketData.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
@@ -397,10 +382,9 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return agedCharts[0].index;
   }
-  // Preserve interactive chart/Top-5 work, then finish an active Layer 1 quote
-  // sweep before alternating the scarce background lane with Layer 2 history.
-  // Five quote batches can then complete inside the 10-minute manifest freshness
-  // window without increasing the shared four-per-five-minute or 60s limits.
+  // Interactive chart work remains ahead of background research, while the
+  // aged stock-scanner lane below treats Layer 1 quote batches and Layer 2/3
+  // history scans fairly instead of serially draining the entire 218-symbol sweep.
   const urgentInteractive = eligible.filter(({ job }) =>
     Number(job.priority || 0) >= REST_PRIORITY.CHART
   );
@@ -408,18 +392,6 @@ export function findFairRestQueueIndex(jobs = [], recentRequests = [], now = Dat
     urgentInteractive.sort((a, b) => Number(b.job.priority || 0) - Number(a.job.priority || 0) ||
       Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
     return urgentInteractive[0].index;
-  }
-  // Finish the current Layer 1 quote manifest before Layer 2 history fanout.
-  // The strategy scanner derives its mover set only from a COMPLETE current-session
-  // manifest, so no Layer 2 stock-history jobs should be enqueued during this sweep.
-  // Entry/option-chain and aged critical work remain ahead; all REST budgets apply.
-  const activeQuoteSweeps = eligible.filter(({ job }) =>
-    Number(job.priority || 0) === REST_PRIORITY.SCANNER &&
-    String(job.source || '').toLowerCase().startsWith('fno-quote-sweep')
-  );
-  if (activeQuoteSweeps.length) {
-    activeQuoteSweeps.sort((a, b) => Number(a.job.sequence || 0) - Number(b.job.sequence || 0));
-    return activeQuoteSweeps[0].index;
   }
 
   const interactive = eligible.filter(({ job }) => getRestRequestClass(job) === 'INTERACTIVE');

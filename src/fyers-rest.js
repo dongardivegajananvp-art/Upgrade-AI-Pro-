@@ -1,6 +1,6 @@
 import { runHistoryRequestOnce } from './history-request-flight.js';
 import { validateSessionCandleWindow } from './candle-validation.js';
-import { promoteRestQueueJob, partitionSupersededChartHistoryJobs } from './rest-scheduler-utils.js';
+import { promoteRestQueueJob, partitionSupersededChartHistoryJobs, isLegacyScreenersDailyQuotaState } from './rest-scheduler-utils.js';
 import { getActiveAutonomousEntryFollowupReservationWaitMs } from './rest-scheduler-utils.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil, getUnknownRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, classifyRestRateLimit, buildRestRateLimitContext, buildRestEndpointHealth, buildRestCoalesceKey, buildRestDispatchGate, findRestQueueDuplicate, getHistoryRequestWindowWaitMs, isFyersHistoryPath, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, findFairRestQueueIndex, getRestQueueMaxAgeMs, isRestQueueExpired, getRestQueueExpiryWaitMs, getRestTotalWindowLimit, isRestBackgroundPriority, canAdmitRestHistoryToPriorityQueue, sortRestQueue, admitRestJob, createRestQueueWakeSignal, REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe } from './rest-scheduler-utils.js';
@@ -1042,17 +1042,21 @@ export function getRestSafetyState(now = Date.now()) {
 // daily counters restore only when their IST date matches the current session date.
 export function restoreRestSafetyState(state, now = Date.now()) {
   if (!state || typeof state !== 'object') return false;
+  const localLastRateLimitAt=Date.parse(lastRateLimitAt||'');
+  const incomingLastRateLimitAt=Date.parse(state.lastRateLimitAt||'');
+  const newerLocalRateLimit=Number.isFinite(localLastRateLimitAt)&&Number.isFinite(incomingLastRateLimitAt)&&
+    localLastRateLimitAt>incomingLastRateLimitAt+1_000;
   const currentDay = istDayKey(now);
-  if (state.rateLimitDayKey === currentDay) {
+  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit) {
     rateLimitDayKey = currentDay;
     rateLimitCountToday = Math.max(rateLimitCountToday, Math.floor(Number(state.rateLimitCountToday) || 0));
     cloudflareRateLimitCountToday = Math.max(cloudflareRateLimitCountToday, Math.floor(Number(state.cloudflareRateLimitCountToday) || 0));
     unknownRateLimitCountToday = Math.max(unknownRateLimitCountToday, Math.floor(Number(state.unknownRateLimitCountToday) || 0));
   }
-  if (typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
+  if (!newerLocalRateLimit && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
-  if (typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
+  if (!newerLocalRateLimit && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
   if (Array.isArray(state.recentRequests)) {
     const merged = new Map();
     for (const request of recentUpstreamRequests) {
@@ -1072,6 +1076,27 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     }
     const ordered = [...merged.values()].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-30);
     recentUpstreamRequests.splice(0,recentUpstreamRequests.length,...ordered);
+  }
+  if(newerLocalRateLimit)return false;
+  if(isLegacyScreenersDailyQuotaState(state)) {
+    // Older releases incorrectly converted the Screeners endpoint's 50/day
+    // quota into a global REST day block. The persisted request source/path
+    // proves this was endpoint-specific, so migrate only that legacy state.
+    // Preserve a conservative count of up to three earlier global FYERS limits.
+    rateLimitCountToday=Math.max(0,Math.floor(Number(state.rateLimitCountToday)||0)-1);
+    cooldownUntil=0;
+    recoveryProbeRequired=false;
+    recoveryProbeAttempted=false;
+    recoveryProbeRetryAt=0;
+    recoveryProbeFailureCount=0;
+    lastRateLimitKind='FYERS_DAILY_SCREENER_LIMIT';
+    lastRestStatus='ENDPOINT_QUOTA_EXHAUSTED';
+    lastRestError='Migrated legacy Screeners-only daily quota state; global REST cooldown cleared and the official Screeners endpoint remains disabled for this NSE session';
+    console.warn('[FYERS_REST] migrated legacy Screeners-only daily quota cooldown; other REST endpoints remain governed normally:',JSON.stringify({
+      lastRateLimitAt:state.lastRateLimitAt,lastRequest:state.recentRequests?.at(-1)||null,
+      globalCooldownCleared:true,rateLimitCountToday
+    }));
+    return true;
   }
   const restoredUntil = Number(state.cooldownUntil);
   if (!Number.isFinite(restoredUntil) || restoredUntil <= now || restoredUntil > now + 30 * 24 * 60 * 60 * 1000) return false;

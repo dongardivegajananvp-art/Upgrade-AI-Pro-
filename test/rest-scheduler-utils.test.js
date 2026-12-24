@@ -4,7 +4,7 @@ import {
   getRestWaitMs, waitForRestPacingWindow, isRestCooldownActive, canAdmitRestHistoryToPriorityQueue, createRestQueueWakeSignal, parseRetryAfterMs, canRunRestRecoveryProbe, REST_PRIORITY, partitionSupersededChartHistoryJobs,
   getActiveAutonomousEntryFollowupReservationWaitMs,
   getRateLimitCooldownUntil, getCloudflareRateLimitCooldownUntil,
-  getUnknownRateLimitCooldownUntil, classifyRestRateLimit,
+  getUnknownRateLimitCooldownUntil, classifyRestRateLimit, isLegacyScreenersDailyQuotaState,
   getSocketRateLimitBackoffMs, getSocketRateLimitCooldownState, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
   isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
@@ -674,4 +674,17 @@ test('official Top Gainers priority stays below Entry and option chain but above
   assert.ok(REST_PRIORITY.TOP_GAINERS<REST_PRIORITY.OPTION_CHAIN);
   assert.ok(REST_PRIORITY.TOP_GAINERS>REST_PRIORITY.CHART);
   assert.ok(REST_PRIORITY.TOP_GAINERS>REST_PRIORITY.SCANNER);
+});
+
+
+test('legacy global cooldown is recognized only when the last daily quota came from the FYERS Screeners endpoint',()=>{
+  const state={
+    lastRateLimitKind:'FYERS_DAILY_PLAN_LIMIT',
+    lastRateLimitAt:'2026-12-24T09:52:59.331Z',
+    recentRequests:[{at:'2026-12-24T09:52:59.222Z',path:'/api/v3/screeners/config',source:'fno-top-gainers-screener',priority:85}]
+  };
+  assert.equal(isLegacyScreenersDailyQuotaState(state),true);
+  assert.equal(isLegacyScreenersDailyQuotaState({...state,recentRequests:[{...state.recentRequests[0],path:'/data/history',source:'fno-history'}]}),false);
+  assert.equal(isLegacyScreenersDailyQuotaState({...state,lastRateLimitKind:'CLOUDFLARE_1015'}),false);
+  assert.equal(isLegacyScreenersDailyQuotaState({...state,lastRateLimitAt:'2026-12-24T09:50:00.000Z'}),false);
 });

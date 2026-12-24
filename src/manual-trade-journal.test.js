@@ -21,7 +21,7 @@ test('manual journal rejects invalid setup, non-lot quantity, duplicate entry an
  await assert.rejects(()=>journal.addExit(setup.id,{confirmedExecutedInFyers:false,exitPrice:110}),/confirmation/);
 });
 test('manual journal does not infer exits from monitor-only setup target or stop hits',async()=>{
- const journal=createManualTradeJournal({store:memoryStore(),sessionDate});await journal.restore();
+ const journal=createManualTradeJournal({store:memoryStore(),sessionDate,now:()=>Date.parse('2026-12-23T04:00:00Z')});await journal.restore();
  await journal.addEntry(setup,{confirmedExecutedInFyers:true,entryPrice:100,quantity:25});
  assert.equal(journal.state().trades[0].status,'OPEN');
  assert.equal(journal.state().trades[0].pnlAmount,null);

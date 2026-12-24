@@ -2,8 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { REST_PRIORITY, REST_RECOVERY_REQUIRED_ON_START, REST_FIVE_MINUTE_REQUEST_LIMIT, canRunRestRecoveryProbe, sortRestQueue, getHistoryRequestWindowWaitMs, getRestRequestWindowWaitMs, getRestFiveMinuteWindowWaitMs, getActiveAutonomousEntryFollowupReservationWaitMs, findFairRestQueueIndex, REST_SCANNER_AGING_PROMOTION_MS, REST_CHART_AGING_PROMOTION_MS, getRestQueueMaxAgeMs, getRestTotalWindowLimit, isRestQueueExpired, buildRestEndpointHealth, parseRetryAfterMs, getRateLimitCooldownUntil, getRecoveryProbeRetryDelayMs, getSocketRateLimitBackoffMs, canCompleteSocketRateLimitRecovery, buildRestDispatchGate } from './rest-scheduler-utils.js';
-import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory, deriveFifteenMinuteCandlesFromFiveMinute } from './fyers-rest.js';
+import { validateNseSymbol, validateHistorySymbol, normalizeFiveMinuteCandles, normalizeThreeMinuteCandles, normalizeFifteenMinuteCandles, normalizeDailyCandles, getFiveMinuteEntryHistoryFreshness, getReusableEntryHistoryForScanner, buildFyersUrl, getFiveMinuteCacheValidUntil, getFifteenMinuteCacheValidUntil, getIntradayHistoryRange, getThreeMinuteHistoryRange, getFiveMinuteHistoryRange, getFifteenMinuteHistoryRange, getRestDiagnostics, getRestSafetyState, restoreRestSafetyState, getCachedChartHistory, deriveFifteenMinuteCandlesFromFiveMinute } from './fyers-rest.js';
 import { getEntryCandleBoundaryRetryDelayMs, getEntryCandleRetryDelayMs, isStaleCompletedEntryCandleError } from './entry-candle-retry.js';
+
+test('fresh verified Entry history is reusable by scanner without a second REST read',()=>{
+  const now=Date.parse('2026-12-16T04:35:00.000Z');
+  const expectedLast=Math.floor((now/1000)/300)*300-300;
+  const candles=Array.from({length:75},(_,i)=>({time:expectedLast-(74-i)*300,open:100,high:102,low:99,close:101,volume:1000,completed:true,source:'FYERS_HISTORY'}));
+  const entry={sessionDate:'2026-12-16',validUntil:now+30_000,value:{symbol:'NSE:ABC-EQ',resolution:'5',candles,count:candles.length,source:'FYERS_VERIFIED_ENTRY_5M_HISTORY',actionable:true}};
+  const result=getReusableEntryHistoryForScanner(entry,now,50);
+  assert.equal(result.ok,true); assert.equal(result.history.source,'FYERS_VERIFIED_5M_HISTORY');
+  assert.equal(result.history.sessionDate,'2026-12-16'); assert.equal(result.history.actionable,true);
+  assert.equal(result.history.lastCompletedCandleTime,expectedLast);
+});
+
+test('scanner rejects expired, stale, incomplete, short or non-FYERS Entry history',()=>{
+  const now=Date.parse('2026-12-16T04:35:00.000Z');
+  const expectedLast=Math.floor((now/1000)/300)*300-300;
+  const candles=Array.from({length:75},(_,i)=>({time:expectedLast-(74-i)*300,completed:true}));
+  const base={sessionDate:'2026-12-16',validUntil:now+30_000,value:{symbol:'NSE:ABC-EQ',candles,source:'FYERS_VERIFIED_ENTRY_5M_HISTORY',actionable:true}};
+  assert.equal(getReusableEntryHistoryForScanner({...base,validUntil:now},now,50).ok,false);
+  assert.equal(getReusableEntryHistoryForScanner({...base,sessionDate:'2026-12-15'},now,50).ok,false);
+  assert.equal(getReusableEntryHistoryForScanner({...base,value:{...base.value,source:'FYERS_CACHED_HISTORY_DISPLAY_ONLY'}},now,50).ok,false);
+  assert.equal(getReusableEntryHistoryForScanner({...base,value:{...base.value,candles:candles.slice(0,49)}},now,50).ok,false);
+  assert.equal(getReusableEntryHistoryForScanner({...base,value:{...base.value,candles:candles.map((c,i)=>i===74?{...c,time:c.time-300}:c)}},now,50).ok,false);
+});
 
 test('cached chart history is a cache-only display path and safely misses without fetched candles', () => {
   assert.equal(getCachedChartHistory('NSE:SBIN-EQ'), null);

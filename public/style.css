@@ -493,3 +493,21 @@ header{min-width:0}
   .head-actions>#entry-alert-status{font-size:8px}
   .mover-card{flex-basis:138px}
 }
+
+
+/* Follow-up mobile audit: raise diagnostic text to a genuinely readable size. */
+@media(max-width:700px){
+  .head-actions>.status{font-size:12px;line-height:1.45;padding:9px 11px}
+  .head-actions>.entry-alert-enable{font-size:11px;line-height:1.4}
+  .head-actions>#entry-alert-status{font-size:10px;line-height:1.5}
+  .section-heading>small{font-size:11px;line-height:1.55}
+  .chart-meta,.chart-tools,.chart-gesture-hint{font-size:10px;line-height:1.55}
+  .mover-card .mover-freshness{font-size:10px;line-height:1.5}
+  #universe-scan-details>summary>small,
+  #multi-timeframe-research-details>summary>small,
+  #universe-scan-results .strategy-ledger-row small,
+  #universe-scan-results .empty-inline{font-size:12px;line-height:1.6}
+  .readiness-item strong{font-size:12px}
+  .readiness-item span{font-size:13px;line-height:1.5}
+  .readiness-item small{font-size:11px;line-height:1.6}
+}

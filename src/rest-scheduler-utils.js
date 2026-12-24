@@ -102,7 +102,7 @@ export function classifyRestRateLimit({ status, code, server, cfRay, message } =
   const normalizedMessage = String(message ?? '').toLowerCase();
   // Provider payload semantics take precedence over Cloudflare transport
   // headers. FYERS may return -360 through a Cloudflare edge response.
-  if (/plan limit of 50 requests\\/day/.test(normalizedMessage)) return 'FYERS_DAILY_PLAN_LIMIT';
+  if (/plan limit of 50 requests[/]day/.test(normalizedMessage)) return 'FYERS_DAILY_PLAN_LIMIT';
   if (normalizedCode === '-360' || normalizedCode === '-429') return 'FYERS_PLAN_LIMIT';
   if (normalizedCode === '1015' || (normalizedServer.includes('cloudflare') && Boolean(cfRay))) {
     return 'CLOUDFLARE_1015';

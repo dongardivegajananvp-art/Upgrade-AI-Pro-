@@ -115,6 +115,13 @@ export function createFnoQuoteSweepRunner({
 
   function snapshot(timestamp = now()) {
     const complete = latestCompleteForLayer2(timestamp);
+    const partial = complete ? null : latestFreshPartialForLayer2(timestamp);
+    const partialMovers = partial ? partial.records.filter(row=>Math.abs(Number(row.changePercent))>=3)
+      .sort((a,b)=>Math.abs(Number(b.changePercent))-Math.abs(Number(a.changePercent))).map(row=>row.symbol) : [];
+    const partialBullish = partial ? partial.records.filter(row=>Number(row.changePercent)>=3)
+      .sort((a,b)=>Number(b.changePercent)-Number(a.changePercent)).map(row=>row.symbol) : [];
+    const partialBearish = partial ? partial.records.filter(row=>Number(row.changePercent)<=-3)
+      .sort((a,b)=>Number(a.changePercent)-Number(b.changePercent)).map(row=>row.symbol) : [];
     return {
       status: lastStatus === 'COMPLETE' && !complete ? 'STALE_COMPLETE' : lastStatus,
       busy,
@@ -150,7 +157,16 @@ export function createFnoQuoteSweepRunner({
         // Layer 2 freshness is governed by the oldest constituent quote, not completion time.
         oldestQuoteAgeMs: Math.max(...complete.records.map(row=>timestamp-Number(row.receivedAtMs)))
       } : null,
-      layer2Ready: Boolean(complete)
+      latestPartial: partial ? {
+        sweepId:partial.sweepId,completedAt:partial.completedAt,universeCount:partial.universeCount,
+        checkedCount:partial.checkedCount,coveragePercent:partial.coveragePercent,
+        batchCount:partial.batchCount,expectedBatchCount:partial.expectedBatchCount,
+        moverSymbols:partialMovers,bullishMoverSymbols:partialBullish,bearishMoverSymbols:partialBearish,
+        ageMs:timestamp-Date.parse(partial.completedAt),
+        oldestQuoteAgeMs:Math.max(...partial.records.map(row=>timestamp-Number(row.receivedAtMs)))
+      } : null,
+      layer2Ready: Boolean(complete),
+      layer2PartialReady: Boolean(partial)
     };
   }
 

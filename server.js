@@ -2186,6 +2186,26 @@ function publishDurableEntryCandidates() {
 
 function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
   const sessionDate=getNseSessionDate(now);
+  const restDiagnostics=getRestDiagnostics(now);
+  const lastQuotaIstDate=restDiagnostics.lastRateLimitAt
+    ?new Date(Date.parse(restDiagnostics.lastRateLimitAt)+19_800_000).toISOString().slice(0,10):'';
+  if(restDiagnostics.lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'&&lastQuotaIstDate===sessionDate) {
+    // Restore the endpoint-only disable across Render restarts without issuing
+    // another 50/day Screeners request in the same NSE session.
+    if(fnoTopGainersScreenerDisabledSessionDate!==sessionDate) {
+      fnoTopGainersScreenerDisabledSessionDate=sessionDate;
+      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
+      fnoTopGainersScreenerLastError='FYERS Standard daily Screeners quota exhausted; official screener disabled for this NSE session; rolling F&O fallback remains active';
+      if(fnoTopGainersScreenerRetryTimer) {
+        clearTimeout(fnoTopGainersScreenerRetryTimer);
+        fnoTopGainersScreenerRetryTimer=null;
+      }
+      console.warn('[FNO_TOP_GAINERS] restored same-session Screeners quota disable from durable REST state:',JSON.stringify({
+        sessionDate,lastRateLimitAt:restDiagnostics.lastRateLimitAt,
+        globalRestCooldownActive:restDiagnostics.cooldownActive
+      }));
+    }
+  }
   if(fnoTopGainersScreenerSessionDate!==sessionDate) {
     fnoTopGainersScreenerSessionDate=sessionDate;
     fnoTopGainersScreenerDisabledSessionDate='';

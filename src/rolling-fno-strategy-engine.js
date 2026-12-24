@@ -20,7 +20,12 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
     const expectedSet = new Set(expectedSymbols);
     const rowSymbols = rows.map(row => row?.symbol);
     const uniqueRows = new Set(rowSymbols);
-    layer1SweepReady = quoteSweep?.status === 'COMPLETE' && quoteSweep.sessionDate === sessionDate &&
+    const completeManifest = quoteSweep?.status === 'COMPLETE';
+    const verifiedPartialBatchManifest = quoteSweep?.status === 'PARTIAL' &&
+      quoteSweep?.source === 'FRESH_COMPLETED_LAYER1_BATCHES_ONLY' &&
+      Number(quoteSweep?.expectedBatchCount) >= Number(quoteSweep?.batchCount) &&
+      Number(quoteSweep?.batchCount) > 0;
+    layer1SweepReady = (completeManifest || verifiedPartialBatchManifest) && quoteSweep.sessionDate === sessionDate &&
       Number(quoteSweep.universeCount) === expectedSymbols.length &&
       Number(quoteSweep.checkedCount) === expectedSymbols.length && Number(quoteSweep.unknownCount) === 0 &&
       rows.length === expectedSymbols.length && uniqueRows.size === expectedSymbols.length &&
@@ -42,9 +47,9 @@ export function evaluateRollingFnoUniverse({ universe = [], ticks = new Map(), f
   let waitingForFreshWebsocketCount = 0;
   let moverMismatchCount = 0;
   if(requireQuoteSweep && !layer1SweepReady) {
-    const reason=quoteSweep?.status!=='COMPLETE'
-      ? 'A current-session COMPLETE 218-stock Layer 1 quote sweep is required; PARTIAL/UNKNOWN cannot feed Layer 2'
-      : 'Layer 1 COMPLETE quote sweep is stale, malformed or does not match the current F&O master';
+    const reason=quoteSweep?.status!=='COMPLETE' && quoteSweep?.source!=='FRESH_COMPLETED_LAYER1_BATCHES_ONLY'
+      ? 'A current-session COMPLETE manifest or verified fresh completed Layer 1 batches are required'
+      : 'Layer 1 quote data is stale, malformed or does not match the eligible current F&O symbols';
     for(const item of universe) if(item?.symbol) evaluations.push({
       symbol:item.symbol,name:item.name||item.underlying||item.symbol,
       status:'LAYER1_SWEEP_NOT_READY',reason,strategyLedger:[],researchRanking:[],fresh:false

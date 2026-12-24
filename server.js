@@ -1297,9 +1297,17 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   const snapshot = getFnoUniverseSnapshot();
   if (!snapshot.universe.length) return [];
   const histories = getCachedResearchHistories();
-  const quoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
+  const completeQuoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
+  const partialQuoteSweep=completeQuoteSweep?null:(fnoQuoteSweepRunner?.getLatestFreshPartial(now)||null);
+  const quoteSweep=completeQuoteSweep||partialQuoteSweep;
   if(!quoteSweep)return [];
-  const latestCandleTimes = new Map(snapshot.universe.map(item => [
+  // A partial Layer 1 sweep is usable only for symbols in fully completed,
+  // fresh, durable batch checkpoints. Never pad missing symbols or infer coverage.
+  const eligibleUniverse=partialQuoteSweep
+    ? snapshot.universe.filter(item=>partialQuoteSweep.records.some(row=>row.symbol===item.symbol))
+    : snapshot.universe;
+  if(!eligibleUniverse.length)return [];
+  const latestCandleTimes = new Map(eligibleUniverse.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
   const cycle = getOpportunityCycleState({
@@ -1309,7 +1317,7 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   });
   for (const symbol of cycle.expiredClosedUnderlyings) recentlyClosedSetupByUnderlying.delete(symbol);
   const result = evaluateRollingFnoUniverse({
-    universe:snapshot.universe,ticks:snapshot.ticks,
+    universe:eligibleUniverse,ticks:snapshot.ticks,
     fiveMinute:histories.fiveMinute,daily:histories.daily,fifteenMinute:histories.fifteenMinute,
     topGainers:market.fno?.topGainers||[],now,
     excludeSymbols:cycle.excludedUnderlyings,

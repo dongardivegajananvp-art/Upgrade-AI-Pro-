@@ -2651,6 +2651,11 @@ function selectCandidateForEntry(candidate, options={}) {
   const symbol=String(candidate?.symbol||'').trim();
   const side=candidate?.side==='LONG'?'CE':candidate?.side==='SHORT'?'PE':null;
   if(!symbol||!side)return;
+  // Automatic candidate handoff must not steal a chart the user already has open.
+  // Otherwise each changing Top-3 candidate resets the chart generation and
+  // supersedes its queued history request, leaving the chart stuck on Loading.
+  // The server-side rolling scanner/Entry worker continues independently.
+  if(automatic && selectedSymbol && selectedSymbol!==symbol) return;
   if(!automatic) userSelectedSymbol=true;
   // Carry the verified setup direction before the option chain renders, so
   // nearest-strike selection cannot inherit a stale CE/PE side.

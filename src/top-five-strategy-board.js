@@ -41,20 +41,21 @@ export function buildTopFiveStrategyBoard({movers=[],evaluations=[],coverage=[],
     const detectedCount=strategyLedger.filter(row=>row.status==='DETECTED').length;
     const blockedCount=strategyLedger.filter(row=>row.status==='BLOCKED').length;
     const complete=evaluatedCount===STRATEGIES.length;
+    const stale=strategyLedger.some(row=>row.status==='STALE');
     const lastScanAt=coverageRow?.lastScanAt||null;
     const tickAgeSeconds=Number.isFinite(Number(mover.ageSeconds))?Number(mover.ageSeconds):null;
     return {
       rank:index+1,symbol:mover.symbol,name:mover.name||mover.symbol,
       price:Number(mover.price),changePercent:Number(mover.changePercent),
       fresh:mover.fresh===true,exchangeTime:mover.exchangeTime||null,tickAgeSeconds,
-      scanStatus:complete?'TEN_OF_TEN_EVALUATED':evaluatedCount?'PARTIALLY_EVALUATED':'WAITING_FOR_VERIFIED_HISTORY',
+      scanStatus:complete?'TEN_OF_TEN_EVALUATED':stale?'STALE_SCAN':evaluatedCount?'PARTIALLY_EVALUATED':'WAITING_FOR_VERIFIED_HISTORY',
       evaluatedCount,detectedCount,blockedCount,complete,
       lastScanAt,lastScanAgeSeconds:scanAgeMs===null?null:Math.floor(scanAgeMs/1000),lastCompletedCandleTime:coverageRow?.lastCompletedCandleTime||evaluation?.lastCompletedCandleTime||null,
       strategyLedger
     };
   });
   return {
-    status:topFive.length===5?'TOP_FIVE_READY':topFive.length?'TOP_FIVE_PARTIAL':'WAITING_FOR_FRESH_TOP_FIVE',
+    status:topFive.length===5?'TOP_FIVE_OBSERVED':topFive.length?'TOP_FIVE_PARTIAL':'WAITING_FOR_FRESH_TOP_FIVE',
     source:'FRESH_SAME_SESSION_ROLLING_FNO_OBSERVATIONS',
     actionable:false,chartSelectionIndependent:true,
     observedCount:topFive.length,requiredCount:5,

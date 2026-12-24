@@ -58,3 +58,19 @@ test('scanner passes cached verified 15-minute history into the ten-strategy det
   assert.match(block,/fifteenMinuteCandles:cachedFifteenMinute\?\.candles\|\|\[\]/);
   assert.match(block,/detectNineStrategySetup\(/);
 });
+
+
+test('FYERS Standard daily screener quota exhaustion disables retries for the NSE session', () => {
+  const marker=server.indexOf('FYERS Standard daily screener allowance exhausted');
+  const start=server.lastIndexOf('if(/(?:Standard|Free) plan limit',marker);
+  const end=server.indexOf('if(/',marker+10);
+  assert.ok(marker>=0&&start>=0&&end>start,'daily-quota handling must run before the generic retry path');
+  const block=server.slice(start,end);
+  assert.ok(block.includes('50 requests'));
+  assert.ok(block.includes('fnoTopGainersScreenerDisabledSessionDate=sessionDate'));
+  assert.ok(block.includes('fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER'));
+  assert.ok(block.includes('clearTimeout(fnoTopGainersScreenerRetryTimer)'));
+  assert.ok(block.includes('rolling quote-derived fallback remains active'));
+  assert.ok(server.includes('FYERS official screener is unavailable for this NSE session'));
+  assert.ok(block.includes('return;'));
+});

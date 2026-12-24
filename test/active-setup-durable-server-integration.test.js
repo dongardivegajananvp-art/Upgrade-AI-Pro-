@@ -52,6 +52,16 @@ test('SL/Target transition is persisted before terminal setup is published and i
   assert.match(lifecycle, /if \(!durableMode\)/);
 });
 
+test('pinned option setup remains discoverable after scanner candidate rolls to a later candle', () => {
+  const candidates=section('function getAutonomousEntryCandidates(', 'function releaseAutonomousCandidate(');
+  assert.match(candidates,/const pendingEntries=\[\.\.\.autonomousEntryPending\.values\(\)\]/);
+  assert.match(candidates,/mergeAutonomousEntryCandidates\(scannerCandidates,pendingEntries\)/);
+  assert.match(candidates,/if \(rest\.cooldownActive \|\| rest\.recoveryProbeRequired\) return pendingCandidates/);
+  const processor=section('async function processAutonomousEntryCandidate(', 'function startAutonomousEntryWorker');
+  assert.match(processor,/status:'WAITING_FOR_CURRENT_FNO_MASTER'/);
+  assert.match(processor,/pending Entry candidate remains safely queued/);
+});
+
 test('durable mode blocks candidate admission until server restore is READY', () => {
   const candidates = section('function getAutonomousEntryCandidates(', 'function releaseAutonomousCandidate(');
   assert.match(candidates, /activeSetupLedgerController\?\.state\(\)\.status !== 'READY'/);

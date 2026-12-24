@@ -61,10 +61,12 @@ test('scanner passes cached verified 15-minute history into the ten-strategy det
 
 
 test('FYERS Standard daily screener quota exhaustion disables retries for the NSE session', () => {
-  const start=server.indexOf("if(/(?:Standard|Free) plan limit of 50 requests\\\\/day|50 requests\\\\/day/i.test(fnoTopGainersScreenerLastError))");
-  const end=server.indexOf("if(/\\\\b404\\\\b/.test(fnoTopGainersScreenerLastError))",start);
-  assert.ok(start>=0&&end>start,'daily-quota handling must run before the generic retry path');
+  const marker=server.indexOf('FYERS Standard daily screener allowance exhausted');
+  const start=server.lastIndexOf('if(/(?:Standard|Free) plan limit',marker);
+  const end=server.indexOf('if(/\\\\b404\\\\b/.test(fnoTopGainersScreenerLastError))',marker);
+  assert.ok(marker>=0&&start>=0&&end>start,'daily-quota handling must run before the generic retry path');
   const block=server.slice(start,end);
+  assert.match(block,/50 requests.{0,3}day/);
   assert.match(block,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
   assert.match(block,/fnoTopGainersScreenerNextRefreshAt=Number\\.MAX_SAFE_INTEGER/);
   assert.match(block,/clearTimeout\\(fnoTopGainersScreenerRetryTimer\\)/);

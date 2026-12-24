@@ -413,6 +413,20 @@ test('fresh completed Layer 1 batches expose only their verified symbols for ear
   assert.equal(runner.getLatestFreshPartial(nowRef.value),null,'expired partial batches must never qualify');
 });
 
+test('scanner snapshot exposes fresh partial Layer 1 movers while the remaining batch is pending',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow};
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>({d:providerRows(symbols)})});
+  await runner.runOneBatch();
+  const snapshot=runner.snapshot(nowRef.value);
+  assert.equal(snapshot.layer2Ready,false);
+  assert.equal(snapshot.layer2PartialReady,true);
+  assert.equal(snapshot.latestPartial.universeCount,50);
+  assert.equal(snapshot.latestPartial.checkedCount,50);
+  assert.equal(snapshot.latestPartial.batchCount,1);
+  assert.equal(snapshot.latestPartial.expectedBatchCount,5);
+  assert.equal(snapshot.latestPartial.moverSymbols.length,50);
+});
+
 test('partial Layer 1 batch candidate path never requires the other 168 symbols',async()=>{
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
   const start=source.indexOf('function getAutonomousEntryCandidates');

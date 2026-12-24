@@ -9,7 +9,7 @@ import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallba
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
 import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
-import { loadFnoEquityUniverse, getVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
+import { loadFnoEquityUniverse, getVerifiedOptionContract, getNearestVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
 import { chooseDirectionalOption, normalizeExpiryTimestamp, matchesRequestedExpiry, verifyOptionContractUnderlying } from './src/option-selection.js';
@@ -39,6 +39,8 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
+import { buildTopFiveStrategyBoard } from './src/top-five-strategy-board.js';
+import { getEntryCacheOnlyCooldownDecision } from './src/entry-cache-only-gate.js';
 import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
@@ -1658,6 +1660,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
+  if(pending.selectionSource==='OFFICIAL_MASTER_NEAREST_ITM_FAST_PATH') {
+    const latestCompletedOptionCandle=optionHistory.candles.at(-1);
+    const tradedVolume=Number(latestCompletedOptionCandle?.volume);
+    if(!Number.isFinite(tradedVolume)||tradedVolume<=0) {
+      return {retryable:true,retryAfterMs:5_000,status:'OPTION_LIQUIDITY_NOT_VERIFIED',
+        reason:'Fast-path official contract has no positive traded volume in its latest completed 5-minute option candle; wait for verified liquidity before Entry'};
+    }
+  }
   if(entryResearchMode==='FRESH_LAYER3_REVALIDATION') {
     const freshResearch5m=getFiveMinuteEntryHistoryFreshness(researchUnderlyingCandles,evaluationAt,50);
     const research5mLast=Number(researchUnderlyingCandles.at(-1)?.time||0);
@@ -1906,10 +1916,56 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     };
   }
   const restState = getRestDiagnostics();
+  let useOfficialMasterFastPath=false;
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
-    const deadline = Number(restState.cooldownUntil);
-    return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
-      feedPinned:Boolean(pendingAtStart?.pinActive),status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+    if (pendingAtStart?.contract) {
+      // A candidate with an already-pinned exact option feed may continue only
+      // when both Entry histories were prewarmed and still pass strict freshness.
+      // If its contract is verified but not pinned yet, allow the pin to proceed;
+      // history validation below remains fail-closed.
+      if(pendingAtStart.pinActive) {
+        const warmedHistories=await Promise.all([
+          pendingAtStart.underlyingHistoryWarmupPromise||Promise.resolve(null),
+          pendingAtStart.optionHistoryWarmupPromise||Promise.resolve(null)
+        ]);
+        const cacheDecision=getEntryCacheOnlyCooldownDecision({
+          cooldownActive:Boolean(restState.cooldownActive),
+          recoveryProbeRequired:Boolean(restState.recoveryProbeRequired),
+          pending:pendingAtStart,
+          underlyingHistory:warmedHistories[0],
+          optionHistory:warmedHistories[1],
+          now:Date.now(),
+          validateHistory:(candles,at,maxCandles)=>getFiveMinuteEntryHistoryFreshness(candles,at,maxCandles)
+        });
+        if(!cacheDecision.allowed) {
+          const deadline = Number(restState.cooldownUntil);
+          return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
+            feedPinned:true,status:'FYERS_REST_RECOVERY_WAIT',
+            reason:cacheDecision.reason||'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+        }
+        console.info('[AUTONOMOUS_ENTRY] verified cache-only evaluation allowed during REST cooldown:',JSON.stringify({
+          key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
+          underlyingCandleCount:warmedHistories[0]?.candles?.length||0,
+          optionCandleCount:warmedHistories[1]?.candles?.length||0,
+          mode:cacheDecision.mode,upstreamRestRequests:0
+        }));
+      }
+    } else {
+      const fastUnderlyingTick=getMarketTick(candidate.symbol,Date.now());
+      if(!isFreshFnoTick(fastUnderlyingTick,Date.now())) {
+        const deadline=Number(restState.cooldownUntil);
+        return {retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-Date.now()):30_000,
+          status:'FYERS_REST_RECOVERY_WAIT',reason:'No verified cached option contract exists yet and the underlying tick is not fresh enough for official-master fast selection'};
+      }
+      // During a provider REST hold, select only an exact active contract from
+      // the current official NSE master. Fresh option tick, completed option
+      // candle and traded-volume checks still gate Entry; no REST quota is bypassed.
+      useOfficialMasterFastPath=true;
+      console.info('[AUTONOMOUS_ENTRY] REST cooldown: using official-master nearest-ITM contract fast path:',JSON.stringify({
+        key,underlying:candidate.symbol,side:candidate.side,underlyingPrice:fastUnderlyingTick.price,
+        source:'OFFICIAL_NSE_FNO_MASTER',upstreamRestRequests:0
+      }));
+    }
   }
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
   const underlyingTickAtScan = getMarketTick(candidate.symbol,now);
@@ -1943,53 +1999,75 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
-    const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
-      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.OPTION_CHAIN));
-    if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
-    const chainPayload = chainSnapshot.payload;
-    const chainData = chainPayload.data || chainPayload;
-    if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
-      console.info('[AUTONOMOUS_ENTRY] shared option-chain discovery snapshot reused:',JSON.stringify({
-        underlying:candidate.symbol,cacheHit:chainSnapshot.cacheHit,sharedInFlight:chainSnapshot.sharedInFlight,
-        snapshotTtlMs:15_000
-      }));
+    let selection,contract;
+    if(useOfficialMasterFastPath) {
+      const selectionUnderlyingAt=Date.now();
+      const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
+      if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
+        return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+          reason:'Fresh underlying tick expired before official-master option selection'};
+      }
+      try {
+        contract=getNearestVerifiedOptionContract(candidate.symbol,Number(selectionUnderlyingTick.price),candidate.side,selectionUnderlyingAt);
+      } catch(error) {
+        return {retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',
+          reason:String(error?.message||'No nearest active official option contract was found').slice(0,180)};
+      }
+      selection={status:'CANDIDATE_SELECTED',symbol:contract.symbol,side:contract.side,strike:contract.strike,
+        selection:'OFFICIAL_MASTER_NEAREST_ITM_FAST_PATH',liquidity:null};
+    } else {
+      const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
+        getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.OPTION_CHAIN));
+      if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
+      const chainPayload = chainSnapshot.payload;
+      const chainData = chainPayload.data || chainPayload;
+      if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
+        console.info('[AUTONOMOUS_ENTRY] shared option-chain discovery snapshot reused:',JSON.stringify({
+          underlying:candidate.symbol,cacheHit:chainSnapshot.cacheHit,sharedInFlight:chainSnapshot.sharedInFlight,
+          snapshotTtlMs:15_000
+        }));
+      }
+      // The option-chain request can wait behind the shared rolling REST governor.
+      // Never select a strike using the underlying price captured before that wait.
+      const selectionUnderlyingAt=Date.now();
+      const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
+      if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
+        return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+          reason:'Candidate underlying tick went stale while the official option chain was waiting in the shared REST queue'};
+      }
+      selection = chooseDirectionalOption({
+        optionsChain:chainData.optionsChain||[],underlyingPrice:Number(selectionUnderlyingTick.price),side:candidate.side
+      });
+      if (selection.status !== 'CANDIDATE_SELECTED') {
+        return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };
+      }
+      contract = getVerifiedOptionContract(selection.symbol);
     }
-    // The option-chain request can wait behind the shared rolling REST governor.
-    // Never select a strike using the underlying price captured before that wait.
-    const selectionUnderlyingAt=Date.now();
-    const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
-    if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
-      return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
-        reason:'Candidate underlying tick went stale while the official option chain was waiting in the shared REST queue'};
-    }
-    const selection = chooseDirectionalOption({
-      optionsChain:chainData.optionsChain||[],underlyingPrice:Number(selectionUnderlyingTick.price),side:candidate.side
-    });
-    if (selection.status !== 'CANDIDATE_SELECTED') {
-      return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };
-    }
-    const contract = getVerifiedOptionContract(selection.symbol);
     const expectedUnderlying = String(candidate.symbol).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
     if (!contract || contract.symbol!==selection.symbol || contract.underlying!==expectedUnderlying ||
         contract.side!==selection.side || contract.side!==(candidate.side==='LONG'?'CE':'PE') ||
         !Number.isFinite(Number(contract.expiry)) || Number(contract.expiry)*1000 < now ||
         !(Number(contract.tickSize)>0) || !(Number(contract.lotSize)>0) || !contract.fyToken) {
-      return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'FYERS option-chain candidate did not match the active official NSE contract master' };
+      return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Selected option candidate did not match the active official NSE contract master' };
     }
-    // Retain the verified contract before attempting the socket pin. If the
-    // bounded pin capacity is temporarily full, retry the pin without issuing
-    // another FYERS option-chain REST request for the same candidate.
     const pinKey=getSetupEvaluationPinKey(candidate.symbol,contract.symbol);
     if(!pinKey) return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Verified NSE underlying/option feed-pin identity is invalid' };
     pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
+      selectionSource:selection.selection||'FYERS_OPTION_CHAIN',selectionLiquidity:selection.liquidity||null,
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
+    // Start the REST-free multi-timeframe research snapshot immediately after
+    // exact contract verification, then warm both Entry histories in parallel
+    // with socket pinning rather than waiting for the next worker wake.
     autonomousEntryPending.set(key,pending);
     startAutonomousEntryResearchWarmup(pending);
+    startAutonomousEntryUnderlyingHistoryWarmup(pending);
+    startAutonomousEntryOptionHistoryWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,
-      optionSelection:selection.selection,liquidity:selection.liquidity||null
+      optionSelection:selection.selection,liquidity:selection.liquidity||null,
+      selectionSource:pending.selectionSource,restCooldownFastPath:useOfficialMasterFastPath
     }));
   }
   if (!pending.pinActive) {
@@ -2885,6 +2963,10 @@ const server = http.createServer(async (req,res) => {
             candleCount:prior?.candleCount||0,lastCompletedCandleTime:prior?.lastCompletedCandleTime||null,
             strategyLedger:prior?.strategyLedger||[]};
         });
+        const topFiveStrategyBoard=buildTopFiveStrategyBoard({
+          movers:market.fno?.observedTopGainers||market.fno?.topGainers||[],
+          evaluations:result.evaluations||[],coverage:symbolCoverage,now
+        });
         const coverageAudit=buildFnoCoverageAudit({universe:snapshot.universe||[],ledger:fnoSymbolScanLedger,now});
         const coverageSummary={
           universeCount:coverageAudit.universeCount,
@@ -2915,7 +2997,7 @@ const server = http.createServer(async (req,res) => {
         const safeTop3=Array.isArray(result.top3)?result.top3:[];
         return send(res,200,{...result,status:result.status==='WAITING_FOR_COMPLETE_LAYER1_SWEEP'?result.status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,layer1QuoteSweep:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED',layer2Ready:false},activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerMinute:scansPerMinute,scanRequestsPerFiveMinutes:REST_FIVE_MINUTE_REQUEST_LIMIT,scanPerSlice:snapshot.scanPerSlice,sliceScanTarget:snapshot.activeSymbols?.length||0,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
-          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,
+          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,topFiveStrategyBoard,
           note:''+(snapshot.activeSymbols?.length||20)+'-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; history-backed strategy scans are paced at up to one per minute and no more than '+REST_FIVE_MINUTE_REQUEST_LIMIT+' app REST requests per rolling five minutes. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Coverage scannedCount means a same-session FYERS history response with a fresh underlying tick and a completed candle no older than 10 minutes at scan time; attempts are reported separately. Ten-strategy coverage counts only symbols with all ten named strategies in DETECTED or REJECTED status. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {

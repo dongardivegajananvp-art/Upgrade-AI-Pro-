@@ -403,16 +403,25 @@ async function drainRestQueue() {
           lastRateLimitKind = classifyRestRateLimit({
             status: response.status, code: lastRestMeta.responseCode,
             server: lastRestMeta.server, cfRay: lastRestMeta.cfRay,
-            message: lastRestMeta.responseMessage
+            message: lastRestMeta.responseMessage, path: job.url.pathname
           });
+          if (lastRateLimitKind === 'FYERS_DAILY_SCREENER_LIMIT') {
+            // The 50/day Standard quota applies only to the official Screeners
+            // endpoint. Disable that endpoint in its caller; keep other REST
+            // paths available under the existing shared global governor.
+            lastRateLimitAt = new Date().toISOString();
+            lastRestStatus = 'ENDPOINT_QUOTA_EXHAUSTED';
+            lastRestError = String(lastRestMeta.responseMessage||'FYERS Standard plan limit of 50 requests/day exhausted for Screeners endpoint')+' (Screeners endpoint only; other REST endpoints remain governed normally)';
+            console.warn('[FYERS_REST] endpoint-specific daily quota exhausted:',JSON.stringify({
+              path:job.url.pathname,source:job.source,at:lastRateLimitAt,
+              responseCode:lastRestMeta.responseCode,responseMessage:lastRestMeta.responseMessage,
+              globalCooldownApplied:false,queuedRestJobsPreserved:true
+            }));
+            settleRestJob(job,false,new Error(lastRestError));
+            continue;
+          }
           let cooldownAttempt = 1;
-          if (lastRateLimitKind === 'FYERS_DAILY_PLAN_LIMIT') {
-            // An explicit daily-plan quota response is not a transient edge
-            // throttle. Block all REST traffic until the next IST day boundary.
-            rateLimitCountToday = Math.max(4, rateLimitCountToday + 1);
-            cooldownAttempt = rateLimitCountToday;
-            cooldownUntil = getRateLimitCooldownUntil(Date.now(), lastRestMeta.retryAfter, cooldownAttempt);
-          } else if (lastRateLimitKind === 'FYERS_PLAN_LIMIT') {
+          if (lastRateLimitKind === 'FYERS_PLAN_LIMIT') {
             rateLimitCountToday++;
             cooldownAttempt = rateLimitCountToday;
             cooldownUntil = getRateLimitCooldownUntil(Date.now(), lastRestMeta.retryAfter, cooldownAttempt);
@@ -438,10 +447,8 @@ async function drainRestQueue() {
             lastRestMeta.server ? 'Server=' + lastRestMeta.server : null
           ].filter(Boolean).join(' · ');
           lastRateLimitAt = new Date().toISOString();
-          const cooldownLabel = lastRateLimitKind === 'FYERS_DAILY_PLAN_LIMIT'
-            ? 'FYERS explicit daily-plan quota rest-of-IST-day block'
-            : lastRateLimitKind === 'FYERS_PLAN_LIMIT'
-              ? (rateLimitCountToday >= 4 ? 'FYERS plan-limit rest-of-IST-day block' : 'FYERS plan-limit backoff ' + rateLimitCountToday + '/3')
+          const cooldownLabel = lastRateLimitKind === 'FYERS_PLAN_LIMIT'
+            ? (rateLimitCountToday >= 4 ? 'FYERS plan-limit rest-of-IST-day block' : 'FYERS plan-limit backoff ' + rateLimitCountToday + '/3')
             : lastRateLimitKind === 'CLOUDFLARE_1015'
               ? 'Cloudflare 1015 backoff ' + cloudflareRateLimitCountToday
               : 'Unclassified HTTP 429 backoff ' + unknownRateLimitCountToday;

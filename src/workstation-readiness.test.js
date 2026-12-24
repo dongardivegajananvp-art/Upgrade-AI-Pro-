@@ -232,3 +232,15 @@ test('critical subscription overflow is visible and blocks mover queue readiness
   assert.equal(result.checks.layer1MoverQueue.status,'CRITICAL_CAPACITY_BLOCKED');
   assert.match(result.checks.layer1MoverQueue.detail,/exceed the FYERS 100-symbol cap/);
 });
+
+
+test('daily Screeners endpoint quota does not degrade the shared REST governor',()=>{
+  const input=readyInput();
+  input.rest.status='ENDPOINT_QUOTA_EXHAUSTED';
+  const result=buildWorkstationReadiness(input);
+  assert.equal(result.checks.rest.status,'READY');
+  assert.match(result.checks.rest.detail,/daily quota exhausted/i);
+  assert.match(result.checks.rest.detail,/other REST endpoints remain governed normally/i);
+  assert.equal(result.status,'READY');
+  assert.equal(result.readyForScanning,true);
+});

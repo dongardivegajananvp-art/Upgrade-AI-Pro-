@@ -146,7 +146,7 @@ test('autonomous option-chain queue survives a full REST window and revalidates 
     'the current-at-dispatch option-chain read must survive one complete governed REST window');
   const chainRequest = processor.indexOf('await autonomousOptionChainCache.getOrLoad');
   const revalidation = processor.indexOf('const selectionUnderlyingAt=Date.now()', chainRequest);
-  const selection = processor.indexOf('const selection = chooseDirectionalOption', revalidation);
+  const selection = processor.indexOf('selection = chooseDirectionalOption', revalidation);
   assert.ok(chainRequest >= 0 && revalidation > chainRequest && selection > revalidation,
     'the fresh underlying tick must be re-read after the queued option-chain request returns');
   assert.match(processor, /getMarketTick\(candidate\.symbol,selectionUnderlyingAt\)/);

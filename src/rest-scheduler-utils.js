@@ -95,14 +95,14 @@ export function parseRetryAfterMs(value, now = Date.now()) {
 
 // Distinguish Cloudflare edge throttling from FYERS plan/API quota responses.
 // Cloudflare 1015 is not the FYERS documented -360/-429 quota error.
-export function classifyRestRateLimit({ status, code, server, cfRay, message } = {}) {
+export function classifyRestRateLimit({ status, code, server, cfRay, message, path } = {}) {
   if (Number(status) !== 429) return 'NOT_RATE_LIMITED';
   const normalizedCode = String(code ?? '').trim();
   const normalizedServer = String(server ?? '').toLowerCase();
   const normalizedMessage = String(message ?? '').toLowerCase();
   // Provider payload semantics take precedence over Cloudflare transport
   // headers. FYERS may return -360 through a Cloudflare edge response.
-  if (/plan limit of 50 requests[/]day/.test(normalizedMessage)) return 'FYERS_DAILY_PLAN_LIMIT';
+  if (/plan limit of 50 requests[/]day/.test(normalizedMessage) && /(?:^|\/)screeners(?:\/|$)/i.test(String(path||''))) return 'FYERS_DAILY_SCREENER_LIMIT';
   if (normalizedCode === '-360' || normalizedCode === '-429') return 'FYERS_PLAN_LIMIT';
   if (normalizedCode === '1015' || (normalizedServer.includes('cloudflare') && Boolean(cfRay))) {
     return 'CLOUDFLARE_1015';

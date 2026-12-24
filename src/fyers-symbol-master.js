@@ -175,5 +175,45 @@ export function getVerifiedOptionContract(symbol, now = Date.now()) {
   const row = cachedFoRows.find(item => String(item?.symTicker || item?.__masterKey || '') === String(symbol || ''));
   return verifyOptionContractRow(row, symbol, now);
 }
+export function selectNearestOptionContractRow(rows,underlyingSymbol,underlyingPrice,side,now=Date.now()) {
+  const underlying=normaliseUnderlying(underlyingSymbol);
+  const price=Number(underlyingPrice);
+  const optionSide=side==='LONG'?'CE':side==='SHORT'?'PE':String(side||'').toUpperCase();
+  if(!underlying||!(price>0)||!['CE','PE'].includes(optionSide))return null;
+  const eligible=rowsOf(rows).filter(row=>{
+    const ticker=String(row?.symTicker||row?.__masterKey||'');
+    const strike=Number(row?.strikePrice);
+    const expiry=expiryDay(row?.expiryDate);
+    return row&&typeof row==='object'&&
+      String(row.optType||'').toUpperCase()===optionSide&&
+      normaliseUnderlying(row.underSym)===underlying&&
+      (row.tradeStatus===undefined||Number(row.tradeStatus)===1)&&
+      expiry>=dateKey(now)&&strike>0&&Number(row.minLotSize)>0&&
+      Number(row.tickSize)>0&&String(row.fyToken||'').trim()&&
+      ticker.endsWith(optionSide);
+  });
+  if(!eligible.length)return null;
+  const frontExpiry=eligible.map(row=>expiryDay(row.expiryDate)).sort()[0];
+  const front=eligible.filter(row=>expiryDay(row.expiryDate)===frontExpiry);
+  const inTheMoney=front.filter(row=>optionSide==='CE'
+    ?Number(row.strikePrice)<=price:Number(row.strikePrice)>=price);
+  const pool=inTheMoney.length?inTheMoney:front;
+  pool.sort((a,b)=>{
+    const aStrike=Number(a.strikePrice),bStrike=Number(b.strikePrice);
+    if(inTheMoney.length&&optionSide==='CE')return bStrike-aStrike;
+    if(inTheMoney.length&&optionSide==='PE')return aStrike-bStrike;
+    return Math.abs(aStrike-price)-Math.abs(bStrike-price);
+  });
+  return pool[0]||null;
+}
+
+export function getNearestVerifiedOptionContract(underlyingSymbol,underlyingPrice,side,now=Date.now()) {
+  if(!cachedFoRows)throw new Error('Official FYERS NSE F&O symbol master is not loaded');
+  const row=selectNearestOptionContractRow(cachedFoRows,underlyingSymbol,underlyingPrice,side,now);
+  if(!row)throw new Error('No active official NSE option contract is available for the requested underlying and direction');
+  const symbol=String(row.symTicker||row.__masterKey||'');
+  return verifyOptionContractRow(row,symbol,now);
+}
+
 
 

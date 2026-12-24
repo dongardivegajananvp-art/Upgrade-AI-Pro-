@@ -786,6 +786,54 @@ async function refreshUniverseScan() {
       ' · Q '+(scanner.warmupQueueDepth||0)+' · DONE '+(scanner.warmupCompletedCount||0)+
       ' · RETRY '+(scanner.warmupRetryCount||0)+' · BLOCK '+(scanner.warmupRejectedCount||0);
     container.append(warmup);
+
+    // Scanner diagnostics are independent from the user-selected chart symbol.
+    // Render the current fresh Top-5 mover board explicitly so a pinned chart
+    // never makes the other stocks' strategy work invisible.
+    const topFiveBoard=data.topFiveStrategyBoard||{};
+    const topFiveSection=document.createElement('details');
+    topFiveSection.className='top-five-strategy-board';
+    topFiveSection.open=true;
+    const topFiveTitle=document.createElement('summary');
+    topFiveTitle.textContent='LIVE TOP 5 · TEN STRATEGIES PER STOCK · '+(topFiveBoard.completeCount||0)+'/'+(topFiveBoard.requiredCount||5)+' STOCKS FULLY EVALUATED · CHART '+(selectedSymbol||'NOT SELECTED')+' (INDEPENDENT)';
+    topFiveSection.append(topFiveTitle);
+    const topFiveNote=document.createElement('small');
+    topFiveNote.className='empty-inline';
+    topFiveNote.textContent='This board follows fresh same-session ±3% rolling F&O movers. Each stock has its own ten-detector ledger. The chart remains on your selected symbol and is never auto-switched by this board. BLOCKED / NOT EVALUATED are not counted as successful checks.';
+    topFiveSection.append(topFiveNote);
+    if(!Array.isArray(topFiveBoard.topFive)||!topFiveBoard.topFive.length) {
+      const empty=document.createElement('small');
+      empty.className='empty-inline';
+      empty.textContent='WAITING FOR FIVE FRESH, VERIFIED TOP-MOVER TICKS · No stale or prior-session stock is promoted.';
+      topFiveSection.append(empty);
+    } else {
+      for(const stock of topFiveBoard.topFive) {
+        const group=document.createElement('details');
+        group.className='top-five-stock';
+        const summary=document.createElement('summary');
+        const pct=Number(stock.changePercent);
+        const scanTime=stock.lastScanAt?new Date(stock.lastScanAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' IST':'NOT SCANNED';
+        summary.textContent='#'+stock.rank+' '+stock.symbol+' · '+(pct>=0?'+':'')+pct.toFixed(2)+'% · '+stock.evaluatedCount+'/10 EVALUATED · '+stock.detectedCount+' DETECTED · '+(stock.complete?'10/10 COMPLETE':stock.scanStatus||'INCOMPLETE');
+        group.append(summary);
+        const evidence=document.createElement('small');
+        evidence.className='empty-inline';
+        evidence.textContent='FRESH TICK · '+(stock.tickAgeSeconds===null?'AGE UNKNOWN':stock.tickAgeSeconds+'s')+' · LAST STRATEGY SCAN · '+scanTime+' · LAST COMPLETED 5M CANDLE · '+(stock.lastCompletedCandleTime||'—');
+        group.append(evidence);
+        for(const strategy of stock.strategyLedger||[]) {
+          const row=document.createElement('div');
+          row.className='strategy-ledger-row';
+          const label=document.createElement('b');
+          label.textContent=strategy.strategy+' · '+strategy.status+(strategy.side?' · '+strategy.side:'');
+          const reason=document.createElement('small');
+          reason.textContent=strategy.reason||'No strategy reason reported';
+          row.append(label,reason);
+          group.append(row);
+        }
+        topFiveSection.append(group);
+      }
+    }
+    container.append(topFiveSection);
+
     for(const item of data.top3||[]) {
       const card=document.createElement('button');card.type='button';card.className='research-card';
       const head=document.createElement('div');head.className='research-card-head';

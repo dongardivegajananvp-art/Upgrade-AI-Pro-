@@ -811,3 +811,18 @@ test('five Layer 1 quote batches fit inside the 10-minute manifest age under the
   assert.equal(getRestFiveMinuteWindowWaitMs(requests,start+240_000,REST_FIVE_MINUTE_REQUEST_LIMIT),60_000,
     'the fifth request is held until the oldest request exits the rolling five-minute window');
 });
+
+
+test('daily Screeners quota does not activate global REST cooldown or flush unrelated queued requests',async()=>{
+  const source=await readFile(new URL('./fyers-rest.js',import.meta.url),'utf8');
+  const marker=source.indexOf("lastRateLimitKind === 'FYERS_DAILY_SCREENER_LIMIT'");
+  const globalBranch=source.indexOf('let cooldownAttempt = 1',marker);
+  assert.ok(marker>=0&&globalBranch>marker,'endpoint-scoped quota branch must run before global cooldown handling');
+  const block=source.slice(marker,globalBranch);
+  assert.match(block,/globalCooldownApplied:false/);
+  assert.match(block,/queuedRestJobsPreserved:true/);
+  assert.match(block,/settleRestJob\(job,false/);
+  assert.match(block,/continue;/);
+  assert.doesNotMatch(block,/cooldownUntil\s*=/);
+  assert.doesNotMatch(block,/restQueue\.splice/);
+});

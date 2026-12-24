@@ -70,13 +70,16 @@ test('Retry-After accepts seconds and HTTP dates', () => {
   assert.equal(parseRetryAfterMs('not-a-date', now), null);
 });
 
-test('429 classification prefers explicit FYERS quota payloads over Cloudflare transport headers', () => {
+test('429 classification scopes the explicit 50/day quota to FYERS Screeners only', () => {
+  const message="You've reached the Standard plan limit of 50 requests/day.";
   assert.equal(classifyRestRateLimit({status:429,code:1015,server:'cloudflare',cfRay:'abc-SIN'}),'CLOUDFLARE_1015');
   assert.equal(classifyRestRateLimit({status:429,code:null,server:'cloudflare',cfRay:'abc-SIN'}),'CLOUDFLARE_1015');
   assert.equal(classifyRestRateLimit({status:429,code:-360,server:'nginx'}),'FYERS_PLAN_LIMIT');
   assert.equal(classifyRestRateLimit({status:429,code:-360,server:'cloudflare',cfRay:'abc-SIN'}),'FYERS_PLAN_LIMIT');
   assert.equal(classifyRestRateLimit({status:429,code:'-429'}),'FYERS_PLAN_LIMIT');
-  assert.equal(classifyRestRateLimit({status:429,code:-360,server:'cloudflare',cfRay:'abc-SIN',message:"You've reached the Standard plan limit of 50 requests/day."}),'FYERS_DAILY_PLAN_LIMIT');
+  assert.equal(classifyRestRateLimit({status:429,code:-360,server:'cloudflare',cfRay:'abc-SIN',path:'/data/screeners/standard',message}),'FYERS_DAILY_SCREENER_LIMIT');
+  assert.equal(classifyRestRateLimit({status:429,code:-360,path:'/data/history',message}),'FYERS_PLAN_LIMIT');
+  assert.equal(classifyRestRateLimit({status:429,code:1015,server:'cloudflare',cfRay:'abc-SIN',path:'/data/screeners/standard',message}),'FYERS_DAILY_SCREENER_LIMIT');
   assert.equal(classifyRestRateLimit({status:429,code:1015,server:'fyers'}),'CLOUDFLARE_1015');
   assert.equal(classifyRestRateLimit({status:429,code:999}),'UNKNOWN_429');
   assert.equal(classifyRestRateLimit({status:200,code:1015}),'NOT_RATE_LIMITED');

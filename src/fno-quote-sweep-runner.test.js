@@ -451,9 +451,10 @@ test('scanner snapshot exposes fresh partial Layer 1 movers while the remaining 
   assert.equal(snapshot.latestPartial.moverSymbols.length,50);
 });
 
-test('Layer 2 scheduler does not wait for all 218 symbols when a fresh completed batch exists',async()=>{
+test('Layer 2 can continue from fresh official gainers while Layer 1 is refreshing',async()=>{
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.ok(source.includes('layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready&&!layer1Sweep?.layer2PartialReady'));
+  assert.ok(source.includes('shouldWaitForLayer1QuoteSweep({'));
+  assert.ok(source.includes('freshOfficialTopGainerCount:freshTopGainers.length'));
   assert.ok(source.includes('layer1Sweep?.layer2PartialReady?layer1Sweep.latestPartial:null'));
   assert.ok(source.includes('new Set(layer1MoverManifest?.bullishMoverSymbols||[])'));
 });

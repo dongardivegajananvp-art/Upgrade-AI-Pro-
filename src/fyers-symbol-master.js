@@ -187,7 +187,7 @@ export function selectNearestOptionContractRow(rows,underlyingSymbol,underlyingP
     return row&&typeof row==='object'&&
       String(row.optType||'').toUpperCase()===optionSide&&
       normaliseUnderlying(row.underSym)===underlying&&
-      (!row.tradeStatus||Number(row.tradeStatus)===1)&&
+      (row.tradeStatus===undefined||Number(row.tradeStatus)===1)&&
       expiry>=dateKey(now)&&strike>0&&Number(row.minLotSize)>0&&
       Number(row.tickSize)>0&&String(row.fyToken||'').trim()&&
       ticker.endsWith(optionSide);

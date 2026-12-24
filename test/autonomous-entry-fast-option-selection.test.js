@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 test('REST-cooldown option fast path selects only from the official master without option-chain REST',async()=>{
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
   const start=source.indexOf('if(useOfficialMasterFastPath) {');
-  const end=source.indexOf('const expectedUnderlying =',start);
+  const end=source.indexOf('} else {',start);
   assert.ok(start>=0&&end>start,'official-master fast path must be present in Entry processing');
   const block=source.slice(start,end);
   assert.match(block,/getNearestVerifiedOptionContract/);

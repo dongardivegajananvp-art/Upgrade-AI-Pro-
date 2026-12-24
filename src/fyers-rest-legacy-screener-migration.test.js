@@ -34,4 +34,5 @@ test('legacy Screeners-only daily quota clears only its own global cooldown and 
   diagnostics=getRestDiagnostics(now);
   assert.equal(diagnostics.cooldownActive,true);
   assert.equal(diagnostics.lastRateLimitKind,'CLOUDFLARE_1015');
+  assert.equal(diagnostics.rateLimitCountToday,3);
 });

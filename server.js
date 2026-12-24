@@ -403,14 +403,12 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
-    // On the first sweep, Layer 2 waits for a COMPLETE current-session manifest.
-    // During a refresh, keep using the previous manifest only while its 218 quote
-    // rows still pass the runner's independent freshness checks. This overlaps
-    // safe Layer 2 work with refresh batches instead of idling the scanner; once
-    // the prior manifest expires, Layer 2 waits for the new COMPLETE manifest.
-    if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready) {
+    // Layer 2 may proceed from a COMPLETE manifest or from explicitly verified,
+    // fresh completed Layer 1 batches. The latter contains only those batch symbols;
+    // missing/stale batches never become scan candidates.
+    if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready&&!layer1Sweep?.layer2PartialReady) {
       fnoStrategyScanStats.status='WAITING_FOR_LAYER1_QUOTE_SWEEP';
-      fnoStrategyScanStats.lastReason='Current-session Layer 1 F&O quote sweep is active; Layer 2 mover history waits for its complete fresh manifest';
+      fnoStrategyScanStats.lastReason='Waiting for the first fresh completed Layer 1 batch; stale or incomplete batches are excluded';
       return;
     }
     const moverSessionDate=getNseSessionDate();
@@ -420,9 +418,11 @@ function startFnoStrategyScanner() {
       fnoMoverNoFreshTickAt.clear();
       fnoMoverDirectionMismatchSessionDate=moverSessionDate;
     }
+    const layer1MoverManifest=layer1Sweep?.layer2Ready?layer1Sweep.latestComplete:
+      layer1Sweep?.layer2PartialReady?layer1Sweep.latestPartial:null;
     let layer1MoverSymbols=getCompleteLayer1MoverSymbols(layer1Sweep);
-    const layer1BullishMovers=new Set(layer1Sweep?.latestComplete?.bullishMoverSymbols||[]);
-    const layer1BearishMovers=new Set(layer1Sweep?.latestComplete?.bearishMoverSymbols||[]);
+    const layer1BullishMovers=new Set(layer1MoverManifest?.bullishMoverSymbols||[]);
+    const layer1BearishMovers=new Set(layer1MoverManifest?.bearishMoverSymbols||[]);
     // Keep the current allocation stable until each allocated mover has either
     // completed its guarded history scan or returned a fresh signed-direction
     // mismatch. Only then rotate queued movers into the freed subscription slots.
@@ -468,9 +468,9 @@ function startFnoStrategyScanner() {
       noFreshTickAt:fnoMoverNoFreshTickAt
     });
     setLayer1MoverPrioritySymbols(layer1MoverSymbols,{
-      sessionDate:getNseSessionDate(),sweepId:layer1Sweep?.latestComplete?.sweepId||null,
-      bullishMoverCount:layer1Sweep?.latestComplete?.bullishMoverSymbols?.length||0,
-      bearishMoverCount:layer1Sweep?.latestComplete?.bearishMoverSymbols?.length||0,
+      sessionDate:getNseSessionDate(),sweepId:layer1MoverManifest?.sweepId||null,
+      bullishMoverCount:layer1MoverManifest?.bullishMoverSymbols?.length||0,
+      bearishMoverCount:layer1MoverManifest?.bearishMoverSymbols?.length||0,
       directionMismatchCount:[...fnoMoverDirectionMismatchAt.keys()].filter(symbol=>layer1MoverSymbols.includes(symbol)).length
     });
     snapshot=getFnoUniverseSnapshot();

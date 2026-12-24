@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { evaluateFeedSilenceRecovery, FEED_SILENCE_DEADLINE_MS, FEED_SILENCE_MAX_RECOVERIES, getFeedSilenceRecoveryBackoffMs } from './feed-silence-recovery.js';
 
 const base = {
@@ -39,6 +40,13 @@ test('repeated stale provider ticks do not reset the fresh-feed recovery deadlin
 test('fresh ticks reset the watchdog baseline even when stale messages also arrive',()=>{
   const decision=evaluateFeedSilenceRecovery({...base,lastFreshTickAt:base.now-30_000,lastTickAt:base.now});
   assert.equal(decision.reason,'FEED_SILENCE_DEADLINE_NOT_REACHED');
+});
+
+test('production socket watchdog uses only verified fresh ticks as its recovery baseline',async()=>{
+  const source=await readFile(new URL('./fyers-market-socket.js',import.meta.url),'utf8');
+  assert.match(source,/lastFreshTickAt: socketLastFreshTickAt/);
+  assert.match(source,/if\(isFresh\(tick,receivedAt\)\) socketLastFreshTickAt = tick\.receivedAt/);
+  assert.match(source,/silentForMs: Math\.max\(0, now - Math\.max\(Number\(socketConnectedAt\) \|\| 0, Number\(socketLastFreshTickAt\) \|\| 0\)\)/);
 });
 
 test('recovery is bounded and exponentially backed off',()=>{

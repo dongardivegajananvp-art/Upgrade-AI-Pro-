@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { evaluateRollingFnoUniverse, FNO_MOVER_THRESHOLD_PERCENT } from '../src/rolling-fno-strategy-engine.js';
+import { buildFnoScanCandidates } from '../src/rolling-fno-scanner.js';
 
 test('detailed scan pool includes every fresh +/-3% mover without a maximum cap', () => {
   const now = Date.now();
@@ -81,6 +82,11 @@ test('fresh official Top Gainers can enter Layer 3 without membership in an olde
   });
   assert.deepEqual(result, [symbol],
     'a fresh official +3.96% gainer is eligible even when not in the previous Layer 1 mover manifest');
+  assert.deepEqual(buildFnoScanCandidates([], result, []), [symbol],
+    'the independent Layer 2 candidate must reach the scanner queue even when the Layer 1 mover list is empty');
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /getFreshOfficialTopGainerSymbols\(/,
+    'the production scanner must use the tested Layer 2 candidate selector');
 });
 
 test('official Top Gainer candidate lane still rejects stale, sub-threshold, unlisted, and non-fresh rows', async () => {

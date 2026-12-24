@@ -412,3 +412,84 @@ header{min-width:0}
 .entry-alert-actions{display:flex;gap:8px;flex-wrap:wrap}
 .entry-alert-actions button{padding:7px 10px;border:1px solid #27694e;border-radius:7px;background:#0d3527;color:#d8ffeb;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
 .entry-alert-actions button:last-child{border-color:#42536a;background:#172438;color:#c4d2e5}
+
+
+/* Mobile UI audit: keep feed, alerts and scan diagnostics readable at phone widths. */
+@media(max-width:700px){
+  .head-actions{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    align-items:stretch;
+    gap:7px;
+    width:100%;
+    max-width:none;
+    min-width:0;
+  }
+  .head-actions>.status{
+    grid-column:1/-1;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    height:auto;
+    min-height:36px;
+    max-height:none;
+    padding:8px 10px;
+    line-height:1.4;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    text-align:left;
+    font-size:10px;
+  }
+  .head-actions>.entry-alert-enable{
+    grid-column:1;
+    width:100%;
+    min-width:0;
+    min-height:36px;
+    padding:8px 7px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    font-size:10px;
+  }
+  .head-actions>#entry-alert-status{
+    grid-column:2;
+    align-self:center;
+    width:100%;
+    max-width:none;
+    min-width:0;
+    font-size:9px;
+    line-height:1.45;
+    text-align:left;
+    overflow-wrap:anywhere;
+  }
+  .head-actions>.connect{
+    grid-column:1/-1;
+    justify-self:start;
+    min-height:38px;
+    display:inline-flex;
+    align-items:center;
+  }
+  .section-heading>small{font-size:10px;line-height:1.5}
+  .chart-meta{font-size:9px;line-height:1.45}
+  .chart-tools{font-size:9px;line-height:1.45}
+  .chart-gesture-hint{font-size:9px;line-height:1.5}
+  .levels span{font-size:10px;line-height:1.45}
+  .mover-card .mover-freshness{font-size:9px;line-height:1.4;overflow-wrap:anywhere}
+  .mover-card span{line-height:1.4}
+  .fno-search-label{font-size:11px}
+  .fno-search-result small{font-size:10px;line-height:1.4}
+  #universe-scan-details>summary>small,
+  #multi-timeframe-research-details>summary>small{font-size:10px;line-height:1.5}
+  #universe-scan-results summary{font-size:11px;line-height:1.6}
+  #universe-scan-results .strategy-ledger-row small,
+  #universe-scan-results .empty-inline{font-size:11px;line-height:1.55}
+  .readiness-item strong{font-size:11px}
+  .readiness-item span{font-size:12px;line-height:1.4}
+  .readiness-item small{font-size:10px;line-height:1.5}
+  #entry-alert-status{font-size:9px}
+}
+@media(max-width:380px){
+  .head-actions>.status{font-size:9px}
+  .head-actions>.entry-alert-enable{font-size:9px}
+  .head-actions>#entry-alert-status{font-size:8px}
+  .mover-card{flex-basis:138px}
+}

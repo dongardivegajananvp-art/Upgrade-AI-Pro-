@@ -74,3 +74,16 @@ test('FYERS Standard daily screener quota exhaustion disables retries for the NS
   assert.ok(server.includes('FYERS official screener is unavailable for this NSE session'));
   assert.ok(block.includes('return;'));
 });
+
+
+test('same-session FYERS Screeners daily quota disable is restored before another screener request',()=>{
+  const start=server.indexOf('function scheduleFnoTopGainersScreenerRefresh');
+  const request=server.indexOf("getFyersTopGainersScreener('fno-top-gainers-screener')",start);
+  assert.ok(start>=0&&request>start,'screener scheduler must contain the restart-safe quota guard before the request');
+  const block=server.slice(start,request);
+  assert.match(block,/lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'/);
+  assert.match(block,/lastQuotaIstDate===sessionDate/);
+  assert.match(block,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
+  assert.match(block,/fnoTopGainersScreenerNextRefreshAt=Number\.MAX_SAFE_INTEGER/);
+  assert.match(block,/rolling F&O fallback remains active/);
+});

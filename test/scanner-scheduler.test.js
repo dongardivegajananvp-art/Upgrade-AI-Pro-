@@ -59,3 +59,13 @@ test('scanner work diagnostics are wired into health and authenticated status, a
   assert.match(ui,/WORK IN FLIGHT /);
   assert.match(ui,/WORK IDLE/);
 });
+
+
+test('scanner heartbeat separates socket-slice freshness from actionable mover and official Top Gainer freshness', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/socketActiveSliceCount:heartbeatActive\.length/);
+  assert.match(server,/freshLayer1MoverTickCount:heartbeatFreshSubscribedMovers/);
+  assert.match(server,/freshOfficialTopGainerCount:heartbeatFreshTopGainers\.length/);
+  assert.match(server,/No eligible Layer 1 mover or official Top Gainer candidate currently has a fresh official FYERS tick/);
+});

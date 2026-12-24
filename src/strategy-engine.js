@@ -30,9 +30,26 @@ export function analyzeEarlyWatch({candles=[],fifteenMinuteCandles=[],tick,now=D
   if(!fresh||!validFive||!validFifteen)return{status:'NO_WATCH',reason:'Fresh FYERS tick plus contiguous, current 15-minute and 5-minute candle windows are required'};
   const trend=rows=>{const closes=rows.map(row=>Number(row.close)),e20=ema(closes,20),e50=ema(closes,50),last=closes.at(-1);if(!Number.isFinite(e20)||!Number.isFinite(e50))return'NEUTRAL';return last>e20&&e20>e50?'BULLISH':last<e20&&e20<e50?'BEARISH':'NEUTRAL';};
   const fifteen=trend(fifteenMinuteCandles),five=trend(candles),last=candles.at(-1),price=Number(tick.price);
-  if(fifteen==='BULLISH'&&five==='BULLISH'&&price>Number(last.high))return{status:'WATCH',side:'LONG',trigger:'LIVE_PRICE_ABOVE_LAST_COMPLETED_5M_HIGH',level:Number(last.high),price,reason:'15m trend and 5m structure aligned; completed-candle strategy confirmation and fresh option gates remain mandatory'};
-  if(fifteen==='BEARISH'&&five==='BEARISH'&&price<Number(last.low))return{status:'WATCH',side:'SHORT',trigger:'LIVE_PRICE_BELOW_LAST_COMPLETED_5M_LOW',level:Number(last.low),price,reason:'15m trend and 5m structure aligned; completed-candle strategy confirmation and fresh option gates remain mandatory'};
-  return{status:'NO_WATCH',reason:'No live breakout watch aligned with 15-minute and 5-minute trend'};
+  const recent=candles.slice(-15);
+  const trueRanges=recent.slice(1).map((row,index)=>{
+    const previousClose=Number(recent[index].close),high=Number(row.high),low=Number(row.low);
+    return Math.max(high-low,Math.abs(high-previousClose),Math.abs(low-previousClose));
+  }).filter(Number.isFinite);
+  const atr14=trueRanges.length?trueRanges.reduce((sum,value)=>sum+value,0)/trueRanges.length:0;
+  const preArmBuffer=Math.max(atr14*0.15,price*0.001);
+  if(fifteen==='BULLISH'&&five==='BULLISH') {
+    const level=Number(last.high);
+    if(price>level)return{status:'WATCH',side:'LONG',trigger:'LIVE_PRICE_ABOVE_LAST_COMPLETED_5M_HIGH',level,price,atr14,preArmBuffer,distancePct:0,reason:'Intrabar breakout is live; option feed can be pre-armed, but a completed 10-strategy trigger and fresh option gates remain mandatory'};
+    const distance=level-price;
+    if(distance>=0&&distance<=preArmBuffer)return{status:'PRE_ARM',side:'LONG',trigger:'NEAR_LAST_COMPLETED_5M_HIGH',level,price,atr14,preArmBuffer,distancePct:level>0?distance/level*100:null,reason:'Price is within the adaptive pre-breakout buffer; this is watch-only, not an Entry signal'};
+  }
+  if(fifteen==='BEARISH'&&five==='BEARISH') {
+    const level=Number(last.low);
+    if(price<level)return{status:'WATCH',side:'SHORT',trigger:'LIVE_PRICE_BELOW_LAST_COMPLETED_5M_LOW',level,price,atr14,preArmBuffer,distancePct:0,reason:'Intrabar breakdown is live; option feed can be pre-armed, but a completed 10-strategy trigger and fresh option gates remain mandatory'};
+    const distance=price-level;
+    if(distance>=0&&distance<=preArmBuffer)return{status:'PRE_ARM',side:'SHORT',trigger:'NEAR_LAST_COMPLETED_5M_LOW',level,price,atr14,preArmBuffer,distancePct:level>0?distance/level*100:null,reason:'Price is within the adaptive pre-breakdown buffer; this is watch-only, not an Entry signal'};
+  }
+  return{status:'NO_WATCH',reason:'No live breakout or adaptive pre-breakout watch aligned with 15-minute and 5-minute trend'};
 }
 
 // Deterministic, explainable multi-timeframe research from verified FYERS OHLCV.

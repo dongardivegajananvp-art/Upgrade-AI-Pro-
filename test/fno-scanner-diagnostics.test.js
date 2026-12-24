@@ -68,7 +68,7 @@ test('FYERS Standard daily screener quota exhaustion disables retries for the NS
   const block=server.slice(start,end);
   assert.ok(block.includes('50 requests'));
   assert.ok(block.includes('fnoTopGainersScreenerDisabledSessionDate=sessionDate'));
-  assert.ok(block.includes('fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER'));
+  assert.ok(block.includes('fnoTopGainersScreenerNextRefreshAt=FNO_TOP_GAINERS_DISABLED_UNTIL'));
   assert.ok(block.includes('clearTimeout(fnoTopGainersScreenerRetryTimer)'));
   assert.ok(block.includes('rolling quote-derived fallback remains active'));
   assert.ok(server.includes('FYERS official screener is unavailable for this NSE session'));

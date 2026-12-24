@@ -2011,6 +2011,15 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
         : 'Exact option feed had no fresh exchange tick for four minutes after the SDK subscription was sent; pin released so other candidates can proceed'
     };
   }
+  if(activeTopFiveEarlyWatchPrearm&&activeTopFiveEarlyWatchPrearm.expiresAt<=now) {
+    releaseTopFiveEarlyWatchPrearm('PREARM_EXPIRED_BEFORE_CANDIDATE_CONFIRMATION');
+  }
+  if(activeTopFiveEarlyWatchPrearm?.underlying===candidate.symbol&&activeTopFiveEarlyWatchPrearm.side!==candidate.side) {
+    releaseTopFiveEarlyWatchPrearm('CONFIRMED_CANDIDATE_DIRECTION_DIFFERS_FROM_PREARM');
+  }
+  const matchingTopFivePrearm=Boolean(activeTopFiveEarlyWatchPrearm?.pinActive&&
+    activeTopFiveEarlyWatchPrearm.underlying===candidate.symbol&&
+    activeTopFiveEarlyWatchPrearm.side===candidate.side&&activeTopFiveEarlyWatchPrearm.expiresAt>now);
   const restState = getRestDiagnostics();
   let useOfficialMasterFastPath=false;
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
@@ -2046,6 +2055,12 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
           mode:cacheDecision.mode,upstreamRestRequests:0
         }));
       }
+    } else if(matchingTopFivePrearm) {
+      console.info('[AUTONOMOUS_ENTRY] REST cooldown: reusing already pinned Top Five intrabar pre-arm contract:',JSON.stringify({
+        key,underlying:candidate.symbol,contract:activeTopFiveEarlyWatchPrearm.contract.symbol,
+        side:candidate.side,watchStatus:activeTopFiveEarlyWatchPrearm.earlyWatch?.status,
+        upstreamRestRequests:0
+      }));
     } else {
       const fastUnderlyingTick=getMarketTick(candidate.symbol,Date.now());
       if(!isFreshFnoTick(fastUnderlyingTick,Date.now())) {

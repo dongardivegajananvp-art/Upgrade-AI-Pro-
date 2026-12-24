@@ -411,7 +411,7 @@ async function drainRestQueue() {
             // paths available under the existing shared global governor.
             lastRateLimitAt = new Date().toISOString();
             lastRestStatus = 'ENDPOINT_QUOTA_EXHAUSTED';
-            lastRestError = 'FYERS daily Screeners endpoint quota exhausted for this NSE session; other REST endpoints remain governed normally';
+            lastRestError = String(lastRestMeta.responseMessage||'FYERS Standard plan limit of 50 requests/day exhausted for Screeners endpoint')+' (Screeners endpoint only; other REST endpoints remain governed normally)';
             console.warn('[FYERS_REST] endpoint-specific daily quota exhausted:',JSON.stringify({
               path:job.url.pathname,source:job.source,at:lastRateLimitAt,
               responseCode:lastRestMeta.responseCode,responseMessage:lastRestMeta.responseMessage,

@@ -2305,7 +2305,7 @@ function getSessionMarketData() {
     market.fno.topGainerScreenerFreshTickCount=0;
     market.fno.topGainerScreenerNextRefreshAt=fnoTopGainersScreenerNextRefreshAt;
     market.fno.topGainerScreenerError=screenerDisabledForSession
-      ?'FYERS Standard Screener endpoint returned HTTP 404; same-session rolling F&O fallback is active and remains partial/non-simultaneous'
+      ?'FYERS official screener is unavailable for this NSE session; same-session rolling F&O fallback is active and remains partial/non-simultaneous'
       :fnoTopGainersScreenerLastError;
   }
   persistVerifiedFnoTopGainers(market,now);

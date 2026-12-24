@@ -75,6 +75,7 @@ let fnoTopGainersSnapshotPersistBusy = false;
 let fnoTopGainersScreenerSnapshot = null;
 let fnoTopGainersScreenerRefreshBusy = false;
 let fnoTopGainersScreenerNextRefreshAt = 0;
+const FNO_TOP_GAINERS_DISABLED_UNTIL = Date.UTC(9999,11,31,23,59,59,999);
 let fnoTopGainersScreenerLastError = null;
 let fnoTopGainersScreenerCallCount = 0;
 let fnoTopGainersScreenerRetryTimer = null;
@@ -2189,23 +2190,6 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
   const restDiagnostics=getRestDiagnostics(now);
   const lastQuotaIstDate=restDiagnostics.lastRateLimitAt
     ?new Date(Date.parse(restDiagnostics.lastRateLimitAt)+19_800_000).toISOString().slice(0,10):'';
-  if(restDiagnostics.lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'&&lastQuotaIstDate===sessionDate) {
-    // Restore the endpoint-only disable across Render restarts without issuing
-    // another 50/day Screeners request in the same NSE session.
-    if(fnoTopGainersScreenerDisabledSessionDate!==sessionDate) {
-      fnoTopGainersScreenerDisabledSessionDate=sessionDate;
-      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
-      fnoTopGainersScreenerLastError='FYERS Standard daily Screeners quota exhausted; official screener disabled for this NSE session; rolling F&O fallback remains active';
-      if(fnoTopGainersScreenerRetryTimer) {
-        clearTimeout(fnoTopGainersScreenerRetryTimer);
-        fnoTopGainersScreenerRetryTimer=null;
-      }
-      console.warn('[FNO_TOP_GAINERS] restored same-session Screeners quota disable from durable REST state:',JSON.stringify({
-        sessionDate,lastRateLimitAt:restDiagnostics.lastRateLimitAt,
-        globalRestCooldownActive:restDiagnostics.cooldownActive
-      }));
-    }
-  }
   if(fnoTopGainersScreenerSessionDate!==sessionDate) {
     fnoTopGainersScreenerSessionDate=sessionDate;
     fnoTopGainersScreenerDisabledSessionDate='';
@@ -2219,6 +2203,23 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     fnoTopGainersScreenerNextRefreshAt=Number.isFinite(lastSameSessionSnapshot)&&lastSameSessionSnapshot>0&&
       now-lastSameSessionSnapshot<FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS
       ?lastSameSessionSnapshot+FNO_TOP_GAINERS_SCREENER_REFRESH_INTERVAL_MS:0;
+  }
+  // Apply the durable same-session quota disable after the per-session reset,
+  // otherwise the reset below would immediately erase the restored disable.
+  if(restDiagnostics.lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'&&lastQuotaIstDate===sessionDate) {
+    if(fnoTopGainersScreenerDisabledSessionDate!==sessionDate) {
+      fnoTopGainersScreenerDisabledSessionDate=sessionDate;
+      fnoTopGainersScreenerNextRefreshAt=FNO_TOP_GAINERS_DISABLED_UNTIL;
+      fnoTopGainersScreenerLastError='FYERS Standard daily Screeners quota exhausted; official screener disabled for this NSE session; rolling F&O fallback remains active';
+      if(fnoTopGainersScreenerRetryTimer) {
+        clearTimeout(fnoTopGainersScreenerRetryTimer);
+        fnoTopGainersScreenerRetryTimer=null;
+      }
+      console.warn('[FNO_TOP_GAINERS] restored same-session Screeners quota disable from durable REST state:',JSON.stringify({
+        sessionDate,lastRateLimitAt:restDiagnostics.lastRateLimitAt,
+        globalRestCooldownActive:restDiagnostics.cooldownActive
+      }));
+    }
   }
   const skipReasons=[];
   if(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED) skipReasons.push('OFFICIAL_SCREENER_DISABLED');
@@ -2277,7 +2278,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
       // creates more REST cooldown pressure; keep the independent rolling
       // F&O quote-derived ranking available instead.
       fnoTopGainersScreenerDisabledSessionDate=sessionDate;
-      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
+      fnoTopGainersScreenerNextRefreshAt=FNO_TOP_GAINERS_DISABLED_UNTIL;
       if(fnoTopGainersScreenerRetryTimer) {
         clearTimeout(fnoTopGainersScreenerRetryTimer);
         fnoTopGainersScreenerRetryTimer=null;
@@ -2289,7 +2290,7 @@ function scheduleFnoTopGainersScreenerRefresh(now = Date.now()) {
     }
     if(/\b404\b/.test(fnoTopGainersScreenerLastError)) {
       fnoTopGainersScreenerDisabledSessionDate=sessionDate;
-      fnoTopGainersScreenerNextRefreshAt=Number.MAX_SAFE_INTEGER;
+      fnoTopGainersScreenerNextRefreshAt=FNO_TOP_GAINERS_DISABLED_UNTIL;
       console.warn('[FNO_TOP_GAINERS] official screener endpoint returned HTTP 404; disabled for this NSE session; rolling fallback remains active:',JSON.stringify({
         reason:fnoTopGainersScreenerLastError,sessionDate,localSessionCallCount:fnoTopGainersScreenerCallCount
       }));

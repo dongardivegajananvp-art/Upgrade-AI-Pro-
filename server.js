@@ -1841,8 +1841,8 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   if (!isNseSignalWindow(now)) return {status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST'};
   if (!isFnoMasterCurrent()) return {retryable:true,retryAfterMs:30_000,status:'WAITING_FOR_CURRENT_FNO_MASTER',reason:'Current official NSE F&O master is not ready; pending option setup remains queued'};
-  const key = String(context.key || candidate.key || '');
   const now = Date.now();
+  const key = String(context.key || candidate.key || '');
   const sessionDateAtStart = getNseSessionDate(now);
   const pendingAtStart = autonomousEntryPending.get(key);
   const reservedFollowupOwner=findReservedEntryFollowupOwner(

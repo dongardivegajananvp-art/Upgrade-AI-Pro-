@@ -61,6 +61,19 @@ test('read restores only valid request timestamps from the shared five-minute ro
   assert.deepEqual(restored.recentRequests,[recent]);
 });
 
+test('read preserves last rate-limit request attribution after it ages out of the five-minute budget',async()=>{
+  const now=Date.UTC(2026,11,24,10,6);
+  const lastRateLimitRequest={at:'2026-12-24T09:52:59.222Z',path:'/api/v3/screeners/config',source:'fno-top-gainers-screener',priority:85};
+  const snapshot={cooldownUntil:Date.UTC(2026,11,24,13,0),socketCooldownUntil:null,socketRateLimitAttempt:0,
+    rateLimitDayKey:'2026-12-24',rateLimitCountToday:4,cloudflareRateLimitCountToday:1,unknownRateLimitCountToday:0,
+    lastRateLimitAt:'2026-12-24T09:52:59.331Z',lastRateLimitKind:'FYERS_DAILY_PLAN_LIMIT',
+    recentRequests:[lastRateLimitRequest]};
+  const mock=mockFetch(JSON.stringify(snapshot));
+  const store=createUpstashFyersRestSafetyStore({url:'https://example.upstash.io',token:'secret',appId:'app',fetchImpl:mock.fetchImpl});
+  const restored=await store.read({now});
+  assert.equal(restored.recentRequests,undefined,'old request must not count against the live five-minute REST budget');
+  assert.deepEqual(restored.lastRateLimitRequest,lastRateLimitRequest,'rate-limit path/source attribution must survive for safe migration');
+});
 test('rolling request history rejects malformed and future timestamps rather than allowing a clean budget',async()=>{
   for(const recentRequests of [
     [{at:'bad',path:'/history',source:'scanner',priority:10}],

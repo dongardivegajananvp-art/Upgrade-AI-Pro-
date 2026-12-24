@@ -10,6 +10,8 @@ test('legacy Screeners-only daily quota clears only its own global cooldown and 
     cooldownUntil:Date.parse('2026-12-24T13:00:00.000Z'),
     recentRequests:[{at:'2026-12-24T09:52:59.222Z',path:'/api/v3/screeners/config',source:'fno-top-gainers-screener',priority:85}]
   };
+  legacy.lastRateLimitRequest=legacy.recentRequests[0];
+  legacy.recentRequests=[];
   assert.equal(restoreRestSafetyState(legacy,now),true);
   let diagnostics=getRestDiagnostics(now);
   assert.equal(diagnostics.cooldownActive,false);

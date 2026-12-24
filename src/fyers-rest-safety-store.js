@@ -100,7 +100,7 @@ function normalizeSnapshot(value, now = Date.now()) {
   };
   if (Object.prototype.hasOwnProperty.call(value, 'recentRequests')) {
     if (!Array.isArray(value.recentRequests)) throw new Error('FYERS REST safety store returned invalid rolling request history');
-    const requests = value.recentRequests.map(request => {
+    const allRequests = value.recentRequests.map(request => {
       if (!request || typeof request !== 'object' || Array.isArray(request) ||
           typeof request.at !== 'string' || !Number.isFinite(Date.parse(request.at)) ||
           typeof request.path !== 'string' || !request.path.startsWith('/') ||
@@ -112,9 +112,16 @@ function normalizeSnapshot(value, now = Date.now()) {
       if (at > now + 5_000) throw new Error('FYERS REST safety store returned a future rolling request timestamp');
       return { at: new Date(at).toISOString(), path: request.path.slice(0, 160),
         source: request.source.slice(0, 100), priority: Number(request.priority) };
-    }).filter(request => Date.parse(request.at) >= now - 5 * 60_000)
-      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-30);
-    if (requests.length) snapshot.recentRequests = requests;
+    }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    // Preserve only the request responsible for the last rate-limit event as
+    // attribution metadata. It is deliberately separate from the rolling
+    // five-minute budget, which still contains only recent requests.
+    const lastRateLimitAt=Date.parse(snapshot.lastRateLimitAt||'');
+    const lastRateLimitRequest=Number.isFinite(lastRateLimitAt)
+      ?allRequests.filter(request=>Math.abs(Date.parse(request.at)-lastRateLimitAt)<=15_000).at(-1):null;
+    if(lastRateLimitRequest)snapshot.lastRateLimitRequest=lastRateLimitRequest;
+    const requests=allRequests.filter(request=>Date.parse(request.at)>=now-5*60_000).slice(-30);
+    if(requests.length)snapshot.recentRequests=requests;
   }
   return snapshot;
 }

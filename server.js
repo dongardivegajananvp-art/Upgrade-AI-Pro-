@@ -29,7 +29,7 @@ import { createFnoQuoteSweepStoreFromEnv } from './src/fno-quote-sweep-store.js'
 import { createFnoQuoteSweepRunner } from './src/fno-quote-sweep-runner.js';
 
 import { buildFnoScanCandidates, getNextFreshFnoScanSymbol, getFnoScanWaitDiagnostics, getFnoScanSliceKey, shouldResetFnoScanCursor, isFnoScanSliceComplete, isRetryableFnoScanError, getFnoFullCycleMinutes, getFnoScanCursorFromLedger, shouldUseTopGainerPriority, FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS } from './src/rolling-fno-scanner.js';
-import { getCompleteLayer1MoverSymbols, getFreshOfficialTopGainerSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, shouldReleaseMoverWithoutFreshTick } from './src/fno-mover-priority-queue.js';
+import { getCompleteLayer1MoverSymbols, getFreshOfficialTopGainerSymbols, matchesLayer1MoverDirection, orderLayer1MoverPrioritySymbols, shouldReleaseMoverWithoutFreshTick, shouldWaitForLayer1QuoteSweep } from './src/fno-mover-priority-queue.js';
 import { validateFixedRiskPlan, updateActiveSetupFromTick, hasActiveSetupContractConflict } from './src/active-setup-lifecycle.js';
 import { planActiveSetupRestore } from './src/active-setup-restore.js';
 import { requiresFyersSession } from './src/api-access.js';
@@ -405,12 +405,25 @@ function startFnoStrategyScanner() {
     const sessionMarket=getMarketData();
     let snapshot=getFnoUniverseSnapshot();
     const layer1Sweep=fnoQuoteSweepRunner?.snapshot(Date.now())||null;
-    // Layer 2 may proceed from a COMPLETE manifest or from explicitly verified,
-    // fresh completed Layer 1 batches. The latter contains only those batch symbols;
-    // missing/stale batches never become scan candidates.
-    if(layer1Sweep?.activeSweep&&!layer1Sweep?.layer2Ready&&!layer1Sweep?.layer2PartialReady) {
+    // Layer 2 is independent of the Layer 1 quote sweep. Keep the fresh
+    // official Top Gainers lane moving during a new Layer 1 refresh; only wait
+    // when neither a fresh Layer 1 batch nor an independently verified gainer exists.
+    const freshTopGainers=getFreshOfficialTopGainerSymbols({
+      topGainers:sessionMarket.fno?.topGainers||[],
+      ticks:snapshot.ticks,
+      universeSymbols:(snapshot.universe||[]).map(item=>item.symbol),
+      now:Date.now(),
+      isFreshTick:isFreshFnoTick,
+      thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
+    });
+    if(shouldWaitForLayer1QuoteSweep({
+      activeSweep:Boolean(layer1Sweep?.activeSweep),
+      layer2Ready:Boolean(layer1Sweep?.layer2Ready),
+      layer2PartialReady:Boolean(layer1Sweep?.layer2PartialReady),
+      freshOfficialTopGainerCount:freshTopGainers.length
+    })) {
       fnoStrategyScanStats.status='WAITING_FOR_LAYER1_QUOTE_SWEEP';
-      fnoStrategyScanStats.lastReason='Waiting for the first fresh completed Layer 1 batch; stale or incomplete batches are excluded';
+      fnoStrategyScanStats.lastReason='Waiting for a fresh completed Layer 1 batch; no independently verified official Top Gainer is currently eligible';
       return;
     }
     const moverSessionDate=getNseSessionDate();
@@ -530,18 +543,8 @@ function startFnoStrategyScanner() {
       return fresh && Number.isFinite(changePercent) &&
         Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
-    // Layer 2 is an independent official screener lane. Do not require its
-    // fresh >=3% candidates to appear in the older Layer 1 quote manifest;
-    // every candidate still needs an official F&O symbol and its own fresh
-    // signed FYERS WebSocket tick before the guarded history scan can start.
-    const freshTopGainers=getFreshOfficialTopGainerSymbols({
-      topGainers:sessionMarket.fno?.topGainers||[],
-      ticks:snapshot.ticks,
-      universeSymbols:(snapshot.universe||[]).map(item=>item.symbol),
-      now:Date.now(),
-      isFreshTick:isFreshFnoTick,
-      thresholdPercent:FNO_MOVER_THRESHOLD_PERCENT
-    });
+    // Layer 2 official candidates were independently validated above; they do
+    // not need membership in an older Layer 1 quote manifest.
     // A retry stays priority only while its own fresh tick remains in the mover pool.
     const retrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&

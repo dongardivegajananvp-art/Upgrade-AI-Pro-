@@ -32,6 +32,15 @@ test('production scanner reuses only verified current-session cached 5m candles 
     'uncached scans remain under the unchanged REST governor');
 });
 
+test('verified Entry history cache is surfaced to scanner only when current and actionable',async()=>{
+  const rest=await read('../src/fyers-rest.js');
+  assert.match(rest,/getReusableEntryHistoryForScanner\(entry, now = Date\.now\(\), minCount = 50\)/);
+  assert.match(rest,/for \(const \[symbol, entry\] of fiveMinuteEntryCache\)/);
+  assert.match(rest,/getFiveMinuteEntryHistoryFreshness\(chart\?\.candles,now,50\)\.ok/);
+  assert.match(rest,/if\(reusable\.ok\) fiveMinute\.set\(symbol,reusable\.history\)/);
+  assert.match(rest,/source:'FYERS_VERIFIED_5M_HISTORY',actionable:true/);
+});
+
 test('REST cooldown does not unlock autonomous Entry or option-chain REST work', async () => {
   const server=await read('../server.js');
   const candidatesStart=server.indexOf('function getAutonomousEntryCandidates');

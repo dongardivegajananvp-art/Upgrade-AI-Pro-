@@ -169,10 +169,13 @@ export function buildWorkstationReadiness({
     rest:{
       status:rest.cooldownActive?'COOLDOWN'
         :rest.recoveryProbeRequired?'RECOVERY_REQUIRED'
+        :rest.status==='ENDPOINT_QUOTA_EXHAUSTED'?'READY'
         :rest.status||'READY',
       detail:rest.cooldownActive?'REST cooldown active'
         :rest.recoveryProbeRequired?'REST recovery probe required'
-        :'REST safety governor active; limits remain enforced'
+        :rest.status==='ENDPOINT_QUOTA_EXHAUSTED'
+          ?'Official Top Gainers screener daily quota exhausted; rolling F&O fallback active and other REST endpoints remain governed normally'
+          :'REST safety governor active; limits remain enforced'
     },
     manualExecution:{
       status:brokerOrderIntegration?'UNSAFE_BROKER_ROUTING':'MANUAL_FYERS_ONLY',

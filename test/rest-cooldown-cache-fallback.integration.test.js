@@ -46,7 +46,8 @@ test('REST cooldown does not unlock autonomous Entry or option-chain REST work',
   const candidatesStart=server.indexOf('function getAutonomousEntryCandidates');
   const candidatesEnd=server.indexOf('\nfunction releaseAutonomousCandidate',candidatesStart);
   const candidates=server.slice(candidatesStart,candidatesEnd);
-  assert.match(candidates,/if \(rest\.cooldownActive \|\| rest\.recoveryProbeRequired\) return \[\]/);
+  assert.match(candidates,/if \(rest\.cooldownActive \|\| rest\.recoveryProbeRequired\) return pendingCandidates/);
+  assert.match(candidates,/mergeAutonomousEntryCandidates\(scannerCandidates,pendingEntries\)/);
   const evaluatorStart=server.indexOf('async function evaluateAutonomousCandidate');
   const evaluatorEnd=server.indexOf('\nasync function processAutonomousEntryCandidate',evaluatorStart);
   const evaluator=server.slice(evaluatorStart,evaluatorEnd);

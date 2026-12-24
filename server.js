@@ -45,6 +45,7 @@ import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store
 import { createFnoMasterStoreFromEnv } from './src/fno-master-store.js';
 import { createFnoTopGainersStoreFromEnv } from './src/fno-top-gainers-store.js';
 import { createAutonomousEntryWorker } from './src/autonomous-entry-worker.js';
+import { mergeAutonomousEntryCandidates } from './src/autonomous-entry-candidate-merge.js';
 import { createOptionChainSnapshotCache } from './src/option-chain-snapshot-cache.js';
 import { getSetupEvaluationPinKey } from './src/setup-evaluation-pin-key.js';
 import { getOptionFeedPinIdleAgeMs, getOptionFeedPinExpiryReason } from './src/option-feed-pin-timeout.js';
@@ -1323,25 +1324,32 @@ async function retainVerifiedEvaluatedSetup({underlying,contract,setup,sessionDa
 
 function getAutonomousEntryCandidates(now = Date.now()) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
-  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return [];
-  if (!isNseSignalWindow(now) || !isFnoMasterCurrent()) return [];
+  const pendingEntries=[...autonomousEntryPending.values()];
+  const pendingCandidates=mergeAutonomousEntryCandidates([],pendingEntries);
+  const includePending=scannerCandidates=>mergeAutonomousEntryCandidates(scannerCandidates,pendingEntries);
+  if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) return pendingCandidates;
+  if (!isNseSignalWindow(now)) return [];
+  // A pinned/contract-verified candidate must survive scanner candle rollover.
+  // Its own processor revalidates current session, master, ticks, histories,
+  // option candle and breakout; absence from the latest scanner list is not a
+  // reason to discard a still-pending option setup.
+  if (!isFnoMasterCurrent()) return pendingCandidates;
   const market = getMarketData(now);
-  // Stock candidates are gated by their own fresh tick and completed candles.
   const rest = getRestDiagnostics();
-  if (rest.cooldownActive || rest.recoveryProbeRequired) return [];
+  if (rest.cooldownActive || rest.recoveryProbeRequired) return pendingCandidates;
   const snapshot = getFnoUniverseSnapshot();
-  if (!snapshot.universe.length) return [];
+  if (!snapshot.universe.length) return pendingCandidates;
   const histories = getCachedResearchHistories();
   const completeQuoteSweep=fnoQuoteSweepRunner?.getLatestComplete(now)||null;
   const partialQuoteSweep=completeQuoteSweep?null:(fnoQuoteSweepRunner?.getLatestFreshPartial(now)||null);
   const quoteSweep=completeQuoteSweep||partialQuoteSweep;
-  if(!quoteSweep)return [];
+  if(!quoteSweep)return pendingCandidates;
   // A partial Layer 1 sweep is usable only for symbols in fully completed,
   // fresh, durable batch checkpoints. Never pad missing symbols or infer coverage.
   const eligibleUniverse=partialQuoteSweep
     ? snapshot.universe.filter(item=>partialQuoteSweep.records.some(row=>row.symbol===item.symbol))
     : snapshot.universe;
-  if(!eligibleUniverse.length)return [];
+  if(!eligibleUniverse.length)return pendingCandidates;
   const latestCandleTimes = new Map(eligibleUniverse.map(item => [
     item.symbol, Number(histories.fiveMinute.get(item.symbol)?.candles?.at(-1)?.time || 0)
   ]));
@@ -1358,11 +1366,12 @@ function getAutonomousEntryCandidates(now = Date.now()) {
     excludeSymbols:cycle.excludedUnderlyings,
     quoteSweep,requireQuoteSweep:true
   });
-  return (result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
+  const scannerCandidates=(result.candidates || result.top3 || []).filter(item => item.fresh && ['LONG','SHORT'].includes(item.side))
     .map(item => ({
       ...item,
       key:[item.symbol,item.strategy,item.side,item.lastCompletedCandleTime].join('|')
     }));
+  return includePending(scannerCandidates);
 }
 
 function startAutonomousEntryUnderlyingHistoryWarmup(pending) {
@@ -1828,8 +1837,10 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
 async function processAutonomousEntryCandidate(candidate, context = {}) {
   const durableConfigured=Boolean(String(process.env.UPSTASH_REDIS_REST_URL||'').trim()||String(process.env.UPSTASH_REDIS_REST_TOKEN||'').trim());
   if (durableConfigured && (activeSetupLedgerController?.state().status !== 'READY' || activeSetupLedgerDurabilityStatus !== 'DURABLE_LEDGER_READY')) {
-    return {status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; Entry admission remains paused'};
+    return {retryable:true,retryAfterMs:30_000,status:'DURABLE_LEDGER_NOT_READY_NO_TRADE',reason:'Server durable Active Setup Ledger is unavailable; pending Entry candidate remains safely queued'};
   }
+  if (!isNseSignalWindow(now)) return {status:'OUTSIDE_NSE_SESSION',reason:'Autonomous Entry evaluation is paused outside NSE 09:15-15:30 IST'};
+  if (!isFnoMasterCurrent()) return {retryable:true,retryAfterMs:30_000,status:'WAITING_FOR_CURRENT_FNO_MASTER',reason:'Current official NSE F&O master is not ready; pending option setup remains queued'};
   const key = String(context.key || candidate.key || '');
   const now = Date.now();
   const sessionDateAtStart = getNseSessionDate(now);

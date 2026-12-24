@@ -315,7 +315,7 @@ test('Layer 1 durable quote sweep gates live Layer 2 candidates and remains gove
   assert.ok(server.includes('fnoQuoteSweepTimer=setInterval'));
   assert.ok(server.includes('fnoQuoteSweepRunner.runOneBatch()'));
   assert.match(server,/quoteSweep,requireQuoteSweep:true/);
-  assert.match(server,/if\(!quoteSweep\)return \[\]/);
+  assert.match(server,/if\(!quoteSweep\)return pendingCandidates/);
   assert.match(server,/fnoQuoteSweep:fnoQuoteSweepRunner\?\.snapshot\(serverNow\)/);
   assert.match(rest,/getFyersQuotes\(symbols, source = 'quotes-panel', priority = REST_PRIORITY\.INTERACTIVE\)/);
   assert.match(rest,/\[REST_PRIORITY\.INTERACTIVE,REST_PRIORITY\.SCANNER\]\.includes\(requestPriority\)/);

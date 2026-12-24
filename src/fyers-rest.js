@@ -402,10 +402,17 @@ async function drainRestQueue() {
           refreshRequestCounters(Date.now());
           lastRateLimitKind = classifyRestRateLimit({
             status: response.status, code: lastRestMeta.responseCode,
-            server: lastRestMeta.server, cfRay: lastRestMeta.cfRay
+            server: lastRestMeta.server, cfRay: lastRestMeta.cfRay,
+            message: lastRestMeta.responseMessage
           });
           let cooldownAttempt = 1;
-          if (lastRateLimitKind === 'FYERS_PLAN_LIMIT') {
+          if (lastRateLimitKind === 'FYERS_DAILY_PLAN_LIMIT') {
+            // An explicit daily-plan quota response is not a transient edge
+            // throttle. Block all REST traffic until the next IST day boundary.
+            rateLimitCountToday = Math.max(4, rateLimitCountToday + 1);
+            cooldownAttempt = rateLimitCountToday;
+            cooldownUntil = getRateLimitCooldownUntil(Date.now(), lastRestMeta.retryAfter, cooldownAttempt);
+          } else if (lastRateLimitKind === 'FYERS_PLAN_LIMIT') {
             rateLimitCountToday++;
             cooldownAttempt = rateLimitCountToday;
             cooldownUntil = getRateLimitCooldownUntil(Date.now(), lastRestMeta.retryAfter, cooldownAttempt);
@@ -431,8 +438,10 @@ async function drainRestQueue() {
             lastRestMeta.server ? 'Server=' + lastRestMeta.server : null
           ].filter(Boolean).join(' · ');
           lastRateLimitAt = new Date().toISOString();
-          const cooldownLabel = lastRateLimitKind === 'FYERS_PLAN_LIMIT'
-            ? (rateLimitCountToday >= 4 ? 'FYERS plan-limit rest-of-IST-day block' : 'FYERS plan-limit backoff ' + rateLimitCountToday + '/3')
+          const cooldownLabel = lastRateLimitKind === 'FYERS_DAILY_PLAN_LIMIT'
+            ? 'FYERS explicit daily-plan quota rest-of-IST-day block'
+            : lastRateLimitKind === 'FYERS_PLAN_LIMIT'
+              ? (rateLimitCountToday >= 4 ? 'FYERS plan-limit rest-of-IST-day block' : 'FYERS plan-limit backoff ' + rateLimitCountToday + '/3')
             : lastRateLimitKind === 'CLOUDFLARE_1015'
               ? 'Cloudflare 1015 backoff ' + cloudflareRateLimitCountToday
               : 'Unclassified HTTP 429 backoff ' + unknownRateLimitCountToday;

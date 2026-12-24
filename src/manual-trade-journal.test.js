@@ -13,7 +13,7 @@ test('manual journal records only an explicitly confirmed actual FYERS fill and 
  assert.equal(closed.trade.status,'CLOSED');assert.equal(closed.trade.pnlAmount,200);assert.equal(closed.trade.quantity,25);
 });
 test('manual journal rejects invalid setup, non-lot quantity, duplicate entry and simulated data',async()=>{
- const journal=createManualTradeJournal({store:memoryStore(),sessionDate});await journal.restore();
+ const journal=createManualTradeJournal({store:memoryStore(),sessionDate,now:()=>Date.parse('2026-12-23T04:00:00Z')});await journal.restore();
  await assert.rejects(()=>journal.addEntry({...setup,status:'TARGET_HIT'},{confirmedExecutedInFyers:true,entryPrice:100,quantity:25}),/active setup/);
  await assert.rejects(()=>journal.addEntry(setup,{confirmedExecutedInFyers:true,entryPrice:100,quantity:26}),/lot-size/);
  await journal.addEntry(setup,{confirmedExecutedInFyers:true,entryPrice:100,quantity:25});

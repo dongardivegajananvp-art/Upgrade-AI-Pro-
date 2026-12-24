@@ -1660,6 +1660,14 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Verified 5-minute history became stale while FYERS REST was queued; refresh required before Entry'};
   }
+  if(pending.selectionSource==='OFFICIAL_MASTER_NEAREST_ITM_FAST_PATH') {
+    const latestCompletedOptionCandle=optionHistory.candles.at(-1);
+    const tradedVolume=Number(latestCompletedOptionCandle?.volume);
+    if(!Number.isFinite(tradedVolume)||tradedVolume<=0) {
+      return {retryable:true,retryAfterMs:5_000,status:'OPTION_LIQUIDITY_NOT_VERIFIED',
+        reason:'Fast-path official contract has no positive traded volume in its latest completed 5-minute option candle; wait for verified liquidity before Entry'};
+    }
+  }
   if(entryResearchMode==='FRESH_LAYER3_REVALIDATION') {
     const freshResearch5m=getFiveMinuteEntryHistoryFreshness(researchUnderlyingCandles,evaluationAt,50);
     const research5mLast=Number(researchUnderlyingCandles.at(-1)?.time||0);

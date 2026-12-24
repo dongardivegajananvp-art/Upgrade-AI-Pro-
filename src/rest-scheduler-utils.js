@@ -669,6 +669,6 @@ export function isLegacyScreenersDailyQuotaState(state={}) {
   if(!latest)return false;
   const requestAt=Date.parse(latest.at);
   return Math.abs(limitedAt-requestAt)<=15_000&&
-    /(?:^|\\/)screeners(?:\\/|$)/i.test(latest.path)&&
+    /(?:^|\/)screeners(?:\/|$)/i.test(latest.path)&&
     latest.source==='fno-top-gainers-screener';
 }

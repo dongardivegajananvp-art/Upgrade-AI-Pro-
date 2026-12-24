@@ -2070,7 +2070,12 @@ function startAutonomousEntryWorker() {
           fnoStrategyScanRetryAt=0;
           console.info('[AUTONOMOUS_ENTRY] durable candidate underlying queued for priority scanner rediscovery:',JSON.stringify({underlying,sourceCandleTime,orders:'DISABLED'}));
         }
-        return scannerRevalidated||candidateExpired;
+        // A newer completed candle only proves that the scanner ran again; it
+        // does not prove that this exact signal is invalid. Keep the durable row
+        // retryable until its 30-minute source-candle lifetime expires. This
+        // prevents candle-key rollover from terminally dropping an unresolved
+        // option breakout. The processor still revalidates every live input.
+        return candidateExpired;
       },
       onCandidateNoLongerCurrent:row=>{
         const key=String(row?.candidateKey||'');

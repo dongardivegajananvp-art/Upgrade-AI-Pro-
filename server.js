@@ -1991,53 +1991,74 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
 
   let pending = autonomousEntryPending.get(key);
   if (!pending) {
-    const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
-      getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.OPTION_CHAIN));
-    if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
-    const chainPayload = chainSnapshot.payload;
-    const chainData = chainPayload.data || chainPayload;
-    if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
-      console.info('[AUTONOMOUS_ENTRY] shared option-chain discovery snapshot reused:',JSON.stringify({
-        underlying:candidate.symbol,cacheHit:chainSnapshot.cacheHit,sharedInFlight:chainSnapshot.sharedInFlight,
-        snapshotTtlMs:15_000
-      }));
+    let selection,contract;
+    if(useOfficialMasterFastPath) {
+      const selectionUnderlyingAt=Date.now();
+      const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
+      if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
+        return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+          reason:'Fresh underlying tick expired before official-master option selection'};
+      }
+      try {
+        contract=getNearestVerifiedOptionContract(candidate.symbol,Number(selectionUnderlyingTick.price),candidate.side,selectionUnderlyingAt);
+      } catch(error) {
+        return {retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',
+          reason:String(error?.message||'No nearest active official option contract was found').slice(0,180)};
+      }
+      selection={status:'CANDIDATE_SELECTED',symbol:contract.symbol,side:contract.side,strike:contract.strike,
+        selection:'OFFICIAL_MASTER_NEAREST_ITM_FAST_PATH',liquidity:null};
+    } else {
+      const chainSnapshot = await autonomousOptionChainCache.getOrLoad(candidate.symbol,() =>
+        getFyersOptionChain(candidate.symbol,10,'','autonomous-entry-option-chain',REST_PRIORITY.OPTION_CHAIN));
+      if (getNseSessionDate() !== sessionDateAtStart || !isNseSignalWindow(Date.now())) return {status:'OUTSIDE_NSE_SESSION',reason:'NSE session closed or rolled over while option-chain verification was in flight'};
+      const chainPayload = chainSnapshot.payload;
+      const chainData = chainPayload.data || chainPayload;
+      if (chainSnapshot.cacheHit || chainSnapshot.sharedInFlight) {
+        console.info('[AUTONOMOUS_ENTRY] shared option-chain discovery snapshot reused:',JSON.stringify({
+          underlying:candidate.symbol,cacheHit:chainSnapshot.cacheHit,sharedInFlight:chainSnapshot.sharedInFlight,
+          snapshotTtlMs:15_000
+        }));
+      }
+      // The option-chain request can wait behind the shared rolling REST governor.
+      // Never select a strike using the underlying price captured before that wait.
+      const selectionUnderlyingAt=Date.now();
+      const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
+      if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
+        return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
+          reason:'Candidate underlying tick went stale while the official option chain was waiting in the shared REST queue'};
+      }
+      selection = chooseDirectionalOption({
+        optionsChain:chainData.optionsChain||[],underlyingPrice:Number(selectionUnderlyingTick.price),side:candidate.side
+      });
+      if (selection.status !== 'CANDIDATE_SELECTED') {
+        return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };
+      }
+      contract = getVerifiedOptionContract(selection.symbol);
     }
-    // The option-chain request can wait behind the shared rolling REST governor.
-    // Never select a strike using the underlying price captured before that wait.
-    const selectionUnderlyingAt=Date.now();
-    const selectionUnderlyingTick=getMarketTick(candidate.symbol,selectionUnderlyingAt);
-    if(!isFreshFnoTick(selectionUnderlyingTick,selectionUnderlyingAt)) {
-      return {retryable:true,retryAfterMs:5_000,status:'DATA_UNAVAILABLE_NO_TRADE',
-        reason:'Candidate underlying tick went stale while the official option chain was waiting in the shared REST queue'};
-    }
-    const selection = chooseDirectionalOption({
-      optionsChain:chainData.optionsChain||[],underlyingPrice:Number(selectionUnderlyingTick.price),side:candidate.side
-    });
-    if (selection.status !== 'CANDIDATE_SELECTED') {
-      return { retryable:true,retryAfterMs:30_000,status:'OPTION_CONTRACT_PENDING',reason:selection.reason };
-    }
-    const contract = getVerifiedOptionContract(selection.symbol);
     const expectedUnderlying = String(candidate.symbol).replace(/^NSE:/,'').replace(/-EQ$/,'').toUpperCase();
     if (!contract || contract.symbol!==selection.symbol || contract.underlying!==expectedUnderlying ||
         contract.side!==selection.side || contract.side!==(candidate.side==='LONG'?'CE':'PE') ||
         !Number.isFinite(Number(contract.expiry)) || Number(contract.expiry)*1000 < now ||
         !(Number(contract.tickSize)>0) || !(Number(contract.lotSize)>0) || !contract.fyToken) {
-      return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'FYERS option-chain candidate did not match the active official NSE contract master' };
+      return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Selected option candidate did not match the active official NSE contract master' };
     }
-    // Retain the verified contract before attempting the socket pin. If the
-    // bounded pin capacity is temporarily full, retry the pin without issuing
-    // another FYERS option-chain REST request for the same candidate.
     const pinKey=getSetupEvaluationPinKey(candidate.symbol,contract.symbol);
     if(!pinKey) return { status:'OPTION_CONTRACT_NOT_VERIFIED',reason:'Verified NSE underlying/option feed-pin identity is invalid' };
     pending = { key,underlying:candidate.symbol,contract,candidate,pinKey,pinActive:false,
+      selectionSource:selection.selection||'FYERS_OPTION_CHAIN',selectionLiquidity:selection.liquidity||null,
       entryTriggerPrice:null,optionTickSize:null,lastOptionBucket:null,
       createdAt:new Date(now).toISOString(),createdAtMs:now,lastResult:'WAITING_FOR_OPTION_FEED_PIN' };
     autonomousEntryPending.set(key,pending);
+    // Start both Entry histories immediately after the exact contract is known,
+    // not on the next durable-worker wake. They run in parallel with socket pinning.
+    startAutonomousEntryUnderlyingHistoryWarmup(pending);
+    startAutonomousEntryOptionHistoryWarmup(pending);
     startAutonomousEntryResearchWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,
-      optionSelection:selection.selection,liquidity:selection.liquidity||null
+      optionSelection:selection.selection,liquidity:selection.liquidity||null,
+      selectionSource:pending.selectionSource,restCooldownFastPath:useOfficialMasterFastPath
     }));
   }
   if (!pending.pinActive) {

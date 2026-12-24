@@ -1374,6 +1374,112 @@ function getAutonomousEntryCandidates(now = Date.now()) {
   return includePending(scannerCandidates);
 }
 
+function startAutonomousEntryUnderlyingHistoryWarmup(pending) {
+  if (!pending || pending.underlyingHistoryWarmupPromise) return pending?.underlyingHistoryWarmupPromise || null;
+  const startedAt=Date.now();
+  // Start the underlying's reserved Entry-history read as soon as its exact
+  // option subscription has been sent. The option tick can take time to arrive;
+  // warming this one history in parallel removes that REST wait from the
+  // critical path. getFiveMinuteEntryHistory reuses a still-fresh shared/cache
+  // payload and revalidates again at evaluation time, so stale data is never
+  // promoted to an actionable setup.
+  pending.underlyingHistoryWarmupStartedAtMs=startedAt;
+  pending.underlyingHistoryWarmupPromise=getFiveMinuteEntryHistory(
+    pending.underlying,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2
+  ).then(history=>{
+    pending.underlyingHistoryWarmupReadyAtMs=Date.now();
+    console.info('[AUTONOMOUS_ENTRY] underlying 5-minute history prewarmed while exact option feed is pending:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      candleTime:history.lastCompletedCandleTime||null,
+      ageSeconds:history.ageSeconds??null,
+      elapsedMs:pending.underlyingHistoryWarmupReadyAtMs-startedAt,
+      source:history.source||null
+    }));
+    return history;
+  }).catch(error=>{
+    pending.underlyingHistoryWarmupError=String(error?.message||error).slice(0,180);
+    console.warn('[AUTONOMOUS_ENTRY] underlying history prewarm did not produce a fresh completed candle; normal verified refresh remains enabled:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract?.symbol||null,
+      reason:pending.underlyingHistoryWarmupError,
+      elapsedMs:Date.now()-startedAt
+    }));
+    return null;
+  });
+  return pending.underlyingHistoryWarmupPromise;
+}
+
+function startAutonomousEntryOptionHistoryWarmup(pending) {
+  if (!pending || pending.optionHistoryWarmupPromise) return pending?.optionHistoryWarmupPromise || null;
+  const startedAt=Date.now();
+  // The exact contract is already verified before its subscription is pinned.
+  // Fetch its completed 5m history alongside the underlying prewarm so a fresh
+  // option tick does not start a second serial REST wait before Entry evaluation.
+  pending.optionHistoryWarmupStartedAtMs=startedAt;
+  pending.optionHistoryWarmupPromise=getFiveMinuteEntryHistory(
+    pending.contract.symbol,startedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1
+  ).then(history=>{
+    pending.optionHistoryWarmupReadyAtMs=Date.now();
+    console.info('[AUTONOMOUS_ENTRY] exact-option 5-minute history prewarmed while option feed is pending:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract.symbol,
+      candleTime:history.lastCompletedCandleTime||null,
+      ageSeconds:history.ageSeconds??null,
+      elapsedMs:pending.optionHistoryWarmupReadyAtMs-startedAt,
+      source:history.source||null
+    }));
+    return history;
+  }).catch(error=>{
+    pending.optionHistoryWarmupError=String(error?.message||error).slice(0,180);
+    console.warn('[AUTONOMOUS_ENTRY] exact-option history prewarm did not produce a fresh completed candle; normal verified refresh remains enabled:',JSON.stringify({
+      underlying:pending.underlying,contract:pending.contract.symbol,
+      reason:pending.optionHistoryWarmupError,
+      elapsedMs:Date.now()-startedAt
+    }));
+    return null;
+  });
+  return pending.optionHistoryWarmupPromise;
+}
+
+function startAutonomousEntryResearchWarmup(pending) {
+  if(!pending||pending.candidate?.researchStatus!=='COMPLETE')return null;
+  if(pending.researchWarmupPromise)return pending.researchWarmupPromise;
+  const startedAt=Date.now();
+  pending.researchWarmupStartedAtMs=startedAt;
+  pending.researchWarmupStatus='CACHE_SNAPSHOT';
+  // Research is advisory: the Entry path already performs its own fresh,
+  // bounded underlying/option 5m reads. Reuse only verified in-process
+  // history caches here; do not enqueue duplicate 5m/15m REST requests for
+  // every strategy candidate while the shared FYERS governor is busy.
+  // Strategy 3 still obtains its required 21-candle 15m context in
+  // evaluateAutonomousCandidate when the cached context is insufficient.
+  const cached=getCachedResearchHistories(startedAt);
+  const fiveMinuteValue=cached.fiveMinute.get(pending.underlying)||null;
+  const fifteenMinuteValue=cached.fifteenMinute.get(pending.underlying)||null;
+  const toSnapshot=(value,missingReason)=>({
+    candles:Array.isArray(value?.candles)?value.candles:[],
+    lastCompletedCandleTime:Number(value?.lastCompletedCandleTime)||Number(value?.candles?.at(-1)?.time)||null,
+    error:Array.isArray(value?.candles)&&value.candles.length?null:missingReason,
+    source:value?.source||null,
+    strategyContext:null
+  });
+  pending.researchWarmupReadyAtMs=Date.now();
+  pending.researchWarmupResult={
+    fiveMinute:toSnapshot(fiveMinuteValue,'No cached verified 5-minute research history; use the conservative 2R Entry path'),
+    fifteenMinute:toSnapshot(fifteenMinuteValue,'No cached verified 15-minute research history; use the conservative 2R Entry path')
+  };
+  pending.researchWarmupStatus='CACHE_SNAPSHOT_READY';
+  pending.researchWarmupPromise=Promise.resolve(pending.researchWarmupResult);
+  console.info('[AUTONOMOUS_ENTRY] optional cached research snapshot captured:',JSON.stringify({
+    underlying:pending.underlying,contract:pending.contract?.symbol||null,
+    fiveMinuteCandles:pending.researchWarmupResult.fiveMinute.candles.length,
+    fifteenMinuteCandles:pending.researchWarmupResult.fifteenMinute.candles.length,
+    fiveMinuteSource:pending.researchWarmupResult.fiveMinute.source,
+    fifteenMinuteSource:pending.researchWarmupResult.fifteenMinute.source,
+    restRequests:0,elapsedMs:pending.researchWarmupReadyAtMs-startedAt,
+    entryNotBlocked:true
+  }));
+  return pending.researchWarmupPromise;
+}
+
 function releaseAutonomousCandidate(key) {
   const pending = autonomousEntryPending.get(key);
   if (pending?.pinKey) releaseSetupEvaluationSymbols(pending.pinKey);

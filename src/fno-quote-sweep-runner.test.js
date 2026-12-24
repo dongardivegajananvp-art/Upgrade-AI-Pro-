@@ -391,3 +391,35 @@ test('workstation readiness rejects a complete Layer 1 sweep older than 20 minut
   assert.equal(result.checks.layer1QuoteSweep.status,'STALE_COMPLETE');
   assert.equal(result.blockers.includes('LAYER1_QUOTE_SWEEP_NOT_READY'),true);
 });
+
+
+test('fresh completed Layer 1 batches expose only their verified symbols for early candidate evaluation',async()=>{
+  const store=createMemoryStore(),nowRef={value:initialNow},calls=[];
+  const runner=createRunner({store,nowRef,getQuotes:async(symbols)=>{
+    calls.push([...symbols]);
+    return {d:providerRows(symbols)};
+  }});
+  const first=await runner.runOneBatch();
+  assert.equal(first.activeSweep.completedBatchCount,1);
+  const partial=runner.getLatestFreshPartial(nowRef.value);
+  assert.equal(partial.status,'PARTIAL');
+  assert.equal(partial.universeCount,50);
+  assert.equal(partial.checkedCount,50);
+  assert.equal(partial.records.length,50);
+  assert.equal(partial.batchCount,1);
+  assert.equal(partial.source,'FRESH_COMPLETED_LAYER1_BATCHES_ONLY');
+  assert.equal(runner.getLatestComplete(nowRef.value),null);
+  nowRef.value+=21*60_000;
+  assert.equal(runner.getLatestFreshPartial(nowRef.value),null,'expired partial batches must never qualify');
+});
+
+test('partial Layer 1 batch candidate path never requires the other 168 symbols',async()=>{
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const start=source.indexOf('function getAutonomousEntryCandidates');
+  const end=source.indexOf('function startAutonomousEntryUnderlyingHistoryWarmup',start);
+  const block=source.slice(start,end);
+  assert.match(block,/getLatestFreshPartial\(now\)/);
+  assert.match(block,/snapshot\.universe\.filter\(item=>partialQuoteSweep\.records\.some\(row=>row\.symbol===item\.symbol\)\)/);
+  assert.match(block,/universe:eligibleUniverse/);
+  assert.match(block,/completeQuoteSweep\|\|partialQuoteSweep/);
+});

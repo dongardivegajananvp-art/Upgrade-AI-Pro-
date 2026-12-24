@@ -1193,13 +1193,33 @@ export function deriveFifteenMinuteCandlesFromFiveMinute(candles, now = Date.now
 // Scanner cache accessors expose only FYERS history already fetched through the
 // shared REST scheduler; they never trigger extra upstream requests. A verified
 // 5m cache can also supply 15m trend context without a second FYERS REST call.
+// Reuse verified Entry history for scanner research when chart history is absent or stale.
+// The current-session completed-candle and live-tick gates still apply before evaluation.
+export function getReusableEntryHistoryForScanner(entry, now = Date.now(), minCount = 50) {
+  const timestamp=Number(now);
+  if(!entry || entry.sessionDate!==istDate(timestamp) || !Number.isFinite(Number(entry.validUntil)) || timestamp>=Number(entry.validUntil)) return {ok:false,reason:'No current reusable Entry history cache'};
+  const value=entry.value;
+  if(value?.actionable!==true || value?.source!=='FYERS_VERIFIED_ENTRY_5M_HISTORY') return {ok:false,reason:'Entry cache is not a verified actionable FYERS history payload'};
+  const readiness=getFiveMinuteEntryHistoryFreshness(value.candles,timestamp,minCount);
+  if(!readiness.ok) return readiness;
+  return {ok:true,history:{...value,sessionDate:entry.sessionDate,source:'FYERS_VERIFIED_5M_HISTORY',actionable:true,lastCompletedCandleTime:readiness.lastCompletedCandleTime,ageSeconds:readiness.ageSeconds}};
+}
 export function getCachedResearchHistories(now = Date.now()) {
   const fiveMinute = new Map([...fiveMinuteCache].map(([symbol, entry]) => [symbol, entry.value]));
   const daily = new Map([...dailyCache].map(([symbol, entry]) => [symbol, entry.value]));
   const fifteenMinute = new Map([...fifteenMinuteCache].map(([symbol, entry]) => [symbol, entry.value]));
-  for (const [symbol, entry] of fiveMinuteCache) {
-    if (entry.sessionDate !== istDate(now) || !Array.isArray(entry.value?.candles)) continue;
-    const derived = deriveFifteenMinuteCandlesFromFiveMinute(entry.value.candles, now, 21);
+  // Prefer current chart/scanner history. If it is stale, expose only a fresh
+  // verified Entry history snapshot; never overwrite or extend the chart cache.
+  for (const [symbol, entry] of fiveMinuteEntryCache) {
+    const chart=fiveMinute.get(symbol);
+    const chartReady=chart?.sessionDate===istDate(now) && getFiveMinuteEntryHistoryFreshness(chart?.candles,now,50).ok;
+    if(chartReady) continue;
+    const reusable=getReusableEntryHistoryForScanner(entry,now,50);
+    if(reusable.ok) fiveMinute.set(symbol,reusable.history);
+  }
+  for (const [symbol, history] of fiveMinute) {
+    if (history?.sessionDate !== istDate(now) || !Array.isArray(history?.candles)) continue;
+    const derived = deriveFifteenMinuteCandlesFromFiveMinute(history.candles, now, 21);
     if (!derived) continue;
     const official = fifteenMinute.get(symbol);
     const officialLast = Number(official?.candles?.at(-1)?.time);
@@ -1207,7 +1227,7 @@ export function getCachedResearchHistories(now = Date.now()) {
     const officialReady = Array.isArray(official?.candles) && official.candles.length >= 21 &&
       validateSessionCandleWindow(official.candles,21,900,555,930) &&
       Number.isFinite(officialAge) && officialAge >= -3 && officialAge <= 1800;
-    if (!officialReady) fifteenMinute.set(symbol, {symbol,sessionDate:entry.sessionDate,...derived});
+    if (!officialReady) fifteenMinute.set(symbol, {symbol,sessionDate:history.sessionDate,...derived});
   }
   return { fiveMinute, daily, fifteenMinute };
 }

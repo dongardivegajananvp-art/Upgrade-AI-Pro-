@@ -1047,7 +1047,7 @@ export function restoreRestSafetyState(state, now = Date.now()) {
   const newerLocalRateLimit=Number.isFinite(localLastRateLimitAt)&&Number.isFinite(incomingLastRateLimitAt)&&
     localLastRateLimitAt>incomingLastRateLimitAt+1_000;
   const currentDay = istDayKey(now);
-  if (state.rateLimitDayKey === currentDay) {
+  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit) {
     rateLimitDayKey = currentDay;
     rateLimitCountToday = Math.max(rateLimitCountToday, Math.floor(Number(state.rateLimitCountToday) || 0));
     cloudflareRateLimitCountToday = Math.max(cloudflareRateLimitCountToday, Math.floor(Number(state.cloudflareRateLimitCountToday) || 0));

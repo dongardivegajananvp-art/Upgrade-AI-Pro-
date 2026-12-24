@@ -51,9 +51,10 @@ export function allocateFnoMoverPrioritySubscriptions({
 }
 
 export function getCompleteLayer1MoverSymbols(snapshot = {}) {
-  if (snapshot?.layer2Ready !== true || !snapshot.latestComplete ||
-      !Array.isArray(snapshot.latestComplete.moverSymbols)) return [];
-  return unique(snapshot.latestComplete.moverSymbols)
+  const manifest=snapshot?.layer2Ready===true?snapshot.latestComplete:
+    snapshot?.layer2PartialReady===true?snapshot.latestPartial:null;
+  if (!manifest || !Array.isArray(manifest.moverSymbols)) return [];
+  return unique(manifest.moverSymbols)
     .map(symbol=>symbol.trim().toUpperCase())
     .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol));
 }

@@ -269,6 +269,8 @@ let chartLiveCandle = null;
 let chartRenderFramePending = false;
 let chartHistoryRefreshAt = 0;
 let chartHistoryRefreshRunning = false;
+let chartHistoryGapRetrySignature = '';
+let chartHistoryGapRetryCount = 0;
 let chartViewMode = 'UNDERLYING';
 let chartViewSymbol = null;
 let chartViewGeneration = 0;
@@ -1452,6 +1454,7 @@ async function refreshCompletedChartHistory(tokenStored) {
   const interval = chartInterval;
   const generation = symbolSelectionGeneration;
   let historyCaughtUp = false;
+  let latestGapCount = 0;
   chartHistoryRefreshRunning = true;
   try {
     const data = await fetchVerifiedHistoryWithQueueRetry(
@@ -1494,11 +1497,24 @@ async function refreshCompletedChartHistory(tokenStored) {
 
     const latestCompletedTime = Math.floor(chartNow / (intervalSeconds * 1000)) * intervalSeconds - intervalSeconds;
     const caughtUp = Number(chartCandles.at(-1)?.time) >= latestCompletedTime;
-    historyCaughtUp = caughtUp;
+    const gaps = getChartCandleGaps(chartCandles,intervalSeconds);
+    latestGapCount = gaps.length;
+    const gapSignature = gaps.map(gap=>String(gap.leftTime)+':'+String(gap.rightTime)+':'+String(gap.missingCount)).join('|');
+    if (gapSignature !== chartHistoryGapRetrySignature) {
+      chartHistoryGapRetrySignature = gapSignature;
+      chartHistoryGapRetryCount = 0;
+    }
+    if (!gaps.length) { chartHistoryGapRetrySignature=''; chartHistoryGapRetryCount=0; }
+    const gapRetryPending = gaps.length > 0 && chartHistoryGapRetryCount < 2;
+    historyCaughtUp = caughtUp && !gapRetryPending;
     const status = document.querySelector('#chart-candle-status');
-    if (status) status.textContent = caughtUp
-      ? 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · AUTO-REFRESHED'
-      : 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · CATCH-UP PENDING · LAST VERIFIED CANDLES SHOWN';
+    if (status) status.textContent = gaps.length
+      ? (gapRetryPending
+          ? 'INTRADAY GAP DETECTED · RECHECKING VERIFIED FYERS HISTORY '+String(chartHistoryGapRetryCount+1)+'/2 · NO SYNTHETIC CANDLES'
+          : 'INTRADAY GAP REMAINS · FYERS DID NOT RETURN MISSING BARS · NO SYNTHETIC CANDLES')
+      : caughtUp
+        ? 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · AUTO-REFRESHED'
+        : 'COMPLETED FYERS ' + interval.toUpperCase() + ' HISTORY · CATCH-UP PENDING · LAST VERIFIED CANDLES SHOWN';
   } catch (error) {
     if (selectedSymbol === symbol && symbolSelectionGeneration === generation) {
       const status = document.querySelector('#chart-candle-status');
@@ -1510,9 +1526,16 @@ async function refreshCompletedChartHistory(tokenStored) {
     if (selectedSymbol === symbol && symbolSelectionGeneration === generation) {
       // Retry catch-up promptly after missing candles or request failure. The server
       // shared cache/governor still controls actual upstream FYERS request frequency.
-      chartHistoryRefreshAt = historyCaughtUp
-        ? getNextChartHistoryRefreshAt(getChartClockNowMs(), intervalSeconds)
-        : getChartClockNowMs() + 15_000;
+      if (latestGapCount > 0 && chartHistoryGapRetryCount >= 2) {
+        // Two bounded history rechecks per unchanged gap; then wait for the next
+        // candle boundary instead of hammering FYERS or fabricating bars.
+        chartHistoryRefreshAt = getNextChartHistoryRefreshAt(getChartClockNowMs(),intervalSeconds);
+      } else if (historyCaughtUp) {
+        chartHistoryRefreshAt = getNextChartHistoryRefreshAt(getChartClockNowMs(), intervalSeconds);
+      } else {
+        if (latestGapCount > 0) chartHistoryGapRetryCount += 1;
+        chartHistoryRefreshAt = getChartClockNowMs() + 15_000;
+      }
     }
   }
 }
@@ -1741,6 +1764,8 @@ window.addEventListener('upgrade-ai-pro:select-symbol',event=>{
 });
 
 function drawHistoryChart(candles) {
+  chartHistoryGapRetrySignature = '';
+  chartHistoryGapRetryCount = 0;
   chartCandles = Array.isArray(candles) ? candles.slice() : [];
   chartHistoryRefreshAt = chartViewMode === 'UNDERLYING' && ['3m','5m','15m'].includes(chartInterval)
     ? getNextChartHistoryRefreshAt(getChartClockNowMs(), chartInterval === '3m' ? 180 : chartInterval === '5m' ? 300 : 900)
@@ -1812,10 +1837,11 @@ function renderLiveCandleSummary(tick) {
     : '—';
   const countdown = getLiveCandleCountdown(c.time, serverClockOffsetKnown ? getChartClockNowMs() : NaN, liveIntervalSeconds);
   const fields = [
-    ['CANDLE CLOSE IN', countdown?.text || '—'],
+    ['CANDLE CLOSE IN', countdown?.text || (serverClockOffsetKnown ? '—' : 'CLOCK SYNC PENDING')],
     ['CANDLE START', time + ' IST'],
     ['CANDLE WINDOW', time + '–' + endTime + ' IST'],
     ['LAST EXCHANGE TICK', exchangeTickTime],
+    ['EXCHANGE TICK AGE', Number(tick?.exchangeTime)>0 ? (fresh?'':'STALE · ')+String(Math.max(0,Math.floor(getChartClockNowMs()/1000-Number(tick.exchangeTime))))+'s' : '—'],
     ['LIVE PRICE', fresh ? '₹' + showPremiumPrice(tick.price) : '—'],
     ['OPEN', showNumber(c.open)],
     ['HIGH', showNumber(c.high)],
@@ -2004,7 +2030,7 @@ function renderChartViewportNow() {
       guide.setAttribute('x1',x);guide.setAttribute('x2',x);guide.setAttribute('y1',top);guide.setAttribute('y2',top+plotH);
       guide.setAttribute('stroke','#55c8ff');guide.setAttribute('stroke-width','2');guide.setAttribute('stroke-dasharray','7 6');guide.setAttribute('opacity','.85');svg.append(guide);
     }
-    const wick=document.createElementNS(ns,'line');if(isLive){wick.dataset.liveCandleWick='true';svg.dataset.liveCandleTime=String(c.time);}wick.setAttribute('x1',x);wick.setAttribute('x2',x);wick.setAttribute('y1',y(Number(c.high)));wick.setAttribute('y2',y(Number(c.low)));wick.setAttribute('stroke',isLive?'#7bd8ff':color);wick.setAttribute('stroke-width',isLive?'4':String(Math.max(1,xStep*.12)));
+    const wick=document.createElementNS(ns,'line');if(isLive){wick.dataset.liveCandleWick='true';svg.dataset.liveCandleTime=String(c.time);}wick.setAttribute('x1',x);wick.setAttribute('x2',x);let wickTop=y(Number(c.high)),wickBottom=y(Number(c.low));if(isLive&&wickBottom-wickTop<4){const mid=(wickTop+wickBottom)/2;wickTop=Math.max(top,mid-2);wickBottom=Math.min(top+plotH,mid+2);if(wickBottom-wickTop<4)wickTop=Math.max(top,wickBottom-4);}wick.setAttribute('y1',wickTop);wick.setAttribute('y2',wickBottom);wick.setAttribute('stroke',isLive?'#7bd8ff':color);wick.setAttribute('stroke-width',isLive?'4':String(Math.max(1,xStep*.12)));
     const body=document.createElementNS(ns,'rect'),bodyTop=y(Math.max(Number(c.open),Number(c.close))),bodyBottom=y(Math.min(Number(c.open),Number(c.close)));
     if(isLive)body.dataset.liveCandleBody='true';
     body.setAttribute('x',x-Math.max(isLive?6:.5,xStep*(isLive?.39:.29)));body.setAttribute('y',bodyTop);body.setAttribute('width',Math.max(isLive?12:1,xStep*(isLive?.78:.58)));body.setAttribute('height',Math.max(3,bodyBottom-bodyTop));body.setAttribute('fill',color);

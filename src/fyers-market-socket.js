@@ -64,6 +64,7 @@ let optionSubscriptionRequestedAt = null;
 let optionLastTickAt = null;
 let selectedUnderlyingSymbol = null;
 let selectedLiveCandle = null; // Backward-compatible 5m alias.
+let selectedLiveLastExchangeTime = 0;
 const selectedLiveCandles = { '3m': null, '5m': null };
 const lastCumulativeVolumeByInterval = { '3m': null, '5m': null };
 const ticks = new Map();
@@ -680,7 +681,9 @@ function accept(item) {
   // may not run again until after this tick ages beyond the actionable window.
   recordFreshOptionTickForPins(setupEvaluationPins, symbol, receivedAt, isFresh(tick, receivedAt));
   const optionObservationSymbols = new Set([selectedOptionSymbol,...activeTradeOptionSymbols,...buildSetupEvaluationSubscriptionSymbols(setupEvaluationPins)].filter(Boolean));
-  if (universe.some(item => item.symbol === symbol) || optionObservationSymbols.has(symbol)) fnoWebsocketCandles.ingest(symbol,tick);
+  // Diagnostic OHLC must be built only from genuinely fresh exchange ticks.
+  // A newly received but old exchange timestamp is not a live candle update.
+  if (isFresh(tick,receivedAt) && (universe.some(item => item.symbol === symbol) || optionObservationSymbols.has(symbol))) fnoWebsocketCandles.ingest(symbol,tick);
   if (isSocketTickTelemetrySymbol({
     symbol,
     universeSymbols:universe.map(item=>item.symbol),
@@ -720,7 +723,9 @@ function accept(item) {
     optionSubscriptionError = null;
     optionLastTickAt = tick.receivedAt;
   }
-  if (symbol === selectedUnderlyingSymbol) {
+  // Never let a delayed/stale or out-of-order tick seed or mutate the selected live candle.
+  if (symbol === selectedUnderlyingSymbol && isFresh(tick,receivedAt) && exchangeTime >= selectedLiveLastExchangeTime) {
+    selectedLiveLastExchangeTime = exchangeTime;
     const local = new Date((exchangeTime + 19800) * 1000);
     const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if (minute >= 555 && minute < 930) {
@@ -897,6 +902,7 @@ export function setSelectedUnderlyingSymbol(symbol) {
     console.info('[FYERS_DATA] prior option cleared on underlying change:', JSON.stringify({ previousUnderlying, nextUnderlying: next, clearedOption: previousOption }));
   }
   selectedUnderlyingSymbol = next;
+  selectedLiveLastExchangeTime = 0;
   selectedLiveCandle = null;
   selectedLiveCandles['3m'] = null;
   selectedLiveCandles['5m'] = null;

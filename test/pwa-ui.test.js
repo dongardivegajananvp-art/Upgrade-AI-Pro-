@@ -24,6 +24,17 @@ const [app, css, html, manifest, serviceWorker, server, fyersRest, marketSocket,
 ]);
 const chartUtils = await readFile(new URL('../public/chart-candle-utils.js', import.meta.url), 'utf8');
 
+test('live chart rejects stale/out-of-order ticks and has bounded history-gap recovery plus visible doji wick',()=>{
+  assert.match(marketSocket,/symbol === selectedUnderlyingSymbol && isFresh\(tick,receivedAt\) && exchangeTime >= selectedLiveLastExchangeTime/);
+  assert.match(marketSocket,/isFresh\(tick,receivedAt\) && \(universe\.some\(item => item\.symbol === symbol\) \|\| optionObservationSymbols\.has\(symbol\)\)/);
+  assert.match(app,/wickBottom-wickTop<4/);
+  assert.match(app,/CLOCK SYNC PENDING/);
+  assert.match(app,/EXCHANGE TICK AGE/);
+  assert.match(app,/INTRADAY GAP DETECTED · RECHECKING VERIFIED FYERS HISTORY/);
+  assert.match(app,/Two bounded history rechecks per unchanged gap/);
+  assert.match(app,/NO SYNTHETIC CANDLES/);
+});
+
 test('multi-timeframe rule-based research is visible and collapsible while the ten-strategy scanner stays compact', () => {
   assert.match(html, /data-background-runner="multi-timeframe-research"/);
   assert.doesNotMatch(html, /hidden data-background-runner="multi-timeframe-research"/);

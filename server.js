@@ -39,6 +39,7 @@ import { waitForCurrentFnoMaster } from './src/fno-master-readiness.js';
 import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
+import { buildTopFiveStrategyBoard } from './src/top-five-strategy-board.js';
 import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
@@ -2885,6 +2886,10 @@ const server = http.createServer(async (req,res) => {
             candleCount:prior?.candleCount||0,lastCompletedCandleTime:prior?.lastCompletedCandleTime||null,
             strategyLedger:prior?.strategyLedger||[]};
         });
+        const topFiveStrategyBoard=buildTopFiveStrategyBoard({
+          movers:market.fno?.observedTopGainers||market.fno?.topGainers||[],
+          evaluations:result.evaluations||[],coverage:symbolCoverage,now
+        });
         const coverageAudit=buildFnoCoverageAudit({universe:snapshot.universe||[],ledger:fnoSymbolScanLedger,now});
         const coverageSummary={
           universeCount:coverageAudit.universeCount,
@@ -2915,7 +2920,7 @@ const server = http.createServer(async (req,res) => {
         const safeTop3=Array.isArray(result.top3)?result.top3:[];
         return send(res,200,{...result,status:result.status==='WAITING_FOR_COMPLETE_LAYER1_SWEEP'?result.status:safeTop3.length?result.status:strategyChecksThisSlice>0?result.status:'NO_TRADE_DATA',top3:safeTop3,candidateCount:safeTop3.length,layer1QuoteSweep:fnoQuoteSweepRunner?.snapshot(now)||{status:'NOT_CONFIGURED',layer2Ready:false},activeSetupCount:opportunityCycle.activeCount,availableSetupSlots:opportunityCycle.availableSlots,excludedActiveUnderlyings:opportunityCycle.activeUnderlyings,excludedUntilNextFiveMinuteCandle:opportunityCycle.coolingUnderlyings,opportunityCycleStatus:opportunityCycle.availableSlots===0?'WAITING_FOR_ACTIVE_SLOT':safeTop3.length?'NEXT_VERIFIED_CANDIDATE_AVAILABLE':'SCANNING_FOR_NEXT_CANDIDATE',marketSession:isNseRegularSession(now)?'OPEN':'CLOSED',scannerStatus:isNseRegularSession(now)?fnoStrategyScanStats.status:'OUTSIDE_NSE_SESSION',scannerPauseReason:isNseRegularSession(now)?null:'NSE market session is closed; live F&O scanning and research warmups are paused',activeSymbols:snapshot.activeSymbols,rotationIndex:snapshot.rotationIndex,
           rotationIntervalMs:snapshot.rotationIntervalMs,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,scanPerMinute:scansPerMinute,scanRequestsPerFiveMinutes:REST_FIVE_MINUTE_REQUEST_LIMIT,scanPerSlice:snapshot.scanPerSlice,sliceScanTarget:snapshot.activeSymbols?.length||0,sliceSize:snapshot.activeSymbols?.length||0,fullCycleMinutes,strategyChecksThisSlice,candleReceivedThisSlice:Number(fnoStrategyScanStats.candleReceivedCount||0),symbolCap:snapshot.symbolCap,
-          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,
+          scanner:{...fnoStrategyScanStats,scanIntervalMs:FNO_SCAN_MIN_INTERVAL_MS,rotationIntervalMs:getFnoUniverseSnapshot().rotationIntervalMs,activeSymbolCount:getFnoUniverseSnapshot().activeSymbols?.length||0},coverageSummary,symbolCoverage,topFiveStrategyBoard,
           note:''+(snapshot.activeSymbols?.length||20)+'-symbol live socket slices are held for '+Math.round((snapshot.rotationIntervalMs||0)/60000)+' minutes; history-backed strategy scans are paced at up to one per minute and no more than '+REST_FIVE_MINUTE_REQUEST_LIMIT+' app REST requests per rolling five minutes. The ideal '+(fullCycleMinutes??'unknown')+'-minute full-universe pass excludes retries and provider waits. Coverage scannedCount means a same-session FYERS history response with a fresh underlying tick and a completed candle no older than 10 minutes at scan time; attempts are reported separately. Ten-strategy coverage counts only symbols with all ten named strategies in DETECTED or REJECTED status. Missing/stale inputs are BLOCKED; no synthetic data or orders.'});
       }
       if (url.pathname === '/api/research') {

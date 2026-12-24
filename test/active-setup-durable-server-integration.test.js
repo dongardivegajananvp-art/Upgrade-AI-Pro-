@@ -58,6 +58,9 @@ test('pinned option setup remains discoverable after scanner candidate rolls to 
   assert.match(candidates,/mergeAutonomousEntryCandidates\(scannerCandidates,pendingEntries\)/);
   assert.match(candidates,/if \(rest\.cooldownActive \|\| rest\.recoveryProbeRequired\) return pendingCandidates/);
   const processor=section('async function processAutonomousEntryCandidate(', 'function startAutonomousEntryWorker');
+  assert.match(processor,/const now = Date\.now\(\)/);
+  assert.ok(processor.indexOf('const now = Date.now()') < processor.indexOf('isNseSignalWindow(now)'),
+    'initialize the session clock before every session-gate read');
   assert.match(processor,/status:'WAITING_FOR_CURRENT_FNO_MASTER'/);
   assert.match(processor,/pending Entry candidate remains safely queued/);
 });

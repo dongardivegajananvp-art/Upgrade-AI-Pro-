@@ -55,7 +55,7 @@ export function createFnoQuoteSweepRunner({
   now = Date.now,
   idFactory = () => 'nse:' + randomUUID(),
   maxAgeMs = DEFAULT_MAX_AGE_MS,
-  refreshIntervalMs = 5 * 60_000,
+  refreshIntervalMs = 15 * 60_000,
   logger = null
 } = {}) {
   const storeContract = value => value && typeof value.startSweep === 'function' &&

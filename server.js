@@ -148,8 +148,10 @@ const fnoQuoteSweepRunner=fnoQuoteSweepStorageConfigured?createFnoQuoteSweepRunn
     return {ready:true,status:'READY'};
   },
   // Layer 1 is a same-session mover-membership snapshot; Layer 2 revalidates each mover with a fresh signed WS tick.
-  // Keep it available long enough for the paced 1-symbol/minute history queue to evaluate the full mover pool.
+  // Five 50-symbol quote batches share the guarded REST lane with Top Gainers and Entry histories.
+  // Refresh every 15 minutes, not every 5, while retaining the existing 20-minute quote freshness ceiling.
   maxAgeMs:20*60_000,
+  refreshIntervalMs:15*60_000,
   logger:console
 }):null;
 

@@ -84,6 +84,16 @@ test('same-session FYERS Screeners daily quota disable is restored before anothe
   assert.match(block,/lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'/);
   assert.match(block,/lastQuotaIstDate===sessionDate/);
   assert.match(block,/fnoTopGainersScreenerDisabledSessionDate=sessionDate/);
-  assert.match(block,/fnoTopGainersScreenerNextRefreshAt=Number\.MAX_SAFE_INTEGER/);
+  assert.match(block,/fnoTopGainersScreenerNextRefreshAt=FNO_TOP_GAINERS_DISABLED_UNTIL/);
   assert.match(block,/rolling F&O fallback remains active/);
+});
+
+
+test('Screeners disable restore runs after session reset and uses a valid far-future timestamp',()=>{
+  const reset=server.indexOf('if(fnoTopGainersScreenerSessionDate!==sessionDate)');
+  const restore=server.indexOf("if(restDiagnostics.lastRateLimitKind==='FYERS_DAILY_SCREENER_LIMIT'");
+  assert.ok(reset>=0&&restore>reset,'durable disable must be restored after session initialization');
+  assert.match(server,/const FNO_TOP_GAINERS_DISABLED_UNTIL = Date\\.UTC\\(9999,11,31,23,59,59,999\\)/);
+  assert.doesNotMatch(server,/fnoTopGainersScreenerNextRefreshAt=Number\\.MAX_SAFE_INTEGER/);
+  assert.equal(new Date(Date.UTC(9999,11,31,23,59,59,999)).toISOString(),'9999-12-31T23:59:59.999Z');
 });

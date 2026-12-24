@@ -40,6 +40,7 @@ import { isFnoStockScannerReady } from './src/fno-feed-readiness.js';
 import { getOpportunityCycleState } from './src/opportunity-cycle.js';
 import { buildFnoCoverageAudit } from './src/fno-scan-coverage.js';
 import { buildTopFiveStrategyBoard } from './src/top-five-strategy-board.js';
+import { getEntryCacheOnlyCooldownDecision } from './src/entry-cache-only-gate.js';
 import { getFnoCoverageRetryDelayMs, getNextFnoCoverageRetry } from './src/fno-coverage-retry.js';
 import { createFnoRotationStoreFromEnv } from './src/fno-rotation-store.js';
 import { createFnoScanCoverageStoreFromEnv } from './src/fno-scan-coverage-store.js';
@@ -1908,9 +1909,39 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
   }
   const restState = getRestDiagnostics();
   if (restState.cooldownActive || restState.recoveryProbeRequired) {
-    const deadline = Number(restState.cooldownUntil);
-    return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
-      feedPinned:Boolean(pendingAtStart?.pinActive),status:'FYERS_REST_RECOVERY_WAIT',reason:'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+    // A candidate with an already-pinned exact option feed may continue only
+    // when both Entry histories were prewarmed and still pass the same strict
+    // completed-candle freshness checks. This path performs no upstream REST
+    // request; stale/missing caches remain blocked by the normal governor.
+    const warmedHistories=pendingAtStart?.pinActive
+      ? await Promise.all([
+          pendingAtStart.underlyingHistoryWarmupPromise||Promise.resolve(null),
+          pendingAtStart.optionHistoryWarmupPromise||Promise.resolve(null)
+        ])
+      : [null,null];
+    const cacheDecision=getEntryCacheOnlyCooldownDecision({
+      cooldownActive:Boolean(restState.cooldownActive),
+      recoveryProbeRequired:Boolean(restState.recoveryProbeRequired),
+      pending:pendingAtStart,
+      underlyingHistory:warmedHistories[0],
+      optionHistory:warmedHistories[1],
+      now:Date.now(),
+      validateHistory:(candles,at,maxCandles)=>getFiveMinuteEntryHistoryFreshness(candles,at,maxCandles)
+    });
+    if(!cacheDecision.allowed) {
+      const deadline = Number(restState.cooldownUntil);
+      return { retryable:true,retryAfterMs:Number.isFinite(deadline)&&deadline>0?Math.max(5_000,deadline-now):30_000,
+        feedPinned:Boolean(pendingAtStart?.pinActive),status:'FYERS_REST_RECOVERY_WAIT',
+        reason:cacheDecision.reason||'FYERS shared REST cooldown/recovery gate is active; autonomous Entry is safely paused' };
+    }
+    if(cacheDecision.mode==='CACHE_ONLY_VERIFIED') {
+      console.info('[AUTONOMOUS_ENTRY] verified cache-only evaluation allowed during REST cooldown:',JSON.stringify({
+        key,underlying:pendingAtStart.underlying,contract:pendingAtStart.contract?.symbol||null,
+        underlyingCandleCount:warmedHistories[0]?.candles?.length||0,
+        optionCandleCount:warmedHistories[1]?.candles?.length||0,
+        mode:cacheDecision.mode,upstreamRestRequests:0
+      }));
+    }
   }
   const latestHistory = getCachedResearchHistories().fiveMinute.get(candidate.symbol);
   const underlyingTickAtScan = getMarketTick(candidate.symbol,now);

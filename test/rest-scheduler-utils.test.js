@@ -684,6 +684,7 @@ test('legacy global cooldown is recognized only when the last daily quota came f
     recentRequests:[{at:'2026-12-24T09:52:59.222Z',path:'/api/v3/screeners/config',source:'fno-top-gainers-screener',priority:85}]
   };
   assert.equal(isLegacyScreenersDailyQuotaState(state),true);
+  assert.equal(isLegacyScreenersDailyQuotaState({...state,recentRequests:[],lastRateLimitRequest:state.recentRequests[0]}),true);
   assert.equal(isLegacyScreenersDailyQuotaState({...state,recentRequests:[{...state.recentRequests[0],path:'/data/history',source:'fno-history'}]}),false);
   assert.equal(isLegacyScreenersDailyQuotaState({...state,lastRateLimitKind:'CLOUDFLARE_1015'}),false);
   assert.equal(isLegacyScreenersDailyQuotaState({...state,lastRateLimitAt:'2026-12-24T09:50:00.000Z'}),false);

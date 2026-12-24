@@ -1532,7 +1532,7 @@ function prewarmTopFiveEarlyWatchContracts(topFive=[],now=Date.now()) {
   const current=activeTopFiveEarlyWatchPrearm;
   if(current?.key===key&&current.expiresAt>now) {
     const refresh=pinSetupEvaluationSymbols(current.pinKey,[underlying,current.contract.symbol],TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS);
-    if(refresh?.ok) {
+    if(refresh?.status==='SETUP_EVALUATION_SYMBOLS_PINNED') {
       releaseSetupEvaluationSymbols(current.pinKey); // balance the refresh ref-count while extending its TTL
       current.expiresAt=now+TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS;
       current.lastSeenAt=now;
@@ -1559,7 +1559,7 @@ function prewarmTopFiveEarlyWatchContracts(topFive=[],now=Date.now()) {
   const pinKey=getSetupEvaluationPinKey(underlying,contract.symbol);
   if(!pinKey)return;
   const pin=pinSetupEvaluationSymbols(pinKey,[underlying,contract.symbol],TOP_FIVE_EARLY_WATCH_PREARM_TTL_MS);
-  if(!pin?.ok) {
+  if(pin?.status!=='SETUP_EVALUATION_SYMBOLS_PINNED') {
     console.info('[AUTONOMOUS_ENTRY] Top Five early-watch pre-arm waiting for paced socket pin capacity:',JSON.stringify({
       underlying,side,contract:contract.symbol,reason:pin?.reason||'PIN_CAPACITY_UNAVAILABLE'
     }));

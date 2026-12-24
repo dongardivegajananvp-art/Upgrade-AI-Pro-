@@ -330,6 +330,7 @@ test('durable Entry rediscovery bypasses rotating scan cadence but remains under
   const server=await read('../server.js');
   const scanner=server.slice(server.indexOf('const retryCandidate=retryPendingActive'),server.indexOf('const symbol=retryCandidate',server.indexOf('const retryCandidate=retryPendingActive')));
   assert.match(scanner,/if \(Date\.now\(\)<fnoStrategyScanNextAllowedAt && !retryPendingActive\)/);
-  assert.match(server,/getRestDispatchGate\(/);
-  assert.match(server,/FIVE_MINUTE_WINDOW_BUDGET_WAIT/);
+  assert.match(server,/getRestDispatchReadiness\(/);
+  const rest=await read('../src/fyers-rest.js');
+  assert.match(rest,/getRestFiveMinuteWindowWaitMs/);
 });

@@ -67,6 +67,11 @@ test('FYERS session survives process-memory loss through an encrypted HttpOnly c
      /already been processed/
    );
    assert.equal(requestCount,2);
+   assert.equal(restoreSessionCookie(cookie.value,{appId:'TEST-100',appSecret:'test-secret',now:cookie.expiresAt}),false);
+   const expiredStatus=getAuthStatus(cookie.expiresAt);
+   assert.equal(expiredStatus.status,'AUTHENTICATION_EXPIRED');
+   assert.equal(expiredStatus.tokenStored,false);
+   assert.equal(expiredStatus.lastError,'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED');
  } finally {
    globalThis.fetch=originalFetch;
  }

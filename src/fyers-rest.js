@@ -49,6 +49,9 @@ let sharedRestSafetyStore = null;
 let sharedRestSafetyStoreMode = 'LEGACY_COOKIE_FALLBACK';
 let sharedRestSafetyStoreConfigurationError = null;
 let sharedRestSafetyStoreLastError = null;
+// Avoid replaying the same legacy Screeners migration on every shared-store refresh.
+// The persisted legacy snapshot may remain unchanged until the next successful write.
+let migratedLegacyScreenersQuotaAt = null;
 
 export function configureRestSafetyStore(configuration = {}) {
   sharedRestSafetyStore = configuration.store || null;
@@ -1079,6 +1082,8 @@ export function restoreRestSafetyState(state, now = Date.now()) {
   }
   if(newerLocalRateLimit)return false;
   if(isLegacyScreenersDailyQuotaState(state)) {
+    const migrationAt=String(state.lastRateLimitAt||'');
+    if(migrationAt && migratedLegacyScreenersQuotaAt===migrationAt) return false;
     // Older releases incorrectly converted the Screeners endpoint's 50/day
     // quota into a global REST day block. The persisted request source/path
     // proves this was endpoint-specific, so migrate only that legacy state.
@@ -1090,6 +1095,7 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     recoveryProbeRetryAt=0;
     recoveryProbeFailureCount=0;
     lastRateLimitKind='FYERS_DAILY_SCREENER_LIMIT';
+    migratedLegacyScreenersQuotaAt=migrationAt || null;
     lastRestStatus='ENDPOINT_QUOTA_EXHAUSTED';
     lastRestError='Migrated legacy Screeners-only daily quota state; global REST cooldown cleared and the official Screeners endpoint remains disabled for this NSE session';
     console.warn('[FYERS_REST] migrated legacy Screeners-only daily quota cooldown; other REST endpoints remain governed normally:',JSON.stringify({

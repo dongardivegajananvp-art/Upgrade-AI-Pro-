@@ -149,6 +149,7 @@ export function restoreSessionCookie(value, { appId, appSecret, now = Date.now()
   if (accessToken && tokenReceivedAt && now >= tokenExpiryAt(tokenReceivedAt)) {
     accessToken = null;
     tokenReceivedAt = null;
+    lastAuthError = 'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED';
   }
   try {
     const packed = Buffer.from(value, 'base64url');
@@ -162,7 +163,11 @@ export function restoreSessionCookie(value, { appId, appSecret, now = Date.now()
     decipher.setAuthTag(tag);
     const payload = JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8'));
     if (payload.v !== SESSION_COOKIE_VERSION || typeof payload.token !== 'string' || !payload.token || !Number.isFinite(payload.issuedAt) || !Number.isFinite(payload.expiresAt)) return false;
-    if (now >= payload.expiresAt || payload.expiresAt !== tokenExpiryAt(payload.issuedAt) || payload.issuedAt > now + 60000) return false;
+    if (now >= payload.expiresAt) {
+      lastAuthError = 'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED';
+      return false;
+    }
+    if (payload.expiresAt !== tokenExpiryAt(payload.issuedAt) || payload.issuedAt > now + 60000) return false;
     // An active in-memory session must match the authenticated cookie exactly.
     // Never treat an arbitrary cookie as valid merely because another request
     // has already populated this process with a broker token.
@@ -304,7 +309,8 @@ export function getAuthStatus(now = Date.now()) {
     accessToken = null;
     tokenReceivedAt = null;
   }
-  return { status: accessToken ? 'AUTHENTICATED_FEED_NOT_CONNECTED' : 'NOT_AUTHENTICATED', tokenStored: Boolean(accessToken), tokenReceivedAt, authInFlight, refreshTokenStored:Boolean(refreshToken), refreshInFlight, refreshTokenExpiresAt:refreshTokenIssuedAt ? new Date(refreshTokenIssuedAt+REFRESH_TOKEN_MAX_AGE_MS).toISOString() : null, lastError: lastAuthError };
+  const expired = !accessToken && lastAuthError === 'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED';
+  return { status: accessToken ? 'AUTHENTICATED_FEED_NOT_CONNECTED' : expired ? 'AUTHENTICATION_EXPIRED' : 'NOT_AUTHENTICATED', tokenStored: Boolean(accessToken), tokenReceivedAt, authInFlight, refreshTokenStored:Boolean(refreshToken), refreshInFlight, refreshTokenExpiresAt:refreshTokenIssuedAt ? new Date(refreshTokenIssuedAt+REFRESH_TOKEN_MAX_AGE_MS).toISOString() : null, lastError: lastAuthError };
 }
 
 export function shouldReuseAuthenticatedSession({ auth, hasSession } = {}) {

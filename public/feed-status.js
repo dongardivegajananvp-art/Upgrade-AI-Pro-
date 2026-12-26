@@ -9,6 +9,9 @@ export function resolveFeedBanner(status = {}) {
   const active = Math.max(0, Number(market.fnoTickCoverage?.activeSymbols) || 0);
   const tokenStored = Boolean(status.auth?.tokenStored);
 
+  if (status.auth?.status === 'AUTHENTICATION_EXPIRED') {
+    return { text: 'FYERS SESSION EXPIRED · TAP CONNECT FYERS TO RE-AUTHENTICATE', state: 'disconnected' };
+  }
   if (!tokenStored) {
     return { text: 'FYERS SESSION REQUIRED · CONNECT FYERS', state: 'disconnected' };
   }

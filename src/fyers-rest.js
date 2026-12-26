@@ -1059,7 +1059,9 @@ export function restoreRestSafetyState(state, now = Date.now()) {
   if (!newerLocalRateLimit && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
-  if (!newerLocalRateLimit && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
+  const legacyScreenersMigrationAlreadyApplied = isLegacyScreenersDailyQuotaState(state) &&
+    String(state.lastRateLimitAt||'')===migratedLegacyScreenersQuotaAt;
+  if (!newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
   if (Array.isArray(state.recentRequests)) {
     const merged = new Map();
     for (const request of recentUpstreamRequests) {

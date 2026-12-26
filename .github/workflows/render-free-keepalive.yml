@@ -2,8 +2,9 @@ name: Render Free Service Keepalive
 
 on:
   schedule:
-    # Offset by three minutes to reduce GitHub's top-of-hour schedule delays.
-    - cron: "3,13,23,33,43,53 * * * *"
+    # Run on ten-minute boundaries; the NSE-session workflow uses the
+    # intervening five-minute marks so the two workflows never burst together.
+    - cron: "0,10,20,30,40,50 * * * *"
   workflow_dispatch:
 
 permissions:

@@ -308,6 +308,7 @@ export function getAuthStatus(now = Date.now()) {
   if (accessToken && tokenReceivedAt && now >= tokenExpiryAt(tokenReceivedAt)) {
     accessToken = null;
     tokenReceivedAt = null;
+    lastAuthError = 'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED';
   }
   const expired = !accessToken && lastAuthError === 'FYERS_ACCESS_TOKEN_EXPIRED_REAUTH_REQUIRED';
   return { status: accessToken ? 'AUTHENTICATED_FEED_NOT_CONNECTED' : expired ? 'AUTHENTICATION_EXPIRED' : 'NOT_AUTHENTICATED', tokenStored: Boolean(accessToken), tokenReceivedAt, authInFlight, refreshTokenStored:Boolean(refreshToken), refreshInFlight, refreshTokenExpiresAt:refreshTokenIssuedAt ? new Date(refreshTokenIssuedAt+REFRESH_TOKEN_MAX_AGE_MS).toISOString() : null, lastError: lastAuthError };

@@ -2,11 +2,10 @@ name: Keep UPGRADE AI PRO live during NSE session
 
 on:
   schedule:
-    # GitHub cron is UTC. Offset by two minutes to avoid the top-of-hour load peak.
-    # 03:02–10:57 UTC = 08:32–16:27 IST.
-    # Keep the free Render instance warm for morning scanning and all-day
-    # monitoring of already-triggered setups.
-    - cron: "2-57/5 3-10 * * 1-5"
+    # GitHub cron is UTC. Run at :05/:15/... between the general
+    # Render keepalive's :00/:10/... marks to avoid near-simultaneous requests.
+    # 03:05–10:55 UTC = 08:35–16:25 IST.
+    - cron: "5,15,25,35,45,55 3-10 * * 1-5"
   workflow_dispatch:
 
 permissions:

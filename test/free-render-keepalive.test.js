@@ -11,7 +11,7 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
   const authGate = server.indexOf("if (requiresFyersSession(url.pathname) && !hasFyersSession)");
   assert.ok(health >= 0 && authGate > health, 'health check must be handled before private API auth gate');
   const route = server.slice(health, authGate);
-  assert.ok(route.includes("send(res,200,{status:'ok',service:'upgrade-ai-pro'})"));
+  assert.ok(route.includes("send(res,200,{status:'ok',service:'upgrade-ai-pro'}"));
   const detailedHealth = server.indexOf("url.pathname === '/health'");
   assert.ok(detailedHealth > authGate, 'detailed health route must remain behind the private-route auth gate');
   assert.equal(requiresFyersSession('/health'), true);
@@ -22,10 +22,12 @@ test('public keepalive health endpoint is minimal and does not bypass broker aut
     'keepalive response must not expose broker or account state');
 });
 
-test('NSE-session keepalive uses only the minimal public liveness endpoint', async () => {
+test('NSE-session keepalive is staggered between general Render keepalive requests', async () => {
   const workflow = await read('../.github/workflows/live-workstation-keepalive.yml');
+  const general = await read('../.github/workflows/render-free-keepalive.yml');
   assert.ok(workflow.includes('LIVE_URL/healthz'));
-  assert.ok(workflow.includes('cron: "2-57/5 3-10 * * 1-5"'));
+  assert.ok(workflow.includes('cron: "5,15,25,35,45,55 3-10 * * 1-5"'));
+  assert.ok(general.includes('cron: "0,10,20,30,40,50 * * * *"'));
   assert.ok(!workflow.includes('LIVE_URL/health"'));
   assert.ok(workflow.includes('health.status !== "ok"'));
   assert.ok(workflow.includes('health.service !== "upgrade-ai-pro"'));
@@ -34,7 +36,7 @@ test('NSE-session keepalive uses only the minimal public liveness endpoint', asy
 
 test('Render Free keepalive fails fast on edge 429 and bounds retries for transient server errors', async () => {
   const workflow = await read('../.github/workflows/render-free-keepalive.yml');
-  assert.ok(workflow.includes('cron: "3,13,23,33,43,53 * * * *"'));
+  assert.ok(workflow.includes('cron: "0,10,20,30,40,50 * * * *"'));
   assert.ok(workflow.includes('https://upgrade-ai-pro.onrender.com/healthz'));
   assert.ok(workflow.includes('workflow_dispatch:'));
   assert.ok(workflow.includes('timeout-minutes: 5'));

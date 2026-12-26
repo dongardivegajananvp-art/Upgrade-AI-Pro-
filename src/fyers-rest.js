@@ -1049,18 +1049,20 @@ export function restoreRestSafetyState(state, now = Date.now()) {
   const incomingLastRateLimitAt=Date.parse(state.lastRateLimitAt||'');
   const newerLocalRateLimit=Number.isFinite(localLastRateLimitAt)&&Number.isFinite(incomingLastRateLimitAt)&&
     localLastRateLimitAt>incomingLastRateLimitAt+1_000;
+  const legacyScreenersState=isLegacyScreenersDailyQuotaState(state);
+  const migrationAt=String(state.lastRateLimitAt||'');
+  const legacyScreenersMigrationAlreadyApplied=legacyScreenersState && migrationAt &&
+    migrationAt===migratedLegacyScreenersQuotaAt;
   const currentDay = istDayKey(now);
-  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit) {
+  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied) {
     rateLimitDayKey = currentDay;
     rateLimitCountToday = Math.max(rateLimitCountToday, Math.floor(Number(state.rateLimitCountToday) || 0));
     cloudflareRateLimitCountToday = Math.max(cloudflareRateLimitCountToday, Math.floor(Number(state.cloudflareRateLimitCountToday) || 0));
     unknownRateLimitCountToday = Math.max(unknownRateLimitCountToday, Math.floor(Number(state.unknownRateLimitCountToday) || 0));
   }
-  if (!newerLocalRateLimit && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
+  if (!newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
-  const legacyScreenersMigrationAlreadyApplied = isLegacyScreenersDailyQuotaState(state) &&
-    String(state.lastRateLimitAt||'')===migratedLegacyScreenersQuotaAt;
   if (!newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
   if (Array.isArray(state.recentRequests)) {
     const merged = new Map();
@@ -1083,9 +1085,8 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     recentUpstreamRequests.splice(0,recentUpstreamRequests.length,...ordered);
   }
   if(newerLocalRateLimit)return false;
-  if(isLegacyScreenersDailyQuotaState(state)) {
-    const migrationAt=String(state.lastRateLimitAt||'');
-    if(migrationAt && migratedLegacyScreenersQuotaAt===migrationAt) return false;
+  if(legacyScreenersState) {
+    if(legacyScreenersMigrationAlreadyApplied) return false;
     // Older releases incorrectly converted the Screeners endpoint's 50/day
     // quota into a global REST day block. The persisted request source/path
     // proves this was endpoint-specific, so migrate only that legacy state.

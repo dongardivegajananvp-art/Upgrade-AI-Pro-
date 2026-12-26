@@ -49,6 +49,9 @@ let sharedRestSafetyStore = null;
 let sharedRestSafetyStoreMode = 'LEGACY_COOKIE_FALLBACK';
 let sharedRestSafetyStoreConfigurationError = null;
 let sharedRestSafetyStoreLastError = null;
+// Avoid replaying the same legacy Screeners migration on every shared-store refresh.
+// The persisted legacy snapshot may remain unchanged until the next successful write.
+let migratedLegacyScreenersQuotaAt = null;
 
 export function configureRestSafetyStore(configuration = {}) {
   sharedRestSafetyStore = configuration.store || null;
@@ -1046,17 +1049,21 @@ export function restoreRestSafetyState(state, now = Date.now()) {
   const incomingLastRateLimitAt=Date.parse(state.lastRateLimitAt||'');
   const newerLocalRateLimit=Number.isFinite(localLastRateLimitAt)&&Number.isFinite(incomingLastRateLimitAt)&&
     localLastRateLimitAt>incomingLastRateLimitAt+1_000;
+  const legacyScreenersState=isLegacyScreenersDailyQuotaState(state);
+  const migrationAt=String(state.lastRateLimitAt||'');
+  const legacyScreenersMigrationAlreadyApplied=legacyScreenersState && migrationAt &&
+    migrationAt===migratedLegacyScreenersQuotaAt;
   const currentDay = istDayKey(now);
-  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit) {
+  if (state.rateLimitDayKey === currentDay && !newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied) {
     rateLimitDayKey = currentDay;
     rateLimitCountToday = Math.max(rateLimitCountToday, Math.floor(Number(state.rateLimitCountToday) || 0));
     cloudflareRateLimitCountToday = Math.max(cloudflareRateLimitCountToday, Math.floor(Number(state.cloudflareRateLimitCountToday) || 0));
     unknownRateLimitCountToday = Math.max(unknownRateLimitCountToday, Math.floor(Number(state.unknownRateLimitCountToday) || 0));
   }
-  if (!newerLocalRateLimit && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
+  if (!newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied && typeof state.lastRateLimitAt === 'string' && Number.isFinite(Date.parse(state.lastRateLimitAt))) {
     lastRateLimitAt = state.lastRateLimitAt;
   }
-  if (!newerLocalRateLimit && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
+  if (!newerLocalRateLimit && !legacyScreenersMigrationAlreadyApplied && typeof state.lastRateLimitKind === 'string') lastRateLimitKind = state.lastRateLimitKind;
   if (Array.isArray(state.recentRequests)) {
     const merged = new Map();
     for (const request of recentUpstreamRequests) {
@@ -1078,7 +1085,8 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     recentUpstreamRequests.splice(0,recentUpstreamRequests.length,...ordered);
   }
   if(newerLocalRateLimit)return false;
-  if(isLegacyScreenersDailyQuotaState(state)) {
+  if(legacyScreenersState) {
+    if(legacyScreenersMigrationAlreadyApplied) return false;
     // Older releases incorrectly converted the Screeners endpoint's 50/day
     // quota into a global REST day block. The persisted request source/path
     // proves this was endpoint-specific, so migrate only that legacy state.
@@ -1090,6 +1098,7 @@ export function restoreRestSafetyState(state, now = Date.now()) {
     recoveryProbeRetryAt=0;
     recoveryProbeFailureCount=0;
     lastRateLimitKind='FYERS_DAILY_SCREENER_LIMIT';
+    migratedLegacyScreenersQuotaAt=migrationAt || null;
     lastRestStatus='ENDPOINT_QUOTA_EXHAUSTED';
     lastRestError='Migrated legacy Screeners-only daily quota state; global REST cooldown cleared and the official Screeners endpoint remains disabled for this NSE session';
     console.warn('[FYERS_REST] migrated legacy Screeners-only daily quota cooldown; other REST endpoints remain governed normally:',JSON.stringify({

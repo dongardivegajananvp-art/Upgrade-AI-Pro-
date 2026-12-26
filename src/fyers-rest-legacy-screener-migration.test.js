@@ -20,6 +20,14 @@ test('legacy Screeners-only daily quota clears only its own global cooldown and 
   assert.equal(diagnostics.status,'ENDPOINT_QUOTA_EXHAUSTED');
   assert.equal(diagnostics.rateLimitCountToday,3);
 
+  // Shared-store refreshes can replay the same pre-migration snapshot. It must
+  // be recognized once only, otherwise it overwrites a later successful REST
+  // status with the stale Screeners quota warning on every refresh.
+  assert.equal(restoreRestSafetyState(legacy,now),false);
+  diagnostics=getRestDiagnostics(now);
+  assert.equal(diagnostics.status,'ENDPOINT_QUOTA_EXHAUSTED');
+  assert.equal(diagnostics.lastRateLimitKind,'FYERS_DAILY_SCREENER_LIMIT');
+
   const cloudflare={
     rateLimitDayKey:'2026-12-24',rateLimitCountToday:1,cloudflareRateLimitCountToday:2,unknownRateLimitCountToday:0,
     lastRateLimitAt:'2026-12-24T10:06:01.000Z',lastRateLimitKind:'CLOUDFLARE_1015',

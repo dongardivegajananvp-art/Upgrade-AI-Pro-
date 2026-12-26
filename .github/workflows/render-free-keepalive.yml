@@ -27,9 +27,9 @@ jobs:
           for attempt in 1 2 3; do
             headers=$(mktemp)
             body=$(mktemp)
-            status=$(curl --silent --show-error \\
-              --connect-timeout 15 --max-time 45 \\
-              --dump-header "$headers" --output "$body" \\
+            status=$(curl --silent --show-error \
+              --connect-timeout 15 --max-time 45 \
+              --dump-header "$headers" --output "$body" \
               --write-out "%{http_code}" "$HEALTH_URL" || true)
             status="${status:-000}"
             if [ "$status" = "200" ]; then

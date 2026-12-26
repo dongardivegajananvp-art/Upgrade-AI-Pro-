@@ -78,3 +78,13 @@ test('stale legacy counters cannot keep the banner green when current rotation t
   assert.equal(result.state, 'stale');
   assert.match(result.text, /WAITING FOR FRESH STOCK TICKS/);
 });
+
+test('expired FYERS session explicitly asks for re-authentication', () => {
+  const result = resolveFeedBanner({
+    auth: { status: 'AUTHENTICATION_EXPIRED', tokenStored: false },
+    marketData: { socketStatus: 'CONNECTED', fnoTickCoverage: { fresh: 20, activeSymbols: 20 } }
+  });
+  assert.equal(result.state, 'disconnected');
+  assert.match(result.text, /SESSION EXPIRED/);
+  assert.match(result.text, /RE-AUTHENTICATE/);
+});

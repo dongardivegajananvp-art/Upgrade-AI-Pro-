@@ -82,7 +82,7 @@ let fnoTopGainersScreenerRetryTimer = null;
 let fnoTopGainersScreenerLastSkipReason = '';
 let fnoTopGainersScreenerPinsExpired = false;
 // FYERS Standard Screeners endpoint returned HTTP 404 in production; keep the verified rolling F&O feed as the supported alternative until the provider endpoint contract is confirmed.
-const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true;
+const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = false;
 let fnoTopGainersScreenerSessionDate = '';
 let fnoTopGainersScreenerDisabledSessionDate = '';
 const fnoTopGainersSnapshotRestorePromise = fnoTopGainersStoreConfiguration.store

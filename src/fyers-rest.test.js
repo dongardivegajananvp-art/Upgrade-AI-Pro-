@@ -608,9 +608,9 @@ test('FYERS Standard Screeners use the documented API v3 host, not the market-da
   assert.doesNotMatch(block,/fyersGet\(DATA_BASE, '\/screeners\//);
 });
 
-test('official Top Gainers screener is enabled with rolling fallback retained',async()=>{
+test('unverified official Top Gainers screener is disabled with rolling fallback retained',async()=>{
   const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
-  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
+  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = false/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|fnoTopGainersScreenerDisabledSessionDate/);
   assert.match(server,/market\.fno\.topGainerScreenerStatus=screenerDisabledForSession\?'FALLBACK_ACTIVE'/);
 });

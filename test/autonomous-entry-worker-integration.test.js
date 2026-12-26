@@ -300,9 +300,9 @@ test('production durable Entry queue serializes REST-bound consumers while prese
   assert.match(server,/workerId:workerBaseId\+':'\+workerSlot/);
 });
 
-test('official FYERS screener uses API v3 while retaining rolling F&O fallback',async()=>{
+test('unverified official FYERS screener remains disabled while retaining rolling F&O fallback',async()=>{
   const server=await read('../server.js');
-  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = true/);
+  assert.match(server,/const FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED = false/);
   assert.match(server,/if\(!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\) skipReasons\.push\('OFFICIAL_SCREENER_DISABLED'\)/);
   assert.match(server,/screenerDisabledForSession=!FNO_TOP_GAINERS_OFFICIAL_SCREENER_ENABLED\|\|/);
 });

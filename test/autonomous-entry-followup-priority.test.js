@@ -54,8 +54,8 @@ test('durable worker yields only after a different candidate has a fresh exact o
   assert.match(processor,/if\(pending\.entryHistoryEvaluationActive\)return/);
   const processorStart=server.indexOf('async function processAutonomousEntryCandidate');
   const processorEnd=server.indexOf('function startAutonomousEntryWorker',processorStart);
-  const processor=server.slice(processorStart,processorEnd);
-  const pin=processor.indexOf('reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs');
-  const warmup=processor.indexOf('startAutonomousEntryUnderlyingHistoryWarmup(pending)',pin);
+  const processorForPin=server.slice(processorStart,processorEnd);
+  const pin=processorForPin.indexOf('reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs');
+  const warmup=processorForPin.indexOf('startAutonomousEntryUnderlyingHistoryWarmup(pending)',pin);
   assert.ok(pin>=0&&warmup>pin,'Entry histories must start after exact-option pin and REST reservation');
 });

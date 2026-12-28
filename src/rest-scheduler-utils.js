@@ -443,6 +443,19 @@ export function getRestFiveMinuteWindowWaitMs(requests = [], now = Date.now(), m
   return getRestRequestWindowWaitMs(requests,now,maxRequests,5*60_000);
 }
 
+// Keep one of the four shared rolling five-minute slots available for
+// Entry-critical requests (official option-chain discovery and Entry history).
+// Background/market-data priorities may consume at most three slots; this
+// never raises the total four-request ceiling or changes the two/minute guard.
+export function getRestNonReservedFiveMinuteWindowWaitMs(
+  requests = [], now = Date.now(), maxRequests = REST_FIVE_MINUTE_REQUEST_LIMIT - 1
+) {
+  return getRestRequestWindowWaitMs(
+    requests, now, maxRequests, 5 * 60_000,
+    Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1
+  );
+}
+
 // Keep a bounded shared REST slot available while a verified autonomous option
 // contract is pinned and waiting for its first fresh exchange tick. This aligns the
 // reservation with the actual Entry-history enqueue point, not the earlier chain response.

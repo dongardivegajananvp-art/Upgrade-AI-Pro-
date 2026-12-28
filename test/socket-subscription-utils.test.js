@@ -250,6 +250,25 @@ test('official Top Gainers pins follow exact Entry feeds but precede rotating ba
 });
 
 
+test('Layer 1 allocated movers follow Entry and Top Gainers but precede normal rotation backlog',async()=>{
+  const pending=['ROT-A','MOVER-1','GAINER-1','ROT-B','ENTRY-UNDER','MOVER-2','GAINER-2','ENTRY-OPTION','ROT-C'];
+  const entry=['ENTRY-UNDER','ENTRY-OPTION'];
+  const gainers=['GAINER-1','GAINER-2'];
+  const movers=['MOVER-1','MOVER-2'];
+  const ordered=prioritizeSubscriptionQueueByGroups(pending,[entry,gainers,movers]);
+  assert.deepEqual(ordered,[
+    'ENTRY-UNDER','ENTRY-OPTION',
+    'GAINER-1','GAINER-2',
+    'MOVER-1','MOVER-2',
+    'ROT-A','ROT-B','ROT-C'
+  ]);
+  const socket=await (await import('node:fs/promises')).readFile(
+    new URL('../src/fyers-market-socket.js',import.meta.url),'utf8'
+  );
+  assert.match(socket,/\[criticalSymbols,pinnedTopGainerSymbols,layer1MoverQueueDiagnostics\?\.subscribedSymbols\|\|\[\]\]/,
+    'the production socket flush must apply the same Layer 1 mover priority tested here');
+});
+
 test('paced socket batching handles only critical Stock/F&O and background symbols',async()=>{
   const {getPacedSubscriptionBatchSize,SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE}=await import('../src/socket-subscription-utils.js');
   const critical=['NSE:ENTRY-UNDERLYING-EQ','NSE:ENTRY-OPTION'];

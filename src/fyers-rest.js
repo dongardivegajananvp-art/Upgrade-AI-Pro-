@@ -313,7 +313,7 @@ async function drainRestQueue() {
         })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
         const nonReservedFiveMinuteWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
-          ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now())
+          ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), [...activeAutonomousEntryFollowupReservations.values()])
           : 0;
         // Keep one shared rolling-minute slot available for Entry/official
         // option-chain verification. Background market-data work uses the other slot.
@@ -337,7 +337,7 @@ async function drainRestQueue() {
         const waits = restQueue.map(job => {
           const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
           const nonReservedFiveMinuteWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
-            ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now())
+            ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), [...activeAutonomousEntryFollowupReservations.values()])
             : 0;
           const nonReservedWait = Number(job.priority) < REST_PRIORITY.CHART
             ? getRestNonReservedWindowWaitMs(recentUpstreamRequests, Date.now())

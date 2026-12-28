@@ -1521,8 +1521,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     // the underlying response first allowed a background request to take the next
     // shared slot before the exact-option history had even entered the queue.
     let underlyingHistoryPromise, optionHistoryPromise;
-    try {
-      underlyingHistoryPromise = (async()=>{
+    underlyingHistoryPromise = (async()=>{
         const warmedHistory = pending.underlyingHistoryWarmupPromise
           ? await pending.underlyingHistoryWarmupPromise
           : null;
@@ -1580,13 +1579,6 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
         });
         return pending.optionHistoryWarmupPromise;
       })();
-    } finally {
-      const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_ENQUEUED');
-      pending.followupReservationUntilMs=0;
-      if (reservation.released) console.info('[AUTONOMOUS_ENTRY] fresh option tick ready; both REST Entry histories enqueued:',JSON.stringify({
-        key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
-      }));
-    }
     [underlyingHistory,optionHistory] = await Promise.all([underlyingHistoryPromise,optionHistoryPromise]);
   } catch (error) {
     const reason=String(error?.message||error);
@@ -1600,6 +1592,12 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
         reason:'FYERS Entry history is stale or crossed a candle boundary while queued; refresh with a new request before Entry'};
     }
     throw error;
+  } finally {
+    const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_SETTLED');
+    pending.followupReservationUntilMs=0;
+    if (reservation.released) console.info('[AUTONOMOUS_ENTRY] Entry REST reservation released after both histories settled:',JSON.stringify({
+      key:pending.key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:reservation.heldMs
+    }));
   }
   // A failed/expired warmup can resolve to null without throwing. Validate both
   // response envelopes before any strategy/research path reads their candle arrays.
@@ -2095,8 +2093,6 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     // with socket pinning rather than waiting for the next worker wake.
     autonomousEntryPending.set(key,pending);
     startAutonomousEntryResearchWarmup(pending);
-    startAutonomousEntryUnderlyingHistoryWarmup(pending);
-    startAutonomousEntryOptionHistoryWarmup(pending);
     console.info('[AUTONOMOUS_ENTRY] official option contract verified:',JSON.stringify({
       key,underlying:pending.underlying,contract:contract.symbol,side:contract.side,
       strike:contract.strike,expiry:contract.expiry,lotSize:contract.lotSize,tickSize:contract.tickSize,
@@ -2129,6 +2125,10 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
     else console.warn('[AUTONOMOUS_ENTRY] REST follow-up slot not reserved:',JSON.stringify({
       key,reason:reservation.reason,orders:'DISABLED'
     }));
+    // Start Entry histories only after the exact-option pin and REST reservation exist.
+    // The reservation stays active until both reads settle, protecting their dispatch capacity.
+    startAutonomousEntryUnderlyingHistoryWarmup(pending);
+    startAutonomousEntryOptionHistoryWarmup(pending);
     // FYERS socket subscriptions are paced in bounded batches. Polling the durable queue every two seconds while waiting for that provider-paced subscription creates needless Redis claim/retry churn; ten seconds keeps the feed responsive without hammering the queue.
     return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
   }

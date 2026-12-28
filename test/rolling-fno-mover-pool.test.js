@@ -66,6 +66,37 @@ test('socket mover allocation advances its queue cursor with the durable F&O rot
 });
 
 
+test('mover subscription cursor advances by actual available slots so all 218 queued movers get a turn',async()=>{
+  const { allocateFnoMoverPrioritySubscriptions }=await import('../src/fno-mover-priority-queue.js');
+  const movers=Array.from({length:218},(_,index)=>'NSE:MOVER'+String(index).padStart(3,'0')+'-EQ');
+  // 65 critical feeds + 20 normal rotation + 5 Top Gainers leave only 10 mover slots.
+  const reserved={
+    criticalSymbols:Array.from({length:65},(_,index)=>'NSE:CRITICAL'+index+'-EQ'),
+    activeSliceSymbols:Array.from({length:20},(_,index)=>'NSE:ACTIVE'+index+'-EQ'),
+    topGainerSymbols:Array.from({length:5},(_,index)=>'NSE:GAINER'+index+'-EQ')
+  };
+  let cursor=0;
+  const visited=new Set();
+  for(let rotation=0;rotation<22;rotation++){
+    const allocation=allocateFnoMoverPrioritySubscriptions({...reserved,moverSymbols:movers,rotationCursor:cursor});
+    assert.equal(allocation.selectedMoverSymbols.length,10);
+    for(const symbol of allocation.selectedMoverSymbols)visited.add(symbol);
+    cursor=allocation.nextRotationCursor;
+  }
+  assert.equal(visited.size,218,'no eligible mover may be permanently stranded by a smaller Entry-reserved capacity');
+  const blocked=allocateFnoMoverPrioritySubscriptions({
+    criticalSymbols:Array.from({length:80},(_,index)=>'NSE:BLOCK'+index+'-EQ'),
+    activeSliceSymbols:Array.from({length:20},(_,index)=>'NSE:ACTIVE'+index+'-EQ'),
+    moverSymbols:movers,rotationCursor:17
+  });
+  assert.equal(blocked.selectedMoverSymbols.length,0);
+  assert.equal(blocked.nextRotationCursor,17,'zero available slots must not advance past unserved movers');
+  const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
+  assert.match(socket,/let layer1MoverRotationCursor = 0/);
+  assert.match(socket,/rotationCursor = layer1MoverRotationCursor/);
+  assert.match(socket,/layer1MoverRotationCursor=layer1MoverQueueDiagnostics\.nextRotationCursor/);
+});
+
 test('fresh official Top Gainers are not blocked while a new Layer 1 quote sweep is in progress', async () => {
   const { shouldWaitForLayer1QuoteSweep } = await import('../src/fno-mover-priority-queue.js');
   assert.equal(shouldWaitForLayer1QuoteSweep({

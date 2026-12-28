@@ -1422,7 +1422,7 @@ function renderMovers(fno, feedCoverage = {}, now = Date.now(), sessionOpen = is
     button.className = 'mover-card';
     const pct = Number(item.changePercent);
     const direction = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
-    const itemLiveFresh=(view.mode === 'LIVE' || view.mode === 'SCREENER') && item.fresh === true;
+    const itemLiveFresh=(view.mode === 'LIVE' || view.mode === 'SCREENER' || view.mode === 'ROLLING' || view.mode === 'ROLLING_PARTIAL') && item.fresh === true;
     const cardState = itemLiveFresh ? direction : 'stale';
     button.dataset.state = cardState;
     button.dataset.direction = direction;

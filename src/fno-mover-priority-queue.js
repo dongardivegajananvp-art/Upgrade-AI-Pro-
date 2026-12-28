@@ -44,7 +44,7 @@ export function allocateFnoMoverPrioritySubscriptions({
     moverQueuedCount: queuedMovers.length,
     reservedCount: base.length,
     symbolCap: cap,
-    nextRotationCursor: movers.length ? (start + Math.max(1, selectedMovers.length)) % movers.length : 0,
+    nextRotationCursor: movers.length ? (start + selectedMovers.length) % movers.length : 0,
     overflowCritical: critical.length > cap,
     overflowBase: reserved.length > cap
   };

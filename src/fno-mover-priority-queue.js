@@ -72,7 +72,8 @@ export function getCompleteLayer1MoverSymbols(snapshot = {}) {
 export function matchesLayer1MoverDirection(symbol, changePercent, {
   bullishSymbols = [],
   bearishSymbols = [],
- } = {}) {
+  thresholdPercent = 3
+} = {}) {
   const change=Number(changePercent);
   const threshold=Math.max(0,Number(thresholdPercent)||3);
   if(!Number.isFinite(change)||Math.abs(change)<threshold)return false;
@@ -166,8 +167,7 @@ export function getFreshOfficialTopGainerSymbols({
   ticks = new Map(),
   universeSymbols = [],
   now = Date.now(),
-  isFreshTick = () => false,
-  thresholdPercent = 3
+  isFreshTick = () => false
 } = {}) {
   const officialUniverse = new Set(unique(universeSymbols)
     .map(symbol => symbol.trim().toUpperCase())

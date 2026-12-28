@@ -48,9 +48,9 @@ test('stocks inside +/-3% are excluded and stale/missing change data fail closed
 
 test('socket mover allocation advances its queue cursor with the durable F&O rotation index',async()=>{
   const source=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
-  assert.match(source,/rotationCursor = rotationIndex/);
+  assert.match(source,/rotationCursor = layer1MoverRotationCursor/);
   assert.match(source,/rotationCursor:Math\.max\(0,Math\.floor\(Number\(rotationCursor\)\|\|0\)\)/);
-  assert.match(source,/buildSocketSubscriptionProjection\(\{activeSymbols:next,rotationCursor:nextIndex\}\)/);
+  assert.match(source,/buildSocketSubscriptionProjection\(\{activeSymbols:next,rotationCursor:layer1MoverRotationCursor\}\)/);
   const movers=Array.from({length:90},(_,index)=>'NSE:MOVER'+index+'-EQ');
   const { allocateFnoMoverPrioritySubscriptions }=await import('../src/fno-mover-priority-queue.js');
   const reserved={criticalSymbols:['NSE:CRITICAL1-EQ','NSE:CRITICAL2-EQ'],activeSliceSymbols:Array.from({length:20},(_,index)=>'NSE:ACTIVE'+index+'-EQ'),topGainerSymbols:Array.from({length:5},(_,index)=>'NSE:GAINER'+index+'-EQ')};

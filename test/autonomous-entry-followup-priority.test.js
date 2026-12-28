@@ -45,7 +45,13 @@ test('durable worker yields only after a different candidate has a fresh exact o
   const evaluator=server.slice(evaluatorStart,evaluatorEnd);
   const historyAwait=evaluator.indexOf('await Promise.all([underlyingHistoryPromise,optionHistoryPromise])');
   const release=evaluator.indexOf('BOTH_ENTRY_HISTORIES_SETTLED');
-  assert.ok(historyAwait>=0&&release>historyAwait,'reservation must remain held until both Entry histories settle');
+  const refreshReservation=evaluator.indexOf('reserveAutonomousEntryFollowupSlot(pending.key,Date.now(),AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS)');
+  assert.ok(historyAwait>=0&&release>historyAwait,'an active evaluation releases its reservation only after both Entry histories settle');
+  assert.ok(refreshReservation>=0,'stale warmup refreshes must reacquire a bounded Entry reservation');
+  const warmupSettled=processor.indexOf('Promise.allSettled([underlyingWarmupPromise,optionWarmupPromise])');
+  const warmupRelease=processor.indexOf('BOTH_ENTRY_WARMUPS_SETTLED');
+  assert.ok(warmupSettled>=0&&warmupRelease>warmupSettled,'release the initial reservation as soon as both warmups settle when no evaluation is active');
+  assert.match(processor,/if\(pending\.entryHistoryEvaluationActive\)return/);
   const processorStart=server.indexOf('async function processAutonomousEntryCandidate');
   const processorEnd=server.indexOf('function startAutonomousEntryWorker',processorStart);
   const processor=server.slice(processorStart,processorEnd);

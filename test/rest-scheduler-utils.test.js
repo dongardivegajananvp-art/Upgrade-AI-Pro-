@@ -54,8 +54,8 @@ test('five-minute Entry slot is reserved only while a verified candidate follow-
   const now=Date.parse('2026-12-28T07:35:00.000Z');
   const background=Array.from({length:3},(_,i)=>({
     at:new Date(now-(180_000-i*30_000)).toISOString(),
-    priority:[REST_PRIORITY.SCANNER,REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.SETUP_MONITOR][i],
-    source:['fno-scanner-5m','fno-top5-scanner-5m','setup-monitor'][i]
+    priority:[REST_PRIORITY.SCANNER,REST_PRIORITY.SETUP_MONITOR,REST_PRIORITY.RESEARCH][i],
+    source:['fno-scanner-5m','setup-monitor','research-context'][i]
   }));
   assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(background,now,[]),0,
     'without an active Entry reservation, background retains the full existing four-request window');

@@ -46,7 +46,10 @@ test('durable worker yields only after a different candidate has a fresh exact o
   const historyAwait=evaluator.indexOf('await Promise.all([underlyingHistoryPromise,optionHistoryPromise])');
   const release=evaluator.indexOf('BOTH_ENTRY_HISTORIES_SETTLED');
   assert.ok(historyAwait>=0&&release>historyAwait,'reservation must remain held until both Entry histories settle');
-  const pin=evaluator.indexOf('reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs');
-  const warmup=evaluator.indexOf('startAutonomousEntryUnderlyingHistoryWarmup(pending)',pin);
+  const processorStart=server.indexOf('async function processAutonomousEntryCandidate');
+  const processorEnd=server.indexOf('function startAutonomousEntryWorker',processorStart);
+  const processor=server.slice(processorStart,processorEnd);
+  const pin=processor.indexOf('reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs');
+  const warmup=processor.indexOf('startAutonomousEntryUnderlyingHistoryWarmup(pending)',pin);
   assert.ok(pin>=0&&warmup>pin,'Entry histories must start after exact-option pin and REST reservation');
 });

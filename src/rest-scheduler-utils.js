@@ -459,7 +459,7 @@ export function getRestNonReservedFiveMinuteWindowWaitMs(
   if (!activeReservations.length) return 0;
   return getRestRequestWindowWaitMs(
     requests, now, maxRequests, 5 * 60_000,
-    Number.NEGATIVE_INFINITY, REST_PRIORITY.OPTION_CHAIN - 1
+    Number.NEGATIVE_INFINITY, REST_PRIORITY.CHART - 1
   );
 }
 

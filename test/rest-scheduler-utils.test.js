@@ -7,7 +7,7 @@ import {
   getUnknownRateLimitCooldownUntil, classifyRestRateLimit, isLegacyScreenersDailyQuotaState,
   getSocketRateLimitBackoffMs, getSocketRateLimitCooldownState, getRecoveryProbeRetryDelayMs, canCompleteSocketRateLimitRecovery,
   sortRestQueue, admitRestJob, findFairRestQueueIndex, getRestQueueMaxAgeMs, isFyersHistoryPath,
-  isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
+  isRestQueueExpired, getRestQueueExpiryWaitMs, promoteRestQueueJob, isRestBackgroundPriority, getRestRequestWindowWaitMs, getRestNonReservedWindowWaitMs, getRestDispatchBackgroundWindowWaitMs, getRestFiveMinuteWindowWaitMs, getRestNonReservedFiveMinuteWindowWaitMs, getRestTotalWindowLimit, buildRestEndpointHealth, findRestQueueDuplicate, buildRestDispatchGate, buildRestCoalesceKey
 } from '../src/rest-scheduler-utils.js';
 
 test('queued REST work waits only for the minimum pacing deadline', () => {
@@ -50,6 +50,37 @@ test('pending autonomous Entry follow-up never idles the shared REST dispatch sl
   assert.equal(getActiveAutonomousEntryFollowupReservationWaitMs([],now,REST_PRIORITY.SCANNER),0);
 });
 
+test('Entry-critical REST work retains one of four rolling five-minute slots without increasing the total cap',()=>{
+  const now=Date.parse('2026-12-28T07:35:00.000Z');
+  const background=Array.from({length:3},(_,i)=>({
+    at:new Date(now-(180_000-i*30_000)).toISOString(),
+    priority:[REST_PRIORITY.SCANNER,REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.CHART][i],
+    source:['fno-scanner-5m','fno-top5-scanner-5m','chart-history'][i]
+  }));
+  assert.ok(getRestNonReservedFiveMinuteWindowWaitMs(background,now)>0,
+    'a fourth non-Entry request cannot consume the reserved slot');
+  assert.equal(getRestFiveMinuteWindowWaitMs(background,now),0,
+    'the global four-request ceiling still has one available slot for Entry');
+  assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(background.slice(1),now),0,
+    'background may use its third slot when fewer than three background requests exist');
+  const fourTotal=[...background,{at:new Date(now-10_000).toISOString(),priority:REST_PRIORITY.ENTRY,source:'autonomous-entry-underlying-5m'}];
+  assert.ok(getRestFiveMinuteWindowWaitMs(fourTotal,now)>0,
+    'Entry also remains subject to the unchanged global four-request ceiling');
+  assert.ok(getRestNonReservedFiveMinuteWindowWaitMs(fourTotal,now)>0,
+    'background remains held while its three-request allowance is full');
+});
+test('Entry reservation counts only non-Entry-critical priorities',()=>{
+  const now=Date.parse('2026-12-28T07:35:00.000Z');
+  const mixed=[
+    {at:new Date(now-150_000).toISOString(),priority:REST_PRIORITY.ENTRY},
+    {at:new Date(now-100_000).toISOString(),priority:REST_PRIORITY.OPTION_CHAIN},
+    {at:new Date(now-50_000).toISOString(),priority:REST_PRIORITY.SCANNER}
+  ];
+  assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(mixed,now),0,
+    'Entry/official option-chain requests do not consume the three background slots');
+  assert.equal(getRestFiveMinuteWindowWaitMs(mixed,now),0,
+    'all requests still count toward the global total');
+});
 test('mixed FYERS REST traffic is held below eight requests per rolling five minutes',()=>{
   const now=Date.parse('2026-12-03T04:00:00Z');
   const requests=Array.from({length:8},(_,index)=>({at:new Date(now-(240_000-index*30_000)).toISOString(),priority:20}));

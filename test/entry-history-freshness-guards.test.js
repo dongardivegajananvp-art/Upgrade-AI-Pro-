@@ -34,3 +34,27 @@ test('Entry REST history is normalized, validated and cached at response time af
   assert.match(entry,/sessionDate:istDate\(validatedAt\)/);
   assert.match(entry,/getFiveMinuteEntryCacheValidUntil\(candles, validatedAt\)/);
 });
+
+test('autonomous Entry worker safely retries null or incomplete history responses before candle access', async () => {
+  const server = await read('../server.js');
+  const evaluator = server.slice(
+    server.indexOf('async function evaluateAutonomousCandidate'),
+    server.indexOf('async function processAutonomousEntryCandidate')
+  );
+  const guard = evaluator.indexOf('const underlyingHistoryReady=Boolean');
+  const research = evaluator.indexOf('// Layer 2 research is a ranking/advisory snapshot, not an Entry authority.');
+  assert.ok(guard >= 0 && research > guard, 'history envelope guard must run before any research or strategy candle access');
+  assert.match(evaluator,/underlyingHistory&&Array\.isArray\(underlyingHistory\.candles\)&&underlyingHistory\.candles\.length>=2/);
+  assert.match(evaluator,/optionHistory&&Array\.isArray\(optionHistory\.candles\)&&optionHistory\.candles\.length>=1/);
+  assert.match(evaluator,/status:'WAITING_FOR_ENTRY_HISTORY'/);
+  assert.match(evaluator,/retryable:true,retryAfterMs:5_000,feedPinned:true/);
+  assert.match(evaluator,/underlyingWarmupError:pending\.underlyingHistoryWarmupError\|\|null/);
+  assert.match(evaluator,/optionWarmupError:pending\.optionHistoryWarmupError\|\|null/);
+  assert.match(evaluator,/underlyingHistory\?\.candles/);
+  assert.match(evaluator,/optionHistory\?\.candles/);
+  assert.ok(evaluator.indexOf('WAITING_FOR_ENTRY_HISTORY') < evaluator.indexOf('needsFifteenMinuteTrendPullbackHistory(underlyingHistory.candles'),
+    'null/invalid history must be handled before strategy candle inspection');
+  assert.ok(evaluator.indexOf('WAITING_FOR_ENTRY_HISTORY') < evaluator.indexOf('getFiveMinuteEntryHistoryFreshness(underlyingHistory.candles,evaluationAt,2)'),
+    'null/invalid history must be handled before final freshness validation');
+});
+

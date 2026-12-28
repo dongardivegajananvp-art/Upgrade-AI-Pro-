@@ -1601,6 +1601,26 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   }
+  // A failed/expired warmup can resolve to null without throwing. Validate both
+  // response envelopes before any strategy/research path reads their candle arrays.
+  // Keep the exact option pin and candidate queued so the next worker pass can
+  // retry bounded Entry-priority history; never downgrade freshness requirements.
+  const underlyingHistoryReady=Boolean(underlyingHistory&&Array.isArray(underlyingHistory.candles)&&underlyingHistory.candles.length>=2);
+  const optionHistoryReady=Boolean(optionHistory&&Array.isArray(optionHistory.candles)&&optionHistory.candles.length>=1);
+  if(!underlyingHistoryReady||!optionHistoryReady) {
+    const historyWait={
+      underlying:pending.underlying,contract:pending.contract.symbol,
+      underlyingHistoryReady,optionHistoryReady,
+      underlyingWarmupError:pending.underlyingHistoryWarmupError||null,
+      optionWarmupError:pending.optionHistoryWarmupError||null,
+      underlyingCandleCount:Array.isArray(underlyingHistory?.candles)?underlyingHistory.candles.length:0,
+      optionCandleCount:Array.isArray(optionHistory?.candles)?optionHistory.candles.length:0,
+      orders:'DISABLED'
+    };
+    console.warn('[AUTONOMOUS_ENTRY] waiting for valid Entry history response:',JSON.stringify(historyWait));
+    return {retryable:true,retryAfterMs:5_000,feedPinned:true,status:'WAITING_FOR_ENTRY_HISTORY',
+      reason:'FYERS Entry history response is missing or incomplete; keep the verified candidate pinned and retry before any strategy evaluation'};
+  }
   // Layer 2 research is a ranking/advisory snapshot, not an Entry authority.
   // Its fresh 5m + 15m inputs are prewarmed at SETUP_MONITOR priority while the
   // exact option feed is pending. Entry never waits on optional research: if the

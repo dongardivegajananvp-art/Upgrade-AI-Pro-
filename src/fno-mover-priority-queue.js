@@ -72,8 +72,7 @@ export function getCompleteLayer1MoverSymbols(snapshot = {}) {
 export function matchesLayer1MoverDirection(symbol, changePercent, {
   bullishSymbols = [],
   bearishSymbols = [],
-  thresholdPercent = 3
-} = {}) {
+ } = {}) {
   const change=Number(changePercent);
   const threshold=Math.max(0,Number(thresholdPercent)||3);
   if(!Number.isFinite(change)||Math.abs(change)<threshold)return false;
@@ -159,7 +158,8 @@ export function buildLayer1MoverQueueDiagnostics({
  * quote-sweep mover manifest. The screener is Layer 2; it must be able to
  * surface a newly qualifying stock that was not a +/-3% mover in an older
  * completed Layer 1 sweep. Actionability still requires an official F&O
- * universe symbol, a fresh exchange tick, and a positive >= threshold move.
+ * universe symbol and a fresh exchange tick. The official Top Gainers lane
+ * has no +/-3% threshold; that threshold belongs only to Layer 1 mover scans.
  */
 export function getFreshOfficialTopGainerSymbols({
   topGainers = [],
@@ -172,14 +172,13 @@ export function getFreshOfficialTopGainerSymbols({
   const officialUniverse = new Set(unique(universeSymbols)
     .map(symbol => symbol.trim().toUpperCase())
     .filter(symbol => /^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)));
-  const threshold = Math.max(0, Number(thresholdPercent) || 3);
   const fresh = [];
   for (const item of Array.isArray(topGainers) ? topGainers : []) {
     const symbol = String(item?.symbol || '').trim().toUpperCase();
     if (item?.fresh !== true || !officialUniverse.has(symbol)) continue;
     const tick = ticks instanceof Map ? ticks.get(symbol) : null;
     const changePercent = Number(tick?.changePercent);
-    if (!tick || !Number.isFinite(changePercent) || changePercent < threshold ||
+    if (!tick || !Number.isFinite(changePercent) || changePercent <= 0 ||
         !isFreshTick(tick, now)) continue;
     fresh.push(symbol);
   }

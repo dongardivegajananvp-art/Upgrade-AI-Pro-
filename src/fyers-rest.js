@@ -312,7 +312,7 @@ async function drainRestQueue() {
           cooldownActive:isRestCooldownActive(Date.now(),cooldownUntil)
         })) return false;
         const totalWindowWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
-        const nonReservedFiveMinuteWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+        const nonReservedFiveMinuteWait = isRestBackgroundPriority(job.priority)
           ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), [...activeAutonomousEntryFollowupReservations.values()])
           : 0;
         // Keep one shared rolling-minute slot available for Entry/official
@@ -336,7 +336,7 @@ async function drainRestQueue() {
       if (eligibleIndex < 0) {
         const waits = restQueue.map(job => {
           const totalWait = Math.max(getRestRequestWindowWaitMs(recentUpstreamRequests, Date.now(), getRestTotalWindowLimit(job.priority)),getRestFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), REST_FIVE_MINUTE_REQUEST_LIMIT));
-          const nonReservedFiveMinuteWait = Number(job.priority) < REST_PRIORITY.OPTION_CHAIN
+          const nonReservedFiveMinuteWait = isRestBackgroundPriority(job.priority)
             ? getRestNonReservedFiveMinuteWindowWaitMs(recentUpstreamRequests, Date.now(), [...activeAutonomousEntryFollowupReservations.values()])
             : 0;
           const nonReservedWait = Number(job.priority) < REST_PRIORITY.CHART

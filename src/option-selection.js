@@ -33,19 +33,30 @@ export function chooseDirectionalOption({ optionsChain = [], underlyingPrice, si
   if (!candidates.length) {
     return { status: 'UNAVAILABLE', reason: 'No matching directional option contracts were returned by the selected FYERS expiry' };
   }
-  const withLiquidity=candidates.filter(item=>item.spreadPct!==null&&item.oi!==null&&item.oi>0);
+  // A reported zero absolute delta has no directional sensitivity. Exclude it
+  // rather than allowing a tight spread to outrank a usable directional contract.
+  // When FYERS supplies usable deltas, rank delta proximity before spread; when
+  // deltas are absent, retain the explicitly non-actionable nearest-ATM fallback.
+  const hasUsableDelta=candidates.some(item=>item.absDelta!==null&&item.absDelta>0);
+  const selectionCandidates=hasUsableDelta
+    ? candidates.filter(item=>item.absDelta!==null&&item.absDelta>0)
+    : candidates.filter(item=>item.absDelta===null);
+  if(!selectionCandidates.length) {
+    return { status:'UNAVAILABLE', reason:'FYERS option-chain candidates reported zero absolute delta; no directionally responsive contract is available' };
+  }
+  const withLiquidity=selectionCandidates.filter(item=>item.spreadPct!==null&&item.oi!==null&&item.oi>0);
   let chosen,selection;
   if(withLiquidity.length) {
     withLiquidity.sort((a,b)=>
-      a.spreadPct-b.spreadPct ||
       (a.deltaDistance??Infinity)-(b.deltaDistance??Infinity) ||
+      a.spreadPct-b.spreadPct ||
       (b.volume??0)-(a.volume??0) ||
       b.oi-a.oi ||
       a.atmDistance-b.atmDistance ||
       a.row.symbol.localeCompare(b.row.symbol)
     );
     chosen=withLiquidity[0];
-    selection='LIQUIDITY_AWARE_SPREAD_DELTA_VOLUME_OI';
+    selection='LIQUIDITY_AWARE_DELTA_SPREAD_VOLUME_OI';
   } else {
     // Compatibility fallback for providers that omit chain liquidity fields.
     // It is explicitly labelled and remains non-actionable until the exact

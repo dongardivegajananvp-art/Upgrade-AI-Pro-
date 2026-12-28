@@ -285,10 +285,10 @@ const autonomousOptionChainCache = createOptionChainSnapshotCache({ ttlMs:15_000
 // valid five-minute option-candle wait cannot expire a feed that is still updating.
 const AUTONOMOUS_OPTION_PIN_MAX_AGE_MS = 240_000;
 // The exact option is subscribed in 90-second paced WebSocket batches.
-// Keep the Entry follow-up reservation through that batch plus one 60-second
-// REST dispatch margin, then release it as soon as both history requests enqueue.
-// This reserves priority only; the shared 4-per-5m quota and 60s minimum gap stay intact.
-const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 150_000;
+// Entry history queue jobs expire after 180s. Keep the reservation slightly
+// longer than that bounded queue lifetime, then release it as soon as the
+// warmups settle; a later stale-history refresh obtains a fresh reservation.
+const AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS = 210_000;
 // Candidates waiting for one of the two setup pins are not yet subscribed.
 // Give them a bounded queue window separate from the four-minute live-pin idle timeout.
 const AUTONOMOUS_OPTION_PIN_QUEUE_MAX_AGE_MS = 600_000;
@@ -1515,6 +1515,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     return { retryable:true,retryAfterMs:2_000,status:'DATA_UNAVAILABLE_NO_TRADE',
       reason:'Fresh exchange-timestamped underlying and option ticks are required' };
   }
+  pending.entryHistoryEvaluationActive=true;
   let underlyingHistory, optionHistory;
   try {
     // Enqueue both Entry-priority histories in the same event-loop turn. Awaiting
@@ -1539,6 +1540,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
         // If the prewarm failed or aged out while waiting for the exact option
         // tick, obtain a new bounded Entry-priority history. Freshness is never
         // bypassed and the final evaluation-time guard below still applies.
+        const reservation=reserveAutonomousEntryFollowupSlot(pending.key,Date.now(),AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
+        pending.followupReservationUntilMs=reservation.reserved?Number(reservation.expiresAtMs)||0:0;
         const refreshStartedAt=Date.now();
         const refreshPromise=getFiveMinuteEntryHistory(pending.underlying,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-underlying-5m',2);
         pending.underlyingHistoryWarmupStartedAtMs=refreshStartedAt;
@@ -1567,6 +1570,8 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
           return warmedOptionHistory;
         }
         // A stale/failed option prewarm never bypasses the completed-candle gate.
+        const reservation=reserveAutonomousEntryFollowupSlot(pending.key,Date.now(),AUTONOMOUS_ENTRY_REST_RESERVATION_MAX_MS);
+        pending.followupReservationUntilMs=reservation.reserved?Number(reservation.expiresAtMs)||0:0;
         const refreshStartedAt=Date.now();
         const refreshPromise=getFiveMinuteEntryHistory(pending.contract.symbol,refreshStartedAt,REST_PRIORITY.ENTRY,'autonomous-entry-option-5m',1);
         pending.optionHistoryWarmupStartedAtMs=refreshStartedAt;
@@ -1593,6 +1598,7 @@ async function evaluateAutonomousCandidate(pending, optionTick, now = Date.now()
     }
     throw error;
   } finally {
+    pending.entryHistoryEvaluationActive=false;
     const reservation = releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_HISTORIES_SETTLED');
     pending.followupReservationUntilMs=0;
     if (reservation.released) console.info('[AUTONOMOUS_ENTRY] Entry REST reservation released after both histories settled:',JSON.stringify({
@@ -2126,9 +2132,18 @@ async function processAutonomousEntryCandidate(candidate, context = {}) {
       key,reason:reservation.reason,orders:'DISABLED'
     }));
     // Start Entry histories only after the exact-option pin and REST reservation exist.
-    // The reservation stays active until both reads settle, protecting their dispatch capacity.
-    startAutonomousEntryUnderlyingHistoryWarmup(pending);
-    startAutonomousEntryOptionHistoryWarmup(pending);
+    // Hold reserved background capacity only while these bounded queue jobs are
+    // pending. If evaluation is already waiting on them, its finally releases it.
+    const underlyingWarmupPromise=startAutonomousEntryUnderlyingHistoryWarmup(pending);
+    const optionWarmupPromise=startAutonomousEntryOptionHistoryWarmup(pending);
+    void Promise.allSettled([underlyingWarmupPromise,optionWarmupPromise]).then(()=>{
+      if(pending.entryHistoryEvaluationActive)return;
+      const released=releaseAutonomousEntryFollowupSlot(pending.key,Date.now(),'BOTH_ENTRY_WARMUPS_SETTLED');
+      pending.followupReservationUntilMs=0;
+      if(released.released)console.info('[AUTONOMOUS_ENTRY] REST reservation released after initial history warmups settled:',JSON.stringify({
+        key,underlying:pending.underlying,contract:pending.contract.symbol,heldMs:released.heldMs
+      }));
+    });
     // FYERS socket subscriptions are paced in bounded batches. Polling the durable queue every two seconds while waiting for that provider-paced subscription creates needless Redis claim/retry churn; ten seconds keeps the feed responsive without hammering the queue.
     return { retryable:true,retryAfterMs:10_000,feedPinned:true,status:'WAITING_FOR_FRESH_OPTION_TICK',reason:'Official option contract verified; waiting for its own fresh FYERS exchange tick' };
   }

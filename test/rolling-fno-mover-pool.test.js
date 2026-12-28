@@ -138,21 +138,23 @@ test('fresh official Top Gainers can enter Layer 3 without membership in an olde
     'the production scanner must use the tested Layer 2 candidate selector');
 });
 
-test('official Top Gainer candidate lane still rejects stale, sub-threshold, unlisted, and non-fresh rows', async () => {
+test('official Top Gainer lane accepts fresh positive gainers below the Layer 1 +/-3% threshold and rejects stale, unlisted, non-positive, and non-fresh rows', async () => {
   const { getFreshOfficialTopGainerSymbols } = await import('../src/fno-mover-priority-queue.js');
   const now = Date.UTC(2026, 11, 24, 5, 18, 0);
-  const symbols = ['NSE:GOOD-EQ','NSE:STALE-EQ','NSE:LOW-EQ','NSE:NOTOFFICIAL-EQ','NSE:SCREENSTALE-EQ'];
+  const symbols = ['NSE:GOOD-EQ','NSE:STALE-EQ','NSE:LOW-EQ','NSE:NOTOFFICIAL-EQ','NSE:SCREENSTALE-EQ','NSE:NEGATIVE-EQ'];
   const ticks = new Map([
     [symbols[0], { changePercent: 3, receivedAt: now, exchangeTime: now / 1000 }],
     [symbols[1], { changePercent: 5, receivedAt: now - 20_000, exchangeTime: now / 1000 - 20 }],
-    [symbols[2], { changePercent: 2.99, receivedAt: now, exchangeTime: now / 1000 }],
+    [symbols[2], { changePercent: 0.42, receivedAt: now, exchangeTime: now / 1000 }],
     [symbols[3], { changePercent: 4, receivedAt: now, exchangeTime: now / 1000 }],
-    [symbols[4], { changePercent: 4, receivedAt: now, exchangeTime: now / 1000 }]
+    [symbols[4], { changePercent: 4, receivedAt: now, exchangeTime: now / 1000 }],
+    [symbols[5], { changePercent: -0.25, receivedAt: now, exchangeTime: now / 1000 }]
   ]);
   const result = getFreshOfficialTopGainerSymbols({
     topGainers: symbols.map((symbol, index) => ({ symbol, fresh: index !== 4 })),
-    ticks, universeSymbols: symbols.slice(0, 3).concat(symbols[4]), now,
+    ticks, universeSymbols: symbols.slice(0, 3).concat(symbols[4], symbols[5]), now,
     isFreshTick: (tick, at) => at - tick.receivedAt <= 10_000
   });
-  assert.deepEqual(result, [symbols[0]]);
+  assert.deepEqual(result, [symbols[0], symbols[2]],
+    'a +0.42% official Top Gainer is eligible when its exact exchange tick is fresh; negative movers stay outside the Top Gainers lane');
 });

@@ -1042,3 +1042,12 @@ test('rolling Top Gainers marks fresh exact-symbol observations as fresh instead
   assert.match(app,/freshness\.textContent = itemLiveFresh \? 'FRESH FYERS TICK'/);
   assert.match(app,/itemLiveFresh \? direction : 'stale'/);
 });
+
+
+test('manual FYERS journal input fields are not destroyed by throttled status polling',async()=>{
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ const refresh=app.slice(app.indexOf('async function refreshPaperJournal'),app.indexOf('async function submitManualJournalFill'));
+ assert.match(refresh,/if\(manualJournalRefreshRunning\|\|\(!force&&Date\.now\(\)-manualJournalRefreshAt<15000\)\)return;/);
+ assert.doesNotMatch(refresh,/if\(manualJournalRefreshRunning\|\|\(!force&&Date\.now\(\)-manualJournalRefreshAt<15000\)\)\{renderPaperJournal\(\);return;\}/);
+ assert.match(refresh,/finally\{manualJournalRefreshRunning=false;renderPaperJournal\(\);\}/);
+});

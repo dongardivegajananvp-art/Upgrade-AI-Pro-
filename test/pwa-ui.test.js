@@ -1035,3 +1035,10 @@ test('chart countdown keeps a fixed 4:01 display and uses the synchronized serve
   assert.ok(server.includes('market-data'));
   assert.ok(server.includes('marketClock:{serverNow:responseServerNow'));
 });
+
+
+test('rolling Top Gainers marks fresh exact-symbol observations as fresh instead of stale',()=>{
+  assert.match(app,/const itemLiveFresh=\(view\.mode === 'LIVE' \|\| view\.mode === 'SCREENER' \|\| view\.mode === 'ROLLING' \|\| view\.mode === 'ROLLING_PARTIAL'\) && item\.fresh === true/);
+  assert.match(app,/freshness\.textContent = itemLiveFresh \? 'FRESH FYERS TICK'/);
+  assert.match(app,/itemLiveFresh \? direction : 'stale'/);
+});

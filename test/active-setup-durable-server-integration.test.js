@@ -139,3 +139,17 @@ test('active setup durable rows retain Layer3 target multiple and research prove
   assert.match(normalizer,/entryResearchMode=\['FRESH_LAYER3_REVALIDATION','CONSERVATIVE_2R_FALLBACK'\]/);
 });
 
+
+test('durable Entry restart candidates receive a dedicated priority scan lane outside the mover-only retry slot', () => {
+  assert.match(source, /const fnoEntryRediscoverySymbols = new Set\(\)/);
+  const worker = section('function startAutonomousEntryWorker()', 'function publishDurableEntryCandidates()');
+  assert.match(worker, /fnoEntryRediscoverySymbols\.add\(underlying\)/);
+  assert.match(worker, /Entry-priority scanner rediscovery/);
+  const scanner = section('const entryRediscoverySymbols=', 'const activeMovers=');
+  assert.match(scanner, /\[\.\.\.fnoEntryRediscoverySymbols\]/);
+  assert.match(scanner, /isFreshFnoTick\(snapshot\.ticks\.get\(symbol\),Date\.now\(\)\)/);
+  assert.match(scanner, /const retrySymbol=entryRediscoverySymbol\|\|legacyRetrySymbols\[0\]\|\|null/);
+  assert.doesNotMatch(scanner, /layer1MoverSet\.has\(symbol\)/);
+  assert.match(source, /const symbol=retryCandidate \? retrySymbol/);
+  assert.match(source, /if\(fnoEntryRediscoverySymbols\.has\(symbol\)\) fnoEntryRediscoverySymbols\.delete\(symbol\)/);
+});

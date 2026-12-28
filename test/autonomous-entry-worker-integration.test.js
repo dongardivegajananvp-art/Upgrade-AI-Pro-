@@ -278,9 +278,10 @@ test('durable candidate after restart queues priority rediscovery and survives s
   const start=server.indexOf('isCandidateRediscoveryReady:');
   const end=server.indexOf('onCandidateNoLongerCurrent:',start);
   const callback=server.slice(start,end);
-  assert.match(callback,/if\(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol\)/);
-  assert.match(callback,/fnoStrategyScanRetrySymbol=underlying/);
-  assert.match(callback,/fnoStrategyScanRetryAt=0/);
+  assert.match(callback,/if\(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoEntryRediscoverySymbols\.has\(underlying\)\)/);
+  assert.match(callback,/fnoEntryRediscoverySymbols\.add\(underlying\)/);
+  assert.doesNotMatch(callback,/fnoStrategyScanRetrySymbol=underlying/,
+    'durable Entry rediscovery must not monopolize the legacy single-symbol mover retry slot');
   assert.match(callback,/return candidateExpired/);
   assert.doesNotMatch(callback,/return scannerRevalidated\|\|candidateExpired/,'a newer scanner candle alone must not terminally drop an unresolved option-breakout candidate');
   assert.match(callback,/newer completed candle only proves that the scanner ran again/);

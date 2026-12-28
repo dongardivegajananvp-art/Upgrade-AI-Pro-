@@ -40,4 +40,13 @@ test('durable worker yields only after a different candidate has a fresh exact o
   assert.match(processor,/WAITING_FOR_RESERVED_ENTRY_FOLLOWUP/);
   assert.match(processor,/isFreshFnoTick\(getMarketTick\(pending\.contract\.symbol,now\),now\)/);
   assert.match(server,/pending\.followupReservationUntilMs=0/);
+  const evaluatorStart=server.indexOf('async function evaluateAutonomousCandidate');
+  const evaluatorEnd=server.indexOf('function startAutonomousEntryWorker',evaluatorStart);
+  const evaluator=server.slice(evaluatorStart,evaluatorEnd);
+  const historyAwait=evaluator.indexOf('await Promise.all([underlyingHistoryPromise,optionHistoryPromise])');
+  const release=evaluator.indexOf('BOTH_ENTRY_HISTORIES_SETTLED');
+  assert.ok(historyAwait>=0&&release>historyAwait,'reservation must remain held until both Entry histories settle');
+  const pin=evaluator.indexOf('reserveAutonomousEntryFollowupSlot(key,pinRequestedAtMs');
+  const warmup=evaluator.indexOf('startAutonomousEntryUnderlyingHistoryWarmup(pending)',pin);
+  assert.ok(pin>=0&&warmup>pin,'Entry histories must start after exact-option pin and REST reservation');
 });

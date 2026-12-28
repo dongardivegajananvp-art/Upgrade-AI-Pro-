@@ -54,8 +54,8 @@ test('five-minute Entry slot is reserved only while a verified candidate follow-
   const now=Date.parse('2026-12-28T07:35:00.000Z');
   const background=Array.from({length:3},(_,i)=>({
     at:new Date(now-(180_000-i*30_000)).toISOString(),
-    priority:[REST_PRIORITY.SCANNER,REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.CHART][i],
-    source:['fno-scanner-5m','fno-top5-scanner-5m','chart-history'][i]
+    priority:[REST_PRIORITY.SCANNER,REST_PRIORITY.TOP5_SCANNER,REST_PRIORITY.SETUP_MONITOR][i],
+    source:['fno-scanner-5m','fno-top5-scanner-5m','setup-monitor'][i]
   }));
   assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(background,now,[]),0,
     'without an active Entry reservation, background retains the full existing four-request window');
@@ -69,6 +69,17 @@ test('five-minute Entry slot is reserved only while a verified candidate follow-
   const expired=[{key:'expired',startedAtMs:now-300_000,expiresAtMs:now-1}];
   assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(background,now,expired),0,
     'expired reservations do not throttle background traffic');
+});
+test('active Entry reservation never consumes the selected Chart priority budget',()=>{
+  const now=Date.parse('2026-12-28T07:35:00.000Z');
+  const mixed=[
+    {at:new Date(now-150_000).toISOString(),priority:REST_PRIORITY.SCANNER},
+    {at:new Date(now-100_000).toISOString(),priority:REST_PRIORITY.TOP5_SCANNER},
+    {at:new Date(now-50_000).toISOString(),priority:REST_PRIORITY.CHART}
+  ];
+  const active=[{key:'NSE:ABC-EQ|EMA20|LONG',startedAtMs:now-20_000,expiresAtMs:now+220_000}];
+  assert.equal(getRestNonReservedFiveMinuteWindowWaitMs(mixed,now,active),0,
+    'Chart priority is excluded from the conditional background reservation');
 });
 test('active Entry reservation excludes Entry and official option-chain priorities from the background cap',()=>{
   const now=Date.parse('2026-12-28T07:35:00.000Z');

@@ -561,7 +561,7 @@ let manualJournalMessage='';
 let manualJournalRefreshAt=0;
 let manualJournalRefreshRunning=false;
 async function refreshPaperJournal(force=false){
- if(manualJournalRefreshRunning||(!force&&Date.now()-manualJournalRefreshAt<15000)){renderPaperJournal();return;}
+ if(manualJournalRefreshRunning||(!force&&Date.now()-manualJournalRefreshAt<15000))return;
  manualJournalRefreshRunning=true;manualJournalRefreshAt=Date.now();
  try{
   const response=await fetch('/api/manual-trade-journal',{cache:'no-store'});

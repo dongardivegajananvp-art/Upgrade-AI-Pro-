@@ -218,12 +218,12 @@ function scheduleSubscriptionFlush(delay = 0) {
       selectedOptionSymbol,
       selectedUnderlyingSymbol
     });
-    // Preserve strict group order: exact underlying+option pairs for autonomous
-    // Entry first, official fresh Top Gainers second, then background F&O symbols.
-    // Top Gainers must not sit behind a full rotating-slice subscription backlog.
+    // Preserve strict group order: exact Entry feeds first, official fresh Top
+    // Gainers second, allocated Layer 1 movers third, then normal background rotation.
+    // Mover pins must not sit behind the entire rotating-slice subscription backlog.
     const prioritizedSubscriptionQueue = prioritizeSubscriptionQueueByGroups(
       pendingSubscriptionSymbols,
-      [criticalSymbols,pinnedTopGainerSymbols]
+      [criticalSymbols,pinnedTopGainerSymbols,layer1MoverQueueDiagnostics?.subscribedSymbols||[]]
     );
     // One serialized operation remains paced at 60 seconds; Entry pairs and
     // background F&O batches retain their existing provider-safe limits.

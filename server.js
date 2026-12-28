@@ -265,6 +265,9 @@ let fnoStrategyScanNextAllowedAt = 0;
 let fnoStrategyScanLoggedRotation = null;
 let fnoStrategyScanRetryAt = 0;
 let fnoStrategyScanRetrySymbol = null;
+// Durable Entry candidates get their own bounded-by-universe rediscovery lane.
+// This avoids a non-mover retry monopolizing the legacy single-symbol scanner retry slot.
+const fnoEntryRediscoverySymbols = new Set();
 // Start with one priority token; thereafter reserve one Top-5 scan per five dispatched scans.
 let fnoScansSinceTopGainerPriority = FNO_TOP_GAINER_PRIORITY_EVERY_N_SCANS - 1;
 const fnoStrategyScanConsumedSlotKeys = new Set();
@@ -547,13 +550,20 @@ function startFnoStrategyScanner() {
       return fresh && Number.isFinite(changePercent) &&
         Math.abs(changePercent)>=FNO_MOVER_THRESHOLD_PERCENT && signedLayer1Match;
     };
-    // Layer 2 official candidates were independently validated above; they do
-    // not need membership in an older Layer 1 quote manifest.
-    // A retry stays priority only while its own fresh tick remains in the mover pool.
-    const retrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
+    // Durable Entry candidates are already-qualified stock signals. Revalidate them
+    // from current FYERS ticks/history even if today's +/-3% mover pool has changed.
+    // Keep ordinary REST retries on their existing mover-only lane.
+    const entryRediscoverySymbols=[...fnoEntryRediscoverySymbols].filter(symbol=>
+      (snapshot.universe||[]).some(item=>item?.symbol===symbol) &&
+      isFreshFnoTick(snapshot.ticks.get(symbol),Date.now())
+    );
+    const legacyRetrySymbols=fnoStrategyScanRetrySymbol && layer1MoverSet.has(fnoStrategyScanRetrySymbol) &&
       (snapshot.universe||[]).some(item=>item?.symbol===fnoStrategyScanRetrySymbol) &&
       isFreshDailyMover(fnoStrategyScanRetrySymbol)
       ? [fnoStrategyScanRetrySymbol] : [];
+    const retrySymbols=[...new Set([...entryRediscoverySymbols,...legacyRetrySymbols])];
+    const entryRediscoverySymbol=entryRediscoverySymbols[0]||null;
+    const retrySymbol=entryRediscoverySymbol||legacyRetrySymbols[0]||null;
     const activeMovers=[...new Set(layer1SubscribedMoverSymbols.filter(symbol=>layer1MoverSet.has(symbol)&&isFreshDailyMover(symbol)))];
     // The active slice may contain fewer qualifying movers than its 20 observed
     // symbols. Progress is derived from completed mover records, not slice size,
@@ -565,8 +575,8 @@ function startFnoStrategyScanner() {
     const scanLimit=activeMovers.length;
     // Complete the new-symbol scan batch first; use the remaining slice time for
     // conditional 15m context refreshes so research preparation cannot starve F&O coverage.
-    const retryPendingActive=Boolean(retrySymbols.length &&
-      isFreshFnoTick(snapshot.ticks.get(fnoStrategyScanRetrySymbol),Date.now()));
+    const retryPendingActive=Boolean(retrySymbol &&
+      isFreshFnoTick(snapshot.ticks.get(retrySymbol),Date.now()));
     const normalSymbol=getNextFreshFnoScanSymbol(activeMovers,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const prioritySymbol=getNextFreshFnoScanSymbol(priorityCandidates,snapshot.ticks,fnoSymbolScanLedger,Date.now());
     const priorityPending=Boolean(prioritySymbol);
@@ -669,7 +679,7 @@ function startFnoStrategyScanner() {
     const canUseTopGainerPriority=shouldUseTopGainerPriority({
       prioritySymbol,normalSymbol,retryPending:retryPendingActive
     });
-    const symbol=retryCandidate ? fnoStrategyScanRetrySymbol :
+    const symbol=retryCandidate ? retrySymbol :
       canUseTopGainerPriority ? prioritySymbol : normalSymbol;
     if(!symbol) {
       const waitDiagnostics=getFnoScanWaitDiagnostics(
@@ -827,7 +837,10 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.strategyCheckCount+=successfulStrategyChecks;
         if(isRotatingSliceSymbol) fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;
       }
-      if(retryCandidate) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
+      if(retryCandidate) {
+        if(fnoEntryRediscoverySymbols.has(symbol)) fnoEntryRediscoverySymbols.delete(symbol);
+        if(fnoStrategyScanRetrySymbol===symbol) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
+      }
       fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       fnoStrategyScanStats.lastSymbol=symbol;
       fnoStrategyScanStats.lastStatus=research.status;
@@ -876,8 +889,8 @@ function startFnoStrategyScanner() {
         fnoStrategyScanStats.status='WAITING_FOR_REST_BUDGET';
       } else {
         if(retryCandidate) {
-          fnoStrategyScanRetrySymbol=null;
-          fnoStrategyScanRetryAt=0;
+          if(fnoEntryRediscoverySymbols.has(symbol)) fnoEntryRediscoverySymbols.delete(symbol);
+          if(fnoStrategyScanRetrySymbol===symbol) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
         }
         fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
       }
@@ -2144,10 +2157,9 @@ function startAutonomousEntryWorker() {
         const scannerRevalidated=Number.isFinite(scanAt)&&scanAt>=durableWorkerStartedAtMs&&sourceCandleTime>0&&latestCandleTime>=sourceCandleTime;
         const candidateExpired=sourceCandleTime>0&&timestamp-sourceCandleTime*1000>=30*60*1000;
         const underlying=String(row.underlying||'');
-        if(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoStrategyScanRetrySymbol) {
-          fnoStrategyScanRetrySymbol=underlying;
-          fnoStrategyScanRetryAt=0;
-          console.info('[AUTONOMOUS_ENTRY] durable candidate underlying queued for priority scanner rediscovery:',JSON.stringify({underlying,sourceCandleTime,orders:'DISABLED'}));
+        if(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoEntryRediscoverySymbols.has(underlying)) {
+          fnoEntryRediscoverySymbols.add(underlying);
+          console.info('[AUTONOMOUS_ENTRY] durable candidate underlying queued for Entry-priority scanner rediscovery:',JSON.stringify({underlying,sourceCandleTime,queueDepth:fnoEntryRediscoverySymbols.size,orders:'DISABLED'}));
         }
         // A newer completed candle only proves that the scanner ran again; it
         // does not prove that this exact signal is invalid. Keep the durable row

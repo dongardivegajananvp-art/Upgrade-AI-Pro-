@@ -47,6 +47,10 @@ let layer1MoverDirectionMismatchCount = 0;
 let layer1MoverSweepId = null;
 let layer1MoverSessionDate = null;
 let layer1MoverQueueDiagnostics = null;
+// Separate fair cursor for the mover-priority queue. The 20-symbol F&O slice
+// can advance faster than the available mover slots; advancing by the actual
+// allocated count prevents gaps when Entry pins reduce mover capacity.
+let layer1MoverRotationCursor = 0;
 let rotationIndex = 0;
 let rotationTimer = null;
 let lastRotationAt = 0;
@@ -125,7 +129,7 @@ function buildSocketSubscriptionProjection({
   underlyingSymbol = selectedUnderlyingSymbol,
   optionSymbol = selectedOptionSymbol,
   activeSymbols = activeFnoSymbols,
-  rotationCursor = rotationIndex,
+  rotationCursor = layer1MoverRotationCursor,
   now = Date.now()
 } = {}) {
   const criticalSymbols=buildCriticalSubscriptionPriority({
@@ -151,6 +155,7 @@ function buildSocketSubscriptionProjection({
     queuedSymbols:[...allocation.queuedMoverSymbols],
     reservedCount:allocation.reservedCount,
     symbolCap:allocation.symbolCap,
+    nextRotationCursor:allocation.nextRotationCursor,
     overflowCritical:allocation.overflowCritical,
     overflowBase:allocation.overflowBase,
     firstFreshTickCount:allocation.selectedMoverSymbols.filter(symbol=>socketSdkRequestedSymbols.has(symbol)&&firstFreshTickSymbols.has(symbol)).length,
@@ -798,7 +803,14 @@ function applyFnoRotation(advance = false) {
       // rotating 20-stock observation slice. Their own WebSocket ticks must be
       // fresh before they become scanner-priority candidates.
       pinnedTopGainerSymbols=nextPinned;
-      syncSocketSubscriptions(buildSocketSubscriptionProjection({activeSymbols:next,rotationCursor:nextIndex}), advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
+      const desired=buildSocketSubscriptionProjection({activeSymbols:next,rotationCursor:layer1MoverRotationCursor});
+      syncSocketSubscriptions(desired, advance ? 'fno-rotation-with-layer1-mover-priority' : 'fno-slice-selection-with-layer1-mover-priority');
+      // Advance only after the current mover allocation has been projected and
+      // the socket reconciliation did not throw. The allocator advances by the
+      // number of mover slots actually available after critical reservations.
+      if(advance && Number.isSafeInteger(layer1MoverQueueDiagnostics?.nextRotationCursor)) {
+        layer1MoverRotationCursor=layer1MoverQueueDiagnostics.nextRotationCursor;
+      }
     } catch (error) {
       lastError = safeError(error);
       socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
@@ -827,6 +839,9 @@ export function setFnoUniverse(items, options = {}) {
   const validIndex = Number.isSafeInteger(requestedIndex) && requestedIndex >= 0 &&
     requestedIndex < Math.max(1, universe.length) && requestedIndex % FNO_SOCKET_ROTATION_ADVANCE === 0;
   rotationIndex = validIndex ? requestedIndex : 0;
+  // The durable scan ledger reorders never-scanned movers first after restart;
+  // restart the in-memory subscription cursor at zero without losing coverage.
+  layer1MoverRotationCursor = 0;
   // A durable checkpoint restores which slice was active, not how long that
   // slice has been observed live. Render may have been asleep/disconnected for
   // most of the saved wall-clock interval, so start a fresh dwell window here.

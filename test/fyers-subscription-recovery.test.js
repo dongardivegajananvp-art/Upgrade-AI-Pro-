@@ -201,6 +201,17 @@ test('FYERS socket imports the exact setup-pinned option telemetry classifier it
 });
 
 
+test('first-fresh-tick tracker ignores stale cached snapshots without consuming the pending measurement', () => {
+  const tracker=createSubscriptionFirstTickTracker();
+  tracker.markSent(['NSE:AAA-EQ'],1000);
+  assert.equal(tracker.recordTick('NSE:AAA-EQ',1200,false),null);
+  assert.deepEqual(tracker.snapshot(),{pendingCount:1,pendingSymbols:['NSE:AAA-EQ']});
+  assert.deepEqual(tracker.recordTick('NSE:AAA-EQ',61_000,true),{
+    symbol:'NSE:AAA-EQ',sentAt:1000,receivedAt:61_000,latencyMs:60_000,clockValid:true
+  });
+  assert.equal(tracker.snapshot().pendingCount,0);
+});
+
 test('first-tick tracker measures each symbol from SDK subscribe send to first accepted tick', () => {
   const tracker=createSubscriptionFirstTickTracker();
   assert.equal(tracker.markSent(['NSE:AAA-EQ','NSE:BBB-EQ'],1000),2);
@@ -231,7 +242,7 @@ test('first-tick tracker clears only the symbols actually unsubscribed or all on
 test('socket logs send-to-first-tick proof without treating generic ACK as symbol confirmation', async () => {
   const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
   assert.match(socket,/subscriptionFirstTickTracker\.markSent\(batch, subscriptionSentAt\)/);
-  assert.match(socket,/subscriptionFirstTickTracker\.recordTick\(symbol, receivedAt\)/);
+  assert.match(socket,/subscriptionFirstTickTracker\.recordTick\(symbol, receivedAt(?:, tickIsFresh)?\)/);
   assert.match(socket,/sendToTickMs:\s*firstTickAfterSubscribe\.latencyMs/);
   assert.match(socket,/confirmation:\s*'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'/);
   assert.match(socket,/subscriptionFirstTickTracker\.clear\(\)/);

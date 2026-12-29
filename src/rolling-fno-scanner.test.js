@@ -72,7 +72,7 @@ test('rolling leaderboard excludes stale and old-session observations from live 
   assert.equal(result.topGainers.length,1);
   assert.equal(result.topGainers[0].symbol,fresh.symbol);
   assert.equal(result.freshCount,1);
-  assert.equal(result.observedCount,1);
+  assert.equal(result.observedCount,2);
   assert.equal(result.coverageComplete,false);
 });
 

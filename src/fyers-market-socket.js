@@ -61,6 +61,8 @@ const rotationCheckpointRetry = createRetryingFnoRotationCheckpointWriter(checkp
 });
 let selectedOptionSymbol = null;
 let activeTradeOptionSymbols = [];
+// Durable Entry rediscovery underlyings are critical feeds until the scanner has revalidated them.
+let entryRediscoverySymbols = [];
 const setupEvaluationPins = new Map();
 let optionSubscriptionStatus = 'NOT_SELECTED';
 let optionSubscriptionError = null;
@@ -135,7 +137,7 @@ function buildSocketSubscriptionProjection({
 } = {}) {
   const criticalSymbols=buildCriticalSubscriptionPriority({
     activeTradeSymbols:activeTradeOptionSymbols,
-    setupEvaluationSymbols:buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession(now)),
+    setupEvaluationSymbols:[...buildSessionSetupEvaluationSubscriptionSymbols(setupEvaluationPins,isNseRegularSession(now)),...(isNseRegularSession(now)?entryRediscoverySymbols:[])],
     selectedOptionSymbol:optionSymbol,
     selectedUnderlyingSymbol:underlyingSymbol
   });
@@ -954,6 +956,27 @@ export function setSelectedUnderlyingSymbol(symbol) {
   applyFnoRotation();
   return { status: next ? 'UNDERLYING_PINNED_TO_SOCKET_SLICE' : 'UNDERLYING_CLEARED', symbol: next };
 }
+export function setEntryRediscoverySymbols(symbols = []) {
+  if(!Array.isArray(symbols)) return {status:'REJECTED',reason:'Entry rediscovery symbols must be an array'};
+  const next=[...new Set(symbols.map(value=>String(value||'').trim().toUpperCase())
+    .filter(symbol=>/^NSE:[A-Z0-9&._-]+-EQ$/.test(symbol)&&universe.some(item=>item.symbol===symbol)))];
+  const previous=entryRediscoverySymbols;
+  entryRediscoverySymbols=next;
+  const desired=desiredSocketSubscriptions();
+  if(desired.length>100) {
+    entryRediscoverySymbols=previous;
+    return {status:'CAPACITY_REJECTED',reason:'Entry rediscovery feeds exceed FYERS Standard 100-symbol capacity'};
+  }
+  if(previous.length!==next.length||previous.some((symbol,index)=>symbol!==next[index])) {
+    pruneSocketSymbolState();
+    if(canSyncSocketSubscriptions()) {
+      try { syncSocketSubscriptions(desired,'durable-entry-rediscovery-priority'); }
+      catch(error) { entryRediscoverySymbols=previous; pruneSocketSymbolState(); return {status:'SUBSCRIPTION_UPDATE_ERROR',reason:safeError(error)}; }
+    }
+  }
+  return {status:'ENTRY_REDISCOVERY_PRIORITY_UPDATED',symbols:[...entryRediscoverySymbols],count:entryRediscoverySymbols.length};
+}
+
 export function pinSetupEvaluationSymbols(key, symbols = []) {
   const id=typeof key==='string'?key.trim():'';
   const next=[...new Set((Array.isArray(symbols)?symbols:[]).filter(symbol=>typeof symbol==='string'&&/^NSE:[A-Z0-9&._-]+$/.test(symbol)))];

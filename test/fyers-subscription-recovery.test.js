@@ -169,6 +169,18 @@ test('subscription flush enforces a global 60-second gap even when independent s
   assert.match(socketSource, /lastSubscriptionOperationAt = Date\.now\(\)/);
 });
 
+test('durable Entry rediscovery underlyings are promoted into FYERS critical subscriptions and released after scan', async () => {
+  const socketSource=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
+  const serverSource=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(socketSource,/let entryRediscoverySymbols = \[\]/);
+  assert.match(socketSource,/setupEvaluationSymbols:\[\.\.\.buildSessionSetupEvaluationSubscriptionSymbols\(setupEvaluationPins,isNseRegularSession\(now\)\),\.\.\.\(isNseRegularSession\(now\)\?entryRediscoverySymbols:\[\]\)\]/);
+  assert.match(socketSource,/export function setEntryRediscoverySymbols\(symbols = \[\]\)/);
+  assert.match(socketSource,/syncSocketSubscriptions\(desired,'durable-entry-rediscovery-priority'\)/);
+  assert.match(socketSource,/desired\.length>100/);
+  assert.match(serverSource,/fnoEntryRediscoverySymbols\.add\(underlying\);\s*const priority=setEntryRediscoverySymbols\(\[\.\.\.fnoEntryRediscoverySymbols\]\)/);
+  assert.match(serverSource,/if\(fnoEntryRediscoverySymbols\.delete\(symbol\)\) setEntryRediscoverySymbols\(\[\.\.\.fnoEntryRediscoverySymbols\]\)/);
+});
+
 test('setup-pinned option ticks are included in bounded live tick telemetry', () => {
   assert.equal(isSocketTickTelemetrySymbol({
     symbol:'NSE:NHPC26DEC78PE',

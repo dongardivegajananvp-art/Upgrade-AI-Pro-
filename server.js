@@ -8,7 +8,7 @@ import { isFreshFnoTick } from './src/fno-scan-gate.js';
 import { getCooldownCachedScanReadiness } from './src/rest-cooldown-cache-fallback.js';
 import { getExchangeToReceiptDelayMs } from './src/fno-tick-timing.js';
 import { createLoginUrl, consumeLoginState, exchangeAuthCode, getAuthStatus, createSessionCookie, restoreSessionCookie, createRefreshSessionCookie, shouldReuseAuthenticatedSession, createRestSafetyCookie, restoreRestSafetyCookie } from './src/fyers-auth.js';
-import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
+import { startMarketSocket, getMarketTick, getMarketData, getFnoUniverseSnapshot, setFnoUniverse, setFnoTopGainerPrioritySymbols, setLayer1MoverPrioritySymbols, setSelectedOptionSymbol, setSelectedUnderlyingSymbol, setActiveTradeOptionSymbols, setEntryRediscoverySymbols, pinSetupEvaluationSymbols, getSetupEvaluationPinFeedState, releaseSetupEvaluationSymbols, getSocketRateLimitState, restoreSocketRateLimitState, configureSocketRateLimitStore } from './src/fyers-market-socket.js';
 import { loadFnoEquityUniverse, getVerifiedOptionContract, getNearestVerifiedOptionContract, getNseSessionDate } from './src/fyers-symbol-master.js';
 import { getFnoMasterRetryDelayMs, isFnoMasterRateLimitError } from './src/fno-master-retry.js';
 import { isPremarketBootstrapWindow, shouldStartFyersSocket, shouldAttemptPremarketBootstrap } from './src/premarket-bootstrap.js';
@@ -838,7 +838,7 @@ function startFnoStrategyScanner() {
         if(isRotatingSliceSymbol) fnoStrategyScanStats.sliceStrategyCheckCount+=successfulStrategyChecks;
       }
       if(retryCandidate) {
-        if(fnoEntryRediscoverySymbols.has(symbol)) fnoEntryRediscoverySymbols.delete(symbol);
+        if(fnoEntryRediscoverySymbols.delete(symbol)) setEntryRediscoverySymbols([...fnoEntryRediscoverySymbols]);
         if(fnoStrategyScanRetrySymbol===symbol) { fnoStrategyScanRetrySymbol=null; fnoStrategyScanRetryAt=0; }
       }
       fnoStrategyScanConsumedSlotKeys.delete(cursorSlotKey);
@@ -2194,6 +2194,8 @@ function startAutonomousEntryWorker() {
         const underlying=String(row.underlying||'');
         if(!scannerRevalidated&&!candidateExpired&&underlying&&!fnoEntryRediscoverySymbols.has(underlying)) {
           fnoEntryRediscoverySymbols.add(underlying);
+          const priority=setEntryRediscoverySymbols([...fnoEntryRediscoverySymbols]);
+          console.info('[AUTONOMOUS_ENTRY] durable Entry underlying subscription priority:',JSON.stringify({underlying,status:priority.status,reason:priority.reason||null}));
           console.info('[AUTONOMOUS_ENTRY] durable candidate underlying queued for Entry-priority scanner rediscovery:',JSON.stringify({underlying,sourceCandleTime,queueDepth:fnoEntryRediscoverySymbols.size,orders:'DISABLED'}));
         }
         // A newer completed candle only proves that the scanner ran again; it

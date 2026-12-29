@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isFreshFnoTick, selectFyersExchangeTime } from '../src/fno-scan-gate.js';
+import { isFreshFnoTick, selectFyersExchangeTime, shouldReplaceFnoTick } from '../src/fno-scan-gate.js';
 
 test('scanner history gate requires both fresh receive and exchange timestamps', () => {
   const now = 1_800_000_000_000;
@@ -11,6 +11,15 @@ test('scanner history gate requires both fresh receive and exchange timestamps',
   assert.equal(isFreshFnoTick({ receivedAt: now - 8_000, exchangeTime: now / 1000 - 12 }, now), false);
   assert.equal(isFreshFnoTick({ receivedAt: now - 500, exchangeTime: now / 1000 + 4 }, now), false);
   assert.equal(isFreshFnoTick(null, now), false);
+});
+
+test('a stale first provider snapshot cannot overwrite a still-fresh tick for the same symbol', () => {
+  const now=1_800_000_000_000;
+  const fresh={receivedAt:now-500,exchangeTime:now/1000-1};
+  const stale={receivedAt:now,exchangeTime:now/1000-19_800};
+  assert.equal(shouldReplaceFnoTick(fresh,stale,now),false);
+  assert.equal(shouldReplaceFnoTick(stale,{receivedAt:now,exchangeTime:now/1000-1},now),true);
+  assert.equal(shouldReplaceFnoTick(null,stale,now),true);
 });
 
 test('fresh FYERS last-trade time can rescue one stale exchange-feed timestamp without inventing time', () => {

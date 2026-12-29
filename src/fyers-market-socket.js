@@ -84,6 +84,7 @@ let socketHasConnected = false;
 // exchange-confirmed subscription state.
 const socketSdkRequestedSymbols = new Set();
 let subscriptionOperationSequence = 0;
+let subscriptionOperationRetryAttempt = 0;
 const SUBSCRIPTION_BATCH_INTERVAL_MS = SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS;
 let lastSentSubscriptionOperation = null;
 // Kept separately from lastSentSubscriptionOperation because async 1015 errors clear that record.
@@ -301,11 +302,31 @@ function scheduleSubscriptionFlush(delay = 0) {
       queue.unshift(...batch);
       for (const symbol of batch) pendingSet.add(symbol);
       lastError = safeError(error);
-      socketStatus = 'SUBSCRIPTION_UPDATE_ERROR';
-      console.error(`[FYERS_DATA] paced ${operation} batch failed:`, lastError);
+      subscriptionOperationRetryAttempt += 1;
+      // A synchronous SDK failure leaves the batch queued. Re-arm the same
+      // serialized queue with bounded backoff; otherwise no timer remains and
+      // the feed-silence watchdog intentionally refuses recovery while work is pending.
+      if (socketTransportConnected && socketRateLimitUntil <= Date.now()) {
+        socketStatus = 'CONNECTED';
+        const retryDelayMs = Math.max(
+          SUBSCRIPTION_BATCH_INTERVAL_MS,
+          getSocketReconnectRetryDelayMs(subscriptionOperationRetryAttempt)
+        );
+        console.error(`[FYERS_DATA] paced ${operation} batch failed; queued retry scheduled:`, JSON.stringify({
+          error:lastError, retryAttempt:subscriptionOperationRetryAttempt,
+          retryDelayMs, pendingCount:pendingSubscriptionSymbols.length+pendingUnsubscriptionSymbols.length
+        }));
+        scheduleSubscriptionFlush(retryDelayMs);
+      } else {
+        socketStatus = socketRateLimitUntil > Date.now() ? 'RATE_LIMITED_WAIT' : 'DISCONNECTED';
+        console.error(`[FYERS_DATA] paced ${operation} batch failed; waiting for socket recovery:`, lastError);
+        if (socketRateLimitUntil > Date.now()) scheduleSocketRateLimitRecovery(socketRateLimitUntil-Date.now());
+        else scheduleSocketRateLimitRecovery(getSocketReconnectRetryDelayMs(subscriptionOperationRetryAttempt));
+      }
       return;
     }
 
+    subscriptionOperationRetryAttempt = 0;
     if (pendingUnsubscriptionSymbols.length || pendingSubscriptionSymbols.length) {
       scheduleSubscriptionFlush(SUBSCRIPTION_BATCH_INTERVAL_MS);
     } else if (canCompleteSocketRateLimitRecovery({

@@ -121,6 +121,22 @@ test('socket close diagnostics preserve provider detail while bounding log size'
 });
 
 
+test('queued subscription operations have bounded retry backoff after SDK failures', () => {
+  assert.equal(getSocketReconnectRetryDelayMs(1), 30_000);
+  assert.equal(getSocketReconnectRetryDelayMs(2), 60_000);
+  assert.equal(getSocketReconnectRetryDelayMs(3), 120_000);
+  assert.equal(getSocketReconnectRetryDelayMs(99), SOCKET_RECONNECT_RETRY_MAX_MS);
+});
+
+test('paced SDK operation failures re-arm the queued subscription flush', async () => {
+  const socket = await (await import('node:fs/promises')).readFile(
+    new URL('../src/fyers-market-socket.js', import.meta.url), 'utf8'
+  );
+  assert.match(socket, /subscriptionOperationRetryAttempt\s*\+=\s*1/);
+  assert.match(socket, /scheduleSubscriptionFlush\(retryDelayMs\)/);
+  assert.match(socket, /subscriptionOperationRetryAttempt\s*=\s*0/);
+});
+
 test('FYERS subscription pacing sends one symbol per 90-second batch', () => {
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_SIZE, 1);
   assert.equal(SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, 90_000);

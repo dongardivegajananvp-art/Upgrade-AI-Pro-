@@ -59,11 +59,9 @@ test('Top Gainers includes rolling observations but preserves each tick freshnes
   ]);
   const result=buildRollingFnoLeaderboard({universe,ticks,now,slotCount:20,rotationIntervalMs:60000});
   assert.equal(result.freshCount,1);
-  assert.equal(result.observations.length,2);
+  assert.equal(result.observations.length,1,'only ±3% movers enter the observation board');
   assert.equal(result.observations[0].symbol,'NSE:A-EQ');
   assert.equal(result.observations[0].fresh,true);
-  assert.equal(result.observations[1].symbol,'NSE:B-EQ');
-  assert.equal(result.observations[1].fresh,false);
   assert.equal(result.topGainers.length,1);
   assert.equal(result.topGainers[0].symbol,'NSE:A-EQ');
   assert.equal(result.topGainers[0].fresh,true);

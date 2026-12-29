@@ -334,8 +334,8 @@ export function createSubscriptionFirstTickTracker() {
       }
       return pending.size;
     },
-    recordTick(symbol, receivedAt = Date.now()) {
-      if (typeof symbol !== 'string' || !pending.has(symbol)) return null;
+    recordTick(symbol, receivedAt = Date.now(), fresh = true) {
+      if (typeof symbol !== 'string' || !pending.has(symbol) || fresh !== true) return null;
       const sentAt = pending.get(symbol);
       pending.delete(symbol);
       const received = Number(receivedAt);

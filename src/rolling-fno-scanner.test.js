@@ -92,6 +92,32 @@ test('rolling observations rank bullish and bearish ±3% movers by absolute dail
   assert.deepEqual(result.topGainers.map(row=>row.changePercent),[4.0,3.5,-5.5]);
 });
 
+test('rolling Top 5 filters the ±3% mover threshold before truncating the ranking',()=>{
+  const now=Date.parse('2026-11-23T05:00:00Z');
+  const rows=[
+    {symbol:'NSE:BELOW1-EQ',price:110,changePercent:2.9},
+    {symbol:'NSE:BELOW2-EQ',price:109,changePercent:2.8},
+    {symbol:'NSE:BELOW3-EQ',price:108,changePercent:2.7},
+    {symbol:'NSE:MOVER1-EQ',price:107,changePercent:3.1},
+    {symbol:'NSE:MOVER2-EQ',price:106,changePercent:3.2},
+    {symbol:'NSE:MOVER3-EQ',price:105,changePercent:3.3},
+    {symbol:'NSE:MOVER4-EQ',price:104,changePercent:3.4},
+    {symbol:'NSE:MOVER5-EQ',price:103,changePercent:3.5},
+    {symbol:'NSE:MOVER6-EQ',price:102,changePercent:3.6}
+  ];
+  const ticks=new Map(rows.map(row=>[row.symbol,{...row,exchangeTime:now/1000,receivedAt:now}]));
+  const result=buildRollingFnoLeaderboard({
+    universe:rows.map(({symbol})=>({symbol})),ticks,now,slotCount:20,rotationIntervalMs:60_000,limit:5
+  });
+  assert.equal(result.observedCount,rows.length,'all valid same-session observations remain counted');
+  assert.equal(result.moverCount,6,'only qualifying ±3% movers enter the ranked board');
+  assert.deepEqual(result.observations.map(row=>row.symbol),[
+    'NSE:MOVER6-EQ','NSE:MOVER5-EQ','NSE:MOVER4-EQ','NSE:MOVER3-EQ','NSE:MOVER2-EQ'
+  ]);
+  assert.ok(result.observations.every(row=>Math.abs(row.changePercent)>=3));
+  assert.equal(result.coverageComplete,true,'mover filtering must not corrupt universe quote coverage');
+});
+
 test('invalid-price observations cannot crowd valid stocks out of the rolling Top 5',()=>{
   const now=Date.parse('2026-11-23T05:00:00Z');
   const rows=[

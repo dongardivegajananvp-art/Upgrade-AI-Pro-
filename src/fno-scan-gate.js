@@ -13,6 +13,12 @@ export function isFreshFnoTick(tick, now = Date.now(), maxAgeMs = 10_000) {
     exchangeReceiptDelayMs >= 0 && exchangeReceiptDelayMs <= 5000;
 }
 
+// A delayed/cached provider snapshot must not replace a still-fresh tick already held for this symbol.
+export function shouldReplaceFnoTick(existingTick, incomingTick, now = Date.now(), maxAgeMs = 10_000) {
+  if (!incomingTick) return false;
+  return isFreshFnoTick(incomingTick, now, maxAgeMs) || !isFreshFnoTick(existingTick, now, maxAgeMs);
+}
+
 function toEpochSeconds(value) {
   const number=Number(value);
   if(!Number.isFinite(number)||number<=0)return null;

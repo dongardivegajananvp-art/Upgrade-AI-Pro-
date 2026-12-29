@@ -716,7 +716,7 @@ function renderPaperJournal(){
   const price=makeField('Actual entry fill ₹','number','0.01',0.01,'entry-price:'+setup.id),qty=makeField('Actual filled quantity','number',setup.lotSize,setup.lotSize,'entry-qty:'+setup.id),confirm=makeConfirm('I confirm this quantity was actually filled in FYERS.','entry-confirm:'+setup.id);
   const button=makeButton('RECORD ACTUAL ENTRY FILL');
   button.addEventListener('click',()=>{if(!price.input.reportValidity()||!qty.input.reportValidity()||!confirm.input.checked){confirm.label.style.color='#fca5a5';return;}void submitManualJournalFill('/api/manual-trade-journal/entry',{setupId:setup.id,entryPrice:price.input.value,quantity:qty.input.value,confirmedExecutedInFyers:true},button);});
-  card.append(price.wrap,qty.wrap,confirm.label,button);
+  card.append(price.wrap,qty.wrap,confirm.label,button);panel.append(card);
  }
  for(const input of panel.querySelectorAll('[data-journal-key]')){const prior=priorFields.get(input.dataset.journalKey);if(!prior)continue;if(input.type==='checkbox')input.checked=prior.checked;else input.value=prior.value;if(prior.focused){try{input.focus({preventScroll:true});}catch{input.focus();}}}
 }

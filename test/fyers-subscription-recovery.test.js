@@ -242,7 +242,7 @@ test('first-tick tracker clears only the symbols actually unsubscribed or all on
 test('socket logs send-to-first-tick proof without treating generic ACK as symbol confirmation', async () => {
   const socket=await readFile(new URL('../src/fyers-market-socket.js',import.meta.url),'utf8');
   assert.match(socket,/subscriptionFirstTickTracker\.markSent\(batch, subscriptionSentAt\)/);
-  assert.match(socket,/subscriptionFirstTickTracker\.recordTick\(symbol, receivedAt\)/);
+  assert.match(socket,/subscriptionFirstTickTracker\.recordTick\(symbol, receivedAt(?:, tickIsFresh)?\)/);
   assert.match(socket,/sendToTickMs:\s*firstTickAfterSubscribe\.latencyMs/);
   assert.match(socket,/confirmation:\s*'FIRST_TICK_PROOF_NOT_SYMBOL_ACK'/);
   assert.match(socket,/subscriptionFirstTickTracker\.clear\(\)/);

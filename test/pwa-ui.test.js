@@ -1050,4 +1050,11 @@ test('manual FYERS journal input fields are not destroyed by throttled status po
  assert.match(refresh,/if\(manualJournalRefreshRunning\|\|\(!force&&Date\.now\(\)-manualJournalRefreshAt<15000\)\)return;/);
  assert.doesNotMatch(refresh,/if\(manualJournalRefreshRunning\|\|\(!force&&Date\.now\(\)-manualJournalRefreshAt<15000\)\)\{renderPaperJournal\(\);return;\}/);
  assert.match(refresh,/finally\{manualJournalRefreshRunning=false;renderPaperJournal\(\);\}/);
+  const render=app.slice(app.indexOf('function renderPaperJournal'),app.indexOf('function showOptionalNumber'));
+  assert.match(render,/priorFields=new Map/);
+  assert.match(render,/input\.dataset\.journalKey=key/);
+  assert.match(render,/priorFields\.get\(input\.dataset\.journalKey\)/);
+  assert.match(render,/entry-price:'\+setup\.id/);
+  assert.match(render,/entry-qty:'\+setup\.id/);
+  assert.match(render,/entry-confirm:'\+setup\.id/);
 });

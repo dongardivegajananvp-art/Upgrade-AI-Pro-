@@ -70,6 +70,7 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
   const maxObservationAgeSeconds = Math.ceil(symbols.length / Math.max(1, slotCount)) * (rotationIntervalMs / 1000) + 60;
   const observed = [];
   const freshObserved = [];
+  let validObservationCount = 0;
   let freshPriceTickCount = 0;
   let freshWithoutChangePercentCount = 0;
   for (const symbol of symbols) {
@@ -90,7 +91,11 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
     // show fewer than five gainers even when valid candidates exist below them.
     if (!validPrice || !hasChangePercent) continue;
     const row = { ...tick, price: Number(tick.price), changePercent: Number(tick.changePercent), fresh, ageSeconds };
-    observed.push(row);
+    validObservationCount++;
+    // Apply the mover threshold BEFORE ranking/truncating. Filtering after
+    // slice(0, 5) lets sub-threshold rows occupy slots and hides eligible movers
+    // immediately below them from the Top Gainers/±3% board.
+    if (Math.abs(row.changePercent) >= 3) observed.push(row);
     if (fresh) freshObserved.push(row);
   }
   // Layer 1's observation list is the ±3% mover board, not a gainers-only
@@ -100,12 +105,13 @@ export function buildRollingFnoLeaderboard({ universe = [], ticks = new Map(), n
   // The pinned Top Gainers priority queue remains positive-direction ranked.
   freshObserved.sort((a, b) => Number(b.changePercent) - Number(a.changePercent));
   return {
-    observedCount: observed.length,
+    observedCount: validObservationCount,
+    moverCount: observed.length,
     freshCount: freshObserved.length,
     freshPriceTickCount,
     freshWithoutChangePercentCount,
     universeCount: symbols.length,
-    coverageComplete: symbols.length > 0 && observed.length === symbols.length,
+    coverageComplete: symbols.length > 0 && validObservationCount === symbols.length,
     maxObservationAgeSeconds,
     observations: observed.slice(0, Math.max(1, limit)),
     // The live Top Gainers list must never promote stale rolling observations.

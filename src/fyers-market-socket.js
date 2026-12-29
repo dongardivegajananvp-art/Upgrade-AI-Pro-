@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { buildFnoCandleObservationSymbols } from './socket-subscription-utils.js';
-import { isFreshFnoTick, selectFyersExchangeTime } from './fno-scan-gate.js';
+import { isFreshFnoTick, selectFyersExchangeTime, shouldReplaceFnoTick } from './fno-scan-gate.js';
 import { getAccessTokenForServer } from './fyers-auth.js';
 import { buildRollingFnoLeaderboard, buildFnoRotationSlice, getFreshTopGainerSymbols, FNO_SCAN_PER_SLICE, FNO_SOCKET_ROTATION_ADVANCE, FNO_TOP_GAINER_PIN_COUNT, FNO_SOCKET_ROTATION_INTERVAL_MS, getFnoScanBatchSize, getNextFnoRotationIndex } from './rolling-fno-scanner.js';
 import { getSocketSubscriptionDelta, isWithinSocketSubscriptionLimit, splitSubscriptionBatches, buildSocketSubscriptionDiagnostics, pruneSymbolMap, buildSetupEvaluationSubscriptionSymbols, buildCriticalSubscriptionPriority, isGenericSubscriptionAck, isSocketTickTelemetrySymbol, isSetupEvaluationPinnedOptionSymbol, prioritizeSubscriptionQueue, prioritizeSubscriptionQueueByGroups, resolveSelectedOptionOnUnderlyingChange, formatSocketCloseDetail, connectWithoutSdkAutoReconnect, SOCKET_SUBSCRIPTION_BATCH_SIZE, SOCKET_SUBSCRIPTION_BATCH_INTERVAL_MS, shouldAdvanceFnoRotation, canResumeSocketSubscriptionRecovery, buildNextSocketSubscriptionOperation, requeueRejectedSocketSubscriptionOperation, canAttemptSocketRateLimitReconnect, shouldRetrySocketConnectAttempt, shouldReconnectSocketForDesiredSubscriptions, getPacedSubscriptionBatchSize, getSocketSubscriptionPacingWaitMs, getCriticalSubscriptionBatchBeforeUnsubscribe, SOCKET_BACKGROUND_SUBSCRIPTION_BATCH_SIZE, buildSessionSetupEvaluationSubscriptionSymbols, createSubscriptionFirstTickTracker, getSocketReconnectRetryDelayMs } from './socket-subscription-utils.js';
@@ -689,9 +689,12 @@ function accept(item) {
     change,changePercent,changePercentSource,type:item.type||null,
     cumulativeVolume:Number.isFinite(cumulativeVolume)&&cumulativeVolume>=0?cumulativeVolume:null
   };
-  ticks.set(symbol, tick);
-  if(socketSdkRequestedSymbols.has(symbol)&&isFresh(tick,receivedAt)) firstFreshTickSymbols.add(symbol);
-  const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt);
+  const tickIsFresh = isFresh(tick, receivedAt);
+  if (shouldReplaceFnoTick(ticks.get(symbol), tick, receivedAt)) ticks.set(symbol, tick);
+  if(socketSdkRequestedSymbols.has(symbol)&&tickIsFresh) firstFreshTickSymbols.add(symbol);
+  // Stale cached snapshots do not consume first-fresh-tick telemetry; latency is
+  // measured until the first genuinely fresh provider timestamp arrives.
+  const firstTickAfterSubscribe = subscriptionFirstTickTracker.recordTick(symbol, receivedAt, tickIsFresh);
   if (firstTickAfterSubscribe) {
     console.info('[FYERS_DATA] first accepted tick after SDK subscribe:', JSON.stringify({
       symbol,
